@@ -22,7 +22,20 @@ export type CronAutomationSchedule = {
   timezone: string
 }
 
-export type AutomationSchedule = OnceAutomationSchedule | CronAutomationSchedule
+export type IntervalAutomationSchedule = {
+  kind: 'interval'
+  every: number
+  unit: 'day' | 'week' | 'month'
+  days_of_week?: number[] | null
+  local_time: string
+  anchor_date: string
+  timezone: string
+}
+
+export type AutomationSchedule =
+  | OnceAutomationSchedule
+  | IntervalAutomationSchedule
+  | CronAutomationSchedule
 
 export type AutomationEventCondition = Record<string, unknown>
 
@@ -61,8 +74,6 @@ export type AutomationAvatarDefinition = {
 }
 
 export type AutomationMeta = {
-  expert_name: string | null
-  role: string | null
   avatar: AutomationAvatarDefinition | null
 }
 
@@ -145,18 +156,10 @@ export type AutomationUpsertInput = {
   instruction: string
   meta: AutomationMeta
   triggers: AutomationTriggers
-  execution_config: AutomationExecutionConfig
-  grants: AutomationGrant[]
-}
-
-export type AutomationGrantInferenceInput = {
-  instruction: string
-  enabled_tool_names: string[]
-}
-
-export type AutomationGrantInference = {
-  grants: AutomationGrant[]
-  requires_confirmation: boolean
+  execution_config: Omit<AutomationExecutionConfig, 'provider' | 'model'> & {
+    provider?: string | null
+    model?: string | null
+  }
 }
 
 export type AutomationSkill = {

@@ -11,7 +11,6 @@ import {
   getAutomationMemory,
   getAutomationRunPreview,
   getUnreadAutomationRunCount,
-  inferAutomationGrants,
   listAutomationRuns,
   listAutomationSkills,
   listAutomationToolCapabilities,
@@ -23,7 +22,7 @@ import {
   runAutomationNow,
   updateAutomation,
 } from './api'
-import type { Automation, AutomationGrantInferenceInput, AutomationUpsertInput } from './types'
+import type { Automation, AutomationUpsertInput } from './types'
 
 export const automationKeys = {
   all: ['automations'] as const,
@@ -212,12 +211,6 @@ export function useResumeAutomation() {
   return useMutation({
     mutationFn: resumeAutomation,
     onSuccess: (_result, automationId) => invalidateAutomationDetail(queryClient, automationId),
-  })
-}
-
-export function useInferAutomationGrants() {
-  return useMutation({
-    mutationFn: (input: AutomationGrantInferenceInput) => inferAutomationGrants(input),
   })
 }
 

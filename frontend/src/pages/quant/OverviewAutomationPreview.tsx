@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { automationCreateAiPrefill } from '@/features/automations/AutomationCreateMenu'
 import { getAutomationRunPreview, listAutomationRuns } from '@/features/automations/api'
-import { automationExpertIdentity } from '@/features/automations/avatar'
+import { automationAvatarDefinition } from '@/features/automations/avatar'
 import {
   automationKeys,
   useAutomations,
@@ -125,7 +125,7 @@ function AutomationPersonaAvatar({
   automation: Automation
   className?: string
 }) {
-  const { avatar } = automationExpertIdentity(automation)
+  const avatar = automationAvatarDefinition(automation)
   return (
     <Avatar
       className={cn(
@@ -291,7 +291,6 @@ function ExpertAutomationCard({
   item: OverviewAutomationExpert
   onOpen?: (item: OverviewAutomationExpert) => void
 }) {
-  const profile = automationExpertIdentity(item.automation)
   const finding = previewText(item.automation, item.run, item.preview)
 
   if (item.isLoading) {
@@ -337,7 +336,7 @@ function ExpertAutomationCard({
           <AutomationPersonaAvatar automation={item.automation} className="size-10" />
           <div className="min-w-0 flex-1">
             <span className="block truncate text-[14px] font-medium tracking-[-0.015em] text-zinc-950">
-              {profile.name}
+              {item.automation.name}
             </span>
             <span className="vestry-type-xs mt-0.5 block truncate leading-none text-zinc-400">
               {item.run ? (

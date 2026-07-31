@@ -70,8 +70,6 @@ const automation: Automation = {
   name: 'Morning financial brief',
   instruction: 'Review my financial position and tell me what needs attention.',
   meta: {
-    expert_name: 'Maya Chen',
-    role: 'Cash-flow planner',
     avatar: {
       variant: 'marble',
       seed: 'maya-chen-cash-flow',
@@ -168,8 +166,6 @@ const spendingAutomation: Automation = {
   name: 'Weekly spending review',
   instruction: 'One HKD 786 charge at Apple needs a category before the weekly close.',
   meta: {
-    expert_name: 'Theo Malik',
-    role: 'Spending analyst',
     avatar: {
       variant: 'marble',
       seed: 'theo-malik-spending',
@@ -190,8 +186,6 @@ const wealthAutomation: Automation = {
   name: 'Monthly wealth check',
   instruction: 'Your cash buffer is 0.6 months above target.',
   meta: {
-    expert_name: 'Lina Park',
-    role: 'Wealth strategist',
     avatar: {
       variant: 'marble',
       seed: 'lina-park-wealth',
@@ -212,8 +206,6 @@ const subscriptionAutomation: Automation = {
   name: 'Renewal watch',
   instruction: 'Three renewals are due this week.',
   meta: {
-    expert_name: 'Arun Mehta',
-    role: 'Subscription operator',
     avatar: {
       variant: 'marble',
       seed: 'arun-mehta-renewals',

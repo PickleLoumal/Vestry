@@ -33,6 +33,11 @@ const AutomationDetailPage = lazy(() =>
     default: module.AutomationDetailPage,
   }))
 )
+const AutomationFormPage = lazy(() =>
+  import('./pages/AutomationFormPage').then((module) => ({
+    default: module.AutomationFormPage,
+  }))
+)
 const BudgetPage = lazy(() =>
   import('./pages/BudgetPage').then((module) => ({ default: module.BudgetPage }))
 )
@@ -196,6 +201,8 @@ function AppContent() {
                 />
                 <Route path="/chat/history" element={<Navigate to="/chat" replace />} />
                 <Route path="/automations" element={<AutomationsPage />} />
+                <Route path="/automations/new" element={<AutomationFormPage />} />
+                <Route path="/automations/:id/edit" element={<AutomationFormPage />} />
                 <Route path="/automations/:id" element={<AutomationDetailPage />} />
                 <Route path="/changelog" element={<ChangelogPage />} />
                 <Route path="/accounts" element={<AccountsPage />} />

@@ -5,8 +5,6 @@ import type {
   AutomationAvatarDefinition,
   AutomationExecutionConfig,
   AutomationGrant,
-  AutomationGrantInference,
-  AutomationGrantInferenceInput,
   AutomationMemory,
   AutomationMeta,
   AutomationRun,
@@ -159,8 +157,6 @@ function normalizeAutomationMeta(value: unknown): AutomationMeta {
         }
       : null
   return {
-    expert_name: asNullableString(raw.expert_name),
-    role: asNullableString(raw.role),
     avatar,
   }
 }
@@ -427,21 +423,6 @@ export async function resumeAutomation(automationId: string): Promise<void> {
   await customFetch<unknown>(`${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/resume`, {
     method: 'POST',
   })
-}
-
-export async function inferAutomationGrants(
-  input: AutomationGrantInferenceInput
-): Promise<AutomationGrantInference> {
-  const raw = asRecord(
-    await customFetch<unknown>(`${AUTOMATIONS_BASE}/grants/infer`, {
-      method: 'POST',
-      body: input,
-    })
-  )
-  return {
-    grants: normalizeGrants(raw.grants || raw.items),
-    requires_confirmation: raw.requires_confirmation !== false,
-  }
 }
 
 export async function getUnreadAutomationRunCount(): Promise<number> {

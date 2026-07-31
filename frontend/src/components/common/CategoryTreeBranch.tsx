@@ -136,6 +136,7 @@ type CategoryTreeBranchProps<T> = {
   className?: string
   childrenClassName?: string
   childrenListClassName?: string
+  childConnectorClassName?: string
 }
 
 export function CategoryTreeBranch<T>({
@@ -148,6 +149,7 @@ export function CategoryTreeBranch<T>({
   className,
   childrenClassName,
   childrenListClassName,
+  childConnectorClassName,
 }: CategoryTreeBranchProps<T>) {
   const children = getChildren(node)
 
@@ -160,7 +162,9 @@ export function CategoryTreeBranch<T>({
       data-category-last={isLast || undefined}
       className={cn(depth === 0 ? 'min-w-0' : 'relative', className)}
     >
-      {depth > 0 ? <CategoryTreeChildConnector isLast={isLast} /> : null}
+      {depth > 0 ? (
+        <CategoryTreeChildConnector isLast={isLast} connectorClassName={childConnectorClassName} />
+      ) : null}
       {renderNode(node, depth)}
       {children.length ? (
         <CategoryTreeChildrenRail className={childrenClassName}>
@@ -177,6 +181,7 @@ export function CategoryTreeBranch<T>({
                 className={className}
                 childrenClassName={childrenClassName}
                 childrenListClassName={childrenListClassName}
+                childConnectorClassName={childConnectorClassName}
               />
             ))}
           </div>

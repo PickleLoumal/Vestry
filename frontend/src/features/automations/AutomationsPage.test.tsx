@@ -1,5 +1,6 @@
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import { AutomationDetailPage } from '@/pages/AutomationDetailPage'
+import { AutomationFormPage } from '@/pages/AutomationFormPage'
 import { AutomationsPage } from '@/pages/AutomationsPage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -95,6 +96,9 @@ function renderPage() {
       <MemoryRouter initialEntries={['/automations']}>
         <Routes>
           <Route path="/automations" element={<AutomationsPage />} />
+          <Route path="/automations/new" element={<AutomationFormPage />} />
+          <Route path="/automations/:id" element={<AutomationDetailPage />} />
+          <Route path="/automations/:id/edit" element={<AutomationFormPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -111,6 +115,7 @@ function renderDetailPage({ seedList = false }: { seedList?: boolean } = {}) {
       <MemoryRouter initialEntries={['/automations/automation-1']}>
         <Routes>
           <Route path="/automations/:id" element={<AutomationDetailPage />} />
+          <Route path="/automations/:id/edit" element={<AutomationFormPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -202,17 +207,6 @@ describe('AutomationsPage', () => {
           return json(200, currentAutomation)
         }
         if (url.endsWith('/automation-1') && method === 'DELETE') return json(204)
-        if (url.endsWith('/automations/grants/infer') && method === 'POST') {
-          const body = JSON.parse(String(init?.body)) as { enabled_tool_names?: string[] }
-          return json(200, {
-            grants: (body.enabled_tool_names ?? []).map((toolName) => ({
-              tool_name: toolName,
-              actions: ['invoke'],
-              scope: {},
-            })),
-            requires_confirmation: true,
-          })
-        }
         if (url.endsWith('/automations') && method === 'POST') return json(201, AUTOMATION)
         if (url.endsWith('/automation-1') && method === 'PATCH') {
           return json(200, currentAutomation)
@@ -391,6 +385,8 @@ describe('AutomationsPage', () => {
         })
       )
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Close automation details' }))
+    await screen.findByTestId('automation-card-automation-1')
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete automation' }))
@@ -402,7 +398,7 @@ describe('AutomationsPage', () => {
     })
   })
 
-  it('requires explicit inferred-grant confirmation before creating a cron automation', async () => {
+  it('uses capability selection as the access decision when creating an automation', async () => {
     renderPage()
     await screen.findByTestId('automation-card-automation-1')
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
@@ -419,11 +415,6 @@ describe('AutomationsPage', () => {
     expect(ledgerCapability).toHaveAttribute('aria-checked', 'false')
     expect(screen.getByText('Suggested')).toBeInTheDocument()
     fireEvent.click(ledgerCapability)
-    fireEvent.click(screen.getByTestId('automation-review-access'))
-
-    const confirmGrant = await screen.findByLabelText('Confirm ledger_read')
-    expect(screen.getByTestId('automation-save')).toBeDisabled()
-    fireEvent.click(confirmGrant)
     expect(screen.getByTestId('automation-save')).toBeEnabled()
     fireEvent.click(screen.getByTestId('automation-save'))
 
@@ -436,16 +427,6 @@ describe('AutomationsPage', () => {
         })
       )
     })
-    const inferCall = vi
-      .mocked(fetch)
-      .mock.calls.find(
-        ([url, init]) =>
-          String(url).endsWith('/automations/grants/infer') && init?.method === 'POST'
-      )
-    expect(JSON.parse(String(inferCall?.[1]?.body))).toEqual({
-      instruction: 'Review the ledger and leave a concise budget note.',
-      enabled_tool_names: ['ledger_read'],
-    })
     const createCall = vi
       .mocked(fetch)
       .mock.calls.find(
@@ -457,15 +438,14 @@ describe('AutomationsPage', () => {
         version: 1,
         root: {
           kind: 'schedule',
-          schedule: { kind: 'cron', expression: '0 9 * * 1-5' },
         },
       },
       execution_config: {
         skill_ids: ['budget-review'],
         enabled_tool_names: ['ledger_read'],
       },
-      grants: [{ tool_name: 'ledger_read', actions: ['invoke'], scope: {} }],
     })
+    expect(JSON.parse(String(createCall?.[1]?.body))).not.toHaveProperty('grants')
   })
 
   it('shows and preserves an advanced trigger while editing other settings', async () => {
@@ -494,9 +474,16 @@ describe('AutomationsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Monday cash-flow brief' }))
 
-    expect(await screen.findByTestId('automation-advanced-trigger')).toHaveTextContent(
-      'When a transaction description contains Apple'
+    expect(await screen.findByRole('combobox', { name: 'Trigger type' })).toHaveTextContent(
+      'Transaction'
     )
+    expect(screen.getByRole('button', { name: 'Transaction filter field' })).toHaveTextContent(
+      'Description'
+    )
+    expect(screen.getByRole('button', { name: 'Transaction filter operator' })).toHaveTextContent(
+      'contains'
+    )
+    expect(screen.getByLabelText('Transaction filter value')).toHaveValue('Apple')
     expect(screen.queryByTestId('automation-cron')).not.toBeInTheDocument()
     fireEvent.change(screen.getByTestId('automation-name'), {
       target: { value: 'Updated event watch' },
@@ -513,6 +500,64 @@ describe('AutomationsPage', () => {
       expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({
         name: 'Updated event watch',
         triggers: advancedTriggers,
+      })
+    })
+  })
+
+  it('hydrates a legacy Saturday cron as a structured schedule with its time', async () => {
+    currentAutomation = {
+      ...AUTOMATION,
+      name: 'Saturday social brief',
+      triggers: {
+        version: 1,
+        root: {
+          kind: 'schedule',
+          schedule: {
+            kind: 'cron',
+            expression: '0 9 * * 6',
+            timezone: 'Asia/Hong_Kong',
+          },
+        },
+      },
+      trigger_summary: 'Saturdays at 9:00 AM',
+    }
+    renderPage()
+    await screen.findByTestId('automation-card-automation-1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Saturday social brief' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Saturday social brief' }))
+
+    expect(await screen.findByRole('button', { name: 'Schedule interval' })).toHaveTextContent(
+      'Saturday'
+    )
+    expect(screen.getByRole('combobox', { name: 'Schedule time' })).toHaveTextContent('9AM')
+    expect(screen.queryByText('custom schedule')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Custom cron expression')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('automation-save'))
+
+    await waitFor(() => {
+      const patchCall = vi
+        .mocked(fetch)
+        .mock.calls.find(
+          ([url, init]) =>
+            String(url).endsWith('/automations/automation-1') && init?.method === 'PATCH'
+        )
+      expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({
+        triggers: {
+          version: 1,
+          root: {
+            kind: 'schedule',
+            schedule: {
+              kind: 'interval',
+              every: 1,
+              unit: 'week',
+              days_of_week: [6],
+              local_time: '09:00',
+              timezone: 'Asia/Hong_Kong',
+            },
+          },
+        },
       })
     })
   })
@@ -564,13 +609,8 @@ describe('AutomationsPage', () => {
     fireEvent.change(screen.getByTestId('automation-instruction'), {
       target: { value: 'Prepare a short quarter-close briefing.' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'One time' }))
-    fireEvent.change(screen.getByTestId('automation-once-at'), {
-      target: { value: '2099-08-01T09:30' },
-    })
-    expect(screen.getByTestId('automation-timezone')).toHaveTextContent('Asia/Hong_Kong')
-    fireEvent.click(screen.getByTestId('automation-review-access'))
-    await screen.findByText('No tool grants are required.')
+    fireEvent.click(screen.getByRole('combobox', { name: 'Trigger type' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'One time' }))
     fireEvent.click(screen.getByTestId('automation-save'))
 
     await waitFor(() => {
@@ -588,7 +628,10 @@ describe('AutomationsPage', () => {
         kind: 'once',
         timezone: 'Asia/Hong_Kong',
       })
-      expect(body.triggers.root.schedule.run_at).toBe('2099-08-01T01:30:00.000Z')
+      expect(new Date(body.triggers.root.schedule.run_at).toISOString()).toBe(
+        body.triggers.root.schedule.run_at
+      )
+      expect(new Date(body.triggers.root.schedule.run_at).getTime()).toBeGreaterThan(Date.now())
     })
   })
 
@@ -609,8 +652,6 @@ describe('AutomationsPage', () => {
     })
     expect(screen.queryByLabelText('Enable Ledger read')).not.toBeInTheDocument()
     fireEvent.click(await screen.findByLabelText('Enable Travel budget builder'))
-    fireEvent.click(screen.getByTestId('automation-review-access'))
-    fireEvent.click(await screen.findByLabelText('Confirm travel_budget_builder'))
     fireEvent.click(screen.getByTestId('automation-save'))
 
     await waitFor(() => {
@@ -624,18 +665,8 @@ describe('AutomationsPage', () => {
           skill_ids: [],
           enabled_tool_names: ['travel_budget_builder'],
         },
-        grants: [{ tool_name: 'travel_budget_builder', actions: ['invoke'], scope: {} }],
       })
-    })
-    const inferCall = vi
-      .mocked(fetch)
-      .mock.calls.find(
-        ([url, init]) =>
-          String(url).endsWith('/automations/grants/infer') && init?.method === 'POST'
-      )
-    expect(JSON.parse(String(inferCall?.[1]?.body))).toEqual({
-      instruction: 'Build a fresh travel budget and explain material changes.',
-      enabled_tool_names: ['travel_budget_builder'],
+      expect(JSON.parse(String(createCall?.[1]?.body))).not.toHaveProperty('grants')
     })
   })
 })

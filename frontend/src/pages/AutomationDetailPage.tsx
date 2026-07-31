@@ -1,3 +1,4 @@
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { UnreadIndicator } from '@/components/common/UnreadIndicator'
 import { Button } from '@/components/ui/Button'
 import {
@@ -10,12 +11,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import {
+  VestrySelectionMenuContent,
+  VestrySelectionMenuOption,
+} from '@/components/ui/vestry-selection-menu'
 import {
   AutomationCreateMenu,
   automationCreateAiPrefill,
 } from '@/features/automations/AutomationCreateMenu'
-import { AutomationFormDialog } from '@/features/automations/AutomationFormDialog'
 import { AutomationRoster } from '@/features/automations/AutomationRoster'
 import { AutomationModelRows } from '@/features/automations/ModelReasoningRows'
 import {
@@ -23,7 +27,6 @@ import {
   useAutomationMemory,
   useAutomationRuns,
   useAutomations,
-  useCreateAutomation,
   useMarkAutomationRunReviewed,
   usePauseAutomation,
   useResetAutomationMemory,
@@ -47,6 +50,7 @@ import {
   PauseIcon,
   PlayIcon,
   RefreshIcon,
+  WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ChevronRight } from 'lucide-react'
@@ -105,14 +109,11 @@ export function AutomationDetailPage() {
   const runs = useAutomationRuns(id)
   const resetMemory = useResetAutomationMemory()
   const updateAutomation = useUpdateAutomation()
-  const createAutomation = useCreateAutomation()
   const runNow = useRunAutomationNow()
   const pause = usePauseAutomation()
   const resume = useResumeAutomation()
   const markReviewed = useMarkAutomationRunReviewed()
   const [resetOpen, setResetOpen] = useState(false)
-  const [editOpen, setEditOpen] = useState(false)
-  const [createOpen, setCreateOpen] = useState(false)
   const [memoryOpen, setMemoryOpen] = useState(false)
   const [instructionDraft, setInstructionDraft] = useState('')
 
@@ -121,15 +122,35 @@ export function AutomationDetailPage() {
   }, [automation.data?.instruction])
 
   if (automation.isLoading) {
-    return <div className="flex-1 bg-white p-10 text-sm text-zinc-500">Loading automation…</div>
+    return (
+      <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+        <AccountsWorkspaceHeader
+          breadcrumbs={[
+            { label: 'Automations', to: '/automations', icon: WorkflowCircle06Icon },
+            { label: 'Automation' },
+          ]}
+        />
+        <main className="vestry-page-container flex min-h-0 flex-1 items-center justify-center p-6 text-sm text-zinc-500">
+          Loading automation…
+        </main>
+      </div>
+    )
   }
   if (!automation.data) {
     return (
-      <div className="flex-1 bg-white p-10">
-        <p className="text-sm text-red-600">Automation could not be loaded.</p>
-        <Button asChild variant="outline" className="mt-4">
-          <Link to="/automations">Back to automations</Link>
-        </Button>
+      <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+        <AccountsWorkspaceHeader
+          breadcrumbs={[
+            { label: 'Automations', to: '/automations', icon: WorkflowCircle06Icon },
+            { label: 'Automation' },
+          ]}
+        />
+        <main className="vestry-page-container flex min-h-0 flex-1 flex-col items-center justify-center p-6">
+          <p className="text-sm text-red-600">Automation could not be loaded.</p>
+          <Button asChild variant="outline" className="mt-4">
+            <Link to="/automations">Back to automations</Link>
+          </Button>
+        </main>
       </div>
     )
   }
@@ -152,31 +173,6 @@ export function AutomationDetailPage() {
     }
   }
 
-  const saveAutomation = async (input: AutomationUpsertInput) => {
-    try {
-      await updateAutomation.mutateAsync({ id: item.id, input })
-      toast.success('Automation updated')
-      setEditOpen(false)
-    } catch (error) {
-      toast.error('Could not update automation', {
-        description: error instanceof Error ? error.message : 'Try again.',
-      })
-    }
-  }
-
-  const createNewAutomation = async (input: AutomationUpsertInput) => {
-    try {
-      const created = await createAutomation.mutateAsync(input)
-      toast.success('Automation created')
-      setCreateOpen(false)
-      navigate(`/automations/${encodeURIComponent(created.id)}`)
-    } catch (error) {
-      toast.error('Could not create automation', {
-        description: error instanceof Error ? error.message : 'Try again.',
-      })
-    }
-  }
-
   const updateInline = async (patch: Partial<AutomationUpsertInput>) => {
     const input: AutomationUpsertInput = {
       name: patch.name ?? item.name,
@@ -184,7 +180,6 @@ export function AutomationDetailPage() {
       meta: patch.meta ?? item.meta,
       triggers: patch.triggers ?? item.triggers,
       execution_config: patch.execution_config ?? item.execution_config,
-      grants: patch.grants ?? item.grants,
     }
     try {
       await updateAutomation.mutateAsync({ id: item.id, input })
@@ -207,6 +202,12 @@ export function AutomationDetailPage() {
       : null
   const scheduleFields =
     primarySchedule?.kind === 'cron' ? cronParts(primarySchedule.expression) : null
+  const scheduleTime =
+    primarySchedule?.kind === 'interval'
+      ? primarySchedule.local_time
+      : scheduleFields
+        ? `${scheduleFields[1].padStart(2, '0')}:${scheduleFields[0].padStart(2, '0')}`
+        : null
 
   const openPreviousRun = async (run: AutomationRun) => {
     const attempt = run.attempts.at(-1)
@@ -224,393 +225,410 @@ export function AutomationDetailPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden bg-white text-zinc-950 antialiased">
-      <aside className="hidden w-[390px] shrink-0 overflow-y-auto border-r border-zinc-200 px-4 pb-10 pt-4 lg:block xl:w-[420px]">
-        <AutomationRoster
-          compact
-          automations={automations.data ?? [item]}
-          loading={automations.isLoading}
-          selectedId={item.id}
-          onSelect={(selected) => navigate(`/automations/${encodeURIComponent(selected.id)}`)}
-          headerAction={
-            <AutomationCreateMenu
-              onCreateWithAI={() =>
-                navigate(`/chat?new=1&prefill=${encodeURIComponent(automationCreateAiPrefill())}`)
-              }
-              onManualSetup={() => setCreateOpen(true)}
-            />
-          }
-        />
-      </aside>
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+      <AccountsWorkspaceHeader
+        breadcrumbs={[
+          { label: 'Automations', to: '/automations', icon: WorkflowCircle06Icon },
+          { label: item.name },
+        ]}
+      />
 
-      <main className="min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1220px] px-6 pb-16 pt-5 md:px-10 lg:px-7 xl:px-10">
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-[12px] font-medium capitalize text-blue-600">{item.status}</span>
-            <div className="flex items-center gap-1">
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    className="size-8 rounded-lg text-zinc-500"
-                    aria-label={`Actions for ${item.name}`}
-                  >
-                    <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.7} />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="end" className="w-44 rounded-xl p-1.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void performStatusAction('run')}
-                    className="w-full justify-start rounded-lg text-[12px]"
-                  >
-                    <HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.8} /> Run now
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      void performStatusAction(item.status === 'paused' ? 'resume' : 'pause')
-                    }
-                    className="w-full justify-start rounded-lg text-[12px]"
-                  >
-                    <HugeiconsIcon
-                      icon={item.status === 'paused' ? PlayIcon : PauseIcon}
-                      size={13}
-                      strokeWidth={1.8}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside className="hidden w-[390px] shrink-0 overflow-y-auto border-r border-zinc-200 px-4 pb-10 pt-4 lg:block xl:w-[420px]">
+          <AutomationRoster
+            compact
+            automations={automations.data ?? [item]}
+            loading={automations.isLoading}
+            selectedId={item.id}
+            onSelect={(selected) => navigate(`/automations/${encodeURIComponent(selected.id)}`)}
+            headerAction={
+              <AutomationCreateMenu
+                onCreateWithAI={() =>
+                  navigate(`/chat?new=1&prefill=${encodeURIComponent(automationCreateAiPrefill())}`)
+                }
+                onManualSetup={() => navigate('/automations/new')}
+              />
+            }
+          />
+        </aside>
+
+        <main className="min-w-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[1220px] px-6 pb-16 pt-5 md:px-10 lg:px-7 xl:px-10">
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-[12px] font-medium capitalize text-blue-600">
+                {item.status}
+              </span>
+              <div className="flex items-center gap-1">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="size-8 rounded-lg text-zinc-500"
+                      aria-label={`Actions for ${item.name}`}
+                    >
+                      <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.7} />
+                    </Button>
+                  </PopoverTrigger>
+                  <VestrySelectionMenuContent align="end" className="w-44 pt-1 pb-1">
+                    <VestrySelectionMenuOption
+                      label="Run now"
+                      selected={false}
+                      showCheck={false}
+                      onSelect={() => void performStatusAction('run')}
+                      icon={<HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.8} />}
                     />
-                    {item.status === 'paused' ? 'Resume' : 'Pause'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setEditOpen(true)}
-                    className="w-full justify-start rounded-lg text-[12px]"
-                  >
-                    Edit details
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setResetOpen(true)}
-                    className="w-full justify-start rounded-lg text-[12px]"
-                  >
-                    <HugeiconsIcon icon={RefreshIcon} size={13} strokeWidth={1.8} /> Reset memory
-                  </Button>
-                </PopoverContent>
-              </Popover>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                onClick={() =>
-                  void performStatusAction(item.status === 'paused' ? 'resume' : 'pause')
-                }
-                className="size-8 rounded-lg text-zinc-500"
-                aria-label={item.status === 'paused' ? 'Resume' : 'Pause'}
-              >
-                <HugeiconsIcon
-                  icon={item.status === 'paused' ? PlayIcon : PauseIcon}
-                  size={15}
-                  strokeWidth={1.7}
-                />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => navigate('/automations')}
-                className="size-8 rounded-lg text-zinc-500"
-                aria-label="Close automation details"
-              >
-                <HugeiconsIcon icon={Cancel01Icon} size={15} strokeWidth={1.7} />
-              </Button>
+                    <VestrySelectionMenuOption
+                      label={item.status === 'paused' ? 'Resume' : 'Pause'}
+                      selected={false}
+                      showCheck={false}
+                      onSelect={() =>
+                        void performStatusAction(item.status === 'paused' ? 'resume' : 'pause')
+                      }
+                      icon={
+                        <HugeiconsIcon
+                          icon={item.status === 'paused' ? PlayIcon : PauseIcon}
+                          size={13}
+                          strokeWidth={1.8}
+                        />
+                      }
+                    />
+                    <VestrySelectionMenuOption
+                      label="Edit details"
+                      selected={false}
+                      showCheck={false}
+                      onSelect={() => navigate(`/automations/${encodeURIComponent(item.id)}/edit`)}
+                    />
+                    <VestrySelectionMenuOption
+                      label="Reset memory"
+                      selected={false}
+                      showCheck={false}
+                      onSelect={() => setResetOpen(true)}
+                      icon={<HugeiconsIcon icon={RefreshIcon} size={13} strokeWidth={1.8} />}
+                    />
+                  </VestrySelectionMenuContent>
+                </Popover>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() =>
+                    void performStatusAction(item.status === 'paused' ? 'resume' : 'pause')
+                  }
+                  className="size-8 rounded-lg text-zinc-500"
+                  aria-label={item.status === 'paused' ? 'Resume' : 'Pause'}
+                >
+                  <HugeiconsIcon
+                    icon={item.status === 'paused' ? PlayIcon : PauseIcon}
+                    size={15}
+                    strokeWidth={1.7}
+                  />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => navigate('/automations')}
+                  className="size-8 rounded-lg text-zinc-500"
+                  aria-label="Close automation details"
+                >
+                  <HugeiconsIcon icon={Cancel01Icon} size={15} strokeWidth={1.7} />
+                </Button>
+              </div>
             </div>
-          </div>
 
-          <h1 className="mt-2 text-[17px] font-medium tracking-[-0.02em] text-zinc-950">
-            {item.name}
-          </h1>
+            <h1 className="mt-2 text-[17px] font-medium tracking-[-0.02em] text-zinc-950">
+              {item.name}
+            </h1>
 
-          <section className="mt-6" aria-labelledby="runner-instruction-heading">
-            <h2
-              id="runner-instruction-heading"
-              className="mb-2 px-1 text-[13px] font-normal text-zinc-400"
-            >
-              Instruction
-            </h2>
-            <textarea
-              aria-label="Instruction"
-              value={instructionDraft}
-              onChange={(event) => setInstructionDraft(event.target.value)}
-              onBlur={() => {
-                const nextInstruction = instructionDraft.trim()
-                if (nextInstruction && nextInstruction !== item.instruction) {
-                  void updateInline({ instruction: nextInstruction })
-                }
-              }}
-              className="min-h-[140px] w-full resize-y rounded-2xl border border-zinc-200 bg-transparent px-5 py-5 text-[13px] leading-6 text-zinc-800 outline-none transition-colors placeholder:text-zinc-400 hover:border-zinc-300 focus:border-zinc-400"
-            />
-          </section>
-
-          <section className="mt-7" aria-labelledby="automation-memory-heading">
-            <div className="mb-2 flex items-center justify-between gap-4 px-1">
-              <button
-                type="button"
-                id="automation-memory-heading"
-                aria-expanded={memoryOpen}
-                aria-controls="automation-memory-panel"
-                onClick={() => setMemoryOpen((open) => !open)}
-                className="group flex min-w-0 items-center gap-1 text-[13px] font-normal text-zinc-400 transition-colors hover:text-zinc-700"
+            <section className="mt-6" aria-labelledby="runner-instruction-heading">
+              <h2
+                id="runner-instruction-heading"
+                className="mb-2 px-1 text-[13px] font-normal text-zinc-400"
               >
-                <span>Automation memory</span>
-                <ChevronRight
+                Instruction
+              </h2>
+              <textarea
+                aria-label="Instruction"
+                value={instructionDraft}
+                onChange={(event) => setInstructionDraft(event.target.value)}
+                onBlur={() => {
+                  const nextInstruction = instructionDraft.trim()
+                  if (nextInstruction && nextInstruction !== item.instruction) {
+                    void updateInline({ instruction: nextInstruction })
+                  }
+                }}
+                className="min-h-[140px] w-full resize-y rounded-2xl border border-zinc-200 bg-transparent px-5 py-5 text-[13px] leading-6 text-zinc-800 outline-none transition-colors placeholder:text-zinc-400 hover:border-zinc-300 focus:border-zinc-400"
+              />
+            </section>
+
+            <section className="mt-7" aria-labelledby="automation-memory-heading">
+              <div className="mb-2 flex items-center justify-between gap-4 px-1">
+                <button
+                  type="button"
+                  id="automation-memory-heading"
+                  aria-expanded={memoryOpen}
+                  aria-controls="automation-memory-panel"
+                  onClick={() => setMemoryOpen((open) => !open)}
+                  className="group flex min-w-0 items-center gap-1 text-[13px] font-normal text-zinc-400 transition-colors hover:text-zinc-700"
+                >
+                  <span>Automation memory</span>
+                  <ChevronRight
+                    size={14}
+                    strokeWidth={1.6}
+                    className={cn(
+                      'shrink-0 opacity-60 transition-transform duration-150 group-hover:opacity-100',
+                      memoryOpen && 'rotate-90'
+                    )}
+                    aria-hidden
+                  />
+                </button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setResetOpen(true)}
+                  disabled={resetMemory.isPending}
+                  className="h-7 rounded-lg px-2 text-[11px] font-normal text-zinc-400 hover:text-zinc-900"
+                >
+                  <HugeiconsIcon icon={RefreshIcon} size={12} strokeWidth={1.7} />
+                  Reset
+                </Button>
+              </div>
+              {memoryOpen ? (
+                <div
+                  id="automation-memory-panel"
+                  className="min-h-[120px] rounded-2xl border border-zinc-200 px-5 py-4"
+                >
+                  {memory.isLoading ? (
+                    <p className="text-[12px] text-zinc-400">Loading memory…</p>
+                  ) : memory.data?.content ? (
+                    <div className="max-w-none text-[12px] leading-5 text-zinc-700">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={{
+                          h1: ({ children }) => (
+                            <h3 className="text-[13px] font-medium text-zinc-900">{children}</h3>
+                          ),
+                          h2: ({ children }) => (
+                            <p className="mt-3 text-[11px] text-zinc-400">{children}</p>
+                          ),
+                          ul: ({ children }) => (
+                            <ul className="mt-3 list-disc space-y-1.5 pl-5 marker:text-zinc-400">
+                              {children}
+                            </ul>
+                          ),
+                          li: ({ children }) => <li className="pl-0.5">{children}</li>,
+                          hr: () => <hr className="my-4 border-zinc-100" />,
+                        }}
+                      >
+                        {memory.data.content}
+                      </ReactMarkdown>
+                    </div>
+                  ) : (
+                    <p className="text-[12px] text-zinc-400">No memory has been recorded yet.</p>
+                  )}
+                </div>
+              ) : null}
+            </section>
+
+            <section className="mt-7" aria-labelledby="details-heading">
+              <div className="mb-2 flex items-center justify-between px-1">
+                <h2 id="details-heading" className="text-[13px] font-normal text-zinc-400">
+                  Details
+                </h2>
+                <HugeiconsIcon
+                  icon={InformationCircleIcon}
                   size={14}
                   strokeWidth={1.6}
-                  className={cn(
-                    'shrink-0 opacity-60 transition-transform duration-150 group-hover:opacity-100',
-                    memoryOpen && 'rotate-90'
-                  )}
-                  aria-hidden
+                  className="text-zinc-400"
                 />
-              </button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setResetOpen(true)}
-                disabled={resetMemory.isPending}
-                className="h-7 rounded-lg px-2 text-[11px] font-normal text-zinc-400 hover:text-zinc-900"
+              </div>
+              <AutomationModelRows
+                modeId={modeId}
+                onModeChange={(nextMode) => {
+                  void updateInline({
+                    execution_config: {
+                      ...item.execution_config,
+                      provider: null,
+                      model: null,
+                      options: { mode: nextMode },
+                    },
+                  })
+                }}
+              />
+            </section>
+
+            <section className="mt-7" aria-labelledby="frequency-heading">
+              <h2
+                id="frequency-heading"
+                className="mb-2 px-1 text-[13px] font-normal text-zinc-400"
               >
-                <HugeiconsIcon icon={RefreshIcon} size={12} strokeWidth={1.7} />
-                Reset
-              </Button>
-            </div>
-            {memoryOpen ? (
-              <div
-                id="automation-memory-panel"
-                className="min-h-[120px] rounded-2xl border border-zinc-200 px-5 py-4"
-              >
-                {memory.isLoading ? (
-                  <p className="text-[12px] text-zinc-400">Loading memory…</p>
-                ) : memory.data?.content ? (
-                  <div className="max-w-none text-[12px] leading-5 text-zinc-700">
-                    <ReactMarkdown
-                      remarkPlugins={[remarkGfm]}
-                      components={{
-                        h1: ({ children }) => (
-                          <h3 className="text-[13px] font-medium text-zinc-900">{children}</h3>
-                        ),
-                        h2: ({ children }) => (
-                          <p className="mt-3 text-[11px] text-zinc-400">{children}</p>
-                        ),
-                        ul: ({ children }) => (
-                          <ul className="mt-3 list-disc space-y-1.5 pl-5 marker:text-zinc-400">
-                            {children}
-                          </ul>
-                        ),
-                        li: ({ children }) => <li className="pl-0.5">{children}</li>,
-                        hr: () => <hr className="my-4 border-zinc-100" />,
+                Triggers
+              </h2>
+              <div className="overflow-hidden rounded-2xl border border-zinc-200">
+                <div className="flex h-[46px] items-center justify-between border-b border-zinc-100 px-4 text-[12px]">
+                  <span className="text-zinc-700">Condition</span>
+                  <span className="max-w-[70%] truncate text-right text-zinc-500">
+                    {triggerPreview || 'Validating trigger…'}
+                  </span>
+                </div>
+                {primarySchedule ? (
+                  <label className="flex h-[46px] w-full items-center justify-between px-4 text-[12px] hover:bg-zinc-50">
+                    <span className="text-zinc-700">Repeat</span>
+                    <select
+                      value={
+                        primarySchedule.kind === 'cron'
+                          ? primarySchedule.expression
+                          : primarySchedule.kind
+                      }
+                      onChange={(event) => {
+                        if (event.target.value === 'once' || event.target.value === 'interval') {
+                          return
+                        }
+                        void updateInline({
+                          triggers: {
+                            version: 1,
+                            root: {
+                              kind: 'schedule',
+                              schedule: {
+                                kind: 'cron',
+                                expression: event.target.value,
+                                timezone: profileTimezone,
+                              },
+                            },
+                          },
+                        })
                       }}
+                      className="max-w-[70%] cursor-pointer bg-transparent text-right text-zinc-900 outline-none"
+                      aria-label="Repeat schedule"
                     >
-                      {memory.data.content}
-                    </ReactMarkdown>
-                  </div>
+                      {primarySchedule?.kind === 'cron' &&
+                      ![
+                        '0 8 * * *',
+                        '0 9 * * *',
+                        '0 20 * * *',
+                        '0 8 * * 1-5',
+                        '0 9 * * 1-5',
+                        '0 20 * * 0',
+                      ].includes(primarySchedule.expression) ? (
+                        <option value={primarySchedule.expression}>{item.trigger_summary}</option>
+                      ) : null}
+                      {primarySchedule?.kind === 'once' ? (
+                        <option value="once">One time</option>
+                      ) : null}
+                      {primarySchedule?.kind === 'interval' ? (
+                        <option value="interval">{item.trigger_summary}</option>
+                      ) : null}
+                      <option value="0 8 * * *">Daily at 8:00 AM</option>
+                      <option value="0 9 * * *">Daily at 9:00 AM</option>
+                      <option value="0 20 * * *">Daily at 8:00 PM</option>
+                      <option value="0 8 * * 1-5">Weekdays at 8:00 AM</option>
+                      <option value="0 9 * * 1-5">Weekdays at 9:00 AM</option>
+                      <option value="0 20 * * 0">Sundays at 8:00 PM</option>
+                    </select>
+                  </label>
+                ) : null}
+                {scheduleTime ? (
+                  <label className="flex h-[46px] items-center justify-between border-t border-zinc-100 px-4 text-[12px] hover:bg-zinc-50">
+                    <span className="text-zinc-700">At</span>
+                    <input
+                      type="time"
+                      defaultValue={scheduleTime}
+                      onBlur={(event) => {
+                        const [hour, minute] = event.target.value.split(':')
+                        if (!hour || !minute) return
+                        if (!primarySchedule) return
+                        if (primarySchedule.kind === 'interval') {
+                          void updateInline({
+                            triggers: {
+                              version: 1,
+                              root: {
+                                kind: 'schedule',
+                                schedule: {
+                                  ...primarySchedule,
+                                  local_time: `${hour}:${minute}`,
+                                  timezone: profileTimezone,
+                                },
+                              },
+                            },
+                          })
+                          return
+                        }
+                        if (primarySchedule.kind !== 'cron' || !scheduleFields) return
+                        void updateInline({
+                          triggers: {
+                            version: 1,
+                            root: {
+                              kind: 'schedule',
+                              schedule: {
+                                kind: 'cron',
+                                expression: [minute, hour, ...scheduleFields.slice(2)].join(' '),
+                                timezone: profileTimezone,
+                              },
+                            },
+                          },
+                        })
+                      }}
+                      className="bg-transparent text-zinc-900 outline-none"
+                      aria-label="Schedule time"
+                    />
+                  </label>
+                ) : null}
+                <div className="flex h-[46px] items-center justify-between border-t border-zinc-100 px-4 text-[12px]">
+                  <span className="text-zinc-700">Next run</span>
+                  <span className="text-zinc-900">
+                    {formatDate(item.next_run_at, profileTimezone)}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section className="mt-10" aria-labelledby="runs-heading">
+              <div className="flex items-center justify-between px-1">
+                <h2 id="runs-heading" className="text-[13px] font-normal text-zinc-400">
+                  Previous runs
+                </h2>
+                <HugeiconsIcon
+                  icon={MoreHorizontalIcon}
+                  size={15}
+                  strokeWidth={1.7}
+                  className="text-zinc-500"
+                />
+              </div>
+              <div className="mt-3">
+                {runs.isLoading ? (
+                  <p className="px-2 py-4 text-[12px] text-zinc-400">Loading runs…</p>
+                ) : runs.data?.length ? (
+                  runs.data.map((run) => {
+                    return (
+                      <button
+                        key={run.id}
+                        type="button"
+                        onClick={() => void openPreviousRun(run)}
+                        disabled={!run.attempts.at(-1)?.session_id}
+                        className="group flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-[12px] text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900 disabled:cursor-default disabled:opacity-60"
+                      >
+                        <UnreadIndicator isUnread={!run.reviewed_at} label="Unread run" />
+                        <span className="truncate text-zinc-600 group-hover:text-zinc-900">
+                          {item.name}
+                        </span>
+                        <span className="truncate text-zinc-300">Vestry</span>
+                        <span className="ml-auto shrink-0 text-zinc-300">
+                          {shortAge(run.updated_at)}
+                        </span>
+                      </button>
+                    )
+                  })
                 ) : (
-                  <p className="text-[12px] text-zinc-400">No memory has been recorded yet.</p>
+                  <p className="px-2 py-4 text-[12px] text-zinc-400">No runs yet.</p>
                 )}
               </div>
-            ) : null}
-          </section>
-
-          <section className="mt-7" aria-labelledby="details-heading">
-            <div className="mb-2 flex items-center justify-between px-1">
-              <h2 id="details-heading" className="text-[13px] font-normal text-zinc-400">
-                Details
-              </h2>
-              <HugeiconsIcon
-                icon={InformationCircleIcon}
-                size={14}
-                strokeWidth={1.6}
-                className="text-zinc-400"
-              />
-            </div>
-            <AutomationModelRows
-              modeId={modeId}
-              onModeChange={(nextMode) => {
-                void updateInline({
-                  execution_config: {
-                    ...item.execution_config,
-                    provider: null,
-                    model: null,
-                    options: { mode: nextMode },
-                  },
-                })
-              }}
-            />
-          </section>
-
-          <section className="mt-7" aria-labelledby="frequency-heading">
-            <h2 id="frequency-heading" className="mb-2 px-1 text-[13px] font-normal text-zinc-400">
-              Triggers
-            </h2>
-            <div className="overflow-hidden rounded-2xl border border-zinc-200">
-              <div className="flex h-[46px] items-center justify-between border-b border-zinc-100 px-4 text-[12px]">
-                <span className="text-zinc-700">Condition</span>
-                <span className="max-w-[70%] truncate text-right text-zinc-500">
-                  {triggerPreview || 'Validating trigger…'}
-                </span>
-              </div>
-              {primarySchedule ? (
-                <label className="flex h-[46px] w-full items-center justify-between px-4 text-[12px] hover:bg-zinc-50">
-                  <span className="text-zinc-700">Repeat</span>
-                  <select
-                    value={primarySchedule?.kind === 'cron' ? primarySchedule.expression : 'once'}
-                    onChange={(event) => {
-                      if (event.target.value === 'once') return
-                      void updateInline({
-                        triggers: {
-                          version: 1,
-                          root: {
-                            kind: 'schedule',
-                            schedule: {
-                              kind: 'cron',
-                              expression: event.target.value,
-                              timezone: profileTimezone,
-                            },
-                          },
-                        },
-                      })
-                    }}
-                    className="max-w-[70%] cursor-pointer bg-transparent text-right text-zinc-900 outline-none"
-                    aria-label="Repeat schedule"
-                  >
-                    {primarySchedule?.kind === 'cron' &&
-                    ![
-                      '0 8 * * *',
-                      '0 9 * * *',
-                      '0 20 * * *',
-                      '0 8 * * 1-5',
-                      '0 9 * * 1-5',
-                      '0 20 * * 0',
-                    ].includes(primarySchedule.expression) ? (
-                      <option value={primarySchedule.expression}>{item.trigger_summary}</option>
-                    ) : null}
-                    {primarySchedule?.kind === 'once' ? (
-                      <option value="once">One time</option>
-                    ) : null}
-                    <option value="0 8 * * *">Daily at 8:00 AM</option>
-                    <option value="0 9 * * *">Daily at 9:00 AM</option>
-                    <option value="0 20 * * *">Daily at 8:00 PM</option>
-                    <option value="0 8 * * 1-5">Weekdays at 8:00 AM</option>
-                    <option value="0 9 * * 1-5">Weekdays at 9:00 AM</option>
-                    <option value="0 20 * * 0">Sundays at 8:00 PM</option>
-                  </select>
-                </label>
-              ) : null}
-              {scheduleFields ? (
-                <label className="flex h-[46px] items-center justify-between border-t border-zinc-100 px-4 text-[12px] hover:bg-zinc-50">
-                  <span className="text-zinc-700">At</span>
-                  <input
-                    type="time"
-                    defaultValue={`${scheduleFields[1].padStart(2, '0')}:${scheduleFields[0].padStart(2, '0')}`}
-                    onBlur={(event) => {
-                      const [hour, minute] = event.target.value.split(':')
-                      if (!hour || !minute) return
-                      void updateInline({
-                        triggers: {
-                          version: 1,
-                          root: {
-                            kind: 'schedule',
-                            schedule: {
-                              kind: 'cron',
-                              expression: [minute, hour, ...scheduleFields.slice(2)].join(' '),
-                              timezone: profileTimezone,
-                            },
-                          },
-                        },
-                      })
-                    }}
-                    className="bg-transparent text-zinc-900 outline-none"
-                    aria-label="Schedule time"
-                  />
-                </label>
-              ) : null}
-              <div className="flex h-[46px] items-center justify-between border-t border-zinc-100 px-4 text-[12px]">
-                <span className="text-zinc-700">Next run</span>
-                <span className="text-zinc-900">
-                  {formatDate(item.next_run_at, profileTimezone)}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          <section className="mt-10" aria-labelledby="runs-heading">
-            <div className="flex items-center justify-between px-1">
-              <h2 id="runs-heading" className="text-[13px] font-normal text-zinc-400">
-                Previous runs
-              </h2>
-              <HugeiconsIcon
-                icon={MoreHorizontalIcon}
-                size={15}
-                strokeWidth={1.7}
-                className="text-zinc-500"
-              />
-            </div>
-            <div className="mt-3">
-              {runs.isLoading ? (
-                <p className="px-2 py-4 text-[12px] text-zinc-400">Loading runs…</p>
-              ) : runs.data?.length ? (
-                runs.data.map((run) => {
-                  return (
-                    <button
-                      key={run.id}
-                      type="button"
-                      onClick={() => void openPreviousRun(run)}
-                      disabled={!run.attempts.at(-1)?.session_id}
-                      className="group flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-[12px] text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900 disabled:cursor-default disabled:opacity-60"
-                    >
-                      <UnreadIndicator isUnread={!run.reviewed_at} label="Unread run" />
-                      <span className="truncate text-zinc-600 group-hover:text-zinc-900">
-                        {item.name}
-                      </span>
-                      <span className="truncate text-zinc-300">Vestry</span>
-                      <span className="ml-auto shrink-0 text-zinc-300">
-                        {shortAge(run.updated_at)}
-                      </span>
-                    </button>
-                  )
-                })
-              ) : (
-                <p className="px-2 py-4 text-[12px] text-zinc-400">No runs yet.</p>
-              )}
-            </div>
-          </section>
-        </div>
-      </main>
-
-      <AutomationFormDialog
-        open={editOpen}
-        automation={item}
-        saving={updateAutomation.isPending}
-        onOpenChange={setEditOpen}
-        onSubmit={saveAutomation}
-      />
-
-      <AutomationFormDialog
-        open={createOpen}
-        automation={null}
-        saving={createAutomation.isPending}
-        onOpenChange={setCreateOpen}
-        onSubmit={createNewAutomation}
-      />
+            </section>
+          </div>
+        </main>
+      </div>
 
       <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
         <AlertDialogContent>
