@@ -246,6 +246,121 @@ async def test_answer_verifier_resolves_short_model_value_references() -> None:
 
 
 @pytest.mark.asyncio
+async def test_answer_verifier_withholds_detached_values_without_legacy_binding() -> (
+    None
+):
+    context = _context("run-detached-value-reconciliation")
+    run = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    )
+    for position, (label, value) in enumerate(
+        (
+            ("Current period expense", "897.50"),
+            ("Previous period expense", "5185.19"),
+        ),
+        start=1,
+    ):
+        run.ingest_tool_result(
+            call_id=f"call-expense-{position}",
+            tool_name="quant_get_expenses",
+            drafts=(
+                EvidenceDraft(
+                    source="quant",
+                    kind="fact",
+                    label=label,
+                    display_value=f"HKD {Decimal(value):,.2f}",
+                    quantity=CanonicalQuantity(
+                        decimal_value=Decimal(value),
+                        dimension="currency",
+                        canonical_unit="HKD",
+                        currency="HKD",
+                    ),
+                    source_revision="expenses-v1",
+                    locator=f"expenses.{position}",
+                ),
+            ),
+        )
+    agent = AgentOutcome(
+        draft_markdown=(
+            "本周总支出 897.50 HKD，比上周同期的 5,185.19 HKD 低。\n\n"  # noqa: RUF001
+            "[value:v1]\n\n"
+            "[value:v2]"
+        ),
+        draft_visibility="user",
+        attribution_snapshot=run.freeze(),
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    evidence_values = [
+        inline
+        for block in result.answer.document.blocks
+        if block.type == "paragraph"
+        for inline in block.inlines
+        if inline.type == "evidence_value"
+    ]
+    assert result.record.status == "flagged"
+    assert result.answer.document.plain_text == (
+        "本周总支出 897.50 HKD，比上周同期的 5,185.19 HKD 低。"  # noqa: RUF001
+    )
+    assert len(result.answer.document.blocks) == 1
+    assert evidence_values == []
+    assert result.answer.attribution.evidence == ()
+    assert result.record.checked_mention_count == 0
+    assert {issue.code for issue in result.answer.attribution.issues} == {
+        "BARE_QUANTITY",
+        "DETACHED_VALUE_MARKER",
+    }
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_withholds_detached_signed_value_without_guessing() -> (
+    None
+):
+    context = _context("run-detached-signed-value")
+    run = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    )
+    run.ingest_tool_result(
+        call_id="call-expense-change",
+        tool_name="quant_get_expenses",
+        drafts=(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Expense change rate",
+                display_value="-82.69%",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("-82.69"),
+                    dimension="percentage",
+                    canonical_unit="%",
+                ),
+                source_revision="expenses-v1",
+                locator="expenses.change_rate",
+            ),
+        ),
+    )
+    agent = AgentOutcome(
+        draft_markdown="支出下降 82.69%。\n\n[value:v1]",
+        draft_visibility="user",
+        attribution_snapshot=run.freeze(),
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    assert result.record.status == "flagged"
+    assert result.answer.document.plain_text == "支出下降 82.69%。"
+    assert len(result.answer.document.blocks) == 1
+    assert result.answer.attribution.evidence == ()
+    assert {issue.code for issue in result.answer.attribution.issues} == {
+        "BARE_QUANTITY",
+        "DETACHED_VALUE_MARKER",
+    }
+
+
+@pytest.mark.asyncio
 async def test_answer_verifier_binds_every_transaction_amount_by_short_reference() -> (
     None
 ):

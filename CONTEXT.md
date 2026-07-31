@@ -102,12 +102,22 @@ cannot own evidence values. The authoring resolver removes an accidental fence
 around evidence-bearing table content before preview and compilation so a
 formatting mistake cannot create an attribution dead zone.
 
+A Model evidence reference is a claim-local replacement slot, not a terminal
+footnote. In prose and list items it must share an atomic claim with authored
+semantic text; a detached value-only marker is withheld rather than becoming a
+new claim. A typed table cell may contain only the reference because its row and
+column provide the structural claim anchor. Repeating the same evidence in two
+separately anchored claims remains valid and creates two distinct mentions.
+
 ## Deterministic quantity binding
 
 Deterministic quantity binding is the finalization step that resolves a Model
 evidence reference to one canonical evidence value marker. Reference resolution
 is the primary identity path; provider-written visible quantities are a legacy
-recovery path only. Recovery requires canonical quantity identity, an explicit
+recovery path only. The two paths are mutually exclusive for a model draft: if
+the draft uses any value reference, unreferenced visible quantities remain
+unbound and claim-locally flagged; only a marker-free compatibility draft may
+enter recovery. Recovery requires canonical quantity identity, an explicit
 matching unit, and one unique evidence candidate. Evidence carrying an entity,
 category, or account scope additionally requires that exact scope for its first
 recovery. Later copies may reuse an established binding unless they name a

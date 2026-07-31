@@ -2046,6 +2046,193 @@ def test_standalone_citation_paragraph_is_warning_not_turn_failure() -> None:
     assert GuardianAgent().validate(answer).is_valid is True
 
 
+def test_model_draft_withholds_value_marker_without_claim_local_anchor() -> None:
+    run = AttributionRun.open(run_id="run-detached-value", session_id="session-a")
+    handle = run.ingest_tool_result(
+        call_id="call-detached-value",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="支出",
+                display_value="HKD 10.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("10.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="spending/total",
+            )
+        ],
+    )[0]
+
+    answer = AnswerAttributor.compile_model_draft(
+        raw_markdown=f"支出是 10.00 HKD。\n\n[value:{handle.alias}]",
+        evidence=run.freeze(),
+    )
+
+    assert answer.document.plain_text == "支出是 10.00 HKD。"
+    assert len(answer.document.blocks) == 1
+    assert answer.attribution.evidence == ()
+    assert {issue.code for issue in answer.attribution.issues} == {
+        "BARE_QUANTITY",
+        "DETACHED_VALUE_MARKER",
+    }
+
+
+def test_model_draft_preserves_value_only_table_cell_structural_anchor() -> None:
+    run = AttributionRun.open(run_id="run-table-value", session_id="session-a")
+    handle = run.ingest_tool_result(
+        call_id="call-table-value",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="支出",
+                display_value="HKD 10.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("10.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="spending/total",
+            )
+        ],
+    )[0]
+
+    answer = AnswerAttributor.compile_model_draft(
+        raw_markdown=(
+            "| 指标 | 数值 |\n"
+            "|---|---:|\n"
+            f"| 支出 | [value:{handle.alias}] |"
+        ),
+        evidence=run.freeze(),
+    )
+
+    table = answer.document.blocks[0]
+    assert table.type == "table"
+    assert any(
+        inline.type == "evidence_value"
+        for row in table.rows
+        for cell in row
+        for inline in cell.inlines
+    )
+    assert "DETACHED_VALUE_MARKER" not in {
+        issue.code for issue in answer.attribution.issues
+    }
+
+
+def test_model_draft_preserves_a_value_only_direct_answer() -> None:
+    run = AttributionRun.open(run_id="run-direct-value", session_id="session-a")
+    handle = run.ingest_tool_result(
+        call_id="call-direct-value",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="支出",
+                display_value="HKD 10.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("10.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="spending/total",
+            )
+        ],
+    )[0]
+
+    answer = AnswerAttributor.compile_model_draft(
+        raw_markdown=f"[value:{handle.alias}]",
+        evidence=run.freeze(),
+    )
+
+    assert answer.document.plain_text == "HKD 10.00"
+    assert len(answer.attribution.claims) == 1
+    assert len(answer.attribution.edges) == 1
+    assert not answer.attribution.issues
+
+
+def test_model_draft_omits_detached_value_only_list_item() -> None:
+    run = AttributionRun.open(run_id="run-list-value", session_id="session-a")
+    handle = run.ingest_tool_result(
+        call_id="call-list-value",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="支出",
+                display_value="HKD 10.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("10.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="spending/total",
+            )
+        ],
+    )[0]
+
+    answer = AnswerAttributor.compile_model_draft(
+        raw_markdown=f"总结。\n\n- [value:{handle.alias}]",
+        evidence=run.freeze(),
+    )
+
+    assert answer.document.plain_text == "总结。"
+    assert [block.type for block in answer.document.blocks] == ["paragraph"]
+    assert "DETACHED_VALUE_MARKER" in {
+        issue.code for issue in answer.attribution.issues
+    }
+
+
+def test_model_draft_preserves_date_anchored_list_value() -> None:
+    run = AttributionRun.open(run_id="run-list-date-value", session_id="session-a")
+    handle = run.ingest_tool_result(
+        call_id="call-list-date-value",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="7/27 支出",
+                display_value="HKD 186.40",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("186.40"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    temporal_scope="2026-07-27",
+                ),
+                source_revision="ledger-v1",
+                locator="spending/2026-07-27",
+            )
+        ],
+    )[0]
+
+    answer = AnswerAttributor.compile_model_draft(
+        raw_markdown=f"每日节奏\n\n- 7/27：[value:{handle.alias}]",  # noqa: RUF001
+        evidence=run.freeze(),
+    )
+
+    assert answer.document.plain_text == "每日节奏\n\n7/27：HKD 186.40"  # noqa: RUF001
+    assert len(answer.attribution.edges) == 1
+    assert "DETACHED_VALUE_MARKER" not in {
+        issue.code for issue in answer.attribution.issues
+    }
+
+
 def test_citation_only_table_cell_is_warning_not_atomic_claim() -> None:
     run = AttributionRun.open(run_id="run-table-detached-cite", session_id="session-a")
     handle = run.ingest_tool_result(
