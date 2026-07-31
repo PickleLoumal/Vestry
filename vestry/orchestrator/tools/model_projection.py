@@ -133,8 +133,7 @@ def _authoring_record_index(
             or not isinstance(required_field_ids, list)
             or not required_field_ids
             or any(
-                not isinstance(required_field_id, str)
-                or not required_field_id.strip()
+                not isinstance(required_field_id, str) or not required_field_id.strip()
                 for required_field_id in required_field_ids
             )
         ):
@@ -212,6 +211,39 @@ def _base_projection(output: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _formula_envelope_errors(output: dict[str, Any]) -> list[dict[str, Any]]:
+    """Surface schema/runtime envelopes that never produced a `results` list."""
+
+    if output.get("error") is not True:
+        return []
+    error: dict[str, Any] = {}
+    error_code = (
+        output.get("error_code")
+        or output.get("code")
+        or output.get("error_type")
+    )
+    if error_code not in (None, ""):
+        error["error_code"] = str(error_code)
+    message = (
+        output.get("error_message")
+        or output.get("summary")
+        or output.get("summary_text")
+    )
+    if isinstance(message, str) and message.strip():
+        error["error"] = message.strip()
+    for key in ("validation_path", "validation_keyword", "tool_ref", "kind"):
+        value = output.get(key)
+        if value not in (None, ""):
+            error[key] = value
+    if not error:
+        error["error"] = (
+            "Formula evaluation failed before publishing results; "
+            "revise arguments using the declared schema and retry."
+        )
+        error["error_code"] = "formula_envelope_failed"
+    return [error]
+
+
 def project_formula_for_model(output: Any) -> Any:
     """Expose formula references plus explicit, claim-blocking failures."""
 
@@ -250,6 +282,10 @@ def project_formula_for_model(output: Any) -> Any:
                     if result.get(key) not in (None, "", [])
                 }
             )
+    elif not evidence:
+        # Schema / invocation / validate_output failures arrive as error
+        # envelopes without `results`. Keep the actionable reason visible.
+        errors.extend(_formula_envelope_errors(output))
 
     if evidence and errors:
         status = "partial"
@@ -257,13 +293,21 @@ def project_formula_for_model(output: Any) -> Any:
         status = "success"
     else:
         status = "failed"
-    summary_text = {
-        "success": "Formula evaluation succeeded.",
-        "partial": (
-            "Formula batch completed with successful and failed calculations."
-        ),
-        "failed": "Formula evaluation failed; no computed evidence was published.",
-    }[status]
+    if status == "failed" and errors:
+        first_error = str(errors[0].get("error") or "").strip()
+        summary_text = (
+            first_error
+            if first_error
+            else "Formula evaluation failed; no computed evidence was published."
+        )
+    else:
+        summary_text = {
+            "success": "Formula evaluation succeeded.",
+            "partial": (
+                "Formula batch completed with successful and failed calculations."
+            ),
+            "failed": "Formula evaluation failed; no computed evidence was published.",
+        }[status]
     return {
         **_base_projection(output),
         "summary_text": summary_text,
@@ -273,7 +317,10 @@ def project_formula_for_model(output: Any) -> Any:
         "usage": (
             "Each successful value includes its run-local evidence ref; select "
             "that ref directly. Treat every listed error as a failed "
-            "calculation and never claim it succeeded."
+            "calculation and never claim it succeeded. On status=failed, read "
+            "errors before retrying: fix schema/path issues, unknown evidence "
+            "refs, or missing unit/currency, then call again — do not invent "
+            "the sum in prose."
         ),
     }
 
@@ -714,12 +761,8 @@ def project_subscriptions_for_model(output: Any) -> Any:
             {
                 "frequency": total.get("frequency"),
                 "currency": total.get("currency"),
-                "count": locators.get(
-                    f"frequency_currency_totals.{position}.count"
-                ),
-                "amount": locators.get(
-                    f"frequency_currency_totals.{position}.amount"
-                ),
+                "count": locators.get(f"frequency_currency_totals.{position}.count"),
+                "amount": locators.get(f"frequency_currency_totals.{position}.amount"),
             }
             for position, total in enumerate(
                 output.get("frequency_currency_totals") or []
@@ -737,14 +780,13 @@ def project_transactions_query_for_model(output: Any) -> Any:
         return output
     materialized_evidence = _materialized_evidence(output)
     locators = _locator_index(materialized_evidence)
-    records, record_key_by_position = _authoring_record_index(
-        materialized_evidence
-    )
+    records, record_key_by_position = _authoring_record_index(materialized_evidence)
     query_scope = output.get("query_scope")
     query_scope = query_scope if isinstance(query_scope, dict) else {}
     return {
         "tool_name": output.get("tool_name"),
-        "summary_text": output.get("summary_text") or "Ledger transactions were queried.",
+        "summary_text": output.get("summary_text")
+        or "Ledger transactions were queried.",
         "availability": output.get("availability"),
         "scope": {
             "as_of": query_scope.get("as_of"),
@@ -788,42 +830,30 @@ def project_transactions_query_for_model(output: Any) -> Any:
             {
                 "period": total.get("period"),
                 "currency": total.get("currency"),
-                "amount": locators.get(
-                    f"returned_period_totals.{position}.amount"
-                ),
-                "count": locators.get(
-                    f"returned_period_totals.{position}.count"
-                ),
+                "amount": locators.get(f"returned_period_totals.{position}.amount"),
+                "count": locators.get(f"returned_period_totals.{position}.count"),
                 "completeness": (
                     "complete_match_set"
                     if output.get("has_more") is False
                     else "returned_page_only"
                 ),
             }
-            for position, total in enumerate(
-                output.get("returned_period_totals") or []
-            )
+            for position, total in enumerate(output.get("returned_period_totals") or [])
             if isinstance(total, dict)
         ],
         "date_totals": [
             {
                 "transaction_date": total.get("transaction_date"),
                 "currency": total.get("currency"),
-                "amount": locators.get(
-                    f"returned_date_totals.{position}.amount"
-                ),
-                "count": locators.get(
-                    f"returned_date_totals.{position}.count"
-                ),
+                "amount": locators.get(f"returned_date_totals.{position}.amount"),
+                "count": locators.get(f"returned_date_totals.{position}.count"),
                 "completeness": (
                     "complete_match_set"
                     if output.get("has_more") is False
                     else "returned_page_only"
                 ),
             }
-            for position, total in enumerate(
-                output.get("returned_date_totals") or []
-            )
+            for position, total in enumerate(output.get("returned_date_totals") or [])
             if isinstance(total, dict)
         ],
         "pagination": {
@@ -958,9 +988,7 @@ def project_goals_for_model(output: Any) -> Any:
         savings = goal.get("savings")
         savings = savings if isinstance(savings, dict) else {}
         funding_account = savings.get("funding_account")
-        funding_account = (
-            funding_account if isinstance(funding_account, dict) else {}
-        )
+        funding_account = funding_account if isinstance(funding_account, dict) else {}
         goals.append(
             {
                 "id": goal_id,
@@ -1039,9 +1067,7 @@ def project_accounts_read_for_model(output: Any) -> Any:
                 "card_network": account.get("card_network"),
                 "card_last4": account.get("card_last4"),
                 "last_activity_date": account.get("last_activity_date"),
-                "current_balance": locators.get(
-                    f"accounts.{position}.current_balance"
-                ),
+                "current_balance": locators.get(f"accounts.{position}.current_balance"),
                 "repayment": (
                     {
                         "due_date": repayment_meta.get("due_date"),
@@ -1127,6 +1153,7 @@ def project_card_statement_for_model(output: Any) -> Any:
     }
 
 
+
 def project_upcoming_payments_for_model(output: Any) -> Any:
     """Project obligations and attributable roll-ups with ref-owned amounts."""
 
@@ -1135,7 +1162,8 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
     locators = _locator_index(_materialized_evidence(output))
     return {
         "tool_name": output.get("tool_name"),
-        "summary_text": output.get("summary_text") or "Upcoming payments were retrieved.",
+        "summary_text": output.get("summary_text")
+        or "Upcoming payments were retrieved.",
         "availability": output.get("availability"),
         "scope": output.get("query_scope"),
         "count": locators.get("count"),

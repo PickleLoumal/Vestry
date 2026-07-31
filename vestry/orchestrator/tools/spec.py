@@ -1016,9 +1016,12 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         name="quant_eval_formula",
         description=(
             "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, "
-            "remaining÷days, percent-of-total). Every financial input must be passed in "
-            "extra_context with its current-turn evidence ref; the calculator never reads "
-            "the ledger itself. Semantic constants must use a replayable typed provenance. "
+            "remaining÷days, percent-of-total, multi-transaction sums). Every financial "
+            "input must be passed in extra_context as "
+            '{ "value": <JSON number>, "evidence_ref": "vN" } using that value\'s '
+            "current-turn ref; do not put unit/currency on input objects — set unit and "
+            "currency on the formula row. The calculator never reads the ledger itself. "
+            "Semantic constants must use a replayable typed provenance. "
             "Batch every derived number intended for the final answer into as few calls as "
             "possible, and publish only returned results. "
             "Use the months_per_year unit conversion for annual/monthly arithmetic; do "
@@ -1030,9 +1033,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "per-formula expected values enable sanity / regression comparison against a "
             "reference number—not user goals. Discovering or loading this tool only exposes "
             "its schema; it does not execute a calculation. A calculation succeeded only "
-            "when this tool call returns the computed value with an evidence ref. Select "
-            "that ref directly, never invent a call id, and never claim a failed result "
-            "was evaluated successfully."
+            "when this tool call returns status success/partial with an evidence ref. On "
+            "status=failed, read the errors list (schema path, unknown evidence_ref, or "
+            "quantity mismatch), fix arguments, and retry — never invent the sum in prose."
         ),
         parameters={
             "type": "object",
@@ -1113,10 +1116,20 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                         "type": "object",
                         "additionalProperties": False,
                         "properties": {
-                            "value": {"type": "number"},
+                            "value": {
+                                "type": "number",
+                                "description": (
+                                    "Exact numeric quantity as a JSON number "
+                                    "(not a string, and not the display text)."
+                                ),
+                            },
                             "evidence_ref": {
                                 "type": "string",
                                 "pattern": "^v[1-9][0-9]*$",
+                                "description": (
+                                    "Current-turn short ref such as v27. Never pass "
+                                    "opaque aliases, call ids, or stale ordinals."
+                                ),
                             },
                             "dimension": {
                                 "type": "string",
@@ -1146,15 +1159,19 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                         "required": ["value"],
                     },
                     "description": (
-                        "Named inputs. Financial quantities require evidence_ref. A remaining "
-                        "day count instead requires dimension=day, provenance=analysis_horizon, "
-                        "start_date, end_date, and day_count; ratio-to-percent conversion uses "
-                        "provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; "
-                        "dimension defaults deterministically to scalar and a conflicting explicit "
-                        "dimension is rejected. Annual/monthly conversion uses value=12, "
-                        "provenance=unit_conversion, conversion=months_per_year; dimension defaults "
-                        "deterministically to month. Bare formula "
-                        "literals other than 0 and 1 are rejected."
+                        "Named inputs. Each financial quantity object may contain only "
+                        "value + evidence_ref (plus typed-constant fields when applicable). "
+                        "Do not attach unit, currency, label, or display text here — those "
+                        "belong on the formula row. Financial quantities require evidence_ref. "
+                        "A remaining day count instead requires dimension=day, "
+                        "provenance=analysis_horizon, start_date, end_date, and day_count; "
+                        "ratio-to-percent conversion uses provenance=unit_conversion, "
+                        "conversion=ratio_to_percentage, and value=100; dimension defaults "
+                        "deterministically to scalar and a conflicting explicit dimension is "
+                        "rejected. Annual/monthly conversion uses value=12, "
+                        "provenance=unit_conversion, conversion=months_per_year; dimension "
+                        "defaults deterministically to month. Bare formula literals other "
+                        "than 0 and 1 are rejected."
                     ),
                 },
             },

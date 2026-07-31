@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -21,6 +22,67 @@ from vestry.orchestrator.tool_runtime_state import (
 
 USE_TOOL_NAME = "use_tool"
 _DISCOVERY_GRANT_SOURCES = frozenset({"exact", "browse", "bm25"})
+_FORMULA_EXTRA_CONTEXT_KEYS = frozenset(
+    {
+        "value",
+        "evidence_ref",
+        "dimension",
+        "provenance",
+        "start_date",
+        "end_date",
+        "day_count",
+        "conversion",
+    }
+)
+
+
+def _coerce_formula_number(value: Any) -> Any:
+    """Accept exact decimal strings on formula input values only."""
+
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text:
+        return value
+    try:
+        parsed = Decimal(text)
+    except (InvalidOperation, ValueError):
+        return value
+    if not parsed.is_finite():
+        return value
+    if parsed == parsed.to_integral_value():
+        return int(parsed)
+    return float(parsed)
+
+
+def _normalize_formula_tool_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """Recover common LLM formula argument mistakes before schema validation.
+
+    - Drop misplaced fields on `extra_context` entries (`unit`/`currency` belong
+      on the formula row).
+    - Coerce exact decimal strings on `value` so `"7403.00"` validates as a
+      number without weakening global schema normalization.
+    """
+
+    normalized = dict(arguments)
+    extra_context = normalized.get("extra_context")
+    if not isinstance(extra_context, Mapping):
+        return normalized
+    cleaned: dict[str, Any] = {}
+    for name, raw in extra_context.items():
+        if not isinstance(raw, Mapping):
+            cleaned[str(name)] = raw
+            continue
+        item = {
+            key: value
+            for key, value in raw.items()
+            if key in _FORMULA_EXTRA_CONTEXT_KEYS
+        }
+        if "value" in item:
+            item["value"] = _coerce_formula_number(item["value"])
+        cleaned[str(name)] = item
+    normalized["extra_context"] = cleaned
+    return normalized
 
 
 def _normalize_schema_encoded_structures(
@@ -46,18 +108,28 @@ def _normalize_schema_encoded_structures(
 
     if expected_type == "object" and isinstance(value, Mapping):
         properties = schema.get("properties")
-        if not isinstance(properties, Mapping):
-            return dict(value)
+        additional = schema.get("additionalProperties")
         normalized = dict(value)
-        for property_name, property_schema in properties.items():
-            if (
-                property_name in normalized
-                and isinstance(property_schema, Mapping)
-            ):
-                normalized[property_name] = _normalize_schema_encoded_structures(
-                    normalized[property_name],
-                    property_schema,
-                )
+        if isinstance(properties, Mapping):
+            for property_name, property_schema in properties.items():
+                if (
+                    property_name in normalized
+                    and isinstance(property_schema, Mapping)
+                ):
+                    normalized[property_name] = _normalize_schema_encoded_structures(
+                        normalized[property_name],
+                        property_schema,
+                    )
+        if isinstance(additional, Mapping):
+            known = set(properties) if isinstance(properties, Mapping) else set()
+            for property_name, item in list(normalized.items()):
+                if property_name not in known:
+                    normalized[property_name] = _normalize_schema_encoded_structures(
+                        item,
+                        additional,
+                    )
+        elif not isinstance(properties, Mapping):
+            return dict(value)
         return normalized
 
     if expected_type == "array" and isinstance(value, list):
@@ -454,6 +526,8 @@ def resolve_effective_tool_call(
         )
     schema = tool_def.input_schema or {"type": "object", "properties": {}}
     arguments = _normalize_schema_encoded_structures(arguments, schema)
+    if tool_def.name == "quant_eval_formula":
+        arguments = _normalize_formula_tool_arguments(arguments)
     errors = sorted(
         Draft202012Validator(schema).iter_errors(arguments),
         key=lambda item: list(item.path),
