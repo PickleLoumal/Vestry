@@ -32,6 +32,7 @@ import {
   buildUserMessage,
   createBatchedThrottle,
   normalizeStoredProposalGroups,
+  runTimelineItemKey,
 } from './chatStreamUtils'
 import type { ChatMention } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
@@ -41,7 +42,7 @@ import {
   createRuntimeEventProjectionState,
   projectRuntimeEvent,
 } from './runtimeEventProjector'
-import type { ChatMessage, MessageFeedback, ThinkingTimelineEvent } from './types'
+import type { ChatMessage, MessageFeedback, RunTimelineItem, ThinkingTimelineEvent } from './types'
 import { getTimeCode } from './utils'
 
 export type TranscriptHydrationSource = 'pending' | 'events' | 'legacy'
@@ -96,6 +97,14 @@ interface ActiveTurn {
   submittedMentions?: ChatMention[]
   thinkingThrottle: { add: (chunk: ThinkingTimelineEvent) => void; flush: () => void }
   previewThrottle: { add: (event: AnswerPreviewEvent) => void; flush: () => void }
+  timelineThrottle: { add: (item: RunTimelineItem) => void; flush: () => void }
+}
+
+/** Drain every coalescing sink so the transcript matches the events applied. */
+const flushTurnThrottles = (turn: ActiveTurn | null | undefined): void => {
+  turn?.thinkingThrottle.flush()
+  turn?.previewThrottle.flush()
+  turn?.timelineThrottle.flush()
 }
 
 interface PendingSessionState {
@@ -144,6 +153,32 @@ const DEFAULT_MAX_SESSIONS = 4
 // thinking timeline. The first delta still paints immediately; later deltas
 // are coalesced to ~16fps, then flushed synchronously at run boundaries.
 const ANSWER_PREVIEW_THROTTLE_MS = 64
+// Reasoning and assistant-message deltas each upsert a timeline item carrying
+// the full accumulated text, so an unthrottled sink re-renders the whole
+// transcript once per token. Coalesced to ~16fps and flushed at run boundaries.
+const RUN_TIMELINE_THROTTLE_MS = 64
+
+/**
+ * A thinking item carries the full accumulated reasoning text and merges by
+ * replacement, so only the last of a consecutive same-key run is observable.
+ * Every other kind (tools especially) accumulates across updates and is kept.
+ */
+const collapseStreamedThinking = (items: RunTimelineItem[]): RunTimelineItem[] => {
+  const collapsed: RunTimelineItem[] = []
+  for (const item of items) {
+    const previous = collapsed.at(-1)
+    if (
+      previous?.kind === 'thinking' &&
+      item.kind === 'thinking' &&
+      runTimelineItemKey(previous) === runTimelineItemKey(item)
+    ) {
+      collapsed[collapsed.length - 1] = item
+      continue
+    }
+    collapsed.push(item)
+  }
+  return collapsed
+}
 
 export class ChatTranscriptStore {
   private snapshots = new Map<string, ChatSessionSnapshot>()
@@ -267,6 +302,15 @@ export class ChatTranscriptStore {
     }, THROTTLE_INTERVAL_MS)
   }
 
+  private makeTimelineThrottle(sessionId: string, loadingMessageId: number) {
+    return createBatchedThrottle<RunTimelineItem>((items) => {
+      this.dispatch(
+        sessionId,
+        chatPageActions.upsertRunTimelineItems(loadingMessageId, collapseStreamedThinking(items))
+      )
+    }, RUN_TIMELINE_THROTTLE_MS)
+  }
+
   private makePreviewThrottle(sessionId: string, loadingMessageId: number) {
     return createBatchedThrottle<AnswerPreviewEvent>((events) => {
       const runtime = this.runtimes.get(sessionId)
@@ -301,8 +345,7 @@ export class ChatTranscriptStore {
     const runtime = this.ensure(sessionId)
     // A new turn supersedes any stale local turn machinery without killing the
     // server run (serialized server-side); flush its throttle defensively.
-    runtime.activeRun?.thinkingThrottle.flush()
-    runtime.activeRun?.previewThrottle.flush()
+    flushTurnThrottles(runtime.activeRun)
 
     const userMessageId = this.allocateMessageId(sessionId)
     const loadingMessageId = this.allocateMessageId(sessionId)
@@ -332,6 +375,7 @@ export class ChatTranscriptStore {
       submittedMentions: input.mentions,
       thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
       previewThrottle: this.makePreviewThrottle(sessionId, loadingMessageId),
+      timelineThrottle: this.makeTimelineThrottle(sessionId, loadingMessageId),
     }
     this.patch(sessionId, { isProcessing: true, lastRunOutcome: null })
     this.emit()
@@ -340,8 +384,7 @@ export class ChatTranscriptStore {
 
   startBranchTurn(sessionId: string, input: StartBranchTurnInput): { loadingMessageId: number } {
     const runtime = this.ensure(sessionId)
-    runtime.activeRun?.thinkingThrottle.flush()
-    runtime.activeRun?.previewThrottle.flush()
+    flushTurnThrottles(runtime.activeRun)
 
     const loadingMessageId = input.loadingMessageId ?? this.allocateMessageId(sessionId)
     const thinkingStartTime = Date.now()
@@ -365,6 +408,7 @@ export class ChatTranscriptStore {
       commitErrorToMessage: input.commitErrorToMessage ?? true,
       thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
       previewThrottle: this.makePreviewThrottle(sessionId, loadingMessageId),
+      timelineThrottle: this.makeTimelineThrottle(sessionId, loadingMessageId),
     }
     this.patch(sessionId, { isProcessing: true, lastRunOutcome: null })
     this.emit()
@@ -407,8 +451,7 @@ export class ChatTranscriptStore {
       this.emit()
       return
     }
-    run.thinkingThrottle.flush()
-    run.previewThrottle.flush()
+    flushTurnThrottles(run)
     this.dispatchSilent(sessionId, chatPageActions.resetAnswerPreview(run.loadingMessageId))
     runtime.activeRun = null
     if (options.removeLoadingMessage) {
@@ -540,6 +583,7 @@ export class ChatTranscriptStore {
         commitErrorToMessage: true,
         thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
         previewThrottle: this.makePreviewThrottle(sessionId, loadingMessageId),
+        timelineThrottle: this.makeTimelineThrottle(sessionId, loadingMessageId),
       }
       this.patch(sessionId, {
         isProcessing: true,
@@ -575,8 +619,7 @@ export class ChatTranscriptStore {
   /** Reset a session to empty (new session / cleared conversation). */
   reset(sessionId: string): void {
     const runtime = this.ensure(sessionId)
-    runtime.activeRun?.thinkingThrottle.flush()
-    runtime.activeRun?.previewThrottle.flush()
+    flushTurnThrottles(runtime.activeRun)
     runtime.activeRun = null
     runtime.replaying = false
     runtime.replayBuffer = []
@@ -597,8 +640,7 @@ export class ChatTranscriptStore {
   /** Drop every cached transcript. Used when the authenticated data owner changes. */
   clearAll(): void {
     for (const runtime of this.runtimes.values()) {
-      runtime.activeRun?.thinkingThrottle.flush()
-      runtime.activeRun?.previewThrottle.flush()
+      flushTurnThrottles(runtime.activeRun)
     }
     this.snapshots.clear()
     this.runtimes.clear()
@@ -674,8 +716,7 @@ export class ChatTranscriptStore {
     if (runId) runtime.protocolFailedRunIds.add(runId)
     const activeRun = runtime.activeRun
     if (activeRun && (!runId || activeRun.runId === null || activeRun.runId === runId)) {
-      activeRun.thinkingThrottle.flush()
-      activeRun.previewThrottle.flush()
+      flushTurnThrottles(activeRun)
       this.dispatch(
         sessionId,
         chatPageActions.commitAssistantError(
@@ -770,8 +811,7 @@ export class ChatTranscriptStore {
     } catch (error) {
       if (!(error instanceof ProtocolViolation)) throw error
       runtime.protocolFailedRunIds.add(event.run_id)
-      run.thinkingThrottle.flush()
-      run.previewThrottle.flush()
+      flushTurnThrottles(run)
       this.dispatch(
         sessionId,
         chatPageActions.commitAssistantError(
@@ -793,6 +833,8 @@ export class ChatTranscriptStore {
       userMessageId: run.userMessageId,
       addThinkingChunk: run.thinkingThrottle.add,
       flushThinking: run.thinkingThrottle.flush,
+      addRunTimelineItem: run.timelineThrottle.add,
+      flushRunTimeline: run.timelineThrottle.flush,
       commitErrorToMessage: run.commitErrorToMessage,
     })
 
@@ -843,6 +885,7 @@ export class ChatTranscriptStore {
       commitErrorToMessage: true,
       thinkingThrottle: this.makeThrottle(sessionId, rows.loadingMessageId),
       previewThrottle: this.makePreviewThrottle(sessionId, rows.loadingMessageId),
+      timelineThrottle: this.makeTimelineThrottle(sessionId, rows.loadingMessageId),
     }
     this.patch(sessionId, {
       isProcessing: true,
@@ -898,8 +941,7 @@ export class ChatTranscriptStore {
     if (!runtime || !run) {
       return
     }
-    run.thinkingThrottle.flush()
-    run.previewThrottle.flush()
+    flushTurnThrottles(run)
     this.dispatch(sessionId, chatPageActions.markSseComplete(run.loadingMessageId))
     runtime.activeRun = null
     this.patch(sessionId, { isProcessing: false, activeRunId: null, lastRunOutcome: outcome })

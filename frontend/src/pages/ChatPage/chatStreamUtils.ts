@@ -1102,7 +1102,7 @@ export const appendThinkingSteps = (
   return [combined[0], ...combined.slice(-(limit - 1))]
 }
 
-const runTimelineItemKey = (item: RunTimelineItem): string => {
+export const runTimelineItemKey = (item: RunTimelineItem): string => {
   switch (item.kind) {
     case 'tool':
     case 'ask_question':

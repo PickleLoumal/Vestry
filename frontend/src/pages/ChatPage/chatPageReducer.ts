@@ -77,7 +77,7 @@ export type ChatPageAction =
       sseComplete: boolean
     }
   | { type: 'append_thinking_chunks'; messageId: number; chunks: ThinkingTimelineEvent[] }
-  | { type: 'upsert_run_timeline_item'; messageId: number; item: RunTimelineItem }
+  | { type: 'upsert_run_timeline_items'; messageId: number; items: RunTimelineItem[] }
   | { type: 'append_reasoning_text'; messageId: number; text: string }
   | { type: 'append_answer_preview'; messageId: number; delta: string }
   | { type: 'retract_answer_preview'; messageId: number; chars: number }
@@ -232,9 +232,14 @@ export const chatPageActions = {
     chunks,
   }),
   upsertRunTimelineItem: (messageId: number, item: RunTimelineItem): ChatPageAction => ({
-    type: 'upsert_run_timeline_item',
+    type: 'upsert_run_timeline_items',
     messageId,
-    item,
+    items: [item],
+  }),
+  upsertRunTimelineItems: (messageId: number, items: RunTimelineItem[]): ChatPageAction => ({
+    type: 'upsert_run_timeline_items',
+    messageId,
+    items,
   }),
   appendReasoningText: (messageId: number, text: string): ChatPageAction => ({
     type: 'append_reasoning_text',
@@ -368,10 +373,11 @@ export const chatPageReducer = (
         thinkingSteps: appendThinkingSteps(message.thinkingSteps, action.chunks),
       }))
 
-    case 'upsert_run_timeline_item':
+    case 'upsert_run_timeline_items':
+      if (action.items.length === 0) return state
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
-        runTimeline: mergeRunTimelineItems(message.runTimeline, [action.item]),
+        runTimeline: mergeRunTimelineItems(message.runTimeline, action.items),
       }))
 
     case 'append_reasoning_text':

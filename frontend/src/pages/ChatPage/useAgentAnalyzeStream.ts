@@ -18,7 +18,6 @@ interface UseAgentAnalyzeStreamOptions {
   sessionId: string
   currentRoute?: string | null
   modelPreference: string
-  chatHistory: ChatMessage[]
 }
 
 interface UseAgentAnalyzeStreamResult {
@@ -83,11 +82,18 @@ export function useAgentAnalyzeStream({
   sessionId,
   currentRoute,
   modelPreference,
-  chatHistory,
 }: UseAgentAnalyzeStreamOptions): UseAgentAnalyzeStreamResult {
   // Session binding (connect / replay) is owned by the controller — it knows
   // fresh-vs-restore and `?new=1`. The hook only sends ops + drives the store.
   const { store, sendUserTurn, sendInterrupt, sendToolPermission } = useChatStream()
+
+  // Read the transcript at call time rather than closing over it: a streaming
+  // delta replaces the message array many times per turn, and any handler that
+  // depends on it hands every memoized transcript row a new prop identity.
+  const readMessages = useCallback(
+    (): ChatMessage[] => store.getSnapshot(sessionId).messages,
+    [sessionId, store]
+  )
 
   // Explicit Stop: cancel the server run and drop the local loading row. NEVER
   // called on session switch — the actor owns the run and must keep running.
@@ -150,6 +156,7 @@ export function useAgentAnalyzeStream({
 
   const handleEditMessage = useCallback(
     async (messageId: number, newContent: string) => {
+      const chatHistory = readMessages()
       const targetIndex = chatHistory.findIndex(
         (message) => message.id === messageId && message.role === 'user'
       )
@@ -189,9 +196,9 @@ export function useAgentAnalyzeStream({
       })
     },
     [
-      chatHistory,
       currentRoute,
       modelPreference,
+      readMessages,
       sendUserTurn,
       sessionId,
       setInput,
@@ -202,6 +209,7 @@ export function useAgentAnalyzeStream({
 
   const handleRegenerate = useCallback(
     async (messageId: number) => {
+      const chatHistory = readMessages()
       const targetIndex = chatHistory.findIndex(
         (message) => message.id === messageId && message.role === 'strategist'
       )
@@ -240,7 +248,7 @@ export function useAgentAnalyzeStream({
         client_turn_id: requestId,
       })
     },
-    [chatHistory, currentRoute, modelPreference, sendUserTurn, sessionId, store]
+    [currentRoute, modelPreference, readMessages, sendUserTurn, sessionId, store]
   )
 
   // VES-168 B4: the run is long-lived, so the in-process permission waiter is

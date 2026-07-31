@@ -658,7 +658,8 @@ export default function ChatPage({
         const proposalGroup = groups[groupIndex]
         if (
           proposalGroup?.kind === 'transaction_batch' ||
-          proposalGroup?.kind === 'create_installment'
+          proposalGroup?.kind === 'create_installment' ||
+          proposalGroup?.kind === 'credit_card_payment'
         ) {
           return { message, proposalGroup }
         }
@@ -1011,8 +1012,8 @@ export default function ChatPage({
                     </div>
 
                     {!hasPendingQuestion ? (
-                      <div className="mx-auto mt-6 w-full max-w-[760px]">
-                        <div className="flex w-full flex-nowrap items-center justify-center gap-2">
+                      <div className="mx-auto mt-6 w-full">
+                        <div className="flex w-full flex-wrap items-center justify-center gap-2">
                           {suggestedTasks.map((task, index) => {
                             const isApplied = appliedSuggestedTask?.id === task.id
                             return (
@@ -1026,18 +1027,17 @@ export default function ChatPage({
                                   },
                                 }}
                                 className={cn(
-                                  'group inline-flex h-8 items-center rounded-full bg-[rgba(255,255,255,0.6)] shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)] transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white',
-                                  isApplied
-                                    ? 'min-w-0 shrink-0 grow-0 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.035),0_0_0_1px_rgba(0,0,0,0.06)]'
-                                    : 'min-w-0 max-w-full shrink'
+                                  'group inline-flex h-8 shrink-0 items-center rounded-full bg-[rgba(255,255,255,0.6)] shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)] transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white',
+                                  isApplied &&
+                                    'bg-white shadow-[0_1px_2px_rgba(0,0,0,0.035),0_0_0_1px_rgba(0,0,0,0.06)]'
                                 )}
                               >
                                 <button
                                   type="button"
                                   aria-pressed={isApplied}
                                   className={cn(
-                                    'inline-flex h-8 items-center gap-2 rounded-full pl-3.5 text-left transition-[padding,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4',
-                                    isApplied ? 'min-w-max shrink-0 pr-1' : 'min-w-0 pr-3.5'
+                                    'inline-flex h-8 shrink-0 items-center gap-2 rounded-full pl-3.5 text-left transition-[padding,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-4',
+                                    isApplied ? 'pr-1' : 'pr-3.5'
                                   )}
                                   onClick={() => {
                                     if (isApplied) dismissAppliedSuggestion()
@@ -1056,12 +1056,7 @@ export default function ChatPage({
                                     )}
                                     aria-hidden
                                   />
-                                  <span
-                                    className={cn(
-                                      'text-[13px]/[16px] font-medium tracking-[-0.01em] text-zinc-900',
-                                      isApplied ? 'whitespace-nowrap' : 'min-w-0 truncate'
-                                    )}
-                                  >
+                                  <span className="whitespace-nowrap text-[13px]/[16px] font-medium tracking-[-0.01em] text-zinc-900">
                                     {task.title}
                                   </span>
                                 </button>

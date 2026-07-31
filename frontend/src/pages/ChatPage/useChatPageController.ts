@@ -155,6 +155,11 @@ export function useChatPageController({
     [store, sessionId]
   )
 
+  // Handlers passed down to transcript rows must read the transcript here
+  // rather than close over `chatHistory`: every streaming delta replaces that
+  // array, and a changed callback identity re-renders every memoized row.
+  const readMessages = useCallback(() => store.getSnapshot(sessionId).messages, [store, sessionId])
+
   const setActiveSession = useCallback(
     (id: string) => {
       activeSessionIdRef.current = id
@@ -217,7 +222,6 @@ export function useChatPageController({
     sessionId,
     currentRoute: location.pathname,
     modelPreference,
-    chatHistory,
   })
 
   const {
@@ -472,7 +476,7 @@ export function useChatPageController({
 
   const handleEditMessage = useCallback(
     (messageId: number) => {
-      const message = chatHistory.find(
+      const message = readMessages().find(
         (candidate) => candidate.id === messageId && candidate.role === 'user'
       )
       if (!message?.interactionId) {
@@ -486,7 +490,7 @@ export function useChatPageController({
       })
       setComposerFocusKey((prev) => prev + 1)
     },
-    [chatHistory, setComposerMentions]
+    [readMessages, setComposerMentions]
   )
 
   const handleCancelMessageEdit = useCallback(() => {
@@ -519,7 +523,7 @@ export function useChatPageController({
 
   const handleMessageFeedback = useCallback(
     async (messageId: number, feedback: MessageFeedback | null) => {
-      const message = chatHistory.find((candidate) => candidate.id === messageId)
+      const message = readMessages().find((candidate) => candidate.id === messageId)
       if (!message?.interactionId) {
         return
       }
@@ -563,7 +567,7 @@ export function useChatPageController({
         toast.error('Could not save feedback. Please try again.')
       }
     },
-    [chatHistory, dispatchChatHistory, sessionId]
+    [dispatchChatHistory, readMessages, sessionId]
   )
 
   const handleSessionSelect = useCallback(
