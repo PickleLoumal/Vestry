@@ -1999,6 +1999,7 @@ class AgentTurnExecutor:
                     stream=False,
                     temperature=0.0,
                     max_output_tokens=min(max_output_tokens, self._max_output_tokens),
+                    extra_body={"provider_options": {"thinking": False}},
                     metadata={
                         "usage_scenario": usage_scenario,
                         "run_id": context.request.run_id,
