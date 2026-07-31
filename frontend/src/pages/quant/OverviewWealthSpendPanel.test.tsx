@@ -22,10 +22,12 @@ const chartMock = vi.hoisted(
 
 const dataMocks = vi.hoisted(() => ({
   useTransactionCategoryBreakdown: vi.fn(),
+  useTransactionsList: vi.fn(),
 }))
 
 vi.mock('@/components/transactions/api', () => ({
   useTransactionCategoryBreakdown: dataMocks.useTransactionCategoryBreakdown,
+  useTransactionsList: dataMocks.useTransactionsList,
 }))
 
 vi.mock('@number-flow/react', () => ({
@@ -144,6 +146,11 @@ function renderWithRouter(ui: ReactElement) {
 describe('Overview period panels', () => {
   beforeEach(() => {
     chartMock.props = null
+    dataMocks.useTransactionsList.mockReturnValue({
+      data: { transactions: [], total: 0, page: 1, limit: 5 },
+      isLoading: false,
+      isError: false,
+    })
     dataMocks.useTransactionCategoryBreakdown.mockReturnValue({
       data: undefined,
       isLoading: false,

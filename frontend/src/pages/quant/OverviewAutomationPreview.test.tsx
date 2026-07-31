@@ -1,8 +1,41 @@
-import type { Automation } from '@/features/automations/types'
+import type { Automation, AutomationRun } from '@/features/automations/types'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import { OverviewAutomationPreviewView, OverviewExpertTeamView } from './OverviewAutomationPreview'
+import {
+  OverviewAutomationPreviewView,
+  OverviewExpertTeamView,
+  sortExpertsByUpdatedAt,
+} from './OverviewAutomationPreview'
+
+function expertFixture(
+  id: string,
+  name: string,
+  updatedAt: string | null
+): {
+  automation: Automation
+  run: AutomationRun | null
+  preview: null
+} {
+  return {
+    automation: {
+      id,
+      name,
+      instruction: `${name} instruction`,
+    } as Automation,
+    run: updatedAt
+      ? ({
+          id: `run-${id}`,
+          automation_id: id,
+          status: 'succeeded',
+          updated_at: updatedAt,
+          created_at: updatedAt,
+          attempts: [],
+        } as AutomationRun)
+      : null,
+    preview: null,
+  }
+}
 
 describe('OverviewAutomationPreviewView budget progress', () => {
   it('shows the spent and total budget amounts beneath the percentage', () => {
@@ -25,7 +58,39 @@ describe('OverviewAutomationPreviewView budget progress', () => {
   })
 })
 
+describe('sortExpertsByUpdatedAt', () => {
+  it('orders experts by latest run update time, newest first', () => {
+    const sorted = sortExpertsByUpdatedAt([
+      expertFixture('a', 'One hour ago', '2026-07-31T12:00:00Z'),
+      expertFixture('b', 'Nine hours ago', '2026-07-31T04:00:00Z'),
+      expertFixture('c', 'Twelve minutes ago', '2026-07-31T12:48:00Z'),
+      expertFixture('d', 'Never run', null),
+    ])
+
+    expect(sorted.map((item) => item.automation.id)).toEqual(['c', 'a', 'b', 'd'])
+  })
+})
+
 describe('OverviewExpertTeamView', () => {
+  it('renders cards newest-updated first', () => {
+    render(
+      <MemoryRouter>
+        <OverviewExpertTeamView
+          experts={[
+            expertFixture('a', 'Older expert', '2026-07-31T04:00:00Z'),
+            expertFixture('b', 'Newest expert', '2026-07-31T12:48:00Z'),
+            expertFixture('c', 'Mid expert', '2026-07-31T12:00:00Z'),
+          ]}
+        />
+      </MemoryRouter>
+    )
+
+    const cards = screen.getAllByRole('button', { name: /Open / })
+    expect(cards[0]).toHaveAccessibleName(/Newest expert/)
+    expect(cards[1]).toHaveAccessibleName(/Mid expert/)
+    expect(cards[2]).toHaveAccessibleName(/Older expert/)
+  })
+
   it('uses the generated automation output title as the card headline', () => {
     const automation = {
       id: 'automation-1',

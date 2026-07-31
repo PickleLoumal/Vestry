@@ -63,9 +63,20 @@ describe('OverviewRecentActivity', () => {
       </MemoryRouter>
     )
 
-    expect(
-      screen.getByRole('table', { name: 'Transaction activity' }).parentElement?.parentElement
-        ?.parentElement
-    ).toHaveClass('p-4')
+    const table = screen.getByRole('table', { name: 'Transaction activity' })
+    expect(table.closest('.p-4')).toBeTruthy()
+  })
+
+  it('embeds under spending without an outer card shell', () => {
+    render(
+      <MemoryRouter>
+        <OverviewRecentActivity embedded startDate="2026-07-01" endDate="2026-07-22" />
+      </MemoryRouter>
+    )
+
+    const region = screen.getByLabelText('Recent activity')
+    expect(region).not.toHaveClass('border-t')
+    expect(region.querySelector('[class*="shadow"]')).toBeNull()
+    expect(screen.getByText('No recent activity.')).toBeInTheDocument()
   })
 })

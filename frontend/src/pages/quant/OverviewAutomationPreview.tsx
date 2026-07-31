@@ -126,6 +126,20 @@ function latestRun(runs: AutomationRun[] | undefined): AutomationRun | null {
   )
 }
 
+function expertUpdatedAtMs(item: OverviewAutomationExpert): number {
+  const raw = item.run?.updated_at
+  if (!raw) return 0
+  const time = new Date(raw).getTime()
+  return Number.isNaN(time) ? 0 : time
+}
+
+/** Newest run first; experts that have never run stay at the end. */
+export function sortExpertsByUpdatedAt(
+  experts: OverviewAutomationExpert[]
+): OverviewAutomationExpert[] {
+  return [...experts].sort((left, right) => expertUpdatedAtMs(right) - expertUpdatedAtMs(left))
+}
+
 function formatRunTime(value: string | null | undefined) {
   if (!value) return 'Not run yet'
   const date = new Date(value)
@@ -437,6 +451,7 @@ export function OverviewExpertTeamView({
   onOpenExpert,
 }: OverviewExpertTeamViewProps) {
   const carouselRef = useRef<HTMLDivElement>(null)
+  const sortedExperts = useMemo(() => sortExpertsByUpdatedAt(experts), [experts])
 
   const scrollExperts = (direction: -1 | 1) => {
     const carousel = carouselRef.current
@@ -465,7 +480,7 @@ export function OverviewExpertTeamView({
         ref={carouselRef}
         className="scrollbar-hide -mx-2 -mt-1 flex snap-x snap-mandatory scroll-px-2 gap-3 overflow-x-auto px-2 pb-3 pt-1 scroll-smooth"
       >
-        {experts.map((item, index) => (
+        {sortedExperts.map((item, index) => (
           <ExpertAutomationCard
             key={item.automation.id}
             item={item}

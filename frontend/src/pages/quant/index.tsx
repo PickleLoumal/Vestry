@@ -9,7 +9,6 @@ import { type CSSProperties, useMemo, useState } from 'react'
 import { OverviewAutomationPreview, OverviewExpertTeam } from './OverviewAutomationPreview'
 import { OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewQuickActions } from './OverviewQuickActions'
-import { OverviewRecentActivity } from './OverviewRecentActivity'
 import { OverviewSidebar } from './OverviewSidebar'
 import { OverviewSpendingPanel } from './OverviewWealthSpendPanel'
 
@@ -83,6 +82,7 @@ export function QuantPage() {
               </div>
 
               <aside className="flex min-w-0 flex-col gap-4">
+                <OverviewQuickActions />
                 <OverviewSpendingPanel
                   period={overviewPeriod}
                   startDate={startDate}
@@ -90,8 +90,6 @@ export function QuantPage() {
                   isLoading={overviewPeriodPending}
                   baseCurrency={reportingCurrency}
                 />
-                <OverviewQuickActions />
-                <OverviewRecentActivity startDate={startDate} endDate={endDate} />
               </aside>
             </div>
           </section>
