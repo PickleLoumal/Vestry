@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS memory.automation_runs (
     coalesced_count INTEGER NOT NULL DEFAULT 0 CHECK (coalesced_count >= 0),
     reviewed_at TIMESTAMPTZ,
     error TEXT,
+    result JSONB,
     lease_owner TEXT,
     lease_expires_at TIMESTAMPTZ,
     started_at TIMESTAMPTZ,
@@ -68,7 +69,8 @@ CREATE TABLE IF NOT EXISTS memory.automation_runs (
     CHECK (jsonb_typeof(config_snapshot) = 'object'),
     CHECK (jsonb_typeof(grants_snapshot) = 'array'),
     CHECK (jsonb_typeof(trigger_evidence_snapshot) = 'array'),
-    CHECK (jsonb_typeof(contributing_event_ids) = 'array')
+    CHECK (jsonb_typeof(contributing_event_ids) = 'array'),
+    CHECK (result IS NULL OR jsonb_typeof(result) = 'object')
 );
 
 ALTER TABLE memory.automation_runs
@@ -81,6 +83,13 @@ ALTER TABLE memory.automation_runs
         NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE memory.automation_runs
     ADD COLUMN IF NOT EXISTS contributing_event_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE memory.automation_runs
+    ADD COLUMN IF NOT EXISTS result JSONB;
+ALTER TABLE memory.automation_runs
+    DROP CONSTRAINT IF EXISTS automation_runs_result_object;
+ALTER TABLE memory.automation_runs
+    ADD CONSTRAINT automation_runs_result_object
+    CHECK (result IS NULL OR jsonb_typeof(result) = 'object');
 ALTER TABLE memory.automations
     ADD COLUMN IF NOT EXISTS event_cursor_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 ALTER TABLE memory.automations

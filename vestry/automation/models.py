@@ -5,8 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from vestry.attribution.tool_evidence import EvidenceObservation
 
@@ -45,6 +47,21 @@ class AutomationMemoryStatus(StrEnum):
     STAGED = "staged"
     APPENDED = "appended"
     FAILED = "failed"
+
+
+class AutomationRunResult(BaseModel):
+    """Versioned, verified result projected from a canonical AnswerDocument."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    schema_version: Literal[1] = 1
+    title: str = Field(min_length=1, max_length=120)
+    summary: str = Field(min_length=1, max_length=2_000)
+    full_text: str = Field(min_length=1)
+    document_id: str = Field(min_length=1)
+    document_digest: str = Field(min_length=64, max_length=64)
+    source: Literal["answer_document_extract"] = "answer_document_extract"
+    verified: Literal[True] = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +111,7 @@ class AutomationRun:
     created_at: datetime | None = None
     updated_at: datetime | None = None
     attempts: tuple[AutomationRunAttempt, ...] = ()
+    result: AutomationRunResult | None = None
 
 
 @dataclass(frozen=True, slots=True)

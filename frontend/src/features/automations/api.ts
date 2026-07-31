@@ -8,7 +8,7 @@ import type {
   AutomationMemory,
   AutomationMeta,
   AutomationRun,
-  AutomationRunPreview,
+  AutomationRunResult,
   AutomationRunStatus,
   AutomationSkill,
   AutomationStatus,
@@ -241,6 +241,7 @@ function normalizeAutomationRun(value: unknown): AutomationRun {
     ? (statusRaw as AutomationRunStatus)
     : 'failed'
   const triggerRaw = asString(raw.trigger)
+  const result = normalizeAutomationRunResult(raw.result)
   return {
     id: asString(raw.id),
     automation_id: asString(raw.automation_id),
@@ -258,8 +259,43 @@ function normalizeAutomationRun(value: unknown): AutomationRun {
       normalizeTriggerEvidence
     ),
     contributing_event_ids: asStringArray(raw.contributing_event_ids),
+    result,
     created_at: asString(raw.created_at),
     updated_at: asString(raw.updated_at),
+  }
+}
+
+function normalizeAutomationRunResult(value: unknown): AutomationRunResult | null {
+  if (value == null) return null
+  const raw = asRecord(value)
+  const title = asString(raw.title).trim()
+  const summary = asString(raw.summary).trim()
+  const fullText = asString(raw.full_text).trim()
+  const documentId = asString(raw.document_id).trim()
+  const documentDigest = asString(raw.document_digest).trim()
+  if (
+    raw.schema_version !== 1 ||
+    !title ||
+    title.length > 120 ||
+    !summary ||
+    summary.length > 2_000 ||
+    !fullText ||
+    !documentId ||
+    documentDigest.length !== 64 ||
+    raw.source !== 'answer_document_extract' ||
+    raw.verified !== true
+  ) {
+    throw new Error('Automation run contains an invalid verified result')
+  }
+  return {
+    schema_version: 1,
+    title,
+    summary,
+    full_text: fullText,
+    document_id: documentId,
+    document_digest: documentDigest,
+    source: 'answer_document_extract',
+    verified: true,
   }
 }
 
@@ -337,24 +373,6 @@ export async function listAutomationRuns(automationId: string): Promise<Automati
     { method: 'GET' }
   )
   return listPayload(raw, ['items', 'runs']).map(normalizeAutomationRun)
-}
-
-export async function getAutomationRunPreview(
-  sessionId: string
-): Promise<AutomationRunPreview | null> {
-  const raw = await customFetch<unknown[]>(
-    `/agents/sessions/${encodeURIComponent(sessionId)}/history?limit=1`,
-    { method: 'GET' }
-  )
-  const latest = Array.isArray(raw) ? asRecord(raw.at(-1)) : {}
-  const document = asRecord(latest.document)
-  const summary = asString(document.plain_text).trim() || asString(latest.response_summary).trim()
-  if (!summary) return null
-  return {
-    interaction_id: asString(latest.id),
-    summary,
-    created_at: asString(latest.created_at),
-  }
 }
 
 export async function getAutomationMemory(automationId: string): Promise<AutomationMemory> {

@@ -9,7 +9,6 @@ import {
   deleteAutomation,
   getAutomation,
   getAutomationMemory,
-  getAutomationRunPreview,
   getUnreadAutomationRunCount,
   listAutomationRuns,
   listAutomationSkills,
@@ -29,7 +28,6 @@ export const automationKeys = {
   list: () => [...automationKeys.all, 'list'] as const,
   detail: (id: string) => [...automationKeys.all, 'detail', id] as const,
   runs: (id: string) => [...automationKeys.all, 'runs', id] as const,
-  runPreview: (sessionId: string) => [...automationKeys.all, 'run-preview', sessionId] as const,
   memory: (id: string) => [...automationKeys.all, 'memory', id] as const,
   unreadRunCount: () => [...automationKeys.all, 'runs', 'unread-count'] as const,
   skills: () => [...automationKeys.all, 'skills'] as const,
@@ -87,18 +85,6 @@ export function useAutomationRuns(automationId: string) {
       }
       return runs?.some((run) => run.status === 'needs_approval') ? 15_000 : 60_000
     },
-  })
-}
-
-export function useAutomationRunPreview(
-  sessionId: string,
-  options?: { refetchInterval?: number | false }
-) {
-  return useQuery({
-    queryKey: automationKeys.runPreview(sessionId),
-    queryFn: () => getAutomationRunPreview(sessionId),
-    enabled: Boolean(sessionId),
-    refetchInterval: options?.refetchInterval ?? false,
   })
 }
 

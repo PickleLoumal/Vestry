@@ -21,6 +21,7 @@ from vestry.automation.models import (
     AutomationMemoryStatus,
     AutomationRun,
     AutomationRunAttempt,
+    AutomationRunResult,
     AutomationRunStatus,
     AutomationRunTrigger,
     AutomationStatus,
@@ -216,6 +217,7 @@ class AutomationStore(Protocol):
         *,
         chat_run_id: str,
         now: datetime,
+        result: AutomationRunResult | None = None,
     ) -> AutomationRun | None: ...
 
     async def fail_attempt(
@@ -910,6 +912,7 @@ class AutomationService:
         *,
         chat_run_id: str,
         now: datetime | None = None,
+        result: AutomationRunResult | None = None,
     ) -> AutomationRun:
         effective_now = (now or self._clock()).astimezone(timezone.utc)
         context = await self._store.get_attempt_context(chat_run_id=chat_run_id)
@@ -919,6 +922,7 @@ class AutomationService:
             completed = await self._store.complete_attempt(
                 chat_run_id=chat_run_id,
                 now=effective_now,
+                result=result,
             )
             if completed is None:
                 raise AutomationNotFoundError(chat_run_id)
@@ -927,6 +931,7 @@ class AutomationService:
             completed = await self._store.complete_attempt(
                 chat_run_id=chat_run_id,
                 now=effective_now,
+                result=result,
             )
             if completed is None:
                 raise AutomationNotFoundError(chat_run_id)
@@ -988,6 +993,7 @@ class AutomationService:
         completed = await self._store.complete_attempt(
             chat_run_id=chat_run_id,
             now=effective_now,
+            result=result,
         )
         if completed is None:
             raise AutomationNotFoundError(chat_run_id)
@@ -1090,11 +1096,18 @@ class AutomationService:
         event_type: str,
         error: str | None = None,
         retryable: bool = False,
+        result: AutomationRunResult | None = None,
         now: datetime | None = None,
     ) -> AutomationRun | None:
         normalized = event_type.strip().lower()
         if normalized == "run_completed":
-            return await self.complete_attempt(chat_run_id=chat_run_id, now=now)
+            if result is None:
+                raise ValueError("run_completed requires a verified Automation result")
+            return await self.complete_attempt(
+                chat_run_id=chat_run_id,
+                now=now,
+                result=result,
+            )
         if normalized == "run_failed":
             return await self.fail_attempt(
                 chat_run_id=chat_run_id,

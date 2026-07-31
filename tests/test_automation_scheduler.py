@@ -8,11 +8,13 @@ from uuid import uuid4
 
 import pytest
 
+from vestry.attribution.contracts import AnswerDocument
 from vestry.automation.capabilities import (
     AutomationCapability,
     AutomationCapabilityCatalog,
 )
 from vestry.automation.models import AutomationRunStatus, AutomationRunTrigger
+from vestry.automation.output import build_automation_run_result
 from vestry.automation.scheduler import AutomationDispatchRequest, AutomationScheduler
 from vestry.automation.service import AutomationService
 from vestry.automation.session_identity import automation_attempt_session_id
@@ -320,11 +322,29 @@ async def test_chat_run_completed_marks_attempt_and_run_succeeded(
     )
     request = await scheduler.run_once()
     assert request is not None
+    result = build_automation_run_result(
+        AnswerDocument.create(
+            document_id="automation-document-1",
+            revision=1,
+            visibility="user",
+            blocks=(),
+            plain_text=(
+                "# Daily financial review\n\n"
+                "Cash flow remains healthy, with one payment to monitor."
+            ),
+        )
+    )
 
     with ledger_owner_scope(user_id):
         await service.handle_chat_runtime_event(
             chat_run_id=request.chat_run_id,
             event_type="run_completed",
+            result=result,
+            now=now,
+        )
+        replayed = await service.complete_attempt(
+            chat_run_id=request.chat_run_id,
+            result=result,
             now=now,
         )
         runs = await service.list_runs(
@@ -336,6 +356,8 @@ async def test_chat_run_completed_marks_attempt_and_run_succeeded(
     assert runs[0].status == "succeeded"
     assert runs[0].completed_at == now
     assert runs[0].lease_owner is None
+    assert runs[0].result == result
+    assert replayed.result == result
 
 
 @pytest.mark.asyncio

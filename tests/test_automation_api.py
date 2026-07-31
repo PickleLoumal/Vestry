@@ -187,6 +187,7 @@ def test_run_now_wakes_the_resident_scheduler_after_enqueue() -> None:
     response = TestClient(app).post(f"/automations/{automation_id}/run-now")
 
     assert response.status_code == 202
+    assert response.json()["result"] is None
     scheduler.wake.assert_called_once_with()
 
 def test_main_app_includes_automation_router() -> None:

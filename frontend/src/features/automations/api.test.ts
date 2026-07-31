@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getAutomationRunPreview, getUnreadAutomationRunCount, listAutomationRuns } from './api'
+import { getUnreadAutomationRunCount, listAutomationRuns } from './api'
 
 const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
 
@@ -20,6 +20,16 @@ const runResponse = (evidence: unknown) => ({
   coalesced_count: 1,
   trigger_evidence_snapshot: [evidence],
   contributing_event_ids: ['event-1'],
+  result: {
+    schema_version: 1,
+    title: 'Weekly cash-flow outlook',
+    summary: 'Cash flow remains healthy.',
+    full_text: '# Weekly cash-flow outlook\n\nCash flow remains healthy.',
+    document_id: 'doc-run-1',
+    document_digest: 'a'.repeat(64),
+    source: 'answer_document_extract',
+    verified: true,
+  },
   created_at: '2026-07-20T00:00:00Z',
   updated_at: '2026-07-20T00:00:01Z',
 })
@@ -59,6 +69,13 @@ describe('automation run evidence normalization', () => {
         },
       }),
     ])
+    expect(runs[0]?.result).toEqual(
+      expect.objectContaining({
+        title: 'Weekly cash-flow outlook',
+        summary: 'Cash flow remains healthy.',
+        verified: true,
+      })
+    )
   })
 
   it('rejects unknown evidence identities instead of coercing them', async () => {
@@ -113,30 +130,5 @@ describe('automation unread count', () => {
     expect(apiMocks.customFetch).toHaveBeenCalledWith('/automation-runs/unread-count', {
       method: 'GET',
     })
-  })
-})
-
-describe('automation run preview', () => {
-  beforeEach(() => apiMocks.customFetch.mockReset())
-
-  it('uses the verified AnswerDocument text from the run session', async () => {
-    apiMocks.customFetch.mockResolvedValue([
-      {
-        id: 'interaction-1',
-        response_summary: 'Fallback summary',
-        document: { plain_text: 'Verified automation output.' },
-        created_at: '2026-07-27T00:01:00Z',
-      },
-    ])
-
-    await expect(getAutomationRunPreview('session-1')).resolves.toEqual({
-      interaction_id: 'interaction-1',
-      summary: 'Verified automation output.',
-      created_at: '2026-07-27T00:01:00Z',
-    })
-    expect(apiMocks.customFetch).toHaveBeenCalledWith(
-      '/agents/sessions/session-1/history?limit=1',
-      { method: 'GET' }
-    )
   })
 })

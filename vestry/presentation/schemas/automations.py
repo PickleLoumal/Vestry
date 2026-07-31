@@ -262,6 +262,19 @@ class AutomationAttemptResponse(BaseModel):
     updated_at: datetime
 
 
+class AutomationRunResultResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    schema_version: Literal[1]
+    title: str = Field(min_length=1, max_length=120)
+    summary: str = Field(min_length=1, max_length=2_000)
+    full_text: str = Field(min_length=1)
+    document_id: str = Field(min_length=1)
+    document_digest: str = Field(min_length=64, max_length=64)
+    source: Literal["answer_document_extract"]
+    verified: Literal[True]
+
+
 class AutomationRunResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -278,6 +291,7 @@ class AutomationRunResponse(BaseModel):
     trigger_evidence_snapshot: list[EvidenceObservation] = Field(default_factory=list)
     contributing_event_ids: list[str] = Field(default_factory=list)
     attempts: list[AutomationAttemptResponse] = Field(default_factory=list)
+    result: AutomationRunResultResponse | None = None
     created_at: datetime
     updated_at: datetime
 
