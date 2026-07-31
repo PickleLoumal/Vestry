@@ -1,11 +1,7 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
-import {
-  QUANT_OVERVIEW_CASH_FLOW_MONTHS,
-  useQuantDeepscan,
-  useQuantOverviewPeriod,
-} from '@/components/transactions/api'
+import { useQuantOverviewPeriod } from '@/components/transactions/api'
 import { getPeriodDates } from '@/components/transactions/periodRange'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
@@ -15,10 +11,7 @@ import { OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewQuickActions } from './OverviewQuickActions'
 import { OverviewRecentActivity } from './OverviewRecentActivity'
 import { OverviewSidebar } from './OverviewSidebar'
-import { OverviewSpendingPanel, OverviewWealthTrendPanel } from './OverviewWealthSpendPanel'
-
-const FINANCIAL_POSITION_CARD_EDGE_CLASS =
-  '[&>div]:ring-1 [&>div]:ring-black/[0.035] [&>div]:shadow-[0_1px_4px_rgba(0,0,0,0.012)]'
+import { OverviewSpendingPanel } from './OverviewWealthSpendPanel'
 
 const OVERVIEW_TYPOGRAPHY_STYLE = {
   '--vestry-type-display-weight': 500,
@@ -37,15 +30,10 @@ export function QuantPage() {
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
 
-  const { data: quantReport, isLoading: quantLoading } = useQuantDeepscan({
-    cashFlowMonths: QUANT_OVERVIEW_CASH_FLOW_MONTHS,
-  })
   const { data: overviewPeriod, isPending: overviewPeriodPending } = useQuantOverviewPeriod(
     startDate,
     endDate
   )
-
-  const resilienceFloor = quantReport?.metrics?.resilience_floor
 
   return (
     <div
@@ -69,7 +57,7 @@ export function QuantPage() {
 
       <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto">
         <main
-          className="vestry-page-container flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container mx-auto flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none lg:w-[70%] [&_input]:select-text [&_textarea]:select-text"
           aria-label="Overview"
         >
           <OverviewAutomationPreview
@@ -78,6 +66,9 @@ export function QuantPage() {
               <OverviewKpiRow
                 period={overviewPeriod}
                 reportingCurrency={reportingCurrency}
+                selectedPeriod={period}
+                startDate={startDate}
+                endDate={endDate}
                 isLoading={overviewPeriodPending || reportingCurrencyLoading || !reportingCurrency}
               />
             }
@@ -88,18 +79,7 @@ export function QuantPage() {
               <div className="flex min-w-0 flex-col gap-4">
                 <OverviewExpertTeam />
 
-                <OverviewWealthTrendPanel
-                  period={overviewPeriod}
-                  resilienceFloor={resilienceFloor}
-                  isLoading={overviewPeriodPending || quantLoading}
-                  baseCurrency={reportingCurrency}
-                  className={FINANCIAL_POSITION_CARD_EDGE_CLASS}
-                />
-
-                <OverviewSidebar
-                  className={`min-w-0 ${FINANCIAL_POSITION_CARD_EDGE_CLASS}`}
-                  baseCurrency={reportingCurrency}
-                />
+                <OverviewSidebar className="min-w-0" baseCurrency={reportingCurrency} />
               </div>
 
               <aside className="flex min-w-0 flex-col gap-4">
@@ -109,14 +89,9 @@ export function QuantPage() {
                   endDate={endDate}
                   isLoading={overviewPeriodPending}
                   baseCurrency={reportingCurrency}
-                  className={FINANCIAL_POSITION_CARD_EDGE_CLASS}
                 />
-                <OverviewQuickActions className={FINANCIAL_POSITION_CARD_EDGE_CLASS} />
-                <OverviewRecentActivity
-                  startDate={startDate}
-                  endDate={endDate}
-                  className={FINANCIAL_POSITION_CARD_EDGE_CLASS}
-                />
+                <OverviewQuickActions />
+                <OverviewRecentActivity startDate={startDate} endDate={endDate} />
               </aside>
             </div>
           </section>

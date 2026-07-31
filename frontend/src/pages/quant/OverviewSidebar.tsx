@@ -22,6 +22,8 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { format, parseISO } from 'date-fns'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
+import { OverviewSectionTitle } from './OverviewSectionTitle'
+import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
 export { buildSubscriptionDueDateMap as buildDueDateMap }
 export { resolveSubscriptionAmountDisplay } from '@/components/subscriptions'
@@ -227,14 +229,16 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
   const isEmpty = !subLoading && upcoming.length === 0
 
   return (
-    <div className={cn('flex flex-col gap-4', className)}>
+    <div className={cn('flex min-w-0 flex-col', className)}>
+      <OverviewSectionTitle id="overview-upcoming-payments-heading">
+        Upcoming payments
+      </OverviewSectionTitle>
       <MetricCard
         as="section"
         padding="md"
-        label="Upcoming payments"
-        labelClassName="vestry-type-small quant-overview-title"
-        className={cn(isEmpty && 'opacity-[0.38]')}
-        contentClassName="flex flex-col pt-3"
+        aria-labelledby="overview-upcoming-payments-heading"
+        className={cn(OVERVIEW_OUTER_CARD_SHADOW_CLASS, isEmpty && 'opacity-[0.38]')}
+        contentClassName="flex flex-col"
       >
         <div>
           {subLoading ? (

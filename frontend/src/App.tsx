@@ -50,6 +50,11 @@ const LoginPage = lazy(() =>
 const QuantPage = lazy(() =>
   import('./pages/quant').then((module) => ({ default: module.QuantPage }))
 )
+const QuantMetricDetailPage = lazy(() =>
+  import('./pages/quant/QuantMetricDetailPage').then((module) => ({
+    default: module.QuantMetricDetailPage,
+  }))
+)
 const TransactionsPage = lazy(() =>
   import('./pages/TransactionsPage').then((module) => ({ default: module.TransactionsPage }))
 )
@@ -189,6 +194,7 @@ function AppContent() {
               <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
                 <Route path="/onboarding" element={<OnboardingPage />} />
                 <Route path="/quant" element={<QuantPage />} />
+                <Route path="/quant/:metric" element={<QuantMetricDetailPage />} />
                 <Route path="/transactions" element={<TransactionsPage />} />
                 <Route path="/goals" element={<GoalsPage />} />
                 <Route

@@ -188,6 +188,26 @@ describe('Overview period panels', () => {
     )
   })
 
+  it('renders cash as a fixed detail metric without the overview toggle', () => {
+    const period = periodFixture()
+    renderWithRouter(
+      <OverviewWealthTrendPanel
+        period={period}
+        isLoading={false}
+        baseCurrency="HKD"
+        metric="cash"
+        showMetricToggle={false}
+      />
+    )
+
+    expect(screen.getByText('Cash trend')).toBeInTheDocument()
+    expect(screen.getByLabelText('102,269.60 HKD')).toBeInTheDocument()
+    expect(screen.queryByRole('tablist', { name: 'Trend metric' })).not.toBeInTheDocument()
+    expect((chartMock.props?.data as MonthlySnapshot[]).map((row) => row.net_worth)).toEqual(
+      period.positions.map((point) => point.liquid_assets)
+    )
+  })
+
   it('uses the canonical expense total while category labels use the identical page range', () => {
     dataMocks.useTransactionCategoryBreakdown.mockReturnValue({
       data: {

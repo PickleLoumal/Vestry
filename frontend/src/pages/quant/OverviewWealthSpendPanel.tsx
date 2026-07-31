@@ -22,6 +22,8 @@ import type { ResilienceFloor } from '@/shared/api/generated/model/resilienceFlo
 import NumberFlow, { type Format } from '@number-flow/react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { OverviewSectionTitle } from './OverviewSectionTitle'
+import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
 const TOP_CATEGORY_COUNT = 5
 const LEDGER_CATEGORY_PATH_SEP = ' / '
@@ -44,11 +46,12 @@ type SpendOverviewCategory = {
   iconKey?: string | null
 }
 
-export type WealthTrendMetric = 'net_worth' | 'expense' | 'income'
+export type WealthTrendMetric = 'net_worth' | 'cash' | 'expense' | 'income'
 
 const TREND_METRIC_LABELS: Record<WealthTrendMetric, string> = {
   // biome-ignore lint/style/useNamingConvention: keyed by WealthTrendMetric values.
-  net_worth: 'Net worth',
+  net_worth: 'Net wealth',
+  cash: 'Cash',
   expense: 'Expenses',
   income: 'Income',
 }
@@ -68,6 +71,8 @@ export interface OverviewWealthTrendPanelProps {
   resilienceFloor?: ResilienceFloor | null
   isLoading: boolean
   baseCurrency?: string
+  metric?: WealthTrendMetric
+  showMetricToggle?: boolean
   className?: string
 }
 
@@ -157,6 +162,7 @@ function comparisonForMetric(
   metric: WealthTrendMetric
 ): QuantOverviewMetricComparison {
   if (metric === 'net_worth') return period.net_worth
+  if (metric === 'cash') return period.liquid_assets
   return period[metric]
 }
 
@@ -170,6 +176,13 @@ function trendSeries(
       month: point.date,
       // biome-ignore lint/style/useNamingConvention: chart contract uses the generated field.
       net_worth: point.net_worth,
+    }))
+  }
+  if (metric === 'cash') {
+    return period.positions.map((point) => ({
+      month: point.date,
+      // biome-ignore lint/style/useNamingConvention: chart contract uses the generated field.
+      net_worth: point.liquid_assets,
     }))
   }
   return period.flows.map((bucket) => ({
@@ -350,14 +363,19 @@ function WealthTrendCard({
   resilienceFloor,
   baseCurrency,
   isLoading,
+  fixedMetric,
+  showMetricToggle,
 }: {
   period: QuantOverviewPeriodResponse | null | undefined
   resilienceFloor?: ResilienceFloor | null
   baseCurrency: string
   isLoading: boolean
+  fixedMetric?: WealthTrendMetric
+  showMetricToggle: boolean
 }) {
   const navigate = useNavigate()
-  const [metric, setMetric] = useState<WealthTrendMetric>('net_worth')
+  const [selectedMetric, setSelectedMetric] = useState<WealthTrendMetric>('net_worth')
+  const metric = fixedMetric ?? selectedMetric
   const snapshots = useMemo(() => trendSeries(period, metric), [period, metric])
   const comparison = period ? comparisonForMetric(period, metric) : null
   const isNetWorth = metric === 'net_worth'
@@ -384,9 +402,14 @@ function WealthTrendCard({
   return (
     <MetricCard
       padding="md"
+      className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}
       label={`${TREND_METRIC_LABELS[metric]} trend`}
       labelClassName="vestry-type-small quant-overview-title"
-      headerEnd={<WealthTrendMetricToggle metric={metric} onChange={setMetric} />}
+      headerEnd={
+        showMetricToggle ? (
+          <WealthTrendMetricToggle metric={metric} onChange={setSelectedMetric} />
+        ) : undefined
+      }
       contentClassName="pt-2"
     >
       <section className="min-w-0">
@@ -424,64 +447,72 @@ function SpendingOverviewCard({
   isLoading,
   baseCurrency,
   currentPeriod,
+  className,
 }: {
   spend: { total: number; categories: SpendOverviewCategory[] }
   comparison: QuantOverviewMetricComparison | null
   isLoading: boolean
   baseCurrency: string
   currentPeriod: string
+  className?: string
 }) {
   const delta = comparison?.percentage_state === 'available' ? comparison.percentage_change : null
   const deltaIsUp = (delta ?? 0) > 0
 
   return (
-    <MetricCard
-      padding="md"
-      label="Current cycle spending"
-      labelClassName="vestry-type-small quant-overview-title"
-      className="flex h-full flex-col"
-      contentClassName="flex min-h-0 flex-1 flex-col pt-2"
+    <section
+      className={cn('flex h-full min-w-0 flex-col', className)}
+      aria-labelledby="overview-spending-heading"
     >
-      <div className="flex w-fit flex-wrap items-baseline gap-x-3 gap-y-1">
-        <p className="vestry-type-money text-foreground">
-          {isLoading ? (
-            '—'
-          ) : (
-            <MoneyParts
-              amount={spend.total}
-              currency={baseCurrency}
-              options={MONEY_OPTIONS}
-              animated
-            />
-          )}
-        </p>
-        <p className="flex items-center gap-x-1 text-sm tabular-nums">
-          {delta != null ? (
-            <>
-              <span
-                className={cn(
-                  'inline-flex items-center gap-x-0.5',
-                  deltaIsUp ? 'text-rose-600' : 'text-emerald-600'
-                )}
-              >
-                <span aria-hidden>{deltaIsUp ? '↑ +' : '↓ '}</span>
-                <NumberFlow
-                  value={Math.abs(delta) / 100}
-                  locales={SPEND_DELTA_LOCALES}
-                  format={SPEND_DELTA_PERCENT_FORMAT}
-                  className="tabular-nums"
-                />
-              </span>
-              <span className="text-muted-foreground">vs prior period</span>
-            </>
-          ) : (
-            <span className="text-muted-foreground">{currentPeriod}</span>
-          )}
-        </p>
-      </div>
+      <OverviewSectionTitle id="overview-spending-heading">
+        Current cycle spending
+      </OverviewSectionTitle>
+      <MetricCard
+        padding="md"
+        className={cn('flex min-h-0 flex-1 flex-col', OVERVIEW_OUTER_CARD_SHADOW_CLASS)}
+        contentClassName="flex min-h-0 flex-1 flex-col"
+      >
+        <div className="flex w-fit flex-wrap items-baseline gap-x-3 gap-y-1">
+          <p className="vestry-type-money text-foreground">
+            {isLoading ? (
+              '—'
+            ) : (
+              <MoneyParts
+                amount={spend.total}
+                currency={baseCurrency}
+                options={MONEY_OPTIONS}
+                animated
+              />
+            )}
+          </p>
+          <p className="flex items-center gap-x-1 text-sm tabular-nums">
+            {delta != null ? (
+              <>
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-x-0.5',
+                    deltaIsUp ? 'text-rose-600' : 'text-emerald-600'
+                  )}
+                >
+                  <span aria-hidden>{deltaIsUp ? '↑ +' : '↓ '}</span>
+                  <NumberFlow
+                    value={Math.abs(delta) / 100}
+                    locales={SPEND_DELTA_LOCALES}
+                    format={SPEND_DELTA_PERCENT_FORMAT}
+                    className="tabular-nums"
+                  />
+                </span>
+                <span className="text-muted-foreground">vs prior period</span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">{currentPeriod}</span>
+            )}
+          </p>
+        </div>
 
-      <CategoryBreakdown categories={spend.categories} baseCurrency={baseCurrency} />
-    </MetricCard>
+        <CategoryBreakdown categories={spend.categories} baseCurrency={baseCurrency} />
+      </MetricCard>
+    </section>
   )
 }
 
@@ -490,6 +521,8 @@ export function OverviewWealthTrendPanel({
   resilienceFloor,
   isLoading,
   baseCurrency = 'HKD',
+  metric,
+  showMetricToggle = true,
   className,
 }: OverviewWealthTrendPanelProps) {
   return (
@@ -499,6 +532,8 @@ export function OverviewWealthTrendPanel({
         resilienceFloor={resilienceFloor}
         baseCurrency={baseCurrency}
         isLoading={isLoading}
+        fixedMetric={metric}
+        showMetricToggle={showMetricToggle}
       />
     </div>
   )
@@ -516,15 +551,14 @@ export function OverviewSpendingPanel({
   const currentPeriod = formatPeriodRangeLabel(startDate, endDate)
 
   return (
-    <div className={cn('min-w-0', className)}>
-      <SpendingOverviewCard
-        spend={spend}
-        comparison={period?.expense ?? null}
-        isLoading={isLoading}
-        baseCurrency={baseCurrency}
-        currentPeriod={currentPeriod}
-      />
-    </div>
+    <SpendingOverviewCard
+      spend={spend}
+      comparison={period?.expense ?? null}
+      isLoading={isLoading}
+      baseCurrency={baseCurrency}
+      currentPeriod={currentPeriod}
+      className={className}
+    />
   )
 }
 

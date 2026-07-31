@@ -3,6 +3,7 @@ import { aggregateSavingsGoalKpi } from '@/components/goals/savingsTotals'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { ExpenseKpiToolbarPanel, OverviewKpiRow, buildExpenseKpiBlock } from './OverviewKpiRow'
 
@@ -160,8 +161,26 @@ describe('OverviewKpiRow period contract', () => {
       reporting_currency: 'HKD',
       position_granularity: 'month',
       flow_granularity: 'month',
-      positions: [],
-      flows: [],
+      positions: [
+        { date: '2026-01-30', net_worth: 90_000, liquid_assets: 96_000 },
+        { date: '2026-07-30', net_worth: 93_144.81, liquid_assets: 102_269.6 },
+      ],
+      flows: [
+        {
+          start_date: '2026-01-30',
+          end_date: '2026-04-30',
+          income: 100_000,
+          expense: 95_000,
+          is_partial: false,
+        },
+        {
+          start_date: '2026-05-01',
+          end_date: '2026-07-30',
+          income: 120_330.34,
+          expense: 107_863.14,
+          is_partial: true,
+        },
+      ],
       net_worth: {
         current: 93_144.81,
         baseline: -5092.46,
@@ -197,12 +216,81 @@ describe('OverviewKpiRow period contract', () => {
       },
     } satisfies QuantOverviewPeriodResponse
 
-    render(<OverviewKpiRow period={period} isLoading={false} reportingCurrency="HKD" />)
+    render(
+      <MemoryRouter>
+        <OverviewKpiRow
+          period={period}
+          isLoading={false}
+          reportingCurrency="HKD"
+          selectedPeriod="custom"
+          startDate="2026-01-30"
+          endDate="2026-07-30"
+        />
+      </MemoryRouter>
+    )
 
     expect(screen.getByText('Crossed zero')).toBeInTheDocument()
     expect(screen.queryByText(/1,929/)).not.toBeInTheDocument()
     expect(screen.getByLabelText('220,330.34 HKD')).toBeInTheDocument()
     expect(screen.getByLabelText('202,863.14 HKD')).toBeInTheDocument()
+    expect(screen.queryByText('vs prior period')).not.toBeInTheDocument()
+    expect(screen.queryByText('over selected period')).not.toBeInTheDocument()
+    const netWorthTrend = screen.getByRole('img', {
+      name: 'Net wealth trend for selected period',
+    })
+    expect(netWorthTrend).toBeInTheDocument()
+    expect(netWorthTrend.querySelector('g[data-layer="above-area"]')).toBeInTheDocument()
+    expect(netWorthTrend.querySelector('g[data-layer="below-area"]')).toBeInTheDocument()
+    expect(netWorthTrend.querySelector('line[stroke-dasharray="3 3"]')).toBeInTheDocument()
+    expect(
+      netWorthTrend.querySelector('linearGradient[data-layer="above-fill"] stop[offset="0%"]')
+    ).toHaveAttribute('stop-opacity', '0.025')
+    expect(
+      netWorthTrend.querySelector('linearGradient[data-layer="below-fill"] stop[offset="0%"]')
+    ).toHaveAttribute('stop-opacity', '0.04')
+    expect(
+      netWorthTrend.querySelector('linearGradient[data-layer="below-fill"] stop[offset="100%"]')
+    ).toHaveAttribute('stop-opacity', '0.14')
+    const netWorthTrendPath = netWorthTrend.querySelector('g[data-layer="above-line"] path')
+    expect(netWorthTrendPath).toHaveAttribute('d', expect.stringMatching(/^M 0\.00 .* 240\.00 /))
+    expect(netWorthTrendPath).toHaveAttribute('d', expect.stringContaining('C'))
+    expect(netWorthTrendPath).toHaveAttribute('stroke-opacity', '0.88')
+    expect(netWorthTrendPath).toHaveAttribute('stroke', '#2F7D45')
+    expect(netWorthTrend.querySelector('g[data-layer="below-line"] path')).toHaveAttribute(
+      'stroke',
+      '#B45A66'
+    )
+    expect(screen.getByRole('img', { name: 'Cash trend for selected period' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('img', { name: 'Income trend for selected period' })
+    ).toBeInTheDocument()
+    const expensesTrend = screen.getByRole('img', {
+      name: 'Expenses trend for selected period',
+    })
+    expect(expensesTrend.querySelector('g[data-layer="above-line"] path')).toHaveAttribute(
+      'stroke',
+      '#B45A66'
+    )
+    expect(expensesTrend.querySelector('g[data-layer="below-line"] path')).toHaveAttribute(
+      'stroke',
+      '#2F7D45'
+    )
+    expect(screen.getByRole('link', { name: 'Open Net wealth trend' })).toHaveAttribute(
+      'href',
+      '/quant/net-worth?period=custom&start=2026-01-30&end=2026-07-30'
+    )
+    expect(screen.getByRole('link', { name: 'Open Cash trend' })).toHaveAttribute(
+      'href',
+      '/quant/cash?period=custom&start=2026-01-30&end=2026-07-30'
+    )
+    expect(screen.getByRole('link', { name: 'Open Income trend' })).toHaveAttribute(
+      'href',
+      '/quant/income?period=custom&start=2026-01-30&end=2026-07-30'
+    )
+    expect(screen.getByRole('link', { name: 'Open Expenses trend' })).toHaveAttribute(
+      'href',
+      '/quant/expenses?period=custom&start=2026-01-30&end=2026-07-30'
+    )
   })
 })
 

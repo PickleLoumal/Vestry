@@ -14,6 +14,8 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
 import { useOutletContext } from 'react-router'
+import { OverviewSectionTitle } from './OverviewSectionTitle'
+import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
 const QUICK_ACTIONS = [
   { type: 'expense', label: 'Expense', icon: ArrowUpRight01Icon },
@@ -43,11 +45,13 @@ export function OverviewQuickActions({ className }: OverviewQuickActionsProps) {
   return (
     <>
       <section aria-label="Quick actions" className={className}>
+        <OverviewSectionTitle id="overview-quick-actions-heading">
+          Quick actions
+        </OverviewSectionTitle>
         <MetricCard
           padding="md"
-          label="Quick actions"
-          labelClassName="vestry-type-small quant-overview-title"
-          contentClassName="pt-3"
+          aria-labelledby="overview-quick-actions-heading"
+          className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}
         >
           <div className="grid grid-cols-3 gap-2">
             {QUICK_ACTIONS.map((action) => (

@@ -4,6 +4,7 @@ import { VestryCard } from '@/components/ui/VestryCard'
 import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import { Alert02Icon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
 const RECENT_ACTIVITY_LIMIT = 5
 
@@ -26,7 +27,7 @@ export function OverviewRecentActivity({
 
   return (
     <section aria-label="Recent activity" className={className}>
-      <VestryCard padding="md">
+      <VestryCard padding="md" className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}>
         {isError ? (
           <div className="flex min-h-36 items-center justify-center">
             <VestryStatusPill
