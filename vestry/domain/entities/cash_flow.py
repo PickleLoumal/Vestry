@@ -32,16 +32,12 @@ class CashFlowItem:
     @property
     def savings_rate_ratio(self) -> float | None:
         """Return savings as a fraction of income (for example, 0.2)."""
-        return SavingsRate.from_flows(
-            net=float(self.net), income=float(self.income)
-        ).ratio
+        return SavingsRate.from_flows(net=self.net, income=self.income).ratio
 
     @property
     def savings_rate_percent(self) -> float | None:
         """Return savings as percentage points (for example, 20.0)."""
-        return SavingsRate.from_flows(
-            net=float(self.net), income=float(self.income)
-        ).percent
+        return SavingsRate.from_flows(net=self.net, income=self.income).percent
 
     def is_positive(self) -> bool:
         """Check if cash flow is positive (surplus)."""
