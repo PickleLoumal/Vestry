@@ -302,6 +302,7 @@ const ToolGroup = ({
   tools,
   renderItem,
   isActive,
+  timelineActive,
 }: {
   mode: ToolGroupMode
   groupId: string
@@ -309,13 +310,18 @@ const ToolGroup = ({
   tools: ToolTimelineItem[]
   renderItem: (item: NonCommentaryTimelineItem, context: TimelineRenderContext) => ReactNode
   isActive: boolean
+  timelineActive: boolean
 }) => {
   const panelId = useId()
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
   const groupRunning =
     (mode === 'parallel' && tools.length < size) ||
     tools.some((item) => !isToolTimelineItemTerminal(item))
-  const expanded = userExpanded ?? groupRunning
+  // A serial tool run briefly has no running child between a tool result and
+  // the next tool call. Keep the group open for the lifetime of the run so it
+  // does not collapse and reopen at every one of those event boundaries.
+  const autoExpanded = timelineActive || groupRunning
+  const expanded = userExpanded ?? autoExpanded
   const activeTool = latestRunningTool(tools)
   const summaryParts = summarizeTools(tools, size, groupRunning)
   const summaryLabel = activeTool
@@ -345,7 +351,7 @@ const ToolGroup = ({
         aria-expanded={expanded}
         aria-controls={panelId}
         aria-label={summaryLabel}
-        onClick={() => setUserExpanded((current) => !(current ?? groupRunning))}
+        onClick={() => setUserExpanded((current) => !(current ?? autoExpanded))}
       >
         {activeTool ? (
           <ToolGroupActiveText tool={activeTool} shimmer={isActive} chevron={chevron} />
@@ -415,6 +421,7 @@ export const RunActivityTimeline = ({
               tools={segment.tools}
               renderItem={renderItem}
               isActive={segmentIndex === activeSegmentIndex}
+              timelineActive={active}
             />
           )
         }

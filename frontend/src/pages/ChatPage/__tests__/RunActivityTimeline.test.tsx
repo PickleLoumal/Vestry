@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { RunActivityTimeline } from '../RunActivityTimeline'
 import type { RunTimelineItem } from '../types'
 
@@ -70,6 +70,22 @@ const renderTimelineItem = (item: Exclude<RunTimelineItem, { kind: 'commentary' 
       {item.callId}:{item.step.action}:{String(item.step.metadata?.duration_ms ?? '')}
     </div>
   ) : null
+
+beforeAll(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  })
+  Object.defineProperty(HTMLElement.prototype, 'animate', {
+    configurable: true,
+    value: vi.fn(() => ({ cancel: vi.fn() })),
+  })
+})
 
 describe('RunActivityTimeline tool groups', () => {
   it('centers the collapsed group chevron against the summary line', () => {
@@ -144,6 +160,79 @@ describe('RunActivityTimeline tool groups', () => {
         .getAllByTestId(/^tool-row-/)
         .map((row) => row.dataset.testid)
     ).toEqual(['tool-row-command-1', 'tool-row-command-2', 'tool-row-read-1'])
+  })
+
+  it('keeps a serial tool group open between completed calls while the run is active', () => {
+    const completedItems = [
+      tool({
+        callId: 'read-1',
+        label: 'Read accounts',
+        collapseKind: 'read',
+        capabilityKind: 'read',
+      }),
+      tool({
+        callId: 'search-1',
+        label: 'Searched transactions',
+        collapseKind: 'search',
+        capabilityKind: 'search',
+      }),
+    ]
+    const { rerender } = render(
+      <RunActivityTimeline
+        active
+        messageScopeId="message-serial-tools"
+        renderItem={renderTimelineItem}
+        items={completedItems}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: /Read 1 book, searched 1 source/i })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+
+    rerender(
+      <RunActivityTimeline
+        active
+        messageScopeId="message-serial-tools"
+        renderItem={renderTimelineItem}
+        items={[
+          ...completedItems,
+          tool({
+            callId: 'command-1',
+            label: 'Calling report generator',
+            collapseKind: 'default',
+            capabilityKind: 'command',
+            state: 'running',
+          }),
+        ]}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: /Running Tool command-1/i })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+
+    rerender(
+      <RunActivityTimeline
+        messageScopeId="message-serial-tools"
+        renderItem={renderTimelineItem}
+        items={[
+          ...completedItems,
+          tool({
+            callId: 'command-1',
+            label: 'Ran report generator',
+            collapseKind: 'default',
+            capabilityKind: 'command',
+          }),
+        ]}
+      />
+    )
+
+    expect(
+      screen.getByRole('button', { name: /Read 1 book, searched 1 source, ran 1 command/i })
+    ).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('marks only the latest running item active and ignores stale or terminal rows', () => {
