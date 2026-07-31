@@ -984,6 +984,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/credit-cards/payment-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Credit Card Payment Options
+         * @description Return the same scoped payment-intake snapshot used by chat tools.
+         */
+        get: operations["read_credit_card_payment_options_accounts_credit_cards_payment_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{account_id}/statements": {
         parameters: {
             query?: never;
@@ -2377,6 +2397,26 @@ export interface paths {
         get: operations["get_automation_tools_catalog_automations_tools_catalog_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations/instructions/improve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Improve Automation Instruction
+         * @description Rewrite an unsaved instruction using the selected Automation context.
+         */
+        post: operations["improve_automation_instruction_automations_instructions_improve_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4179,6 +4219,22 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** AutomationInstructionImproveRequest */
+        AutomationInstructionImproveRequest: {
+            /** Instruction */
+            instruction: string;
+            /** Model Mode */
+            model_mode: string;
+            /** Enabled Tool Names */
+            enabled_tool_names?: string[];
+            /** Skill Ids */
+            skill_ids?: string[];
+        };
+        /** AutomationInstructionImproveResponse */
+        AutomationInstructionImproveResponse: {
+            /** Instruction */
+            instruction: string;
+        };
         /** AutomationListResponse */
         AutomationListResponse: {
             /** Automations */
@@ -4284,6 +4340,7 @@ export interface components {
             contributing_event_ids?: string[];
             /** Attempts */
             attempts?: components["schemas"]["AutomationAttemptResponse"][];
+            result?: components["schemas"]["AutomationRunResultResponse"] | null;
             /**
              * Created At
              * Format: date-time
@@ -4294,6 +4351,34 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** AutomationRunResultResponse */
+        AutomationRunResultResponse: {
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /** Full Text */
+            full_text: string;
+            /** Document Id */
+            document_id: string;
+            /** Document Digest */
+            document_digest: string;
+            /**
+             * Source
+             * @constant
+             */
+            source: "answer_document_extract";
+            /**
+             * Verified
+             * @constant
+             */
+            verified: true;
         };
         /**
          * AutomationRunStatus
@@ -8670,6 +8755,132 @@ export interface components {
             name: string;
             /** Reporting Currency */
             reporting_currency: string;
+        };
+        /** LedgerCreditCardFundingAccount */
+        LedgerCreditCardFundingAccount: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /** Currency */
+            currency: string;
+            /** Current Balance */
+            current_balance: number;
+        };
+        /** LedgerCreditCardPaymentAvailability */
+        LedgerCreditCardPaymentAvailability: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "partial" | "unavailable";
+            /** Reason */
+            reason?: string | null;
+            /** Issues */
+            issues?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** LedgerCreditCardPaymentCard */
+        LedgerCreditCardPaymentCard: {
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /**
+             * Card Network
+             * @enum {string}
+             */
+            card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
+            /** Card Last4 */
+            card_last4?: string | null;
+            /** Currency */
+            currency: string;
+            /** Default Funding Account Id */
+            default_funding_account_id?: string | null;
+            /** Payable Statements */
+            payable_statements: components["schemas"]["LedgerCreditCardPaymentStatement"][];
+        };
+        /** LedgerCreditCardPaymentOptionsReadResponse */
+        LedgerCreditCardPaymentOptionsReadResponse: {
+            availability: components["schemas"]["LedgerCreditCardPaymentAvailability"];
+            query_scope: components["schemas"]["LedgerCreditCardPaymentQueryScope"];
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /** As Of */
+            as_of: string;
+            /** Timezone */
+            timezone: string;
+            /** Cards */
+            cards: components["schemas"]["LedgerCreditCardPaymentCard"][];
+            /** Card Count */
+            card_count: number;
+            /** Funding Accounts */
+            funding_accounts: components["schemas"]["LedgerCreditCardFundingAccount"][];
+            /** Funding Account Count */
+            funding_account_count: number;
+        };
+        /** LedgerCreditCardPaymentQueryScope */
+        LedgerCreditCardPaymentQueryScope: {
+            /** Ledger Id */
+            ledger_id: string;
+            /** Entity Scope */
+            entity_scope: string;
+            /** Account Id */
+            account_id?: string | null;
+            /** As Of */
+            as_of: string;
+            /** Timezone */
+            timezone: string;
+            /** Source Types */
+            source_types: ("credit_card_statement" | "asset_account")[];
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+        };
+        /** LedgerCreditCardPaymentStatement */
+        LedgerCreditCardPaymentStatement: {
+            /** Statement Id */
+            statement_id: string;
+            /** Closing Date */
+            closing_date: string;
+            /** Due Date */
+            due_date: string;
+            /** Statement Balance */
+            statement_balance: number;
+            /** Remaining Due */
+            remaining_due: number;
+            /** Minimum Payment Due */
+            minimum_payment_due: number;
+            /** Effective Paid Amount */
+            effective_paid_amount: number;
+            /**
+             * Cycle State
+             * @enum {string}
+             */
+            cycle_state: "naturally_closed" | "manually_closed";
+            /**
+             * Obligation State
+             * @enum {string}
+             */
+            obligation_state: "unpaid" | "partially_paid";
+            /**
+             * Payment Attribution Basis
+             * @constant
+             */
+            payment_attribution_basis: "effective_fifo_allocated";
+            /** Reminder State */
+            reminder_state: string;
+            /** Reminder Reason */
+            reminder_reason: string;
+            /** Recommendation Allowed */
+            recommendation_allowed: boolean;
+            /**
+             * Payment Eligible
+             * @constant
+             */
+            payment_eligible: true;
+            /** Payment Snapshot Fingerprint */
+            payment_snapshot_fingerprint: string;
         };
         /** LedgerCurrencyTotal */
         LedgerCurrencyTotal: {
@@ -14048,6 +14259,42 @@ export interface operations {
             };
         };
     };
+    read_credit_card_payment_options_accounts_credit_cards_payment_options_get: {
+        parameters: {
+            query: {
+                as_of: string;
+                account_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerCreditCardPaymentOptionsReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_credit_card_statements_accounts__account_id__statements_get: {
         parameters: {
             query?: never;
@@ -17503,6 +17750,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AutomationToolCatalogResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    improve_automation_instruction_automations_instructions_improve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationInstructionImproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationInstructionImproveResponse"];
                 };
             };
             /** @description Validation Error */

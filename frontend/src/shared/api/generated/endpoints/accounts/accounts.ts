@@ -38,8 +38,10 @@ import type {
   HTTPValidationError,
   LedgerAccountsReadResponse,
   LedgerCardStatementReadResponse,
+  LedgerCreditCardPaymentOptionsReadResponse,
   ListAccountsAccountsGet200,
   ListAccountsAccountsGetParams,
+  ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams,
   ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams,
   ReconciliationRecordResponse,
   TargetBalanceReconcileRequest,
@@ -1232,6 +1234,234 @@ export function useReadCreditCardStatementPreviewAccountsCreditCardsStatementPre
       params,
       options
     )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * Return the same scoped payment-intake snapshot used by chat tools.
+ * @summary Read Credit Card Payment Options
+ */
+export type readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse200 = {
+  data: LedgerCreditCardPaymentOptionsReadResponse
+  status: 200
+}
+
+export type readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseSuccess =
+  readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse200 & {
+    headers: Headers
+  }
+export type readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseError =
+  readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse422 & {
+    headers: Headers
+  }
+
+export type readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse =
+  | readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseSuccess
+  | readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseError
+
+export const getReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetUrl = (
+  params: ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/accounts/credit-cards/payment-options?${stringifiedParams}`
+    : `/accounts/credit-cards/payment-options`
+}
+
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet = async (
+  params: ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams,
+  options?: RequestInit
+): Promise<readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse> => {
+  return customFetch<readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse>(
+    getReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetQueryKey = (
+  params?: ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams
+) => {
+  return [`/accounts/credit-cards/payment-options`, ...(params ? [params] : [])] as const
+}
+
+export const getReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetQueryOptions = <
+  TData = Awaited<
+    ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  params: ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>>
+  > = ({ signal }) =>
+    readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>>
+  >
+export type ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetQueryError =
+  HTTPValidationError
+
+export function useReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet<
+  TData = Awaited<
+    ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  params: ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet<
+  TData = Awaited<
+    ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  params: ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet<
+  TData = Awaited<
+    ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  params: ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Read Credit Card Payment Options
+ */
+
+export function useReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet<
+  TData = Awaited<
+    ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  params: ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions =
+    getReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetQueryOptions(params, options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>
