@@ -87,7 +87,6 @@ def test_create_automation_uses_authenticated_owner_and_validates_response() -> 
                 },
             },
             "execution_config": {"model": "gemini-3.5-flash"},
-            "grants": [],
         },
     )
 
@@ -105,7 +104,7 @@ def test_create_automation_uses_authenticated_owner_and_validates_response() -> 
     )
 
 
-def test_automation_router_exposes_crud_actions_and_review_contract() -> None:
+def test_automation_router_exposes_crud_and_capability_contracts() -> None:
     app = FastAPI()
     app.include_router(router)
 
@@ -116,9 +115,10 @@ def test_automation_router_exposes_crud_actions_and_review_contract() -> None:
         "patch",
         "delete",
     }
-    assert "post" in paths["/automations/grants/infer"]
+    assert "/automations/grants/infer" not in paths
     assert "post" in paths["/automations/triggers/compile"]
     assert "get" in paths["/automations/tools/catalog"]
+    assert "post" in paths["/automations/instructions/improve"]
     assert "post" in paths["/automations/{automation_id}/run-now"]
     assert "post" in paths["/automations/{automation_id}/pause"]
     assert "post" in paths["/automations/{automation_id}/resume"]
@@ -188,6 +188,7 @@ def test_run_now_wakes_the_resident_scheduler_after_enqueue() -> None:
     response = TestClient(app).post(f"/automations/{automation_id}/run-now")
 
     assert response.status_code == 202
+    assert response.json()["result"] is None
     scheduler.wake.assert_called_once_with()
 
 def test_main_app_includes_automation_router() -> None:
@@ -212,7 +213,7 @@ def test_cookie_authenticated_automation_writes_use_csrf_header_gate() -> None:
     assert app_module._requires_user_write_header(request) is True
 
 
-def test_create_rejects_grants_without_the_invoke_action() -> None:
+def test_create_rejects_client_supplied_grants() -> None:
     user_id = UUID("00000000-0000-0000-0000-000000000321")
     service = AsyncMock()
     app = FastAPI()
@@ -345,18 +346,4 @@ def test_tool_catalog_projects_domain_capabilities_without_internal_controls() -
             }
         ],
         "total": 1,
-    }
-
-    inferred = TestClient(app).post(
-        "/automations/grants/infer",
-        json={
-            "instruction": "Read current net worth.",
-            "enabled_tool_names": ["get_net_worth"],
-        },
-    )
-
-    assert inferred.status_code == 200
-    assert inferred.json() == {
-        "grants": [],
-        "requires_confirmation": True,
     }

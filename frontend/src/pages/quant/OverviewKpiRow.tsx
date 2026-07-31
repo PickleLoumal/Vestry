@@ -1,4 +1,5 @@
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
+import type { Period } from '@/components/transactions/PeriodSelector'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
@@ -15,7 +16,10 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { ArrowDownIcon, ArrowUpIcon } from '@radix-ui/react-icons'
-import { type ReactNode, useMemo } from 'react'
+import { type ReactNode, useId, useMemo } from 'react'
+import { Link } from 'react-router'
+import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
+import { type QuantMetricRouteKey, buildQuantMetricHref } from './quantMetricRoutes'
 
 const KPI_TICKS = 40
 const KPI_TICK_INDICES = Array.from({ length: KPI_TICKS }, (_, tick) => tick)
@@ -34,8 +38,10 @@ const TOOLBAR_MOM_FLAT_PERCENT_FORMAT: Format = {
   signDisplay: 'never',
 }
 
-/** Liability / negative trend: same red-600 family as text + symmetric to emerald-600 ticks. */
-const KPI_LIABILITY_TEXT = 'text-red-600'
+const KPI_FAVORABLE_COLOR = '#2F7D45'
+const KPI_LIABILITY_COLOR = '#B45A66'
+const KPI_FAVORABLE_TEXT = 'text-[#2F7D45]'
+const KPI_LIABILITY_TEXT = 'text-[#B45A66]'
 const KPI_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
 const KPI_TICK_PACE_MARKER_FILL = '#f2b705'
 const KPI_TICK_DEFICIT_FILL = '#dc2626'
@@ -45,6 +51,9 @@ const KPI_TICK_HEIGHT = 8
 const KPI_TICK_NEEDLE_HEIGHT = 14
 const KPI_TICK_SVG_WIDTH = KPI_TICKS * KPI_TICK_WIDTH + (KPI_TICKS - 1) * KPI_TICK_GAP
 const KPI_TICK_SVG_HEIGHT = KPI_TICK_NEEDLE_HEIGHT
+const KPI_SPARKLINE_WIDTH = 240
+const KPI_SPARKLINE_HEIGHT = 40
+const KPI_SPARKLINE_VERTICAL_INSET = 1.5
 
 function KpiTitle({ title }: { title: 'Net wealth' | 'Cash' | 'Income' | 'Expenses' }) {
   const icon =
@@ -253,12 +262,12 @@ function KpiMomRow({
         ) : (
           <KpiPctParts pct={mom.pct} className="text-foreground" />
         )}
-        <span className="text-muted-foreground">{suffix}</span>
+        {suffix ? <span className="text-muted-foreground">{suffix}</span> : null}
       </>
     )
   }
   const Icon = mom.direction === 'up' ? ArrowUpIcon : ArrowDownIcon
-  const trendCls = mom.sentiment === 'up' ? 'text-emerald-600' : KPI_LIABILITY_TEXT
+  const trendCls = mom.sentiment === 'up' ? KPI_FAVORABLE_TEXT : KPI_LIABILITY_TEXT
   const trendRatio = Number.parseFloat(mom.pct) / 100
   return (
     <>
@@ -273,8 +282,194 @@ function KpiMomRow({
       ) : (
         <KpiPctParts pct={mom.pct} className={trendCls} />
       )}
-      <span className="text-muted-foreground">{suffix}</span>
+      {suffix ? <span className="text-muted-foreground">{suffix}</span> : null}
     </>
+  )
+}
+
+type KpiSparklineGeometry = {
+  linePath: string
+  areaPath: string
+  baselineY: number
+}
+
+function kpiSparklineGeometry(values: number[]): KpiSparklineGeometry | null {
+  const points = values.filter(Number.isFinite)
+  if (points.length === 0) return null
+
+  const minimum = Math.min(...points)
+  const maximum = Math.max(...points)
+  const range = maximum - minimum
+  const drawableHeight = KPI_SPARKLINE_HEIGHT - KPI_SPARKLINE_VERTICAL_INSET * 2
+
+  const coordinates =
+    points.length === 1
+      ? [
+          { x: 0, y: KPI_SPARKLINE_HEIGHT / 2 },
+          { x: KPI_SPARKLINE_WIDTH, y: KPI_SPARKLINE_HEIGHT / 2 },
+        ]
+      : points.map((value, index) => {
+          const x = (index / (points.length - 1)) * KPI_SPARKLINE_WIDTH
+          const y =
+            range === 0
+              ? KPI_SPARKLINE_HEIGHT / 2
+              : KPI_SPARKLINE_VERTICAL_INSET + (1 - (value - minimum) / range) * drawableHeight
+          return { x, y }
+        })
+
+  const pathParts = [`M ${coordinates[0].x.toFixed(2)} ${coordinates[0].y.toFixed(2)}`]
+  for (let index = 0; index < coordinates.length - 1; index += 1) {
+    const previous = coordinates[index - 1] ?? coordinates[index]
+    const current = coordinates[index]
+    const next = coordinates[index + 1]
+    const following = coordinates[index + 2] ?? next
+    const controlOneX = current.x + (next.x - previous.x) / 6
+    const controlOneY = current.y + (next.y - previous.y) / 6
+    const controlTwoX = next.x - (following.x - current.x) / 6
+    const controlTwoY = next.y - (following.y - current.y) / 6
+    pathParts.push(
+      `C ${controlOneX.toFixed(2)} ${controlOneY.toFixed(2)} ${controlTwoX.toFixed(
+        2
+      )} ${controlTwoY.toFixed(2)} ${next.x.toFixed(2)} ${next.y.toFixed(2)}`
+    )
+  }
+
+  const linePath = pathParts.join(' ')
+  const first = coordinates[0]
+  const last = coordinates.at(-1) ?? first
+  return {
+    linePath,
+    areaPath: `${linePath} L ${last.x.toFixed(2)} ${first.y.toFixed(
+      2
+    )} L ${first.x.toFixed(2)} ${first.y.toFixed(2)} Z`,
+    baselineY: first.y,
+  }
+}
+
+function KpiSparkline({
+  title,
+  values,
+  invertTrend = false,
+}: {
+  title: string
+  values: number[]
+  invertTrend?: boolean
+}) {
+  const id = useId().replace(/:/g, '')
+  const clipAboveId = `kpi-sparkline-above-${id}`
+  const clipBelowId = `kpi-sparkline-below-${id}`
+  const aboveFillId = `kpi-sparkline-above-fill-${id}`
+  const belowFillId = `kpi-sparkline-below-fill-${id}`
+  const geometry = kpiSparklineGeometry(values)
+
+  if (!geometry) {
+    return (
+      <div
+        className="flex h-10 items-center text-[11px] text-zinc-300"
+        role="img"
+        aria-label={`${title} trend unavailable for selected period`}
+      >
+        —
+      </div>
+    )
+  }
+
+  const aboveColor = invertTrend ? KPI_LIABILITY_COLOR : KPI_FAVORABLE_COLOR
+  const belowColor = invertTrend ? KPI_FAVORABLE_COLOR : KPI_LIABILITY_COLOR
+
+  return (
+    <svg
+      viewBox={`0 0 ${KPI_SPARKLINE_WIDTH} ${KPI_SPARKLINE_HEIGHT}`}
+      preserveAspectRatio="none"
+      className="h-10 w-full overflow-visible"
+      role="img"
+      aria-label={`${title} trend for selected period`}
+    >
+      <defs>
+        <clipPath id={clipAboveId}>
+          <rect
+            x={-2}
+            y={-KPI_SPARKLINE_HEIGHT}
+            width={KPI_SPARKLINE_WIDTH + 4}
+            height={KPI_SPARKLINE_HEIGHT + geometry.baselineY}
+          />
+        </clipPath>
+        <clipPath id={clipBelowId}>
+          <rect
+            x={-2}
+            y={geometry.baselineY}
+            width={KPI_SPARKLINE_WIDTH + 4}
+            height={KPI_SPARKLINE_HEIGHT - geometry.baselineY + 2}
+          />
+        </clipPath>
+        <linearGradient
+          id={aboveFillId}
+          data-layer="above-fill"
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          y1={geometry.baselineY}
+          x2="0"
+          y2="0"
+        >
+          <stop offset="0%" stopColor={aboveColor} stopOpacity="0.025" />
+          <stop offset="100%" stopColor={aboveColor} stopOpacity="0.1" />
+        </linearGradient>
+        <linearGradient
+          id={belowFillId}
+          data-layer="below-fill"
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          y1={geometry.baselineY}
+          x2="0"
+          y2={KPI_SPARKLINE_HEIGHT}
+        >
+          <stop offset="0%" stopColor={belowColor} stopOpacity="0.04" />
+          <stop offset="100%" stopColor={belowColor} stopOpacity="0.14" />
+        </linearGradient>
+      </defs>
+      <g data-layer="above-area" clipPath={`url(#${clipAboveId})`}>
+        <path d={geometry.areaPath} fill={`url(#${aboveFillId})`} stroke="none" />
+      </g>
+      <g data-layer="below-area" clipPath={`url(#${clipBelowId})`}>
+        <path d={geometry.areaPath} fill={`url(#${belowFillId})`} stroke="none" />
+      </g>
+      <line
+        x1={0}
+        x2={KPI_SPARKLINE_WIDTH}
+        y1={geometry.baselineY}
+        y2={geometry.baselineY}
+        className="text-zinc-300"
+        stroke="currentColor"
+        strokeWidth="1"
+        strokeDasharray="3 3"
+        vectorEffect="non-scaling-stroke"
+        aria-hidden
+      />
+      <g data-layer="above-line" clipPath={`url(#${clipAboveId})`}>
+        <path
+          d={geometry.linePath}
+          fill="none"
+          stroke={aboveColor}
+          strokeOpacity="0.88"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </g>
+      <g data-layer="below-line" clipPath={`url(#${clipBelowId})`}>
+        <path
+          d={geometry.linePath}
+          fill="none"
+          stroke={belowColor}
+          strokeOpacity="0.88"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </g>
+    </svg>
   )
 }
 
@@ -751,6 +946,9 @@ export function OverviewKpiRow({
   period,
   isLoading,
   reportingCurrency,
+  selectedPeriod = 'mtd',
+  startDate,
+  endDate,
   className,
   cardGridClassName,
 }: {
@@ -758,6 +956,9 @@ export function OverviewKpiRow({
   isLoading: boolean
   /** Settings reporting currency; the page-level hook is the only preference source. */
   reportingCurrency: string | null
+  selectedPeriod?: Period
+  startDate?: string
+  endDate?: string
   className?: string
   cardGridClassName?: string
 }) {
@@ -772,6 +973,10 @@ export function OverviewKpiRow({
       momCash: period ? periodComparison(period.liquid_assets) : ({ mode: 'dash' } as const),
       momIncome: period ? periodComparison(period.income) : ({ mode: 'dash' } as const),
       momExpense: period ? periodComparison(period.expense, true) : ({ mode: 'dash' } as const),
+      netWorthTrend: period?.positions.map((point) => point.net_worth) ?? [],
+      cashTrend: period?.positions.map((point) => point.liquid_assets) ?? [],
+      incomeTrend: period?.flows.map((bucket) => bucket.income) ?? [],
+      expenseTrend: period?.flows.map((bucket) => bucket.expense) ?? [],
     }
   }, [period, reportingCurrency])
 
@@ -779,7 +984,7 @@ export function OverviewKpiRow({
     return (
       <div
         className={cn(
-          'grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4',
+          'grid items-start gap-3 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] sm:grid-cols-2 xl:grid-cols-4',
           cardGridClassName,
           className
         )}
@@ -792,7 +997,7 @@ export function OverviewKpiRow({
             label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
             labelClassName="vestry-type-small quant-overview-title"
             contentClassName="!h-auto pt-3 pb-2"
-            className="ring-1 ring-black/[0.045] shadow-none"
+            className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}
           >
             <Skeleton className="h-12 w-full rounded-lg" />
           </MetricCard>
@@ -806,68 +1011,98 @@ export function OverviewKpiRow({
       title: 'Net wealth',
       amount: model.balance,
       mom: model.momBalance,
-      compareSuffix: ' over selected period',
+      compareSuffix: '',
+      trend: model.netWorthTrend,
+      invertTrend: false,
+      route: 'net-worth',
     },
     {
       title: 'Cash',
       amount: model.cash,
       mom: model.momCash,
-      compareSuffix: ' over selected period',
+      compareSuffix: '',
+      trend: model.cashTrend,
+      invertTrend: false,
+      route: 'cash',
     },
     {
       title: 'Income',
       amount: model.income,
       mom: model.momIncome,
-      compareSuffix: ' vs prior period',
+      compareSuffix: '',
+      trend: model.incomeTrend,
+      invertTrend: false,
+      route: 'income',
     },
     {
       title: 'Expenses',
       amount: model.expense,
       mom: model.momExpense,
-      compareSuffix: ' vs prior period',
+      compareSuffix: '',
+      trend: model.expenseTrend,
+      invertTrend: true,
+      route: 'expenses',
     },
   ] as const
 
   return (
     <div
       className={cn(
-        'grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4',
+        'grid items-start gap-3 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] sm:grid-cols-2 xl:grid-cols-4',
         cardGridClassName,
         className
       )}
     >
       {cards.map((c) => {
+        const href = buildQuantMetricHref({
+          route: c.route as QuantMetricRouteKey,
+          period: selectedPeriod,
+          startDate,
+          endDate,
+        })
         return (
-          <MetricCard
+          <Link
             key={c.title}
-            layout="kpi"
-            padding="md"
-            label={<KpiTitle title={c.title} />}
-            labelClassName="vestry-type-small quant-overview-title"
-            contentClassName="!h-auto pt-3 pb-2"
-            className="relative ring-1 ring-black/[0.045] shadow-none"
+            to={href}
+            aria-label={`Open ${c.title} trend`}
+            className="group min-w-0 rounded-[18px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
           >
-            <div className="flex h-7 min-w-0 items-center justify-between gap-3">
-              <p className="vestry-type-money min-w-0 text-foreground">
-                {c.amount === null ? (
-                  <span aria-label="Total unavailable">—</span>
-                ) : (
-                  <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
-                )}
-              </p>
-              <div className="flex min-h-4 shrink-0 items-center gap-x-1 text-[11px] font-normal tabular-nums">
-                <KpiMomRow
-                  mom={c.mom}
-                  animatePct
-                  compareSuffix={
-                    'compareSuffix' in c && typeof c.compareSuffix === 'string'
-                      ? c.compareSuffix
-                      : undefined
-                  }
-                />
+            <MetricCard
+              layout="kpi"
+              padding="md"
+              label={<KpiTitle title={c.title} />}
+              labelClassName="vestry-type-small quant-overview-title"
+              contentClassName="!h-auto pt-3 pb-2"
+              className={cn(
+                'relative h-full transition-colors group-hover:bg-zinc-50/40',
+                OVERVIEW_OUTER_CARD_SHADOW_CLASS
+              )}
+            >
+              <div className="flex min-h-7 min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <p className="vestry-type-money min-w-0 text-foreground">
+                  {c.amount === null ? (
+                    <span aria-label="Total unavailable">—</span>
+                  ) : (
+                    <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
+                  )}
+                </p>
+                <div className="flex min-h-4 shrink-0 items-center gap-x-1 text-[11px] font-normal tabular-nums">
+                  <KpiMomRow
+                    mom={c.mom}
+                    animatePct
+                    compareSuffix={
+                      'compareSuffix' in c && typeof c.compareSuffix === 'string'
+                        ? c.compareSuffix
+                        : undefined
+                    }
+                  />
+                </div>
               </div>
-            </div>
-          </MetricCard>
+              <div className="mt-3 pb-2">
+                <KpiSparkline title={c.title} values={c.trend} invertTrend={c.invertTrend} />
+              </div>
+            </MetricCard>
+          </Link>
         )
       })}
     </div>

@@ -23,6 +23,7 @@ from vestry.automation.models import (
     AutomationMemoryStatus,
     AutomationRun,
     AutomationRunAttempt,
+    AutomationRunResult,
     AutomationRunStatus,
     AutomationRunTrigger,
     AutomationStatus,
@@ -66,6 +67,15 @@ def _json_string_array(value: Any) -> tuple[str, ...]:
     if not isinstance(parsed, list):
         return ()
     return tuple(str(item) for item in parsed if isinstance(item, str) and item.strip())
+
+
+def _automation_run_result(value: Any) -> AutomationRunResult | None:
+    from vestry.infrastructure.rag.memory import MemoryService
+
+    parsed = MemoryService._parse_jsonb(value)
+    if parsed is None:
+        return None
+    return AutomationRunResult.model_validate(parsed)
 
 
 def _evidence_observation_array(value: Any) -> tuple[EvidenceObservation, ...]:
@@ -152,6 +162,7 @@ def _run_from_row(row: Any) -> AutomationRun:
         completed_at=row["completed_at"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+        result=_automation_run_result(row["result"]),
     )
 
 
@@ -1202,7 +1213,11 @@ class PostgresAutomationStore:
         *,
         chat_run_id: str,
         now: datetime,
+        result: AutomationRunResult | None = None,
     ) -> AutomationRun | None:
+        serialized_result = (
+            json.dumps(result.model_dump(mode="json")) if result is not None else None
+        )
         async with self._memory._connection() as conn, conn.transaction():
             context = await conn.fetchrow(
                 """
@@ -1221,8 +1236,14 @@ class PostgresAutomationStore:
                 return None
             if context["attempt_status"] not in {"running", "needs_approval"}:
                 row = await conn.fetchrow(
-                    "SELECT * FROM memory.automation_runs WHERE id = $1",
+                    """
+                    UPDATE memory.automation_runs
+                    SET result = COALESCE(result, $2::jsonb)
+                    WHERE id = $1
+                    RETURNING *
+                    """,
                     context["run_id"],
+                    serialized_result,
                 )
                 return _run_from_row(row) if row is not None else None
 
@@ -1248,6 +1269,7 @@ class PostgresAutomationStore:
                 SET status = 'succeeded',
                     completed_at = $2,
                     reviewed_at = NULL,
+                    result = $3::jsonb,
                     lease_owner = NULL,
                     lease_expires_at = NULL,
                     error = NULL,
@@ -1257,6 +1279,7 @@ class PostgresAutomationStore:
                 """,
                 context["run_id"],
                 now,
+                serialized_result,
             )
             await conn.execute(
                 """

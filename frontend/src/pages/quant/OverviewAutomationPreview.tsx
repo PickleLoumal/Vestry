@@ -1,3 +1,20 @@
+import expertBackgroundAmber from '@/assets/quant/expert-backgrounds/amber.jpg'
+import expertBackgroundAqua from '@/assets/quant/expert-backgrounds/aqua.jpg'
+import expertBackgroundBlue from '@/assets/quant/expert-backgrounds/blue.jpg'
+import expertBackgroundLavender from '@/assets/quant/expert-backgrounds/lavender.jpg'
+import expertBackgroundMistAmber from '@/assets/quant/expert-backgrounds/mist-amber.jpg'
+import expertBackgroundMistAqua from '@/assets/quant/expert-backgrounds/mist-aqua.jpg'
+import expertBackgroundMistBlue from '@/assets/quant/expert-backgrounds/mist-blue.jpg'
+import expertBackgroundMistLavender from '@/assets/quant/expert-backgrounds/mist-lavender.jpg'
+import expertBackgroundMistOlive from '@/assets/quant/expert-backgrounds/mist-olive.jpg'
+import expertBackgroundMistRose from '@/assets/quant/expert-backgrounds/mist-rose.jpg'
+import expertBackgroundMistSlate from '@/assets/quant/expert-backgrounds/mist-slate.jpg'
+import expertBackgroundMistTaupe from '@/assets/quant/expert-backgrounds/mist-taupe.jpg'
+import expertBackgroundRose from '@/assets/quant/expert-backgrounds/rose.jpg'
+import expertBackgroundSage from '@/assets/quant/expert-backgrounds/sage.jpg'
+import expertBackgroundSand from '@/assets/quant/expert-backgrounds/sand.jpg'
+import expertBackgroundSlate from '@/assets/quant/expert-backgrounds/slate.jpg'
+import { moneyDisplayString } from '@/components/common/MoneyParts'
 import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import { VestryCard } from '@/components/ui/VestryCard'
@@ -5,8 +22,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { automationCreateAiPrefill } from '@/features/automations/AutomationCreateMenu'
-import { getAutomationRunPreview, listAutomationRuns } from '@/features/automations/api'
-import { automationExpertIdentity } from '@/features/automations/avatar'
+import { listAutomationRuns } from '@/features/automations/api'
 import {
   automationKeys,
   useAutomations,
@@ -16,24 +32,41 @@ import type { Automation, AutomationRun, AutomationRunPreview } from '@/features
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
-import { UserCircleIcon } from '@hugeicons/core-free-icons'
+import { PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueries } from '@tanstack/react-query'
-import BoringAvatar from 'boring-avatars'
 import { formatDistanceToNow } from 'date-fns'
-import { Plus } from 'lucide-react'
 import { type ReactNode, useMemo, useRef } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { OverviewSectionTitle } from './OverviewSectionTitle'
 import { getCurrentBudgetMonthValue } from './overviewBudgetPeriod'
+import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
-const OVERVIEW_CARD_EDGE_CLASS =
-  'shadow-[0_0_0_1px_rgba(0,0,0,0.045),0_1px_2px_-1px_rgba(0,0,0,0.025)]'
-const EXPERT_CARD_WIDTH_CLASS = 'w-[clamp(20rem,31%,24rem)]'
+const EXPERT_CARD_WIDTH_CLASS = 'w-[85%] sm:w-[calc((100%-0.75rem)/2)] xl:w-[calc((100%-1.5rem)/3)]'
+const EXPERT_TEAM_BACKGROUNDS = [
+  expertBackgroundSage,
+  expertBackgroundBlue,
+  expertBackgroundSand,
+  expertBackgroundLavender,
+  expertBackgroundRose,
+  expertBackgroundAqua,
+  expertBackgroundAmber,
+  expertBackgroundSlate,
+  expertBackgroundMistAqua,
+  expertBackgroundMistBlue,
+  expertBackgroundMistLavender,
+  expertBackgroundMistTaupe,
+  expertBackgroundMistRose,
+  expertBackgroundMistOlive,
+  expertBackgroundMistSlate,
+  expertBackgroundMistAmber,
+] as const
 const BUDGET_RING_TICK_COUNT = 96
 const BUDGET_RING_TICKS = Array.from({ length: BUDGET_RING_TICK_COUNT }, (_, tick) => tick)
 const BUDGET_RING_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
 const BUDGET_RING_MARKER_FILL = '#f2b705'
 const BUDGET_RING_CRITICAL_FILL = '#dc2626'
+const BUDGET_MONEY_FORMAT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
 function budgetRingTickFill(filledIndex: number, filledCount: number): string {
   if (filledCount <= 0) return BUDGET_RING_EMPTY_FILL
@@ -100,53 +133,43 @@ function formatRunTime(value: string | null | undefined) {
   return formatDistanceToNow(date, { addSuffix: true })
 }
 
-function previewText(
+function expertCardTitle(
   automation: Automation,
   run: AutomationRun | null,
   preview: AutomationRunPreview | null
 ) {
-  if (preview?.summary) return preview.summary
+  if (preview?.title.trim()) return preview.title.trim()
   if (run?.status === 'running' || run?.status === 'queued') {
-    return 'Vestry is reviewing the latest changes. Its verified summary will appear here when the run completes.'
+    return 'Review in progress'
   }
   if (run?.status === 'needs_approval') {
-    return 'This expert needs one decision from you before the review can continue.'
+    return 'Your decision is needed'
   }
   if (run?.status === 'failed') {
-    return run.error || 'The latest review did not complete. Open the automation to inspect it.'
+    return 'The latest review did not complete'
   }
-  return automation.instruction
+  return automation.name
 }
 
-function AutomationPersonaAvatar({
-  automation,
-  className,
-}: {
-  automation: Automation
-  className?: string
-}) {
-  const { avatar } = automationExpertIdentity(automation)
+function AutomationExpertCover({ backgroundIndex }: { backgroundIndex: number }) {
+  const background =
+    EXPERT_TEAM_BACKGROUNDS[backgroundIndex % EXPERT_TEAM_BACKGROUNDS.length] ??
+    expertBackgroundSage
   return (
-    <Avatar
-      className={cn(
-        'size-10 rounded-full outline outline-1 -outline-offset-1 outline-black/10',
-        className
-      )}
-    >
-      <BoringAvatar
-        size="100%"
-        name={avatar.seed}
-        variant={avatar.variant}
-        colors={avatar.colors}
-        className="size-full"
-        aria-hidden
+    <div className="relative h-40 w-full shrink-0 overflow-hidden bg-zinc-100" aria-hidden>
+      <div
+        className="absolute inset-0 scale-[1.05] bg-cover bg-center bg-no-repeat"
+        style={{ backgroundImage: `url("${background}")` }}
       />
-    </Avatar>
+    </div>
   )
 }
 
 function BudgetProgressHero({
   progress,
+  spentAmount,
+  budgetAmount,
+  currency,
   paceMarker,
   criticalRisk,
   avatarUrl,
@@ -155,6 +178,9 @@ function BudgetProgressHero({
   kpiRow,
 }: {
   progress: number | null
+  spentAmount?: number | null
+  budgetAmount?: number | null
+  currency?: string | null
   paceMarker?: number | null
   criticalRisk?: boolean
   avatarUrl?: string | null
@@ -185,133 +211,149 @@ function BudgetProgressHero({
     normalizedProgress == null
       ? '—'
       : new Intl.NumberFormat('en-HK', { maximumFractionDigits: 1 }).format(normalizedProgress)
+  const amountProgress =
+    spentAmount != null &&
+    Number.isFinite(spentAmount) &&
+    budgetAmount != null &&
+    Number.isFinite(budgetAmount)
+      ? `${moneyDisplayString(spentAmount, currency, BUDGET_MONEY_FORMAT)} / ${moneyDisplayString(
+          budgetAmount,
+          currency,
+          BUDGET_MONEY_FORMAT
+        )}`
+      : '— / —'
   const initial = avatarLabel.trim().slice(0, 1).toUpperCase() || '?'
 
   return (
-    <section
-      className="overflow-hidden rounded-[18px] bg-gradient-to-b from-zinc-100 to-white p-4 text-card-foreground shadow-[0_0_0_1px_rgba(0,0,0,0.035),0_1px_2px_rgba(0,0,0,0.018)]"
-      aria-label="Profile budget progress"
-    >
-      <h2 className="flex items-center gap-1.5 text-[16px] font-medium tracking-[-0.02em] text-zinc-950">
-        <HugeiconsIcon
-          icon={UserCircleIcon}
-          size={15}
-          strokeWidth={1.7}
-          className="shrink-0 text-zinc-500"
-          aria-hidden
-        />
-        Profile
-      </h2>
-      <div className="flex flex-col items-start gap-6 py-4 sm:flex-row sm:items-center sm:gap-7">
-        <div
-          className="relative flex size-[132px] shrink-0 items-center justify-center"
-          role="img"
-          aria-label={budgetRingAriaLabel({
-            progress: normalizedProgress == null ? null : ringProgress,
-            filledTicks,
-            paceMarker: normalizedPaceMarker,
-          })}
-        >
-          <svg viewBox={`0 0 ${size} ${size}`} className="absolute inset-0 size-full" aria-hidden>
-            <title>Monthly budget circular pace</title>
-            {BUDGET_RING_TICKS.map((tick) => {
-              return (
-                <line
-                  key={`budget-ring-tick-${tick}`}
-                  x1={center}
-                  y1={center - tickOuterRadius}
-                  x2={center}
-                  y2={center - tickInnerRadius}
-                  stroke={budgetRingTickColor({
-                    tick,
-                    filledTicks,
-                    paceMarkerTick,
-                    criticalRisk,
-                  })}
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                  transform={`rotate(${(tick / BUDGET_RING_TICK_COUNT) * 360} ${center} ${center})`}
-                />
-              )
+    <section className="min-w-0" aria-label="Profile budget overview">
+      <div className="min-w-0" aria-label="Profile budget progress">
+        <div className="flex flex-col items-start gap-6 py-4 sm:flex-row sm:items-center sm:gap-7">
+          <div
+            className="relative flex size-[132px] shrink-0 items-center justify-center"
+            role="img"
+            aria-label={budgetRingAriaLabel({
+              progress: normalizedProgress == null ? null : ringProgress,
+              filledTicks,
+              paceMarker: normalizedPaceMarker,
             })}
-          </svg>
-          <Avatar className="size-[108px] border border-white/80 bg-zinc-100 shadow-sm">
-            {avatarUrl ? (
-              <AvatarImage src={avatarUrl} alt={`${avatarLabel} avatar`} className="object-cover" />
-            ) : null}
-            <AvatarFallback className="bg-zinc-100 text-[30px] font-medium text-zinc-600">
-              {initial}
-            </AvatarFallback>
-          </Avatar>
-        </div>
+          >
+            <svg viewBox={`0 0 ${size} ${size}`} className="absolute inset-0 size-full" aria-hidden>
+              <title>Monthly budget circular pace</title>
+              {BUDGET_RING_TICKS.map((tick) => {
+                return (
+                  <line
+                    key={`budget-ring-tick-${tick}`}
+                    x1={center}
+                    y1={center - tickOuterRadius}
+                    x2={center}
+                    y2={center - tickInnerRadius}
+                    stroke={budgetRingTickColor({
+                      tick,
+                      filledTicks,
+                      paceMarkerTick,
+                      criticalRisk,
+                    })}
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    transform={`rotate(${(tick / BUDGET_RING_TICK_COUNT) * 360} ${center} ${center})`}
+                  />
+                )
+              })}
+            </svg>
+            <Avatar className="size-[108px] border border-white/80 bg-zinc-100 shadow-sm">
+              {avatarUrl ? (
+                <AvatarImage
+                  src={avatarUrl}
+                  alt={`${avatarLabel} avatar`}
+                  className="object-cover"
+                />
+              ) : null}
+              <AvatarFallback className="bg-zinc-100 text-[30px] font-medium text-zinc-600">
+                {initial}
+              </AvatarFallback>
+            </Avatar>
+          </div>
 
-        <div className="min-w-0 text-center sm:text-left">
-          {isLoading ? (
-            <>
-              <Skeleton className="mx-auto h-16 w-40 rounded-lg sm:mx-0" />
-              <Skeleton className="mx-auto mt-3 h-5 w-48 rounded-md sm:mx-0" />
-            </>
-          ) : (
-            <>
-              <div className="flex items-baseline justify-center gap-1 text-zinc-950 sm:justify-start">
-                <span
-                  className="font-normal tracking-[-0.055em] tabular-nums"
-                  style={{ fontSize: 48, lineHeight: 1 }}
-                >
-                  {displayProgress}
-                </span>
-                {normalizedProgress == null ? null : (
+          <div className="min-w-0 text-center sm:text-left">
+            {isLoading ? (
+              <>
+                <Skeleton className="mx-auto h-16 w-40 rounded-lg sm:mx-0" />
+                <Skeleton className="mx-auto mt-3 h-5 w-48 rounded-md sm:mx-0" />
+              </>
+            ) : (
+              <>
+                <div className="flex items-baseline justify-center gap-1 text-zinc-950 sm:justify-start">
                   <span
-                    className="font-normal text-zinc-700"
-                    style={{ fontSize: 20, lineHeight: 1 }}
+                    className="font-normal tracking-[-0.055em] tabular-nums"
+                    style={{ fontSize: 48, lineHeight: 1 }}
                   >
-                    %
+                    {displayProgress}
                   </span>
-                )}
-              </div>
-              <p
-                className="mt-3 font-normal tracking-[-0.02em] text-zinc-500"
-                style={{ fontSize: 14, lineHeight: 1.35 }}
-              >
-                Monthly budget used
-              </p>
-            </>
-          )}
+                  {normalizedProgress == null ? null : (
+                    <span
+                      className="font-normal text-zinc-700"
+                      style={{ fontSize: 20, lineHeight: 1 }}
+                    >
+                      %
+                    </span>
+                  )}
+                </div>
+                <p
+                  className="mt-3 font-normal tracking-[-0.02em] text-zinc-500"
+                  style={{ fontSize: 14, lineHeight: 1.35 }}
+                >
+                  {amountProgress}
+                </p>
+              </>
+            )}
+          </div>
         </div>
+        {kpiRow ? (
+          <section className="mt-2 min-w-0" aria-labelledby="overview-financial-snapshot-heading">
+            <OverviewSectionTitle id="overview-financial-snapshot-heading">
+              Financial snapshot
+            </OverviewSectionTitle>
+            {kpiRow}
+          </section>
+        ) : null}
       </div>
-      {kpiRow}
     </section>
   )
 }
 
 function ExpertAutomationCard({
   item,
+  backgroundIndex,
   onOpen,
 }: {
   item: OverviewAutomationExpert
+  backgroundIndex: number
   onOpen?: (item: OverviewAutomationExpert) => void
 }) {
-  const profile = automationExpertIdentity(item.automation)
-  const finding = previewText(item.automation, item.run, item.preview)
+  const title = expertCardTitle(item.automation, item.run, item.preview)
+  const summary = item.preview?.summary.trim() || null
 
   if (item.isLoading) {
     return (
       <VestryCard
-        padding="md"
         data-expert-card
-        className={cn(EXPERT_CARD_WIDTH_CLASS, 'shrink-0 snap-start', OVERVIEW_CARD_EDGE_CLASS)}
+        className={cn(
+          EXPERT_CARD_WIDTH_CLASS,
+          'shrink-0 snap-start overflow-hidden',
+          OVERVIEW_OUTER_CARD_SHADOW_CLASS
+        )}
       >
-        <div className="flex h-full flex-col">
-          <div className="flex items-center gap-4">
-            <Skeleton className="size-10 rounded-full" />
-            <div className="space-y-0.5">
-              <Skeleton className="h-3.5 w-36" />
-              <Skeleton className="h-3 w-24" />
-            </div>
+        <Skeleton className="h-40 w-full rounded-none" />
+        <div className="flex min-h-48 flex-col p-4">
+          <div className="space-y-2">
+            <Skeleton className="h-5 w-full" />
+            <Skeleton className="h-5 w-4/5" />
+            <Skeleton className="mt-3 h-3.5 w-full" />
+            <Skeleton className="h-3.5 w-3/4" />
           </div>
-          <div className="mt-4 space-y-2">
-            <Skeleton className="h-3.5 w-full" />
-            <Skeleton className="h-3.5 w-4/5" />
+          <div className="mt-auto flex items-center gap-2 pt-4">
+            <Skeleton className="size-6 rounded-full" />
+            <Skeleton className="h-3 w-32" />
           </div>
         </div>
       </VestryCard>
@@ -323,55 +365,59 @@ function ExpertAutomationCard({
       data-expert-card
       className={cn(
         EXPERT_CARD_WIDTH_CLASS,
-        'group shrink-0 snap-start transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-px hover:shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_2px_6px_rgba(0,0,0,0.035)]',
-        OVERVIEW_CARD_EDGE_CLASS
+        'group shrink-0 snap-start overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-px hover:shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_6px_18px_rgba(0,0,0,0.06)]',
+        OVERVIEW_OUTER_CARD_SHADOW_CLASS
       )}
     >
       <button
         type="button"
         onClick={() => onOpen?.(item)}
-        className="flex h-full w-full origin-center flex-col rounded-[18px] p-4 text-left transition-transform duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-inset active:scale-[0.96]"
-        aria-label={`Open ${item.automation.name}`}
+        className="flex h-full w-full origin-center flex-col rounded-[18px] text-left transition-transform duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-inset active:scale-[0.98]"
+        aria-label={`Open ${title}`}
       >
-        <div className="flex items-center gap-4">
-          <AutomationPersonaAvatar automation={item.automation} className="size-10" />
-          <div className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] font-medium tracking-[-0.015em] text-zinc-950">
-              {profile.name}
+        <AutomationExpertCover backgroundIndex={backgroundIndex} />
+
+        <div className="flex min-h-48 w-full flex-1 flex-col p-4">
+          {item.isPreviewLoading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-5 w-full" />
+              <Skeleton className="h-5 w-4/5" />
+              <Skeleton className="mt-3 h-3.5 w-full" />
+              <Skeleton className="h-3.5 w-3/4" />
+            </div>
+          ) : (
+            <>
+              <h3 className="line-clamp-2 text-[20px] leading-[1.25] font-medium tracking-[-0.025em] text-pretty text-zinc-950">
+                {title}
+              </h3>
+              {summary ? (
+                <p className="mt-2 line-clamp-3 text-[13px] leading-[1.45] tracking-[-0.01em] text-pretty text-zinc-500">
+                  {summary}
+                </p>
+              ) : null}
+            </>
+          )}
+
+          <div className="mt-auto flex min-w-0 items-center gap-2 pt-4">
+            <span className="min-w-0 flex-1 truncate text-[12px] text-zinc-500">
+              {item.automation.name}
             </span>
-            <span className="vestry-type-xs mt-0.5 block truncate leading-none text-zinc-400">
+            <span className="shrink-0 text-[11px] text-zinc-400">
               {item.run ? (
-                <time dateTime={item.run.updated_at}>
-                  Last run {formatRunTime(item.run.updated_at)}
-                </time>
+                <time dateTime={item.run.updated_at}>{formatRunTime(item.run.updated_at)}</time>
               ) : (
                 'Not run yet'
               )}
             </span>
+            <HugeiconsIcon
+              icon={ArrowRight01Icon}
+              size={14}
+              strokeWidth={1.8}
+              className="translate-x-px shrink-0 text-zinc-500 transition-transform duration-200 ease-out group-hover:translate-x-1"
+              aria-hidden
+            />
           </div>
-          <HugeiconsIcon
-            icon={ArrowRight01Icon}
-            size={14}
-            strokeWidth={1.8}
-            className="translate-x-px shrink-0 text-zinc-700 transition-transform duration-200 ease-out group-hover:translate-x-1"
-            aria-hidden
-          />
         </div>
-
-        {item.isPreviewLoading ? (
-          <div className="mt-4 min-h-10">
-            <div className="space-y-2">
-              <Skeleton className="block h-3.5 w-full" />
-              <Skeleton className="block h-3.5 w-4/5" />
-            </div>
-          </div>
-        ) : (
-          <div className="mt-4 min-h-10">
-            <p className="line-clamp-2 text-[13px] leading-5 text-pretty text-zinc-500">
-              {finding}
-            </p>
-          </div>
-        )}
       </button>
     </VestryCard>
   )
@@ -413,52 +459,25 @@ export function OverviewExpertTeamView({
 
   return (
     <section className={cn('min-w-0', className)} aria-labelledby="expert-team-heading">
-      <div className="mb-3 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <h2
-            id="expert-team-heading"
-            className="text-[16px] font-medium tracking-[-0.02em] text-zinc-950"
-          >
-            Your expert team
-          </h2>
-          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-zinc-950 px-1.5 text-[10px] font-medium text-white">
-            {experts.length}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => scrollExperts(-1)}
-            className="size-10 rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-zinc-950"
-            aria-label="Previous experts"
-          >
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={16} strokeWidth={1.8} />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => scrollExperts(1)}
-            className="size-10 rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-zinc-950"
-            aria-label="Next experts"
-          >
-            <HugeiconsIcon icon={ArrowRight01Icon} size={16} strokeWidth={1.8} />
-          </Button>
-        </div>
-      </div>
+      <OverviewSectionTitle id="expert-team-heading">Your expert team</OverviewSectionTitle>
 
       <div
         ref={carouselRef}
-        className="scrollbar-hide -mx-2 -mt-2 flex snap-x snap-mandatory scroll-px-2 gap-3 overflow-x-auto px-2 pb-3 pt-4 scroll-smooth"
+        className="scrollbar-hide -mx-2 -mt-1 flex snap-x snap-mandatory scroll-px-2 gap-3 overflow-x-auto px-2 pb-3 pt-1 scroll-smooth"
       >
-        {experts.map((item) => (
-          <ExpertAutomationCard key={item.automation.id} item={item} onOpen={onOpenExpert} />
+        {experts.map((item, index) => (
+          <ExpertAutomationCard
+            key={item.automation.id}
+            item={item}
+            backgroundIndex={index}
+            onOpen={onOpenExpert}
+          />
         ))}
         <VestryCard
-          padding="md"
-          className="w-48 shrink-0 snap-start border border-dashed border-border shadow-none"
+          className={cn(
+            'w-48 shrink-0 snap-start border border-dashed border-border',
+            OVERVIEW_OUTER_CARD_SHADOW_CLASS
+          )}
         >
           <Link
             to={`/chat?new=1&prefill=${encodeURIComponent(
@@ -466,14 +485,43 @@ export function OverviewExpertTeamView({
                 'Help me create another financial expert for my Overview. Ask what role it should own, then choose the right skills and schedule for its Automation.'
               )
             )}`}
-            className="group flex min-h-24 flex-col items-center justify-center gap-3 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="group flex h-full min-h-[19rem] flex-col items-center justify-center gap-3 rounded-[18px] text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
-            <Plus className="size-5 text-zinc-400" strokeWidth={1.6} aria-hidden />
+            <HugeiconsIcon
+              icon={PlusSignIcon}
+              size={18}
+              strokeWidth={1.7}
+              className="text-zinc-400"
+              aria-hidden
+            />
             <span className="block text-[13px] font-medium text-zinc-400">
               Shape another expert
             </span>
           </Link>
         </VestryCard>
+      </div>
+
+      <div className="mt-1 flex items-center justify-between">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => scrollExperts(-1)}
+          className="relative size-8 rounded-full border border-zinc-200/80 text-zinc-500 after:absolute after:-inset-1 after:content-[''] hover:bg-zinc-100 hover:text-zinc-950"
+          aria-label="Previous experts"
+        >
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.8} />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => scrollExperts(1)}
+          className="relative size-8 rounded-full border border-zinc-200/80 text-zinc-500 after:absolute after:-inset-1 after:content-[''] hover:bg-zinc-100 hover:text-zinc-950"
+          aria-label="Next experts"
+        >
+          <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} />
+        </Button>
       </div>
     </section>
   )
@@ -488,6 +536,9 @@ export type OverviewAutomationPreviewViewProps = {
   isLoading?: boolean
   isPreviewLoading?: boolean
   budgetProgress?: number | null
+  budgetSpentAmount?: number | null
+  budgetTotalAmount?: number | null
+  budgetCurrency?: string | null
   budgetPaceMarker?: number | null
   budgetCriticalRisk?: boolean
   isBudgetLoading?: boolean
@@ -509,6 +560,9 @@ export function OverviewAutomationPreviewView({
   isLoading = false,
   isPreviewLoading = false,
   budgetProgress = null,
+  budgetSpentAmount = null,
+  budgetTotalAmount = null,
+  budgetCurrency = null,
   budgetPaceMarker = null,
   budgetCriticalRisk = false,
   isBudgetLoading = false,
@@ -544,6 +598,9 @@ export function OverviewAutomationPreviewView({
     >
       <BudgetProgressHero
         progress={budgetProgress}
+        spentAmount={budgetSpentAmount}
+        budgetAmount={budgetTotalAmount}
+        currency={budgetCurrency}
         paceMarker={budgetPaceMarker}
         criticalRisk={budgetCriticalRisk}
         avatarUrl={avatarUrl}
@@ -573,37 +630,14 @@ function useOverviewExpertTeamState() {
     })),
   })
   const runs = runQueries.map((query) => latestRun(query.data))
-  const sessionIds = runs.map((run) => run?.attempts.at(-1)?.session_id ?? '')
-  const previewTargetsBySessionId = new Map<string, { sessionId: string; isActive: boolean }>()
-  sessionIds.forEach((sessionId, index) => {
-    if (!sessionId) return
-    const run = runs[index]
-    const isActive = run?.status === 'queued' || run?.status === 'running'
-    const existing = previewTargetsBySessionId.get(sessionId)
-    previewTargetsBySessionId.set(sessionId, {
-      sessionId,
-      isActive: Boolean(existing?.isActive || isActive),
-    })
-  })
-  const previewTargets = [...previewTargetsBySessionId.values()]
-  const previewQueries = useQueries({
-    queries: previewTargets.map((target) => ({
-      queryKey: automationKeys.runPreview(target.sessionId),
-      queryFn: () => getAutomationRunPreview(target.sessionId),
-      refetchInterval: target.isActive ? 5_000 : false,
-    })),
-  })
-  const previewQueryBySessionId = new Map(
-    previewTargets.map((target, index) => [target.sessionId, previewQueries[index]] as const)
-  )
   const expertItems: OverviewAutomationExpert[] = automations.map((automation, index) => {
-    const previewQuery = previewQueryBySessionId.get(sessionIds[index] ?? '')
+    const run = runs[index] ?? null
     return {
       automation,
-      run: runs[index] ?? null,
-      preview: previewQuery?.data ?? null,
+      run,
+      preview: run?.result ?? null,
       isLoading: runQueries[index]?.isLoading,
-      isPreviewLoading: Boolean(sessionIds[index]) && previewQuery?.isLoading,
+      isPreviewLoading: Boolean(run) && (run?.status === 'queued' || run?.status === 'running'),
     }
   })
   const automation = useMemo(() => {
@@ -664,6 +698,8 @@ export function OverviewAutomationPreview({
   const timezone = useProfileTimezone()
   const currentBudgetMonth = getCurrentBudgetMonthValue(timezone)
   const budgetPlanQuery = useBudgetPlan(currentBudgetMonth)
+  const budgetPlan =
+    budgetPlanQuery.data?.availability === 'available' ? budgetPlanQuery.data : null
   const { automations, automation, briefing, expertItems, isLoading, openExpert } =
     useOverviewExpertTeamState()
 
@@ -676,20 +712,12 @@ export function OverviewAutomationPreview({
       experts={expertItems}
       isLoading={showExpertTeam && isLoading}
       isPreviewLoading={briefing?.isPreviewLoading}
-      budgetProgress={
-        budgetPlanQuery.data?.availability === 'available'
-          ? budgetPlanQuery.data.pace.actual_pct
-          : null
-      }
-      budgetPaceMarker={
-        budgetPlanQuery.data?.availability === 'available'
-          ? budgetPlanQuery.data.pace.expected_pct
-          : null
-      }
-      budgetCriticalRisk={
-        budgetPlanQuery.data?.availability === 'available' &&
-        budgetPlanQuery.data.pace.historical_risk_band === 'critical'
-      }
+      budgetProgress={budgetPlan?.pace.actual_pct ?? null}
+      budgetSpentAmount={budgetPlan?.spent ?? null}
+      budgetTotalAmount={budgetPlan?.total_amount ?? null}
+      budgetCurrency={budgetPlan?.currency ?? null}
+      budgetPaceMarker={budgetPlan?.pace.expected_pct ?? null}
+      budgetCriticalRisk={budgetPlan?.pace.historical_risk_band === 'critical'}
       isBudgetLoading={budgetPlanQuery.isLoading}
       avatarUrl={me?.avatarUrl}
       avatarLabel={me?.displayName?.trim() || me?.username || 'User'}

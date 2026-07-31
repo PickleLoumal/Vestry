@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
+from vestry.automation.models import AutomationRunResult
+from vestry.automation.output import build_automation_run_result
 from vestry.automation.service import AutomationNotFoundError
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.runtime.chat_run_events import ChatRunEventRecord
+from vestry.runtime.contracts import RunCompletedEvent
 
 logger = get_logger(__name__)
 
@@ -30,6 +34,7 @@ class AutomationLifecycleService(Protocol):
         event_type: str,
         error: str | None = None,
         retryable: bool = False,
+        result: AutomationRunResult | None = None,
     ) -> Any: ...
 
 
@@ -97,6 +102,17 @@ def build_automation_event_listener(
                             event_type=lifecycle_event,
                             error=lifecycle_error,
                             retryable=_event_retryable(record.event),
+                        )
+                    elif lifecycle_event == "run_completed":
+                        terminal = RunCompletedEvent.model_validate_json(
+                            json.dumps(record.event)
+                        )
+                        await service.handle_chat_runtime_event(
+                            chat_run_id=record.run_id,
+                            event_type=lifecycle_event,
+                            result=build_automation_run_result(
+                                terminal.output.document
+                            ),
                         )
                     else:
                         await service.handle_chat_runtime_event(

@@ -132,7 +132,7 @@ export function AutomationCard({
       <div className="mt-4 grid gap-2 text-[11px] text-zinc-500 sm:grid-cols-2 xl:grid-cols-4">
         <div className="flex min-w-0 items-center gap-2 rounded-[9px] bg-zinc-50 px-2.5 py-2">
           <HugeiconsIcon
-            icon={schedule?.kind === 'cron' ? RepeatIcon : Calendar03Icon}
+            icon={schedule?.kind === 'once' ? Calendar03Icon : RepeatIcon}
             size={13}
             strokeWidth={1.7}
             className="shrink-0 text-zinc-400"

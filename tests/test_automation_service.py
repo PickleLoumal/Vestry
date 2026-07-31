@@ -80,7 +80,7 @@ async def test_create_uses_one_prompt_and_separate_trigger_capabilities() -> Non
 
 
 @pytest.mark.asyncio
-async def test_create_normalizes_alias_and_keeps_only_mutating_grants() -> None:
+async def test_create_derives_mutating_grants_from_normalized_capabilities() -> None:
     service = AutomationService(
         store=InMemoryAutomationStore(),
         clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
@@ -112,18 +112,6 @@ async def test_create_normalizes_alias_and_keeps_only_mutating_grants() -> None:
                 "dream_profile_commit",
             ],
         },
-        grants=[
-            {
-                "tool_name": "ledger_recent_spending_read",
-                "actions": ["invoke"],
-                "scope": {"user_id": "user-1"},
-            },
-            {
-                "tool_name": "dream_profile_commit",
-                "actions": ["invoke"],
-                "scope": {"user_id": "user-1"},
-            }
-        ],
     )
 
     assert created.execution_config["enabled_tool_names"] == [
@@ -137,6 +125,108 @@ async def test_create_normalizes_alias_and_keeps_only_mutating_grants() -> None:
             "scope": {"user_id": "user-1"},
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_update_preserves_retained_grant_scope_and_derives_new_grants() -> None:
+    store = InMemoryAutomationStore()
+    service = AutomationService(
+        store=store,
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+        capability_catalog_provider=lambda: AutomationCapabilityCatalog(
+            (
+                AutomationCapability(
+                    name="account_update",
+                    is_read_only=False,
+                ),
+                AutomationCapability(
+                    name="goal_update",
+                    is_read_only=False,
+                ),
+            )
+        ),
+    )
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Scoped updates",
+        instruction="Maintain one account.",
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+        execution_config={"enabled_tool_names": ["account_update"]},
+    )
+    store.automations[created.id] = replace(
+        created,
+        grants=(
+            {
+                "tool_name": "account_update",
+                "actions": ["invoke"],
+                "scope": {"account_id": "account-1"},
+            },
+        ),
+    )
+
+    updated = await service.update_automation(
+        user_id="user-1",
+        automation_id=created.id,
+        changes={
+            "execution_config": {
+                "enabled_tool_names": ["account_update", "goal_update"],
+            }
+        },
+    )
+
+    assert updated.grants == (
+        {
+            "tool_name": "account_update",
+            "actions": ["invoke"],
+            "scope": {"account_id": "account-1"},
+        },
+        {
+            "tool_name": "goal_update",
+            "actions": ["invoke"],
+            "scope": {"user_id": "user-1"},
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_rejects_explicit_grants_that_do_not_match_capabilities() -> None:
+    service = AutomationService(
+        store=InMemoryAutomationStore(),
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+        capability_catalog_provider=lambda: AutomationCapabilityCatalog(
+            (
+                AutomationCapability(
+                    name="account_update",
+                    is_read_only=False,
+                ),
+            )
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Automation grants are derived from enabled_tool_names",
+    ):
+        await service.create_automation(
+            user_id="user-1",
+            name="Broken grants",
+            instruction="Maintain one account.",
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+            execution_config={"enabled_tool_names": ["account_update"]},
+            grants=[],
+        )
 
 
 @pytest.mark.asyncio

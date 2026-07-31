@@ -33,6 +33,11 @@ const AutomationDetailPage = lazy(() =>
     default: module.AutomationDetailPage,
   }))
 )
+const AutomationFormPage = lazy(() =>
+  import('./pages/AutomationFormPage').then((module) => ({
+    default: module.AutomationFormPage,
+  }))
+)
 const BudgetPage = lazy(() =>
   import('./pages/BudgetPage').then((module) => ({ default: module.BudgetPage }))
 )
@@ -44,6 +49,11 @@ const LoginPage = lazy(() =>
 )
 const QuantPage = lazy(() =>
   import('./pages/quant').then((module) => ({ default: module.QuantPage }))
+)
+const QuantMetricDetailPage = lazy(() =>
+  import('./pages/quant/QuantMetricDetailPage').then((module) => ({
+    default: module.QuantMetricDetailPage,
+  }))
 )
 const TransactionsPage = lazy(() =>
   import('./pages/TransactionsPage').then((module) => ({ default: module.TransactionsPage }))
@@ -184,6 +194,7 @@ function AppContent() {
               <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
                 <Route path="/onboarding" element={<OnboardingPage />} />
                 <Route path="/quant" element={<QuantPage />} />
+                <Route path="/quant/:metric" element={<QuantMetricDetailPage />} />
                 <Route path="/transactions" element={<TransactionsPage />} />
                 <Route path="/goals" element={<GoalsPage />} />
                 <Route
@@ -196,6 +207,8 @@ function AppContent() {
                 />
                 <Route path="/chat/history" element={<Navigate to="/chat" replace />} />
                 <Route path="/automations" element={<AutomationsPage />} />
+                <Route path="/automations/new" element={<AutomationFormPage />} />
+                <Route path="/automations/:id/edit" element={<AutomationFormPage />} />
                 <Route path="/automations/:id" element={<AutomationDetailPage />} />
                 <Route path="/changelog" element={<ChangelogPage />} />
                 <Route path="/accounts" element={<AccountsPage />} />

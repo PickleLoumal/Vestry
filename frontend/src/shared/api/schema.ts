@@ -2363,23 +2363,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/automations/grants/infer": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Infer Automation Grants */
-        post: operations["infer_automation_grants_automations_grants_infer_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/automations/tools/catalog": {
         parameters: {
             query?: never;
@@ -4164,8 +4147,6 @@ export interface components {
             meta?: components["schemas"]["AutomationMeta"] | null;
             triggers: components["schemas"]["AutomationTriggerExpression"];
             execution_config?: components["schemas"]["AutomationExecutionConfig"];
-            /** Grants */
-            grants?: components["schemas"]["AutomationGrant"][];
         };
         /** AutomationExecutionConfig */
         AutomationExecutionConfig: {
@@ -4222,10 +4203,6 @@ export interface components {
         AutomationMemoryStatus: "pending" | "staged" | "appended" | "failed";
         /** AutomationMeta */
         AutomationMeta: {
-            /** Expert Name */
-            expert_name?: string | null;
-            /** Role */
-            role?: string | null;
             avatar?: components["schemas"]["AutomationAvatarDefinition"] | null;
         };
         /** AutomationResponse */
@@ -4404,8 +4381,6 @@ export interface components {
             meta?: components["schemas"]["AutomationMeta"] | null;
             triggers?: components["schemas"]["AutomationTriggerExpression"] | null;
             execution_config?: components["schemas"]["AutomationExecutionConfig"] | null;
-            /** Grants */
-            grants?: components["schemas"]["AutomationGrant"][] | null;
         };
         /** Body_admin_import_cookie_admin_import_cookie_post */
         Body_admin_import_cookie_admin_import_cookie_post: {
@@ -7777,24 +7752,6 @@ export interface components {
             metadata?: {
                 [key: string]: unknown;
             } | null;
-        };
-        /** GrantInferenceRequest */
-        GrantInferenceRequest: {
-            /** Instruction */
-            instruction: string;
-            /** Enabled Tool Names */
-            enabled_tool_names?: string[];
-        };
-        /** GrantInferenceResponse */
-        GrantInferenceResponse: {
-            /** Grants */
-            grants: components["schemas"]["AutomationGrant"][];
-            /**
-             * Requires Confirmation
-             * @default true
-             * @constant
-             */
-            requires_confirmation: true;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -17513,43 +17470,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AutomationResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    infer_automation_grants_automations_grants_infer_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GrantInferenceRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GrantInferenceResponse"];
                 };
             };
             /** @description Validation Error */

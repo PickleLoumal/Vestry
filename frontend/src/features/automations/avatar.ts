@@ -28,11 +28,8 @@ export function createAutomationAvatarDefinition(seed: string): AutomationAvatar
   }
 }
 
-export function automationExpertIdentity(automation: Automation) {
-  return {
-    name: automation.meta.expert_name?.trim() || automation.name,
-    role: automation.meta.role?.trim() || null,
-    avatar:
-      automation.meta.avatar ?? createAutomationAvatarDefinition(automation.id || automation.name),
-  }
+export function automationAvatarDefinition(automation: Automation) {
+  return (
+    automation.meta.avatar ?? createAutomationAvatarDefinition(automation.id || automation.name)
+  )
 }

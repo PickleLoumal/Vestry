@@ -2145,6 +2145,41 @@ class AgentTurnExecutor:
 
         automation_id = turn_context.extra_metadata.get("automation_id")
         if isinstance(automation_id, str) and automation_id.strip():
+            base_prompt += (
+                "\n\n## Automation publication format\n\n"
+                "The final answer is also published as a card. Its first line MUST "
+                "be exactly one level-one Markdown heading in the form "
+                "`# <headline>`.\n\n"
+                "Write the headline like a high-quality news headline:\n"
+                "- Make it specific to this run's most consequential finding, "
+                "change, or decision—not the Automation's recurring topic.\n"
+                "- Prefer a concrete subject plus what changed and why it matters, "
+                "using active voice when the evidence supports it.\n"
+                "- Match the language of the final answer. Keep Chinese headlines "
+                "roughly 12-28 Chinese characters and English headlines roughly "
+                "6-14 words.\n"
+                "- Do not address the user or begin with a greeting. Do not use "
+                "dates, run labels, or generic framing such as “以下是”, “总结”, "
+                "“报告”, “更新”, “Here is”, “Summary”, “Report”, or “Update” as "
+                "the headline's main idea.\n"
+                "- Do not put citations, Markdown emphasis, a trailing full stop, "
+                "or a second heading on the first line.\n\n"
+                "Immediately after the headline, add exactly one plain-text "
+                "standfirst paragraph. This paragraph is stored as the card "
+                "summary, so it MUST:\n"
+                "- Add the key number, comparison, consequence, or decision that "
+                "explains the headline instead of merely repeating it.\n"
+                "- Be one concise sentence in the same language as the answer; "
+                "aim for roughly 35-70 Chinese characters or 18-35 English words.\n"
+                "- Start directly with the finding. Never address the user, state "
+                "the report date, or use framing such as “以下是”, “本报告”, "
+                "“本次总结”, “Here is”, or “This report”.\n"
+                "- Contain no heading, list marker, table, citation, or Markdown "
+                "emphasis.\n\n"
+                "After a blank line, write the complete standalone deliverable. "
+                "Both the headline and standfirst are mandatory even when the "
+                "requested format would otherwise start directly with prose.\n"
+            )
             try:
                 from uuid import UUID
 

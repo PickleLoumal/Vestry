@@ -7,7 +7,7 @@ import {
   VestrySelectionMenuOption,
   VestrySelectionMenuSearchInput,
 } from '@/components/ui/vestry-selection-menu'
-import type { CategoryRecord } from '@/features/categories/types'
+import type { CategoryRecord, CategoryType } from '@/features/categories/types'
 import { cn } from '@/lib/utils'
 import { Layers01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -36,6 +36,11 @@ type CategoryPickerModel = {
 }
 
 const ROW_CLASS = 'mx-0 w-full'
+const CATEGORY_TYPES: Array<{ value: CategoryType; label: string }> = [
+  { value: 'expense', label: 'Expense' },
+  { value: 'income', label: 'Income' },
+]
+const CASCADE_ROW_HEIGHT_PX = 32
 
 function compareCategories(a: CategoryRecord, b: CategoryRecord): number {
   const sortOrder =
@@ -160,6 +165,7 @@ const CategoryGroupNavRow = memo(function CategoryGroupNavRow({
   active,
   onSelectGroup,
   onHoverGroup,
+  className,
 }: {
   groupId: string
   label: string
@@ -167,13 +173,14 @@ const CategoryGroupNavRow = memo(function CategoryGroupNavRow({
   active: boolean
   onSelectGroup: (groupId: string) => void
   onHoverGroup: (groupId: string) => void
+  className?: string
 }) {
   const onSelect = useCallback(() => onSelectGroup(groupId), [groupId, onSelectGroup])
   const onHover = useCallback(() => onHoverGroup(groupId), [groupId, onHoverGroup])
   return (
     <VestrySelectionMenuNavRow
       data-category-group={groupId}
-      className={ROW_CLASS}
+      className={className}
       label={label}
       value={value}
       active={active}
@@ -185,23 +192,28 @@ const CategoryGroupNavRow = memo(function CategoryGroupNavRow({
 
 const CategoryCascadePanel = memo(function CategoryCascadePanel({
   group,
-  selectedId,
+  selectedIds,
   topPx,
   onSelectId,
   onMouseEnter,
   onMouseLeave,
+  stackIndex = 0,
+  fullPathLabels = true,
 }: {
   group: CategoryCascadeGroup
-  selectedId: string
+  selectedIds: ReadonlySet<string>
   topPx: number
   onSelectId: (id: string) => void
   onMouseEnter: () => void
   onMouseLeave: () => void
+  stackIndex?: number
+  fullPathLabels?: boolean
 }) {
   const title = group.parent.name || group.parent.full_path
   return (
     <VestrySelectionMenuCascade
       side="right"
+      stackIndex={stackIndex}
       style={{ top: topPx }}
       aria-label={`Choose ${title} subcategory`}
       onMouseEnter={onMouseEnter}
@@ -212,8 +224,8 @@ const CategoryCascadePanel = memo(function CategoryCascadePanel({
         <CategoryLeafOption
           key={category.id}
           id={category.id}
-          label={categoryLabel(category, true)}
-          selected={category.id === selectedId}
+          label={categoryLabel(category, fullPathLabels)}
+          selected={selectedIds.has(category.id)}
           onSelectId={onSelectId}
           onHoverLeaf={onMouseEnter}
         />
@@ -224,24 +236,35 @@ const CategoryCascadePanel = memo(function CategoryCascadePanel({
 
 export function CategoryPicker({
   value,
+  values,
   categories,
   onValueChange,
+  onValuesChange,
   disabled,
   trigger,
   allowClear = true,
+  hierarchy = 'group',
+  searchable = true,
 }: {
   value: string
+  values?: string[]
   categories: CategoryRecord[]
-  onValueChange: (value: string) => void
+  onValueChange?: (value: string) => void
+  /** Providing this callback enables leaf multi-selection without closing the menu. */
+  onValuesChange?: (values: string[]) => void
   disabled?: boolean
   /** Custom trigger (PopoverTrigger asChild). Defaults to the add-transaction category chip. */
   trigger?: ReactElement
   /** Show the "No category" clear row. Defaults to true (add-transaction behavior). */
   allowClear?: boolean
+  /** Transaction filters begin with Expense/Income before parent and leaf categories. */
+  hierarchy?: 'group' | 'type-group'
+  searchable?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null)
+  const [activeType, setActiveType] = useState<CategoryType | null>(null)
   const [cascadeTopPx, setCascadeTopPx] = useState(0)
   const shellRef = useRef<HTMLDivElement>(null)
   const cascadeLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -249,11 +272,13 @@ export function CategoryPicker({
   onValueChangeRef.current = onValueChange
 
   const model = useMemo(() => buildCategoryPickerModel(categories), [categories])
+  const selectedIds = useMemo(() => new Set(values ?? (value ? [value] : [])), [value, values])
 
   const selectedLabel = useMemo(() => {
-    const selected = categories.find((category) => category.is_leaf && category.id === value)
+    if (selectedIds.size > 1) return `${selectedIds.size} selected`
+    const selected = categories.find((category) => category.is_leaf && selectedIds.has(category.id))
     return selected?.full_path || selected?.name
-  }, [categories, value])
+  }, [categories, selectedIds])
 
   const normalizedSearch = search.trim().toLocaleLowerCase()
 
@@ -270,17 +295,30 @@ export function CategoryPicker({
     if (activeGroupId == null) return null
     return model.groups.find((group) => group.parent.id === activeGroupId) ?? null
   }, [model, activeGroupId])
+  const activeTypeGroups = useMemo(
+    () =>
+      activeType ? model.groups.filter((group) => group.parent.type === activeType) : model.groups,
+    [activeType, model.groups]
+  )
+  const activeTypeRootLeaves = useMemo(
+    () =>
+      activeType
+        ? model.rootLeaves.filter((category) => category.type === activeType)
+        : model.rootLeaves,
+    [activeType, model.rootLeaves]
+  )
 
   /** O(1) selected-child labels for group NavRows. */
   const selectedChildLabelByGroupId = useMemo(() => {
-    if (!value) return null
+    if (selectedIds.size === 0) return null
     const map = new Map<string, string>()
     for (const group of model.groups) {
-      const child = group.items.find((item) => item.id === value)
-      if (child) map.set(group.parent.id, categoryLabel(child))
+      const children = group.items.filter((item) => selectedIds.has(item.id))
+      if (children.length === 1) map.set(group.parent.id, categoryLabel(children[0]))
+      if (children.length > 1) map.set(group.parent.id, `${children.length} selected`)
     }
     return map
-  }, [model, value])
+  }, [model, selectedIds])
 
   // Open is hover-intent (delay); close is immediate. An invisible bridge spans
   // the L1→L2 gap so the pointer never "leaves" the shell while crossing it.
@@ -321,20 +359,33 @@ export function CategoryPicker({
     setSearch('')
     cancelCascadeLeave()
     setActiveGroupId(null)
+    setActiveType(null)
   }, [cancelCascadeLeave])
 
   const selectLeaf = useCallback(
     (categoryId: string) => {
-      onValueChangeRef.current(categoryId)
+      if (onValuesChange) {
+        onValuesChange(
+          selectedIds.has(categoryId)
+            ? [...selectedIds].filter((id) => id !== categoryId)
+            : [...selectedIds, categoryId]
+        )
+        return
+      }
+      onValueChangeRef.current?.(categoryId)
       closePicker()
     },
-    [closePicker]
+    [closePicker, onValuesChange, selectedIds]
   )
 
   const clearCategory = useCallback(() => {
-    onValueChangeRef.current('')
+    if (onValuesChange) {
+      onValuesChange([])
+      return
+    }
+    onValueChangeRef.current?.('')
     closePicker()
-  }, [closePicker])
+  }, [closePicker, onValuesChange])
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -343,6 +394,7 @@ export function CategoryPicker({
         setSearch('')
         cancelCascadeLeave()
         setActiveGroupId(null)
+        setActiveType(null)
       }
     },
     [cancelCascadeLeave]
@@ -412,13 +464,15 @@ export function CategoryPicker({
           className="relative flex max-h-[min(20rem,var(--radix-popover-content-available-height,20rem))] flex-col [contain:layout]"
           onMouseLeave={clearCascade}
         >
-          <VestrySelectionMenuSearchInput
-            value={search}
-            onChange={handleSearchChange}
-            onMouseEnter={clearCascade}
-            placeholder="Search categories…"
-            aria-label="Search categories"
-          />
+          {searchable ? (
+            <VestrySelectionMenuSearchInput
+              value={search}
+              onChange={handleSearchChange}
+              onMouseEnter={clearCascade}
+              placeholder="Search categories…"
+              aria-label="Search categories"
+            />
+          ) : null}
 
           {/*
             Scrollport bleeds to the shell edges (-mx-3) then re-pads (px-1).
@@ -437,21 +491,56 @@ export function CategoryPicker({
                   <CategoryLeafOption
                     key={category.id}
                     id={category.id}
-                    label={categoryLabel(category, true)}
-                    selected={category.id === value}
+                    label={categoryLabel(category)}
+                    selected={selectedIds.has(category.id)}
                     onSelectId={selectLeaf}
                     onHoverLeaf={clearCascade}
                     className={ROW_CLASS}
                   />
                 ))
               )
+            ) : hierarchy === 'type-group' ? (
+              <>
+                {CATEGORY_TYPES.map((option) => {
+                  const selectedForType = categories.filter(
+                    (category) =>
+                      category.is_leaf &&
+                      category.type === option.value &&
+                      selectedIds.has(category.id)
+                  )
+                  const selected = selectedForType[0]
+                  return (
+                    <VestrySelectionMenuNavRow
+                      key={option.value}
+                      className={ROW_CLASS}
+                      label={option.label}
+                      value={
+                        selectedForType.length > 1
+                          ? `${selectedForType.length} selected`
+                          : selected
+                            ? categoryLabel(selected)
+                            : ''
+                      }
+                      active={activeType === option.value}
+                      onSelect={() => {
+                        setActiveType((current) => (current === option.value ? null : option.value))
+                        setActiveGroupId(null)
+                      }}
+                      onHover={() => {
+                        setActiveType(option.value)
+                        setActiveGroupId(null)
+                      }}
+                    />
+                  )
+                })}
+              </>
             ) : (
               <>
                 {allowClear ? (
                   <VestrySelectionMenuOption
                     className={ROW_CLASS}
                     label="No category"
-                    selected={!value}
+                    selected={selectedIds.size === 0}
                     onMouseEnter={clearCascade}
                     onSelect={clearCategory}
                   />
@@ -461,7 +550,7 @@ export function CategoryPicker({
                     key={category.id}
                     id={category.id}
                     label={categoryLabel(category, true)}
-                    selected={category.id === value}
+                    selected={selectedIds.has(category.id)}
                     onSelectId={selectLeaf}
                     onHoverLeaf={clearCascade}
                     className={ROW_CLASS}
@@ -476,24 +565,80 @@ export function CategoryPicker({
                     active={activeGroupId === group.parent.id}
                     onSelectGroup={openGroup}
                     onHoverGroup={showCascade}
+                    className={ROW_CLASS}
                   />
                 ))}
               </>
             )}
           </div>
 
-          {activeGroup && !normalizedSearch ? (
+          {hierarchy === 'group' && activeGroup && !normalizedSearch ? (
             <>
               {/* Hits the ml-4 gap so shell mouseleave does not fire mid-crossing. */}
               <div className="absolute inset-y-0 left-full w-4" aria-hidden />
               <CategoryCascadePanel
                 group={activeGroup}
-                selectedId={value}
+                selectedIds={selectedIds}
                 topPx={cascadeTopPx}
                 onSelectId={selectLeaf}
                 onMouseEnter={cancelCascadeLeave}
                 onMouseLeave={clearCascade}
               />
+            </>
+          ) : null}
+
+          {hierarchy === 'type-group' && activeType && !normalizedSearch ? (
+            <>
+              <div className="absolute inset-y-0 left-full w-4" aria-hidden />
+              <VestrySelectionMenuCascade
+                side="right"
+                reserveColumns={activeGroup ? 2 : 1}
+                style={{
+                  top:
+                    Math.max(
+                      0,
+                      CATEGORY_TYPES.findIndex((option) => option.value === activeType)
+                    ) * CASCADE_ROW_HEIGHT_PX,
+                }}
+              >
+                <VestrySelectionMenuLabel>
+                  {CATEGORY_TYPES.find((option) => option.value === activeType)?.label}
+                </VestrySelectionMenuLabel>
+                {activeTypeRootLeaves.map((category) => (
+                  <CategoryLeafOption
+                    key={category.id}
+                    id={category.id}
+                    label={categoryLabel(category, false)}
+                    selected={selectedIds.has(category.id)}
+                    onSelectId={selectLeaf}
+                    onHoverLeaf={clearCascade}
+                  />
+                ))}
+                {activeTypeGroups.map((group) => (
+                  <CategoryGroupNavRow
+                    key={group.parent.id}
+                    groupId={group.parent.id}
+                    label={group.parent.name || group.parent.full_path}
+                    value={selectedChildLabelByGroupId?.get(group.parent.id) ?? ''}
+                    active={activeGroupId === group.parent.id}
+                    onSelectGroup={openGroup}
+                    onHoverGroup={showCascade}
+                  />
+                ))}
+              </VestrySelectionMenuCascade>
+
+              {activeGroup ? (
+                <CategoryCascadePanel
+                  group={activeGroup}
+                  selectedIds={selectedIds}
+                  stackIndex={1}
+                  topPx={cascadeTopPx}
+                  fullPathLabels={false}
+                  onSelectId={selectLeaf}
+                  onMouseEnter={cancelCascadeLeave}
+                  onMouseLeave={clearCascade}
+                />
+              ) : null}
             </>
           ) : null}
         </div>

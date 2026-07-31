@@ -1,18 +1,20 @@
 import { cn } from '@/lib/utils'
 import { HugeiconsIcon } from '@hugeicons/react'
+import * as SelectPrimitive from '@radix-ui/react-select'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   type CSSProperties,
   type ComponentProps,
   type MouseEventHandler,
   type ReactNode,
+  forwardRef,
   useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
-import { ArrowDown01Icon } from '../common/sharpArrowIcons'
+import { ArrowDown01Icon, ArrowUp01Icon } from '../common/sharpArrowIcons'
 import { Popover, PopoverContent, PopoverTrigger } from './popover'
 
 /** Shared surface for Popover content and caret-anchored shells (e.g. @-mentions). */
@@ -179,10 +181,233 @@ export function VestrySelectionMenuOption({
   )
 }
 
-export interface VestrySearchableSelectionOption {
+export interface VestrySelectionOption {
   value: string
   label: string
   disabled?: boolean
+}
+
+type VestrySelectionTriggerProps = Omit<
+  ComponentProps<'button'>,
+  'children' | 'id' | 'disabled' | 'aria-label'
+> & {
+  id?: string
+  contentId: string
+  open: boolean
+  disabled?: boolean
+  ariaLabel?: string
+  label?: string
+  placeholder: string
+  triggerClassName?: string
+}
+
+const VestrySelectionTrigger = forwardRef<HTMLButtonElement, VestrySelectionTriggerProps>(
+  (
+    {
+      id,
+      contentId,
+      open,
+      disabled,
+      ariaLabel,
+      label,
+      placeholder,
+      triggerClassName,
+      ...buttonProps
+    },
+    ref
+  ) => (
+    <button
+      ref={ref}
+      type="button"
+      {...buttonProps}
+      // biome-ignore lint/a11y/useSemanticElements: popover selection follows the ARIA combobox button pattern.
+      role="combobox"
+      aria-expanded={open}
+      aria-controls={contentId}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      id={id}
+      className={cn(
+        'flex h-10 w-full items-center justify-between gap-2 rounded-[10px] border border-zinc-200 bg-white px-3 text-left text-[13px] font-normal text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-50',
+        triggerClassName
+      )}
+    >
+      <span className={cn('min-w-0 truncate whitespace-nowrap', !label && 'text-zinc-400')}>
+        {label ?? placeholder}
+      </span>
+      <HugeiconsIcon
+        icon={ArrowDown01Icon}
+        size={13}
+        strokeWidth={1.7}
+        className="shrink-0 text-zinc-400"
+        aria-hidden
+      />
+    </button>
+  )
+)
+
+VestrySelectionTrigger.displayName = 'VestrySelectionTrigger'
+
+/** Flat selector for short option sets using Vestry's canonical trigger and menu. */
+export function VestrySelection({
+  options,
+  value,
+  onValueChange,
+  placeholder = 'Select…',
+  disabled,
+  triggerClassName,
+  contentClassName,
+  id,
+  ariaLabel,
+}: {
+  options: VestrySelectionOption[]
+  value?: string
+  onValueChange: (value: string) => void
+  placeholder?: string
+  disabled?: boolean
+  triggerClassName?: string
+  contentClassName?: string
+  id?: string
+  ariaLabel?: string
+}) {
+  const generatedId = useId()
+  const contentId = `${id ?? generatedId}-menu`
+  const [open, setOpen] = useState(false)
+  const selectedOption = useMemo(
+    () => options.find((option) => option.value === value),
+    [options, value]
+  )
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <VestrySelectionTrigger
+          id={id}
+          contentId={contentId}
+          open={open}
+          disabled={disabled}
+          ariaLabel={ariaLabel}
+          label={selectedOption?.label}
+          placeholder={placeholder}
+          triggerClassName={triggerClassName}
+        />
+      </PopoverTrigger>
+      <VestrySelectionMenuContent
+        id={contentId}
+        align="start"
+        side="bottom"
+        sideOffset={6}
+        className={cn(
+          'w-[var(--radix-popover-trigger-width)] min-w-[12rem] pt-1 pb-1',
+          contentClassName
+        )}
+      >
+        {options.map((option) => (
+          <VestrySelectionMenuOption
+            key={option.value}
+            label={option.label}
+            selected={option.value === value}
+            disabled={option.disabled}
+            onSelect={() => {
+              onValueChange(option.value)
+              setOpen(false)
+            }}
+          />
+        ))}
+      </VestrySelectionMenuContent>
+    </Popover>
+  )
+}
+
+/**
+ * Compact selector whose committed item stays aligned with its trigger while
+ * the option list expands above and below it.
+ */
+export function VestryItemAlignedSelection({
+  options,
+  value,
+  onValueChange,
+  placeholder = 'Select…',
+  disabled,
+  triggerClassName,
+  contentClassName,
+  id,
+  ariaLabel,
+}: {
+  options: VestrySelectionOption[]
+  value?: string
+  onValueChange: (value: string) => void
+  placeholder?: string
+  disabled?: boolean
+  triggerClassName?: string
+  contentClassName?: string
+  id?: string
+  ariaLabel?: string
+}) {
+  return (
+    <SelectPrimitive.Root value={value} onValueChange={onValueChange} disabled={disabled}>
+      <SelectPrimitive.Trigger
+        id={id}
+        aria-label={ariaLabel}
+        className={cn(
+          'flex h-10 w-full items-center justify-between gap-2 rounded-[10px] border border-zinc-200 bg-white px-3 text-left text-[13px] font-normal text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-50',
+          triggerClassName
+        )}
+      >
+        <SelectPrimitive.Value
+          placeholder={placeholder}
+          className="min-w-0 truncate whitespace-nowrap"
+        />
+        <SelectPrimitive.Icon asChild>
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            size={13}
+            strokeWidth={1.7}
+            className="shrink-0 text-zinc-400"
+            aria-hidden
+          />
+        </SelectPrimitive.Icon>
+      </SelectPrimitive.Trigger>
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Content
+          position="item-aligned"
+          className={cn(
+            'relative z-50 max-h-[calc(100vh-1rem)] min-w-[var(--radix-select-trigger-width)] overflow-hidden p-0',
+            vestrySelectionMenuShellClassName,
+            'p-1',
+            contentClassName
+          )}
+        >
+          <SelectPrimitive.ScrollUpButton className="flex h-6 cursor-default items-center justify-center text-zinc-500">
+            <HugeiconsIcon icon={ArrowUp01Icon} size={12} strokeWidth={1.6} aria-hidden />
+          </SelectPrimitive.ScrollUpButton>
+          <SelectPrimitive.Viewport className="p-0">
+            {options.map((option) => (
+              <SelectPrimitive.Item
+                key={option.value}
+                value={option.value}
+                disabled={option.disabled}
+                className="relative flex h-7 w-full cursor-default select-none items-center whitespace-nowrap rounded-[10px] px-1 pr-6 text-[13px] font-normal tracking-[-0.01em] text-zinc-900 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-zinc-100/90 data-[state=checked]:bg-zinc-100/90"
+              >
+                <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+                <span className="absolute right-2 flex size-3.5 items-center justify-center">
+                  <SelectPrimitive.ItemIndicator>
+                    <VestrySelectionMenuCheckmark />
+                  </SelectPrimitive.ItemIndicator>
+                </span>
+              </SelectPrimitive.Item>
+            ))}
+          </SelectPrimitive.Viewport>
+          <SelectPrimitive.ScrollDownButton className="flex h-6 cursor-default items-center justify-center text-zinc-500">
+            <HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={1.6} aria-hidden />
+          </SelectPrimitive.ScrollDownButton>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
+  )
+}
+
+export interface VestrySearchableSelectionOption extends VestrySelectionOption {
   keywords?: string[]
 }
 
@@ -243,31 +468,16 @@ export function VestrySearchableSelection({
       }}
     >
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          // biome-ignore lint/a11y/useSemanticElements: searchable popover follows the ARIA combobox button pattern.
-          role="combobox"
-          aria-expanded={open}
-          aria-controls={contentId}
-          aria-label={ariaLabel}
-          disabled={disabled}
+        <VestrySelectionTrigger
           id={id}
-          className={cn(
-            'flex h-10 w-full items-center justify-between gap-2 rounded-[10px] border border-zinc-200 bg-white px-3 text-left text-[13px] font-normal text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-50',
-            triggerClassName
-          )}
-        >
-          <span className={cn('min-w-0 truncate', !selectedOption && 'text-zinc-400')}>
-            {selectedOption?.label ?? placeholder}
-          </span>
-          <HugeiconsIcon
-            icon={ArrowDown01Icon}
-            size={13}
-            strokeWidth={1.7}
-            className="shrink-0 text-zinc-400"
-            aria-hidden
-          />
-        </button>
+          contentId={contentId}
+          open={open}
+          disabled={disabled}
+          ariaLabel={ariaLabel}
+          label={selectedOption?.label}
+          placeholder={placeholder}
+          triggerClassName={triggerClassName}
+        />
       </PopoverTrigger>
       <VestrySelectionMenuContent
         id={contentId}

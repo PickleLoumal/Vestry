@@ -3,6 +3,9 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
+from vestry.domain.entities.cash_flow import CashFlowItem
 from vestry.domain.financial_metrics import SavingsRate
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.transaction_duplicates import (
@@ -29,6 +32,20 @@ def test_savings_rate_exposes_ratio_and_percentage_points() -> None:
 
     assert rate.ratio == 0.25
     assert rate.percent == 25.0
+
+
+@pytest.mark.parametrize("income", [Decimal("1e-1000"), Decimal("1e1000")])
+def test_cash_flow_savings_rate_preserves_finite_decimal_range(
+    income: Decimal,
+) -> None:
+    item = CashFlowItem(
+        period="2026-07",
+        income=income,
+        expense=income / Decimal("2"),
+    )
+
+    assert item.savings_rate_ratio == 0.5
+    assert item.savings_rate_percent == 50.0
 
 
 def test_existing_duplicate_detection_returns_one_non_overlapping_review_group() -> None:

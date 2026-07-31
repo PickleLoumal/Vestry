@@ -5,12 +5,10 @@ import type {
   AutomationAvatarDefinition,
   AutomationExecutionConfig,
   AutomationGrant,
-  AutomationGrantInference,
-  AutomationGrantInferenceInput,
   AutomationMemory,
   AutomationMeta,
   AutomationRun,
-  AutomationRunPreview,
+  AutomationRunResult,
   AutomationRunStatus,
   AutomationSkill,
   AutomationStatus,
@@ -21,6 +19,13 @@ import type {
 } from './types'
 
 const AUTOMATIONS_BASE = '/automations'
+
+export type AutomationInstructionImproveInput = {
+  instruction: string
+  model_mode: string
+  enabled_tool_names: string[]
+  skill_ids: string[]
+}
 const EVIDENCE_SOURCES = new Set<AutomationTriggerEvidence['source']>([
   'quant',
   'calc',
@@ -159,8 +164,6 @@ function normalizeAutomationMeta(value: unknown): AutomationMeta {
         }
       : null
   return {
-    expert_name: asNullableString(raw.expert_name),
-    role: asNullableString(raw.role),
     avatar,
   }
 }
@@ -245,6 +248,7 @@ function normalizeAutomationRun(value: unknown): AutomationRun {
     ? (statusRaw as AutomationRunStatus)
     : 'failed'
   const triggerRaw = asString(raw.trigger)
+  const result = normalizeAutomationRunResult(raw.result)
   return {
     id: asString(raw.id),
     automation_id: asString(raw.automation_id),
@@ -262,8 +266,43 @@ function normalizeAutomationRun(value: unknown): AutomationRun {
       normalizeTriggerEvidence
     ),
     contributing_event_ids: asStringArray(raw.contributing_event_ids),
+    result,
     created_at: asString(raw.created_at),
     updated_at: asString(raw.updated_at),
+  }
+}
+
+function normalizeAutomationRunResult(value: unknown): AutomationRunResult | null {
+  if (value == null) return null
+  const raw = asRecord(value)
+  const title = asString(raw.title).trim()
+  const summary = asString(raw.summary).trim()
+  const fullText = asString(raw.full_text).trim()
+  const documentId = asString(raw.document_id).trim()
+  const documentDigest = asString(raw.document_digest).trim()
+  if (
+    raw.schema_version !== 1 ||
+    !title ||
+    title.length > 120 ||
+    !summary ||
+    summary.length > 2_000 ||
+    !fullText ||
+    !documentId ||
+    documentDigest.length !== 64 ||
+    raw.source !== 'answer_document_extract' ||
+    raw.verified !== true
+  ) {
+    throw new Error('Automation run contains an invalid verified result')
+  }
+  return {
+    schema_version: 1,
+    title,
+    summary,
+    full_text: fullText,
+    document_id: documentId,
+    document_digest: documentDigest,
+    source: 'answer_document_extract',
+    verified: true,
   }
 }
 
@@ -335,30 +374,28 @@ export async function getAutomation(automationId: string): Promise<Automation> {
   return normalizeAutomation(raw)
 }
 
+export async function improveAutomationInstruction(
+  input: AutomationInstructionImproveInput
+): Promise<string> {
+  const raw = asRecord(
+    await customFetch<unknown>(`${AUTOMATIONS_BASE}/instructions/improve`, {
+      method: 'POST',
+      body: input,
+    })
+  )
+  const instruction = asString(raw.instruction).trim()
+  if (!instruction) {
+    throw new Error('The Automation agent returned an empty instruction')
+  }
+  return instruction
+}
+
 export async function listAutomationRuns(automationId: string): Promise<AutomationRun[]> {
   const raw = await customFetch<unknown>(
     `${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/runs`,
     { method: 'GET' }
   )
   return listPayload(raw, ['items', 'runs']).map(normalizeAutomationRun)
-}
-
-export async function getAutomationRunPreview(
-  sessionId: string
-): Promise<AutomationRunPreview | null> {
-  const raw = await customFetch<unknown[]>(
-    `/agents/sessions/${encodeURIComponent(sessionId)}/history?limit=1`,
-    { method: 'GET' }
-  )
-  const latest = Array.isArray(raw) ? asRecord(raw.at(-1)) : {}
-  const document = asRecord(latest.document)
-  const summary = asString(document.plain_text).trim() || asString(latest.response_summary).trim()
-  if (!summary) return null
-  return {
-    interaction_id: asString(latest.id),
-    summary,
-    created_at: asString(latest.created_at),
-  }
 }
 
 export async function getAutomationMemory(automationId: string): Promise<AutomationMemory> {
@@ -427,21 +464,6 @@ export async function resumeAutomation(automationId: string): Promise<void> {
   await customFetch<unknown>(`${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/resume`, {
     method: 'POST',
   })
-}
-
-export async function inferAutomationGrants(
-  input: AutomationGrantInferenceInput
-): Promise<AutomationGrantInference> {
-  const raw = asRecord(
-    await customFetch<unknown>(`${AUTOMATIONS_BASE}/grants/infer`, {
-      method: 'POST',
-      body: input,
-    })
-  )
-  return {
-    grants: normalizeGrants(raw.grants || raw.items),
-    requires_confirmation: raw.requires_confirmation !== false,
-  }
 }
 
 export async function getUnreadAutomationRunCount(): Promise<number> {

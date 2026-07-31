@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.chat_bridge import (
     build_automation_event_listener,
@@ -16,6 +17,7 @@ from vestry.automation.chat_bridge import (
 )
 from vestry.automation.scheduler import AutomationDispatchRequest
 from vestry.runtime.chat_run_events import ChatRunEventRecord
+from vestry.runtime.contracts import RunCompletedEvent, RunOutput
 from vestry.runtime.session_actor import SessionManager
 
 
@@ -47,6 +49,67 @@ async def test_persisted_permission_event_updates_automation_lifecycle() -> None
         event_type="tool_permission_request",
         error="Approval is required for this ledger write.",
     )
+
+
+@pytest.mark.asyncio
+async def test_persisted_terminal_projects_verified_result_before_completion() -> None:
+    service = SimpleNamespace(
+        handle_chat_runtime_event=AsyncMock(),
+        touch_attempt=AsyncMock(),
+    )
+    listener = build_automation_event_listener(service)
+    run_id = "automation-attempt:attempt-1"
+    document = AnswerDocument.create(
+        document_id="automation-document-1",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text="# Weekly cash-flow outlook\n\nCash flow remains healthy.",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id="automation-graph-1",
+        run_id=run_id,
+        session_id="automation:automation-1",
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
+    terminal = RunCompletedEvent(
+        run_id=run_id,
+        sequence=4,
+        output=RunOutput(document=document, attribution=attribution),
+    )
+    record = ChatRunEventRecord(
+        global_seq=5,
+        run_id=run_id,
+        session_id="automation:automation-1",
+        user_id="tenant-1",
+        seq=4,
+        item_kind="emitted_event",
+        event=terminal.model_dump(mode="json"),
+        created_at=datetime(2026, 7, 10, tzinfo=UTC),
+    )
+
+    await listener(record)
+
+    call = service.handle_chat_runtime_event.await_args
+    assert call.kwargs["chat_run_id"] == run_id
+    assert call.kwargs["event_type"] == "run_completed"
+    result = call.kwargs["result"]
+    assert result.title == "Weekly cash-flow outlook"
+    assert result.summary == "Cash flow remains healthy."
+    assert result.full_text == document.plain_text
+    assert result.document_digest == document.digest
+    assert result.verified is True
 
 
 @pytest.mark.asyncio

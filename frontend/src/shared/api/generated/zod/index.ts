@@ -12494,10 +12494,6 @@ export const createAutomationAutomationsPostBodyNameMax = 255
 
 export const createAutomationAutomationsPostBodyInstructionMax = 50000
 
-export const createAutomationAutomationsPostBodyMetaExpertNameMaxOne = 120
-
-export const createAutomationAutomationsPostBodyMetaRoleMaxOne = 160
-
 export const createAutomationAutomationsPostBodyMetaAvatarVariantDefault = 'marble'
 export const createAutomationAutomationsPostBodyMetaAvatarSeedMax = 255
 
@@ -12510,9 +12506,6 @@ export const createAutomationAutomationsPostBodyExecutionConfigProviderMaxOne = 
 export const createAutomationAutomationsPostBodyExecutionConfigModelMaxOne = 255
 
 export const createAutomationAutomationsPostBodyExecutionConfigWebSearchDefault = false
-export const createAutomationAutomationsPostBodyGrantsItemToolNameMax = 255
-
-export const createAutomationAutomationsPostBodyGrantsItemActionsMax = 1
 
 export const createAutomationAutomationsPostBody = zod.object({
   name: zod.string().min(1).max(createAutomationAutomationsPostBodyNameMax),
@@ -12520,18 +12513,6 @@ export const createAutomationAutomationsPostBody = zod.object({
   meta: zod
     .union([
       zod.object({
-        expert_name: zod
-          .union([
-            zod.string().min(1).max(createAutomationAutomationsPostBodyMetaExpertNameMaxOne),
-            zod.null(),
-          ])
-          .optional(),
-        role: zod
-          .union([
-            zod.string().min(1).max(createAutomationAutomationsPostBodyMetaRoleMaxOne),
-            zod.null(),
-          ])
-          .optional(),
         avatar: zod
           .union([
             zod.object({
@@ -12575,22 +12556,6 @@ export const createAutomationAutomationsPostBody = zod.object({
       enabled_tool_names: zod.array(zod.string()).optional(),
     })
     .optional(),
-  grants: zod
-    .array(
-      zod.object({
-        tool_name: zod
-          .string()
-          .min(1)
-          .max(createAutomationAutomationsPostBodyGrantsItemToolNameMax),
-        actions: zod
-          .array(zod.literal('invoke'))
-          .min(1)
-          .max(createAutomationAutomationsPostBodyGrantsItemActionsMax)
-          .optional(),
-        scope: zod.record(zod.string(), zod.unknown()).optional(),
-      })
-    )
-    .optional(),
 })
 
 /**
@@ -12599,10 +12564,6 @@ export const createAutomationAutomationsPostBody = zod.object({
 export const listAutomationsAutomationsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
-
-export const listAutomationsAutomationsGetResponseAutomationsItemMetaExpertNameMaxOne = 120
-
-export const listAutomationsAutomationsGetResponseAutomationsItemMetaRoleMaxOne = 160
 
 export const listAutomationsAutomationsGetResponseAutomationsItemMetaAvatarVariantDefault = 'marble'
 export const listAutomationsAutomationsGetResponseAutomationsItemMetaAvatarSeedMax = 255
@@ -12629,24 +12590,6 @@ export const listAutomationsAutomationsGetResponse = zod.object({
       instruction: zod.string(),
       meta: zod
         .object({
-          expert_name: zod
-            .union([
-              zod
-                .string()
-                .min(1)
-                .max(listAutomationsAutomationsGetResponseAutomationsItemMetaExpertNameMaxOne),
-              zod.null(),
-            ])
-            .optional(),
-          role: zod
-            .union([
-              zod
-                .string()
-                .min(1)
-                .max(listAutomationsAutomationsGetResponseAutomationsItemMetaRoleMaxOne),
-              zod.null(),
-            ])
-            .optional(),
           avatar: zod
             .union([
               zod.object({
@@ -12727,49 +12670,6 @@ export const listAutomationsAutomationsGetResponse = zod.object({
 })
 
 /**
- * @summary Infer Automation Grants
- */
-export const inferAutomationGrantsAutomationsGrantsInferPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const inferAutomationGrantsAutomationsGrantsInferPostBodyInstructionMax = 50000
-
-export const inferAutomationGrantsAutomationsGrantsInferPostBody = zod.object({
-  instruction: zod
-    .string()
-    .min(1)
-    .max(inferAutomationGrantsAutomationsGrantsInferPostBodyInstructionMax),
-  enabled_tool_names: zod.array(zod.string()).optional(),
-})
-
-export const inferAutomationGrantsAutomationsGrantsInferPostResponseGrantsItemToolNameMax = 255
-
-export const inferAutomationGrantsAutomationsGrantsInferPostResponseGrantsItemActionsMax = 1
-
-export const inferAutomationGrantsAutomationsGrantsInferPostResponseRequiresConfirmationDefault = true
-
-export const inferAutomationGrantsAutomationsGrantsInferPostResponse = zod.object({
-  grants: zod.array(
-    zod.object({
-      tool_name: zod
-        .string()
-        .min(1)
-        .max(inferAutomationGrantsAutomationsGrantsInferPostResponseGrantsItemToolNameMax),
-      actions: zod
-        .array(zod.literal('invoke'))
-        .min(1)
-        .max(inferAutomationGrantsAutomationsGrantsInferPostResponseGrantsItemActionsMax)
-        .optional(),
-      scope: zod.record(zod.string(), zod.unknown()).optional(),
-    })
-  ),
-  requires_confirmation: zod
-    .boolean()
-    .default(inferAutomationGrantsAutomationsGrantsInferPostResponseRequiresConfirmationDefault),
-})
-
-/**
  * Return a safe, non-executing projection of Automation domain tools.
  * @summary Get Automation Tools Catalog
  */
@@ -12807,10 +12707,6 @@ export const getAutomationAutomationsAutomationIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const getAutomationAutomationsAutomationIdGetResponseMetaExpertNameMaxOne = 120
-
-export const getAutomationAutomationsAutomationIdGetResponseMetaRoleMaxOne = 160
-
 export const getAutomationAutomationsAutomationIdGetResponseMetaAvatarVariantDefault = 'marble'
 export const getAutomationAutomationsAutomationIdGetResponseMetaAvatarSeedMax = 255
 
@@ -12834,21 +12730,6 @@ export const getAutomationAutomationsAutomationIdGetResponse = zod.object({
   instruction: zod.string(),
   meta: zod
     .object({
-      expert_name: zod
-        .union([
-          zod
-            .string()
-            .min(1)
-            .max(getAutomationAutomationsAutomationIdGetResponseMetaExpertNameMaxOne),
-          zod.null(),
-        ])
-        .optional(),
-      role: zod
-        .union([
-          zod.string().min(1).max(getAutomationAutomationsAutomationIdGetResponseMetaRoleMaxOne),
-          zod.null(),
-        ])
-        .optional(),
       avatar: zod
         .union([
           zod.object({
@@ -12934,10 +12815,6 @@ export const updateAutomationAutomationsAutomationIdPatchBodyNameMaxOne = 255
 
 export const updateAutomationAutomationsAutomationIdPatchBodyInstructionMaxOne = 50000
 
-export const updateAutomationAutomationsAutomationIdPatchBodyMetaExpertNameMaxOne = 120
-
-export const updateAutomationAutomationsAutomationIdPatchBodyMetaRoleMaxOne = 160
-
 export const updateAutomationAutomationsAutomationIdPatchBodyMetaAvatarVariantDefault = 'marble'
 export const updateAutomationAutomationsAutomationIdPatchBodyMetaAvatarSeedMax = 255
 
@@ -12950,9 +12827,6 @@ export const updateAutomationAutomationsAutomationIdPatchBodyExecutionConfigProv
 export const updateAutomationAutomationsAutomationIdPatchBodyExecutionConfigModelMaxOne = 255
 
 export const updateAutomationAutomationsAutomationIdPatchBodyExecutionConfigWebSearchDefault = false
-export const updateAutomationAutomationsAutomationIdPatchBodyGrantsItemToolNameMax = 255
-
-export const updateAutomationAutomationsAutomationIdPatchBodyGrantsItemActionsMax = 1
 
 export const updateAutomationAutomationsAutomationIdPatchBody = zod.object({
   name: zod
@@ -12970,21 +12844,6 @@ export const updateAutomationAutomationsAutomationIdPatchBody = zod.object({
   meta: zod
     .union([
       zod.object({
-        expert_name: zod
-          .union([
-            zod
-              .string()
-              .min(1)
-              .max(updateAutomationAutomationsAutomationIdPatchBodyMetaExpertNameMaxOne),
-            zod.null(),
-          ])
-          .optional(),
-        role: zod
-          .union([
-            zod.string().min(1).max(updateAutomationAutomationsAutomationIdPatchBodyMetaRoleMaxOne),
-            zod.null(),
-          ])
-          .optional(),
         avatar: zod
           .union([
             zod.object({
@@ -13045,30 +12904,7 @@ export const updateAutomationAutomationsAutomationIdPatchBody = zod.object({
       zod.null(),
     ])
     .optional(),
-  grants: zod
-    .union([
-      zod.array(
-        zod.object({
-          tool_name: zod
-            .string()
-            .min(1)
-            .max(updateAutomationAutomationsAutomationIdPatchBodyGrantsItemToolNameMax),
-          actions: zod
-            .array(zod.literal('invoke'))
-            .min(1)
-            .max(updateAutomationAutomationsAutomationIdPatchBodyGrantsItemActionsMax)
-            .optional(),
-          scope: zod.record(zod.string(), zod.unknown()).optional(),
-        })
-      ),
-      zod.null(),
-    ])
-    .optional(),
 })
-
-export const updateAutomationAutomationsAutomationIdPatchResponseMetaExpertNameMaxOne = 120
-
-export const updateAutomationAutomationsAutomationIdPatchResponseMetaRoleMaxOne = 160
 
 export const updateAutomationAutomationsAutomationIdPatchResponseMetaAvatarVariantDefault = 'marble'
 export const updateAutomationAutomationsAutomationIdPatchResponseMetaAvatarSeedMax = 255
@@ -13093,24 +12929,6 @@ export const updateAutomationAutomationsAutomationIdPatchResponse = zod.object({
   instruction: zod.string(),
   meta: zod
     .object({
-      expert_name: zod
-        .union([
-          zod
-            .string()
-            .min(1)
-            .max(updateAutomationAutomationsAutomationIdPatchResponseMetaExpertNameMaxOne),
-          zod.null(),
-        ])
-        .optional(),
-      role: zod
-        .union([
-          zod
-            .string()
-            .min(1)
-            .max(updateAutomationAutomationsAutomationIdPatchResponseMetaRoleMaxOne),
-          zod.null(),
-        ])
-        .optional(),
       avatar: zod
         .union([
           zod.object({
@@ -13250,10 +13068,6 @@ export const pauseAutomationAutomationsAutomationIdPausePostHeader = zod.object(
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const pauseAutomationAutomationsAutomationIdPausePostResponseMetaExpertNameMaxOne = 120
-
-export const pauseAutomationAutomationsAutomationIdPausePostResponseMetaRoleMaxOne = 160
-
 export const pauseAutomationAutomationsAutomationIdPausePostResponseMetaAvatarVariantDefault =
   'marble'
 export const pauseAutomationAutomationsAutomationIdPausePostResponseMetaAvatarSeedMax = 255
@@ -13278,24 +13092,6 @@ export const pauseAutomationAutomationsAutomationIdPausePostResponse = zod.objec
   instruction: zod.string(),
   meta: zod
     .object({
-      expert_name: zod
-        .union([
-          zod
-            .string()
-            .min(1)
-            .max(pauseAutomationAutomationsAutomationIdPausePostResponseMetaExpertNameMaxOne),
-          zod.null(),
-        ])
-        .optional(),
-      role: zod
-        .union([
-          zod
-            .string()
-            .min(1)
-            .max(pauseAutomationAutomationsAutomationIdPausePostResponseMetaRoleMaxOne),
-          zod.null(),
-        ])
-        .optional(),
       avatar: zod
         .union([
           zod.object({
@@ -13383,10 +13179,6 @@ export const resumeAutomationAutomationsAutomationIdResumePostHeader = zod.objec
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const resumeAutomationAutomationsAutomationIdResumePostResponseMetaExpertNameMaxOne = 120
-
-export const resumeAutomationAutomationsAutomationIdResumePostResponseMetaRoleMaxOne = 160
-
 export const resumeAutomationAutomationsAutomationIdResumePostResponseMetaAvatarVariantDefault =
   'marble'
 export const resumeAutomationAutomationsAutomationIdResumePostResponseMetaAvatarSeedMax = 255
@@ -13411,24 +13203,6 @@ export const resumeAutomationAutomationsAutomationIdResumePostResponse = zod.obj
   instruction: zod.string(),
   meta: zod
     .object({
-      expert_name: zod
-        .union([
-          zod
-            .string()
-            .min(1)
-            .max(resumeAutomationAutomationsAutomationIdResumePostResponseMetaExpertNameMaxOne),
-          zod.null(),
-        ])
-        .optional(),
-      role: zod
-        .union([
-          zod
-            .string()
-            .min(1)
-            .max(resumeAutomationAutomationsAutomationIdResumePostResponseMetaRoleMaxOne),
-          zod.null(),
-        ])
-        .optional(),
       avatar: zod
         .union([
           zod.object({

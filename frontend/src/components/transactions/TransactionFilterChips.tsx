@@ -11,7 +11,7 @@ import type { TransactionFilterOperator } from './api'
 const CHIP_EASE_OUT = [0.23, 1, 0.32, 1] as const
 const CHIP_EASE_IN = [0.4, 0, 1, 1] as const
 
-function FilterChipSegment({
+export function TransactionFilterChipSegment({
   children,
   className,
   edge = 'mid',
@@ -30,6 +30,26 @@ function FilterChipSegment({
     >
       {children}
     </span>
+  )
+}
+
+export function TransactionFilterChipShell({
+  children,
+  className,
+}: {
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <div
+      data-transaction-filter-chip
+      className={cn(
+        'inline-flex h-6 max-w-full items-center overflow-hidden rounded-full border border-zinc-200/90 bg-white text-zinc-800',
+        className
+      )}
+    >
+      {children}
+    </div>
   )
 }
 
@@ -62,16 +82,13 @@ export function TransactionFilterChip({
   }
 
   return (
-    <div
-      data-transaction-filter-chip
-      className="inline-flex h-6 max-w-full items-center rounded-full border border-zinc-200/90 bg-white text-zinc-800"
-    >
-      <FilterChipSegment edge="start" className="min-w-0 shrink-0 gap-1 text-zinc-700">
+    <TransactionFilterChipShell>
+      <TransactionFilterChipSegment edge="start" className="min-w-0 shrink-0 gap-1 text-zinc-700">
         <span className="inline-flex size-3 shrink-0 items-center justify-center text-zinc-500">
           {fieldIcon}
         </span>
         <span className="truncate">{fieldLabel}</span>
-      </FilterChipSegment>
+      </TransactionFilterChipSegment>
       <Popover open={operatorOpen} onOpenChange={setOperatorOpen}>
         <PopoverTrigger asChild>
           <button
@@ -95,9 +112,9 @@ export function TransactionFilterChip({
           />
         </VestrySelectionMenuContent>
       </Popover>
-      <FilterChipSegment className="min-w-0 text-zinc-800">
+      <TransactionFilterChipSegment className="min-w-0 text-zinc-800">
         <span className="truncate">{value}</span>
-      </FilterChipSegment>
+      </TransactionFilterChipSegment>
       <button
         type="button"
         onClick={onClear}
@@ -107,7 +124,7 @@ export function TransactionFilterChip({
       >
         <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={1.9} aria-hidden />
       </button>
-    </div>
+    </TransactionFilterChipShell>
   )
 }
 

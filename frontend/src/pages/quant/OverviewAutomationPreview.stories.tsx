@@ -70,8 +70,6 @@ const automation: Automation = {
   name: 'Morning financial brief',
   instruction: 'Review my financial position and tell me what needs attention.',
   meta: {
-    expert_name: 'Maya Chen',
-    role: 'Cash-flow planner',
     avatar: {
       variant: 'marble',
       seed: 'maya-chen-cash-flow',
@@ -158,6 +156,16 @@ const run: AutomationRun = {
     },
   ],
   contributing_event_ids: [],
+  result: {
+    schema_version: 1,
+    title: 'Weekly cash-flow outlook',
+    summary: 'Cash flow remains comfortably positive.',
+    full_text: '# Weekly cash-flow outlook\n\nCash flow remains comfortably positive.',
+    document_id: 'document-1',
+    document_digest: 'a'.repeat(64),
+    source: 'answer_document_extract',
+    verified: true,
+  },
   created_at: '2026-07-27T00:00:00Z',
   updated_at: '2026-07-27T00:01:00Z',
 }
@@ -168,8 +176,6 @@ const spendingAutomation: Automation = {
   name: 'Weekly spending review',
   instruction: 'One HKD 786 charge at Apple needs a category before the weekly close.',
   meta: {
-    expert_name: 'Theo Malik',
-    role: 'Spending analyst',
     avatar: {
       variant: 'marble',
       seed: 'theo-malik-spending',
@@ -190,8 +196,6 @@ const wealthAutomation: Automation = {
   name: 'Monthly wealth check',
   instruction: 'Your cash buffer is 0.6 months above target.',
   meta: {
-    expert_name: 'Lina Park',
-    role: 'Wealth strategist',
     avatar: {
       variant: 'marble',
       seed: 'lina-park-wealth',
@@ -212,8 +216,6 @@ const subscriptionAutomation: Automation = {
   name: 'Renewal watch',
   instruction: 'Three renewals are due this week.',
   meta: {
-    expert_name: 'Arun Mehta',
-    role: 'Subscription operator',
     avatar: {
       variant: 'marble',
       seed: 'arun-mehta-renewals',
@@ -316,16 +318,27 @@ export const LatestRun: Story = {
       automation: item,
       run: expertRuns[index],
       preview: {
-        interaction_id: `interaction-${index + 1}`,
+        schema_version: 1,
+        title: item.name,
         summary: item.instruction,
-        created_at: '2026-07-27T00:01:00Z',
+        full_text: item.instruction,
+        document_id: `document-${index + 1}`,
+        document_digest: 'a'.repeat(64),
+        source: 'answer_document_extract',
+        verified: true,
       },
     })),
     preview: {
-      interaction_id: 'interaction-1',
+      schema_version: 1,
+      title: 'Weekly cash-flow outlook',
       summary:
         'Cash flow remains comfortably positive. Reserve the upcoming HKD 12,800 card payment first; the remaining surplus can move toward your emergency-fund target without tightening day-to-day spending.',
-      created_at: '2026-07-27T00:01:00Z',
+      full_text:
+        'Cash flow remains comfortably positive. Reserve the upcoming HKD 12,800 card payment first; the remaining surplus can move toward your emergency-fund target without tightening day-to-day spending.',
+      document_id: 'document-1',
+      document_digest: 'a'.repeat(64),
+      source: 'answer_document_extract',
+      verified: true,
     },
     kpiRow: briefingKpiRow,
   },

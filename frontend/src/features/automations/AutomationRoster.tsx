@@ -2,7 +2,11 @@ import { Button } from '@/components/ui/Button'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
 import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import {
+  VestrySelectionMenuContent,
+  VestrySelectionMenuOption,
+} from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import {
   Delete02Icon,
@@ -103,74 +107,60 @@ function AutomationActions({
           <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.7} />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={4} className="w-44 rounded-xl p-1.5">
+      <VestrySelectionMenuContent align="end" sideOffset={4} className="w-44 pt-1 pb-1">
         {onRunNow && automation.status !== 'completed' ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => runAction(onRunNow)}
+          <VestrySelectionMenuOption
+            label="Run now"
+            selected={false}
+            showCheck={false}
+            onSelect={() => runAction(onRunNow)}
             disabled={isBusy}
-            className="w-full justify-start rounded-lg text-[12px]"
             aria-label={`Run ${automation.name} now`}
-          >
-            <HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.8} />
-            Run now
-          </Button>
+            icon={<HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.8} />}
+          />
         ) : null}
         {automation.status === 'paused' && onResume ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => runAction(onResume)}
+          <VestrySelectionMenuOption
+            label="Resume"
+            selected={false}
+            showCheck={false}
+            onSelect={() => runAction(onResume)}
             disabled={isBusy}
-            className="w-full justify-start rounded-lg text-[12px]"
-          >
-            <HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.8} />
-            Resume
-          </Button>
+            icon={<HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.8} />}
+          />
         ) : automation.status === 'active' && onPause ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => runAction(onPause)}
+          <VestrySelectionMenuOption
+            label="Pause"
+            selected={false}
+            showCheck={false}
+            onSelect={() => runAction(onPause)}
             disabled={isBusy}
-            className="w-full justify-start rounded-lg text-[12px]"
-          >
-            <HugeiconsIcon icon={PauseIcon} size={13} strokeWidth={1.8} />
-            Pause
-          </Button>
+            icon={<HugeiconsIcon icon={PauseIcon} size={13} strokeWidth={1.8} />}
+          />
         ) : null}
         {onEdit ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => runAction(onEdit)}
-            className="w-full justify-start rounded-lg text-[12px]"
+          <VestrySelectionMenuOption
+            label="Edit"
+            selected={false}
+            showCheck={false}
+            onSelect={() => runAction(onEdit)}
             aria-label={`Edit ${automation.name}`}
-          >
-            <HugeiconsIcon icon={Edit02Icon} size={13} strokeWidth={1.8} />
-            Edit
-          </Button>
+            icon={<HugeiconsIcon icon={Edit02Icon} size={13} strokeWidth={1.8} />}
+          />
         ) : null}
         {onDelete ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => runAction(onDelete)}
+          <VestrySelectionMenuOption
+            label="Delete"
+            selected={false}
+            showCheck={false}
+            onSelect={() => runAction(onDelete)}
             disabled={isBusy}
-            className="w-full justify-start rounded-lg text-[12px] text-red-600 hover:bg-red-50 hover:text-red-700"
+            className="text-red-600 hover:bg-red-50 hover:text-red-700"
             aria-label={`Delete ${automation.name}`}
-          >
-            <HugeiconsIcon icon={Delete02Icon} size={13} strokeWidth={1.8} />
-            Delete
-          </Button>
+            icon={<HugeiconsIcon icon={Delete02Icon} size={13} strokeWidth={1.8} />}
+          />
         ) : null}
-      </PopoverContent>
+      </VestrySelectionMenuContent>
     </Popover>
   )
 }

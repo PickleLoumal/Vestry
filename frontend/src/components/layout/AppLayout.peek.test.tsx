@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -58,15 +59,56 @@ vi.mock('@/components/dev/PerformanceMonitor', () => ({
 }))
 
 describe('AppLayout desktop sidebar peek', () => {
-  it('dims behind the left-edge activation strip without blocking it', () => {
+  it('keeps the collapsed sidebar closed when Cmd+K opens global search', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
     const { container } = render(
-      <MemoryRouter initialEntries={['/chat']}>
-        <Routes>
-          <Route element={<AppLayout />}>
-            <Route path="/chat" element={<div>Chat route</div>} />
-          </Route>
-        </Routes>
-      </MemoryRouter>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/chat']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/chat" element={<div>Chat route</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Collapse sidebar' })[0])
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+
+    expect(screen.getByPlaceholderText('Search Vestry')).toBeInTheDocument()
+    const activationStrip = container.querySelector<HTMLElement>('[data-app-sidebar-peek-trigger]')
+    if (!activationStrip) throw new Error('Expected the sidebar peek activation strip')
+    fireEvent.pointerEnter(activationStrip)
+    expect(container.querySelector('[data-app-sidebar-peek]')).toHaveAttribute(
+      'aria-hidden',
+      'true'
+    )
+
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    fireEvent.pointerEnter(activationStrip)
+    expect(container.querySelector('[data-app-sidebar-peek]')).toHaveAttribute(
+      'aria-hidden',
+      'false'
+    )
+  })
+
+  it('dims behind the left-edge activation strip without blocking it', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/chat']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/chat" element={<div>Chat route</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
     )
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Collapse sidebar' })[0])

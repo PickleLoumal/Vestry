@@ -12492,81 +12492,6 @@
         }
       }
     },
-    "/automations/grants/infer": {
-      "post": {
-        "tags": [
-          "Automations"
-        ],
-        "summary": "Infer Automation Grants",
-        "operationId": "infer_automation_grants_automations_grants_infer_post",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GrantInferenceRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GrantInferenceResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/automations/tools/catalog": {
       "get": {
         "tags": [
@@ -19114,13 +19039,6 @@
           },
           "execution_config": {
             "$ref": "#/components/schemas/AutomationExecutionConfig"
-          },
-          "grants": {
-            "items": {
-              "$ref": "#/components/schemas/AutomationGrant"
-            },
-            "type": "array",
-            "title": "Grants"
           }
         },
         "additionalProperties": false,
@@ -19270,32 +19188,6 @@
       },
       "AutomationMeta": {
         "properties": {
-          "expert_name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 120,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expert Name"
-          },
-          "role": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 160,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role"
-          },
           "avatar": {
             "anyOf": [
               {
@@ -19781,20 +19673,6 @@
                 "type": "null"
               }
             ]
-          },
-          "grants": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/AutomationGrant"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Grants"
           }
         },
         "additionalProperties": false,
@@ -29232,51 +29110,6 @@
         "type": "object",
         "title": "GoalUpdateRequest",
         "description": "Request body for manual edits to an existing goal."
-      },
-      "GrantInferenceRequest": {
-        "properties": {
-          "instruction": {
-            "type": "string",
-            "maxLength": 50000,
-            "minLength": 1,
-            "title": "Instruction"
-          },
-          "enabled_tool_names": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Enabled Tool Names"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "instruction"
-        ],
-        "title": "GrantInferenceRequest"
-      },
-      "GrantInferenceResponse": {
-        "properties": {
-          "grants": {
-            "items": {
-              "$ref": "#/components/schemas/AutomationGrant"
-            },
-            "type": "array",
-            "title": "Grants"
-          },
-          "requires_confirmation": {
-            "type": "boolean",
-            "const": true,
-            "title": "Requires Confirmation",
-            "default": true
-          }
-        },
-        "type": "object",
-        "required": [
-          "grants"
-        ],
-        "title": "GrantInferenceResponse"
       },
       "HTTPValidationError": {
         "properties": {

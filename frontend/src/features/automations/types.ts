@@ -22,7 +22,20 @@ export type CronAutomationSchedule = {
   timezone: string
 }
 
-export type AutomationSchedule = OnceAutomationSchedule | CronAutomationSchedule
+export type IntervalAutomationSchedule = {
+  kind: 'interval'
+  every: number
+  unit: 'day' | 'week' | 'month'
+  days_of_week?: number[] | null
+  local_time: string
+  anchor_date: string
+  timezone: string
+}
+
+export type AutomationSchedule =
+  | OnceAutomationSchedule
+  | IntervalAutomationSchedule
+  | CronAutomationSchedule
 
 export type AutomationEventCondition = Record<string, unknown>
 
@@ -61,8 +74,6 @@ export type AutomationAvatarDefinition = {
 }
 
 export type AutomationMeta = {
-  expert_name: string | null
-  role: string | null
   avatar: AutomationAvatarDefinition | null
 }
 
@@ -110,6 +121,17 @@ export type AutomationAttempt = {
 
 export type AutomationTriggerEvidence = EvidenceObservation
 
+export type AutomationRunResult = {
+  schema_version: 1
+  title: string
+  summary: string
+  full_text: string
+  document_id: string
+  document_digest: string
+  source: 'answer_document_extract'
+  verified: true
+}
+
 export type AutomationRun = {
   id: string
   automation_id: string
@@ -125,6 +147,7 @@ export type AutomationRun = {
   coalesced_count: number
   trigger_evidence_snapshot: AutomationTriggerEvidence[]
   contributing_event_ids: string[]
+  result: AutomationRunResult | null
   created_at: string
   updated_at: string
 }
@@ -134,29 +157,17 @@ export type AutomationMemory = {
   content: string
 }
 
-export type AutomationRunPreview = {
-  interaction_id: string
-  summary: string
-  created_at: string
-}
+export type AutomationRunPreview = AutomationRunResult
 
 export type AutomationUpsertInput = {
   name: string
   instruction: string
   meta: AutomationMeta
   triggers: AutomationTriggers
-  execution_config: AutomationExecutionConfig
-  grants: AutomationGrant[]
-}
-
-export type AutomationGrantInferenceInput = {
-  instruction: string
-  enabled_tool_names: string[]
-}
-
-export type AutomationGrantInference = {
-  grants: AutomationGrant[]
-  requires_confirmation: boolean
+  execution_config: Omit<AutomationExecutionConfig, 'provider' | 'model'> & {
+    provider?: string | null
+    model?: string | null
+  }
 }
 
 export type AutomationSkill = {

@@ -90,6 +90,7 @@ def test_manage_schema_declares_the_canonical_trigger_ast() -> None:
         "scalarValue",
         "conditionNode",
         "cronSchedule",
+        "intervalSchedule",
         "onceSchedule",
         "triggerNode",
     }
@@ -266,7 +267,7 @@ async def test_chat_create_canonicalizes_retired_capability_aliases() -> None:
     assert kwargs["execution_config"]["enabled_tool_names"] == [
         "ledger_transactions_query"
     ]
-    assert kwargs["grants"] == ()
+    assert "grants" not in kwargs
 
 
 @pytest.mark.asyncio

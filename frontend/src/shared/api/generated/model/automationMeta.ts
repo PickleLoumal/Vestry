@@ -5,12 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { AutomationMetaExpertName } from './automationMetaExpertName'
-import type { AutomationMetaRole } from './automationMetaRole'
 import type { AutomationMetaAvatar } from './automationMetaAvatar'
 
 export interface AutomationMeta {
-  expert_name?: AutomationMetaExpertName
-  role?: AutomationMetaRole
   avatar?: AutomationMetaAvatar
 }

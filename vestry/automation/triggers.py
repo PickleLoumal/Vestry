@@ -324,7 +324,7 @@ def compile_trigger_description(
             flags=re.IGNORECASE,
         )
         if marker:
-            condition["value"] = marker.group(1).strip(" ,。\uFF0C")
+            condition["value"] = marker.group(1).strip(" ,。\uff0c")
         else:
             condition = {
                 "op": "compare",
@@ -390,11 +390,7 @@ def describe_trigger_expression(expression: dict[str, Any]) -> str:
             and hour == day_of_month == month == "*"
         ):
             return f"Every {minute[2:]} minutes"
-        if (
-            hour == "*"
-            and minute.isdigit()
-            and day_of_month == month == "*"
-        ):
+        if hour == "*" and minute.isdigit() and day_of_month == month == "*":
             return f"Hourly at :{int(minute):02d}"
         if not minute.isdigit() or not hour.isdigit():
             return f"Custom schedule · {expression}"
@@ -429,17 +425,18 @@ def describe_trigger_expression(expression: dict[str, Any]) -> str:
         if not month.isdigit() or not 1 <= int(month) <= 12:
             return f"Custom schedule · {expression}"
         return (
-            f"Yearly on {_MONTH_LABELS[int(month) - 1]} "
-            f"{int(day_of_month)} at {clock}"
+            f"Yearly on {_MONTH_LABELS[int(month) - 1]} {int(day_of_month)} at {clock}"
         )
 
     def describe_condition(node: dict[str, Any]) -> str:
         op = node.get("op")
         if op in {"and", "or"}:
             joiner = " and " if op == "and" else " or "
-            return "(" + joiner.join(
-                describe_condition(child) for child in node["children"]
-            ) + ")"
+            return (
+                "("
+                + joiner.join(describe_condition(child) for child in node["children"])
+                + ")"
+            )
         field = str(node.get("field") or "").replace("_", " ")
         operator = str(node["operator"]).replace("_", " ")
         value = str(node.get("value"))
@@ -466,10 +463,39 @@ def describe_trigger_expression(expression: dict[str, Any]) -> str:
             schedule = node["schedule"]
             if schedule["kind"] == "once":
                 return f"Once at {schedule['run_at']} ({schedule['timezone']})"
-            return (
-                f"{describe_cron(schedule['expression'])} "
-                f"({schedule['timezone']})"
-            )
+            if schedule["kind"] == "interval":
+                every = int(schedule["every"])
+                unit = str(schedule["unit"])
+                unit_label = unit if every == 1 else f"{unit}s"
+                days_of_week = schedule.get("days_of_week")
+                hour, minute = (
+                    int(field) for field in str(schedule["local_time"]).split(":")
+                )
+                suffix = "AM" if hour < 12 else "PM"
+                clock = f"{hour % 12 or 12}:{minute:02d} {suffix}"
+                if unit == "week" and isinstance(days_of_week, list):
+                    selected_days = [
+                        _WEEKDAY_LABELS[int(day)]
+                        for day in days_of_week
+                        if isinstance(day, int) and 0 <= day < len(_WEEKDAY_LABELS)
+                    ]
+                    if set(days_of_week) == {1, 2, 3, 4, 5}:
+                        day_label = "weekdays"
+                    elif set(days_of_week) == {0, 6}:
+                        day_label = "weekends"
+                    else:
+                        day_label = ", ".join(selected_days)
+                    if every == 1:
+                        return (
+                            f"{day_label.capitalize()} at {clock} "
+                            f"({schedule['timezone']})"
+                        )
+                    return (
+                        f"Every {every} weeks on {day_label} at {clock} "
+                        f"({schedule['timezone']})"
+                    )
+                return f"Every {every} {unit_label} at {clock} ({schedule['timezone']})"
+            return f"{describe_cron(schedule['expression'])} ({schedule['timezone']})"
         event_label = str(node["event_type"]).removeprefix("ledger.").replace(".", " ")
         condition = describe_condition(node["condition"])
         return f"{event_label.capitalize()} when {condition}"

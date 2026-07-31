@@ -145,6 +145,11 @@ const formatAutomationTrigger = (value: unknown, timezone: string): string | nul
       if (schedule?.kind === 'once') {
         return `Once at ${String(schedule.run_at || '—')} · ${timezone}`
       }
+      if (schedule?.kind === 'interval') {
+        const every = Number(schedule.every || 1)
+        const unit = `${String(schedule.unit || 'day')}${every === 1 ? '' : 's'}`
+        return `Every ${every} ${unit} at ${String(schedule.local_time || '—')} · ${timezone}`
+      }
       return `Cron ${String(schedule?.expression || '—')} · ${timezone}`
     }
     if (node.kind === 'event') {
