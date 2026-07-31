@@ -52,12 +52,35 @@ export interface BetaFeedbackContext {
 export interface BetaFeedbackSubmission {
   category: BetaFeedbackCategory
   source: BetaFeedbackSource
+  /** Selected "what went wrong" tags; stored comma-joined server-side. */
+  reasons?: BetaFeedbackReason[]
+  /** @deprecated Prefer `reasons`. Kept for older callers / queued payloads. */
   reason?: BetaFeedbackReason
   message: string
   allowContact: boolean
   includeDiagnostics: boolean
   ownerId: string
   context?: BetaFeedbackContext
+}
+
+const REASON_ORDER: readonly BetaFeedbackReason[] = [
+  'incorrect',
+  'unclear',
+  'missing_context',
+  'tool_data_problem',
+  'other',
+]
+
+function normalizeFeedbackReasons(
+  submission: Pick<BetaFeedbackSubmission, 'reason' | 'reasons'>
+): BetaFeedbackReason[] {
+  const fromList = submission.reasons ?? []
+  const fromLegacy = submission.reason ? [submission.reason] : []
+  const seen = new Set<BetaFeedbackReason>()
+  for (const item of [...fromList, ...fromLegacy]) {
+    if (REASON_ORDER.includes(item)) seen.add(item)
+  }
+  return REASON_ORDER.filter((item) => seen.has(item))
 }
 
 export interface BetaFeedbackReceipt {
@@ -200,13 +223,16 @@ async function toPayload(
   idempotencyKey: string
 ): Promise<{ payload: Record<string, unknown>; policy: FeedbackPolicy }> {
   const appInfo = await window.vestryDesktop?.getAppInfo().catch(() => null)
+  const reasons = normalizeFeedbackReasons(submission)
   return {
     policy: feedbackPolicy(appInfo?.feedback),
     payload: {
       idempotency_key: idempotencyKey,
       category: submission.category,
       source: submission.source,
-      reason: submission.reason,
+      reasons,
+      // Legacy single-value field for older edge builds / offline queue readers.
+      reason: reasons[0],
       message: submission.message.trim(),
       allow_contact: submission.allowContact,
       installation_id: getInstallationId(),

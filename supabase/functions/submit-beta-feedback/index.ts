@@ -302,7 +302,26 @@ Deno.serve(async (request) => {
 	const idempotencyKey = cleanString(body.idempotency_key, 36);
 	const category = cleanString(body.category, 32);
 	const source = cleanString(body.source, 32);
-	const reason = cleanString(body.reason, 32);
+	const reasonList: string[] = [];
+	if (Array.isArray(body.reasons)) {
+		for (const candidate of body.reasons) {
+			if (typeof candidate !== "string") continue;
+			const next = candidate.trim();
+			if (!next || reasonList.includes(next)) continue;
+			reasonList.push(next);
+		}
+	}
+	if (reasonList.length === 0) {
+		const legacy = cleanString(body.reason, 128);
+		if (legacy) {
+			for (const part of legacy.split(",")) {
+				const next = part.trim();
+				if (!next || reasonList.includes(next)) continue;
+				reasonList.push(next);
+			}
+		}
+	}
+	const reason = reasonList.length > 0 ? reasonList.join(",") : null;
 	const message = cleanString(body.message, 5000);
 	if (
 		!idempotencyKey ||
@@ -315,7 +334,7 @@ Deno.serve(async (request) => {
 		return json({ error: "Invalid feedback metadata" }, 400);
 	}
 	if (!message) return json({ error: "Feedback message is required" }, 400);
-	if (reason && !reasons.has(reason))
+	if (reasonList.some((item) => !reasons.has(item)))
 		return json({ error: "Invalid feedback reason" }, 400);
 	if (reason && category !== "ai_response")
 		return json({ error: "Feedback reason requires an AI response" }, 400);

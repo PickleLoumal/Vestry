@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { VestrySelection } from '@/components/ui/vestry-selection-menu'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useUserAuth } from '@/contexts/UserAuthContext'
@@ -38,6 +39,10 @@ const categoryLabels: Record<BetaFeedbackCategory, string> = {
   other: 'Other',
 }
 
+const categoryOptions = (
+  Object.entries(categoryLabels) as Array<[BetaFeedbackCategory, string]>
+).map(([value, label]) => ({ value, label }))
+
 const reasonLabels: Record<BetaFeedbackReason, string> = {
   incorrect: 'Incorrect',
   unclear: 'Unclear',
@@ -57,7 +62,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const [source, setSource] = useState<BetaFeedbackSource>('help_menu')
   const [category, setCategory] = useState<BetaFeedbackCategory>('bug')
-  const [reason, setReason] = useState<BetaFeedbackReason | undefined>()
+  const [reasons, setReasons] = useState<BetaFeedbackReason[]>([])
   const [context, setContext] = useState<BetaFeedbackContext | undefined>()
   const [message, setMessage] = useState('')
   const [allowContact, setAllowContact] = useState(false)
@@ -91,7 +96,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
       const nextSource = detail.source ?? 'help_menu'
       setSource(nextSource)
       setCategory(detail.category ?? (nextSource === 'thumbs_down' ? 'ai_response' : 'bug'))
-      setReason(undefined)
+      setReasons([])
       setContext(detail.context)
       setMessage('')
       setDiagnosticPreview(null)
@@ -145,7 +150,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
       const receipt = await submitBetaFeedback({
         category,
         source,
-        reason: category === 'ai_response' ? reason : undefined,
+        reasons: category === 'ai_response' && reasons.length > 0 ? reasons : undefined,
         message,
         allowContact,
         includeDiagnostics,
@@ -243,7 +248,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
         >
           <div className="p-6">
             <DialogHeader>
-              <DialogTitle className="text-xl font-medium tracking-[-0.025em]">
+              <DialogTitle className="text-lg font-medium tracking-[-0.025em]">
                 Send feedback
               </DialogTitle>
               <DialogDescription id="beta-feedback-description" className="mt-2 leading-6">
@@ -253,44 +258,50 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
             </DialogHeader>
 
             <div className="mt-6 space-y-5">
-              <label className="block" htmlFor="beta-feedback-category">
+              <div className="block">
                 <span className="mb-2 block text-sm font-medium text-zinc-800">Type</span>
-                <select
+                <VestrySelection
                   id="beta-feedback-category"
+                  ariaLabel="Feedback type"
                   value={category}
                   disabled={source === 'thumbs_down'}
-                  onChange={(event) => setCategory(event.target.value as BetaFeedbackCategory)}
-                  className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-zinc-400"
-                >
-                  {Object.entries(categoryLabels).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={categoryOptions}
+                  onValueChange={(value) => setCategory(value as BetaFeedbackCategory)}
+                  triggerClassName="h-9 rounded-lg text-sm"
+                />
+              </div>
 
               {category === 'ai_response' ? (
                 <fieldset>
                   <legend className="mb-2 text-sm font-medium text-zinc-800">
                     What went wrong?
                   </legend>
-                  <div className="flex flex-wrap gap-2">
-                    {Object.entries(reasonLabels).map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        aria-pressed={reason === value}
-                        onClick={() => setReason(value as BetaFeedbackReason)}
-                        className={`h-8 rounded-lg px-3 text-sm transition-colors ${
-                          reason === value
-                            ? 'bg-zinc-900 text-white'
-                            : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(reasonLabels).map(([value, label]) => {
+                      const selected = reasons.includes(value as BetaFeedbackReason)
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() =>
+                            setReasons((current) => {
+                              const next = value as BetaFeedbackReason
+                              return current.includes(next)
+                                ? current.filter((item) => item !== next)
+                                : [...current, next]
+                            })
+                          }
+                          className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs transition-colors ${
+                            selected
+                              ? 'bg-zinc-900 text-white'
+                              : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      )
+                    })}
                   </div>
                 </fieldset>
               ) : null}
@@ -307,34 +318,37 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                 />
               </label>
 
-              <PreferenceRow
-                title="Include diagnostics"
-                description="App version, system details, error codes, and recent allowlisted event names only."
-                checked={includeDiagnostics}
-                onCheckedChange={setIncludeDiagnostics}
-              />
-              {includeDiagnostics && diagnosticPreview ? (
-                <details className="rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-500">
-                  <summary className="cursor-pointer select-none font-medium text-zinc-600">
-                    Preview diagnostics
-                  </summary>
-                  <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono">
-                    {JSON.stringify(diagnosticPreview, null, 2)}
-                  </pre>
-                </details>
-              ) : null}
-              <PreferenceRow
-                title="May we contact you?"
-                description="Allow Vestry to follow up using the email on your account."
-                checked={allowContact}
-                onCheckedChange={setAllowContact}
-              />
+              <div className="space-y-1">
+                <PreferenceRow
+                  title="Include diagnostics"
+                  description="App version, system details, error codes, and recent allowlisted event names only."
+                  checked={includeDiagnostics}
+                  onCheckedChange={setIncludeDiagnostics}
+                />
+                {includeDiagnostics && diagnosticPreview ? (
+                  <details className="rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-500">
+                    <summary className="cursor-pointer select-none font-medium text-zinc-600">
+                      Preview diagnostics
+                    </summary>
+                    <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono">
+                      {JSON.stringify(diagnosticPreview, null, 2)}
+                    </pre>
+                  </details>
+                ) : null}
+                <PreferenceRow
+                  title="May we contact you?"
+                  description="Allow Vestry to follow up using the email on your account."
+                  checked={allowContact}
+                  onCheckedChange={setAllowContact}
+                />
+              </div>
             </div>
           </div>
-          <DialogFooter className="border-t border-zinc-100 px-6 py-4">
+          <DialogFooter className="flex-row items-center justify-end gap-2 px-6 py-4 sm:space-x-0">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
+              size="sm"
               disabled={submitting}
               onClick={() => setOpen(false)}
             >
@@ -342,6 +356,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
             </Button>
             <Button
               type="button"
+              size="sm"
               disabled={submitting || !message.trim()}
               onClick={() => void submit()}
             >
@@ -366,7 +381,7 @@ function PreferenceRow({
   onCheckedChange: (checked: boolean) => void
 }) {
   return (
-    <div className="flex min-h-16 items-center justify-between gap-6 py-3">
+    <div className="flex items-center justify-between gap-6 py-1.5">
       <div className="min-w-0">
         <p className="text-sm font-medium text-zinc-800">{title}</p>
         <p className="mt-0.5 text-xs leading-5 text-zinc-500">{description}</p>
