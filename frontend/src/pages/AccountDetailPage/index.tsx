@@ -29,7 +29,9 @@ import {
   CreditCardRepaymentDialog,
   type CreditCardRepaymentDraft,
 } from '@/components/accounts/CreditCardRepaymentDialog'
+import { StatementBreakdownDialog } from '@/components/accounts/StatementBreakdownDialog'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
+import { StatementStatusPill } from '@/components/accounts/StatementStatusPill'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
@@ -467,12 +469,6 @@ function resolveStatementDisplayStatus(statement: CreditCardStatement): Statemen
   if (statement.reminder_state === 'overdue') return 'overdue'
   if (statement.obligation_state === 'partially_paid') return 'partially paid'
   return 'unpaid'
-}
-
-function statementStatusBadgeClassName(status: StatementDisplayStatus): string {
-  if (status === 'overdue') return 'bg-zinc-900 text-white'
-  if (status === 'paid') return 'bg-zinc-200 text-zinc-700'
-  return 'bg-zinc-100 text-zinc-600'
 }
 
 function timelineNodeClassName(state?: TimelineState | null): string {
@@ -1103,6 +1099,7 @@ export function AccountDetailPage() {
   const [collapsedStatementKeys, setCollapsedStatementKeys] = useState<Set<string>>(() => new Set())
   const [payBusy, setPayBusy] = useState(false)
   const [payError, setPayError] = useState<string | null>(null)
+  const [breakdownStatement, setBreakdownStatement] = useState<CreditCardStatement | null>(null)
   const [carryForwardDialogStatement, setCarryForwardDialogStatement] =
     useState<CreditCardStatement | null>(null)
   const [carryForwardNote, setCarryForwardNote] = useState('')
@@ -2103,14 +2100,7 @@ export function AccountDetailPage() {
                                       </div>
                                     </div>
                                     <div className="flex items-center justify-end gap-4 text-[13px] sm:min-w-[560px]">
-                                      <span
-                                        className={cn(
-                                          'rounded px-1.5 py-0.5 text-[12px] font-normal capitalize leading-none',
-                                          statementStatusBadgeClassName(statementDisplayStatus)
-                                        )}
-                                      >
-                                        {statementDisplayStatus}
-                                      </span>
+                                      <StatementStatusPill status={statementDisplayStatus} />
                                       <span className="flex items-center gap-1.5 whitespace-nowrap text-zinc-600">
                                         <PaymentProgressRing
                                           kind={statement.payment_progress_kind}
@@ -2132,241 +2122,28 @@ export function AccountDetailPage() {
                                         />{' '}
                                         paid
                                       </span>
-                                      <div className="group relative flex justify-end whitespace-nowrap">
-                                        <button
-                                          type="button"
-                                          className="text-sm text-zinc-900 tabular-nums outline-none"
+                                      <button
+                                        type="button"
+                                        className="whitespace-nowrap text-sm text-zinc-900 tabular-nums outline-none"
+                                        aria-label={`Statement due details for ${statementTitle}`}
+                                        onClick={() => setBreakdownStatement(statement)}
+                                      >
+                                        <span
+                                          className={cn(
+                                            'inline rounded-sm font-medium underline underline-offset-2 transition-colors',
+                                            dueAmountUnderlineClassName(
+                                              statement.timeline_node_state
+                                            )
+                                          )}
                                         >
-                                          <span
-                                            className={cn(
-                                              'inline rounded-sm font-medium underline underline-offset-2 transition-colors',
-                                              dueAmountUnderlineClassName(
-                                                statement.timeline_node_state
-                                              )
-                                            )}
-                                          >
-                                            <MoneyParts
-                                              amount={statement.statement_balance}
-                                              currency={account.currency_code}
-                                              options={currencyMoneyOptions(account.currency_code)}
-                                            />
-                                          </span>{' '}
-                                          <span className="font-normal">due</span>
-                                        </button>
-                                        <dl className="pointer-events-auto absolute right-0 top-full z-20 mt-2 hidden w-[340px] flex-col gap-1 rounded-md border border-zinc-200 bg-white px-3 py-2 text-xs tabular-nums shadow-lg group-hover:flex group-focus-within:flex">
-                                          <div className="flex items-center justify-between gap-4 text-zinc-500">
-                                            <dt>Previous balance</dt>
-                                            <dd className="text-zinc-700">
-                                              <MoneyParts
-                                                amount={statement.previous_balance}
-                                                currency={account.currency_code}
-                                                options={currencyMoneyOptions(
-                                                  account.currency_code
-                                                )}
-                                              />
-                                            </dd>
-                                          </div>
-                                          <div className="flex items-center justify-between gap-4 text-zinc-500">
-                                            <dt>
-                                              <span className="mr-1 text-zinc-400">+</span>This
-                                              cycle spend
-                                            </dt>
-                                            <dd className="text-zinc-700">
-                                              <MoneyParts
-                                                amount={statement.new_charges}
-                                                currency={account.currency_code}
-                                                options={currencyMoneyOptions(
-                                                  account.currency_code
-                                                )}
-                                              />
-                                            </dd>
-                                          </div>
-                                          <div className="flex items-center justify-between gap-4 border-t border-zinc-200/70 pt-1 text-zinc-600">
-                                            <dt>
-                                              <span className="mr-1 text-zinc-400">=</span>Statement
-                                              owed
-                                            </dt>
-                                            <dd className="font-normal text-zinc-900">
-                                              <MoneyParts
-                                                amount={statement.statement_balance}
-                                                currency={account.currency_code}
-                                                options={currencyMoneyOptions(
-                                                  account.currency_code
-                                                )}
-                                              />
-                                            </dd>
-                                          </div>
-                                          <div className="flex items-center justify-between gap-4 text-zinc-500">
-                                            <dt>
-                                              <span className="mr-1 text-zinc-400">-</span>Paid
-                                            </dt>
-                                            <dd className="text-zinc-700">
-                                              <MoneyParts
-                                                amount={statement.paid_amount}
-                                                currency={account.currency_code}
-                                                options={currencyMoneyOptions(
-                                                  account.currency_code
-                                                )}
-                                              />
-                                            </dd>
-                                          </div>
-                                          {(() => {
-                                            const carry = statementCarryForward(
-                                              statement,
-                                              account.currency_code
-                                            )
-                                            const label =
-                                              carry.kind === 'overpaid'
-                                                ? 'Overpaid credit'
-                                                : carry.kind === 'owing'
-                                                  ? 'Carried debt'
-                                                  : 'Settled'
-                                            const carryBusy =
-                                              carryForwardBusyStatementId === statement.id &&
-                                              carryForwardBusy
-                                            return (
-                                              <>
-                                                <div className="flex items-center justify-between gap-4 border-t border-zinc-200/70 pt-1">
-                                                  <dt className="font-normal text-zinc-600">
-                                                    {statement.carry_forward_disabled
-                                                      ? `Would carry · ${label}`
-                                                      : `Carry forward · ${label}`}
-                                                  </dt>
-                                                  <dd className="font-normal text-zinc-900">
-                                                    <MoneyParts
-                                                      amount={carry.magnitude}
-                                                      currency={account.currency_code}
-                                                      sign={
-                                                        carry.kind === 'settled'
-                                                          ? ''
-                                                          : carry.kind === 'overpaid'
-                                                            ? '+'
-                                                            : '−'
-                                                      }
-                                                      options={currencyMoneyOptions(
-                                                        account.currency_code
-                                                      )}
-                                                    />
-                                                  </dd>
-                                                </div>
-                                                {statement.carry_forward_disabled ? (
-                                                  <div className="flex flex-col gap-1 border-t border-zinc-200/70 pt-1">
-                                                    <div className="flex items-center justify-between gap-4">
-                                                      <dt className="font-normal text-zinc-600">
-                                                        Carry forward
-                                                      </dt>
-                                                      <dd className="font-normal text-zinc-900">
-                                                        Disabled
-                                                      </dd>
-                                                    </div>
-                                                    {statement.carry_forward_note ? (
-                                                      <div className="text-[11px] leading-4 text-zinc-500">
-                                                        {statement.carry_forward_note}
-                                                      </div>
-                                                    ) : null}
-                                                    <Button
-                                                      type="button"
-                                                      variant="ghost"
-                                                      size="sm"
-                                                      className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
-                                                      disabled={carryBusy || !statement.id}
-                                                      onClick={() =>
-                                                        void updateStatementCarryForward(
-                                                          statement,
-                                                          false,
-                                                          null
-                                                        )
-                                                      }
-                                                    >
-                                                      {carryBusy
-                                                        ? 'Restoring...'
-                                                        : 'Restore carry forward'}
-                                                    </Button>
-                                                  </div>
-                                                ) : carry.kind !== 'settled' ? (
-                                                  <div className="border-t border-zinc-200/70 pt-1">
-                                                    <Button
-                                                      type="button"
-                                                      variant="ghost"
-                                                      size="sm"
-                                                      className="h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
-                                                      disabled={carryBusy || !statement.id}
-                                                      onClick={() => {
-                                                        setCarryForwardDialogStatement(statement)
-                                                        setCarryForwardNote('')
-                                                        setCarryForwardError(null)
-                                                      }}
-                                                    >
-                                                      Disable carry forward
-                                                    </Button>
-                                                  </div>
-                                                ) : null}
-                                              </>
-                                            )
-                                          })()}
-                                          {(() => {
-                                            const manualCloseBusy =
-                                              manualCloseBusyStatementId === statement.id
-                                            return statement.manually_closed ? (
-                                              <div className="flex flex-col gap-1 border-t border-zinc-200/70 pt-1">
-                                                <div className="flex items-center justify-between gap-4">
-                                                  <dt className="font-normal text-zinc-600">
-                                                    Statement closed
-                                                  </dt>
-                                                  <dd className="font-normal text-zinc-900">
-                                                    {statement.manual_close_date
-                                                      ? formatTimelineDateLabel(
-                                                          statement.manual_close_date
-                                                        )
-                                                      : 'Manual'}
-                                                  </dd>
-                                                </div>
-                                                {statement.manual_close_actionable ? (
-                                                  <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="mt-1 h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
-                                                    disabled={manualCloseBusy || !statement.id}
-                                                    onClick={() =>
-                                                      void updateStatementManualClose(
-                                                        statement,
-                                                        false
-                                                      )
-                                                    }
-                                                  >
-                                                    {manualCloseBusy
-                                                      ? 'Reopening...'
-                                                      : 'Reopen statement'}
-                                                  </Button>
-                                                ) : null}
-                                              </div>
-                                            ) : statement.manual_close_actionable ? (
-                                              <div className="border-t border-zinc-200/70 pt-1">
-                                                <Button
-                                                  type="button"
-                                                  variant="ghost"
-                                                  size="sm"
-                                                  className="h-7 justify-start px-0 text-xs text-zinc-700 shadow-none hover:text-zinc-950"
-                                                  disabled={manualCloseBusy || !statement.id}
-                                                  onClick={() =>
-                                                    void updateStatementManualClose(statement, true)
-                                                  }
-                                                >
-                                                  {manualCloseBusy
-                                                    ? 'Closing...'
-                                                    : 'Close statement'}
-                                                </Button>
-                                              </div>
-                                            ) : null
-                                          })()}
-                                          {manualCloseError?.statementId === statement.id ? (
-                                            <div className="border-t border-zinc-200/70 pt-1 text-[11px] leading-4 text-red-600">
-                                              {manualCloseError.message}
-                                            </div>
-                                          ) : null}
-                                        </dl>
-                                      </div>
+                                          <MoneyParts
+                                            amount={statement.statement_balance}
+                                            currency={account.currency_code}
+                                            options={currencyMoneyOptions(account.currency_code)}
+                                          />
+                                        </span>{' '}
+                                        <span className="font-normal">due</span>
+                                      </button>
                                       {statement.id &&
                                       statementRemainingDue(statement) > accountMoneyTolerance ? (
                                         <Button
@@ -2551,6 +2328,55 @@ export function AccountDetailPage() {
               onSubmit={submitStatementPayment}
             />
           ) : null}
+
+          <StatementBreakdownDialog
+            open={breakdownStatement !== null}
+            statement={
+              breakdownStatement?.id
+                ? (statements.find((item) => item.id === breakdownStatement.id) ??
+                  breakdownStatement)
+                : breakdownStatement
+            }
+            currencyCode={account.currency_code}
+            title={
+              breakdownStatement ? formatStatementTitle(breakdownStatement) : 'Statement details'
+            }
+            dateRangeLabel={
+              breakdownStatement ? formatStatementDateRange(breakdownStatement) : ''
+            }
+            carryForwardBusy={
+              Boolean(breakdownStatement?.id) &&
+              carryForwardBusyStatementId === breakdownStatement?.id &&
+              carryForwardBusy
+            }
+            manualCloseBusy={
+              Boolean(breakdownStatement?.id) &&
+              manualCloseBusyStatementId === breakdownStatement?.id
+            }
+            manualCloseError={
+              breakdownStatement?.id && manualCloseError?.statementId === breakdownStatement.id
+                ? manualCloseError.message
+                : null
+            }
+            onOpenChange={(next) => {
+              if (!next) setBreakdownStatement(null)
+            }}
+            onDisableCarryForward={(statement) => {
+              setCarryForwardDialogStatement(statement)
+              setCarryForwardNote('')
+              setCarryForwardError(null)
+            }}
+            onRestoreCarryForward={(statement) => {
+              void updateStatementCarryForward(statement, false, null)
+            }}
+            onCloseStatement={(statement) => {
+              void updateStatementManualClose(statement, true)
+            }}
+            onReopenStatement={(statement) => {
+              void updateStatementManualClose(statement, false)
+            }}
+            formatManualCloseDate={formatTimelineDateLabel}
+          />
 
           <Dialog
             open={carryForwardDialogStatement !== null}

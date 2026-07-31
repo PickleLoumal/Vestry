@@ -102,6 +102,13 @@ function renderAccountDetailPage() {
   )
 }
 
+async function openStatementBreakdown(title = 'Statement June 2026') {
+  await userEvent.click(
+    await screen.findByRole('button', { name: `Statement due details for ${title}` })
+  )
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
+}
+
 describe('AccountDetailPage', () => {
   beforeEach(() => {
     accountHooks.updateAccount.mutateAsync.mockReset()
@@ -254,7 +261,7 @@ describe('AccountDetailPage', () => {
     expect(adjustmentPill).toHaveTextContent('265.44 HKD')
   })
 
-  it('disables statement carry forward from the statement detail hover', async () => {
+  it('disables statement carry forward from the statement breakdown dialog', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
       type: 'credit_card',
@@ -285,6 +292,7 @@ describe('AccountDetailPage', () => {
     })
 
     renderAccountDetailPage()
+    await openStatementBreakdown()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Disable carry forward' }))
     expect(screen.getByRole('heading', { name: 'Disable carry forward?' })).toBeInTheDocument()
@@ -335,6 +343,7 @@ describe('AccountDetailPage', () => {
     })
 
     renderAccountDetailPage()
+    await openStatementBreakdown()
 
     expect(await screen.findByText('Carry forward')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Restore carry forward' }))
@@ -405,8 +414,8 @@ describe('AccountDetailPage', () => {
 
     renderAccountDetailPage()
 
-    expect(await screen.findByText('open')).toBeInTheDocument()
-    expect(await screen.findByText('overdue')).toBeInTheDocument()
+    expect(await screen.findByText('Open')).toBeInTheDocument()
+    expect(await screen.findByText('Overdue')).toBeInTheDocument()
     expect(screen.queryByText('current')).not.toBeInTheDocument()
   })
 
@@ -448,10 +457,11 @@ describe('AccountDetailPage', () => {
 
     renderAccountDetailPage()
 
-    expect(await screen.findByText('closed')).toBeInTheDocument()
-    expect(screen.queryByText('overdue')).not.toBeInTheDocument()
+    expect(await screen.findByText('Closed')).toBeInTheDocument()
+    expect(screen.queryByText('Overdue')).not.toBeInTheDocument()
     expect(screen.getAllByLabelText('282.00 CNY').length).toBeGreaterThan(0)
-    expect(screen.getByText('Statement closed')).toBeInTheDocument()
+    await openStatementBreakdown()
+    expect(within(screen.getByRole('dialog')).getByText('Statement closed')).toBeInTheDocument()
   })
 
   it('does not offer manual close for an expired historical statement', async () => {
@@ -533,6 +543,7 @@ describe('AccountDetailPage', () => {
     })
 
     renderAccountDetailPage()
+    await openStatementBreakdown()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Close statement' }))
 
