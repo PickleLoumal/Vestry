@@ -63,6 +63,13 @@
       "source_override": null,
       "summary": "Card statement preview"
     },
+    "ledger_credit_card_payment_options_read": {
+      "extractors": [
+        "extract_credit_card_payment_options_evidence"
+      ],
+      "source_override": null,
+      "summary": "Credit-card payment options"
+    },
     "ledger_subscriptions_read": {
       "extractors": [
         "extract_subscriptions_read_evidence"
@@ -313,9 +320,11 @@
     "budget_get_plan",
     "ledger_accounts_read",
     "ledger_card_statement_read",
+    "ledger_credit_card_payment_options_read",
     "ledger_subscriptions_read",
     "ledger_transactions_query",
     "ledger_upcoming_payments_read",
+    "propose_credit_card_payment",
     "propose_transaction",
     "propose_transactions",
     "quant_account_snapshot",
@@ -340,6 +349,7 @@
     "cashflow_simulate_life_event",
     "ledger_accounts_read",
     "ledger_card_statement_read",
+    "ledger_credit_card_payment_options_read",
     "ledger_subscriptions_read",
     "ledger_transactions_query",
     "ledger_upcoming_payments_read",
@@ -357,6 +367,7 @@
     "onboarding_stage_review",
     "onboarding_state_read",
     "propose_budget_plan",
+    "propose_credit_card_payment",
     "propose_goal_change",
     "propose_goal_funds_transfer",
     "propose_installment",
@@ -403,6 +414,7 @@
     "code_interpreter",
     "ledger_accounts_read",
     "ledger_card_statement_read",
+    "ledger_credit_card_payment_options_read",
     "ledger_subscriptions_read",
     "ledger_transactions_query",
     "ledger_upcoming_payments_read",
@@ -420,6 +432,7 @@
     "onboarding_stage_review",
     "onboarding_state_read",
     "propose_budget_plan",
+    "propose_credit_card_payment",
     "propose_goal_change",
     "propose_goal_funds_transfer",
     "propose_installment",
@@ -1314,6 +1327,74 @@
               "type": "string"
             }
           },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:86f0c4f08912ae9c757753eb5bd33b4dced45b45afade6250e581517cc68e638",
+        "tool_ref": "ledger_credit_card_payment_options_read@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "read",
+        "group": "ledger",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Ledger Credit Card Payment Options Read"
+      },
+      "evidence": {
+        "default_summary": "Credit-card payment options",
+        "extractors": [
+          "extract_credit_card_payment_options_evidence"
+        ],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "ledger_credit_card_payment_options_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "model_view": "evidence_only",
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read-only intake for paying a credit-card statement through chat. Returns exact finalized unpaid statement IDs and eligible asset funding account IDs. Open-cycle forecasts are never returned as payable. Reminder suppression remains visible but does not erase a finalized unpaid obligation. Call this before propose_credit_card_payment; do not guess IDs, currencies, remaining balances, or funding accounts.",
+        "name": "ledger_credit_card_payment_options_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Optional credit-card account id.",
+              "type": "string"
+            },
+            "as_of": {
+              "description": "Required ledger business date in YYYY-MM-DD.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -3126,6 +3207,121 @@
             "as_of",
             "scope_fingerprint",
             "scenarios"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:37851ef8388e7779036c0606a8a48c3f9ad652361bff6e852925548da83ab545",
+        "tool_ref": "propose_credit_card_payment@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "proposal",
+        "interaction_kind": "proposal",
+        "result_kind": "approval",
+        "result_surface": "answer_body",
+        "user_facing_name": "Propose Credit Card Payment"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "propose_credit_card_payment",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "max_result_chars": 30000,
+        "model_view": "interaction_ref",
+        "never_persist": true,
+        "persist_above_chars": 12000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact finalized statement_id, card account_id, and asset funding_account_id. Open-cycle forecasts are not payable. The approved amount and statement snapshot are immutable; approval fails if the statement changes. Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Underpayment requires carry or reconcile; overpayment requires overpay or reconcile. The proposal creates no ledger transaction until approved.",
+        "name": "propose_credit_card_payment",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "as_of": {
+              "description": "Exact as_of returned by the payment-options read.",
+              "type": "string"
+            },
+            "custom_amount": {
+              "description": "Card-currency amount; required for custom mode.",
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "funding_account_id": {
+              "type": "string"
+            },
+            "funding_amount": {
+              "description": "Exact amount debited in the funding account currency. Required for cross-currency payment.",
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "memo": {
+              "description": "Optional short memo shown on the approval card.",
+              "type": "string"
+            },
+            "mode": {
+              "enum": [
+                "minimum",
+                "full",
+                "custom"
+              ],
+              "type": "string"
+            },
+            "over_under_decision": {
+              "enum": [
+                "carry",
+                "overpay",
+                "reconcile"
+              ],
+              "type": "string"
+            },
+            "payment_date": {
+              "description": "Explicit ledger payment date in YYYY-MM-DD.",
+              "type": "string"
+            },
+            "scope_fingerprint": {
+              "description": "Exact scope_fingerprint returned by the payment-options read.",
+              "type": "string"
+            },
+            "statement_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "statement_id",
+            "as_of",
+            "scope_fingerprint",
+            "mode",
+            "funding_account_id",
+            "payment_date"
           ],
           "type": "object"
         },

@@ -14,6 +14,7 @@ from vestry.orchestrator.tools.evidence import _attach_evidence
 from vestry.presentation.schemas.ledger_reads import (
     LedgerAccountsReadResponse,
     LedgerCardStatementReadResponse,
+    LedgerCreditCardPaymentOptionsReadResponse,
     LedgerSubscriptionsReadResponse,
     LedgerUpcomingPaymentsReadResponse,
 )
@@ -129,6 +130,24 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         )
         return _attach_evidence("ledger_card_statement_read", result)
 
+    async def ledger_credit_card_payment_options_read(
+        arguments: dict[str, Any],
+    ) -> dict[str, Any]:
+        raw_as_of = str(arguments.get("as_of") or "").strip()
+        if not raw_as_of:
+            raise ValueError("as_of is required")
+        result = await LedgerReadService().credit_card_payment_options(
+            account_id=arguments.get("account_id"),
+            as_of=date.fromisoformat(raw_as_of),
+        )
+        result = LedgerCreditCardPaymentOptionsReadResponse.model_validate(
+            result
+        ).model_dump(mode="json")
+        return _attach_evidence(
+            "ledger_credit_card_payment_options_read",
+            result,
+        )
+
     async def ledger_upcoming_payments_read(
         arguments: dict[str, Any],
     ) -> dict[str, Any]:
@@ -147,5 +166,8 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         "ledger_accounts_read": ledger_accounts_read,
         "ledger_subscriptions_read": ledger_subscriptions_read,
         "ledger_card_statement_read": ledger_card_statement_read,
+        "ledger_credit_card_payment_options_read": (
+            ledger_credit_card_payment_options_read
+        ),
         "ledger_upcoming_payments_read": ledger_upcoming_payments_read,
     }

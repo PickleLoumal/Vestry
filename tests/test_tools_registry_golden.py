@@ -184,6 +184,10 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
     upcoming_description = by_name["ledger_upcoming_payments_read"]["description"]
     upcoming_parameters = by_name["ledger_upcoming_payments_read"]["parameters"]
     preview_description = by_name["ledger_card_statement_read"]["description"]
+    payment_read_description = by_name["ledger_credit_card_payment_options_read"][
+        "description"
+    ]
+    payment_write_description = by_name["propose_credit_card_payment"]["description"]
     accounts_description = by_name["ledger_accounts_read"]["description"]
 
     assert "explicitly reminder-suppressed" in upcoming_description
@@ -198,3 +202,9 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
     ]
     assert "manual close or disabled carry-forward" in preview_description
     assert "never an amount currently due or overdue" in accounts_description
+    assert "Open-cycle forecasts are never returned as payable" in (
+        payment_read_description
+    )
+    assert "Reminder suppression" in payment_read_description
+    assert "exact finalized statement_id" in payment_write_description
+    assert "creates no ledger transaction until approved" in (payment_write_description)

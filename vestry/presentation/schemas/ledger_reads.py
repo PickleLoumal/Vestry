@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vestry.attribution.scope import scope_fingerprint as compute_scope_fingerprint
 from vestry.presentation.schemas.accounts import CardNetwork, normalize_card_last4
 
 
@@ -204,6 +205,92 @@ class LedgerCardStatementReadResponse(BaseModel):
 
     cards: list[LedgerCardStatementPreviewItem]
     count: int
+
+
+class LedgerCreditCardPaymentStatement(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    statement_id: str
+    closing_date: str
+    due_date: str
+    statement_balance: float
+    remaining_due: float
+    minimum_payment_due: float
+    effective_paid_amount: float
+    cycle_state: Literal["naturally_closed", "manually_closed"]
+    obligation_state: Literal["unpaid", "partially_paid"]
+    payment_attribution_basis: Literal["effective_fifo_allocated"]
+    reminder_state: str
+    reminder_reason: str
+    recommendation_allowed: bool
+    payment_eligible: Literal[True]
+    payment_snapshot_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class LedgerCreditCardPaymentCard(LedgerAccountIdentitySnapshot):
+    model_config = ConfigDict(strict=True)
+
+    currency: str
+    default_funding_account_id: str | None = None
+    payable_statements: list[LedgerCreditCardPaymentStatement]
+
+
+class LedgerCreditCardFundingAccount(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    account_id: str
+    account_name: str
+    currency: str
+    current_balance: float
+
+
+class LedgerCreditCardPaymentQueryScope(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    ledger_id: str
+    entity_scope: str
+    account_id: str | None = None
+    as_of: str
+    timezone: str
+    source_types: list[Literal["credit_card_statement", "asset_account"]]
+    scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def validate_scope_fingerprint(self) -> LedgerCreditCardPaymentQueryScope:
+        expected = compute_scope_fingerprint(
+            self.model_dump(exclude={"scope_fingerprint"}, mode="json")
+        )
+        if self.scope_fingerprint != expected:
+            raise ValueError("credit-card payment query scope fingerprint is invalid")
+        return self
+
+
+class LedgerCreditCardPaymentAvailability(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    state: Literal["available", "partial", "unavailable"]
+    reason: str | None = None
+    issues: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class LedgerCreditCardPaymentOptionsReadResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    availability: LedgerCreditCardPaymentAvailability
+    query_scope: LedgerCreditCardPaymentQueryScope
+    scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    as_of: str
+    timezone: str
+    cards: list[LedgerCreditCardPaymentCard]
+    card_count: int
+    funding_accounts: list[LedgerCreditCardFundingAccount]
+    funding_account_count: int
+
+    @model_validator(mode="after")
+    def validate_scope_identity(self) -> LedgerCreditCardPaymentOptionsReadResponse:
+        if self.scope_fingerprint != self.query_scope.scope_fingerprint:
+            raise ValueError("credit-card payment scope fingerprint mismatch")
+        return self
 
 
 class LedgerSubscriptionObligationDetail(BaseModel):

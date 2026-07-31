@@ -88,6 +88,24 @@ def _available_budget_plan_payload(*, month: str) -> dict[str, object]:
     return payload
 
 
+def _payment_options_scope() -> dict[str, object]:
+    query_scope: dict[str, object] = {
+        "ledger_id": "ledger-test",
+        "entity_scope": "account:card-1",
+        "account_id": "card-1",
+        "as_of": "2026-06-10",
+        "timezone": "Asia/Hong_Kong",
+        "source_types": ["credit_card_statement", "asset_account"],
+    }
+    return {
+        "query_scope": {
+            **query_scope,
+            "scope_fingerprint": scope_fingerprint(query_scope),
+        },
+        "scope_fingerprint": scope_fingerprint(query_scope),
+    }
+
+
 def test_subscription_tools_register_search_and_change_contract() -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
@@ -153,6 +171,234 @@ def test_subscription_tools_register_search_and_change_contract() -> None:
         "next_billing_date"
         not in ledger_tools.PROPOSAL_EDITABLE_FIELDS["create_subscription"]
     )
+
+
+def test_credit_card_payment_proposal_contract_requires_authoritative_ids() -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+
+    tool = next(tool for tool in tools if tool["name"] == "propose_credit_card_payment")
+    required = set(tool["parameters"]["required"])
+    assert {
+        "account_id",
+        "statement_id",
+        "as_of",
+        "scope_fingerprint",
+        "mode",
+        "funding_account_id",
+        "payment_date",
+    } <= required
+    assert "propose_credit_card_payment" in handlers
+    assert "ledger_credit_card_payment_options_read" in tool["description"]
+
+
+@pytest.mark.asyncio
+async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
+    monkeypatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    class _Reads:
+        async def credit_card_payment_options(self, **_kwargs):
+            scope = _payment_options_scope()
+            return {
+                **scope,
+                "cards": [
+                    {
+                        "account_id": "card-1",
+                        "account_name": "HSBC Pulse",
+                        "currency": "HKD",
+                        "payable_statements": [
+                            {
+                                "statement_id": "statement-1",
+                                "closing_date": "2026-05-31",
+                                "due_date": "2026-06-10",
+                                "statement_balance": 1000.0,
+                                "remaining_due": 900.0,
+                                "minimum_payment_due": 200.0,
+                                "effective_paid_amount": 100.0,
+                                "cycle_state": "naturally_closed",
+                                "obligation_state": "partially_paid",
+                                "payment_attribution_basis": "effective_fifo_allocated",
+                                "payment_snapshot_fingerprint": "a" * 64,
+                            }
+                        ],
+                    }
+                ],
+                "funding_accounts": [
+                    {
+                        "account_id": "cash-1",
+                        "account_name": "HSBC current",
+                        "currency": "HKD",
+                    }
+                ],
+            }
+
+    monkeypatch.setattr(ledger_tools, "LedgerReadService", _Reads)
+    service = ProposalService(store=InMemoryProposalStore(), executors={})
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(service)
+
+    result = await handlers["propose_credit_card_payment"](
+        {
+            "account_id": "card-1",
+            "statement_id": "statement-1",
+            "as_of": "2026-06-10",
+            "scope_fingerprint": _payment_options_scope()["scope_fingerprint"],
+            "mode": "full",
+            "funding_account_id": "cash-1",
+            "payment_date": "2026-06-10",
+        },
+        session_id="session-card-payment",
+        actor="dev-token",
+    )
+
+    item = result["proposal_group"]["items"][0]
+    revision = item["current_revision"]
+    assert item["action_type"] == "pay_credit_card_statement"
+    assert revision["payload"]["idempotency_key"].startswith(
+        "proposal:credit-card-payment:"
+    )
+    assert revision["details"]["payment_amount"] == 900.0
+    assert revision["payload"]["approved_payment_amount"] == "900.00"
+    assert revision["payload"]["expected_snapshot_fingerprint"] == "a" * 64
+    assert revision["details"]["payment_attribution_basis"] == (
+        "effective_fifo_allocated"
+    )
+
+
+@pytest.mark.asyncio
+async def test_credit_card_payment_proposal_requires_explicit_underpayment_policy(
+    monkeypatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    class _Reads:
+        async def credit_card_payment_options(self, **_kwargs):
+            scope = _payment_options_scope()
+            return {
+                **scope,
+                "cards": [
+                    {
+                        "account_id": "card-1",
+                        "account_name": "Card",
+                        "currency": "HKD",
+                        "payable_statements": [
+                            {
+                                "statement_id": "statement-1",
+                                "statement_balance": 1000.0,
+                                "remaining_due": 1000.0,
+                                "minimum_payment_due": 200.0,
+                                "effective_paid_amount": 0.0,
+                                "closing_date": "2026-05-31",
+                                "due_date": "2026-06-10",
+                                "cycle_state": "naturally_closed",
+                                "obligation_state": "unpaid",
+                                "payment_attribution_basis": "effective_fifo_allocated",
+                                "payment_snapshot_fingerprint": "b" * 64,
+                            }
+                        ],
+                    }
+                ],
+                "funding_accounts": [
+                    {
+                        "account_id": "cash-1",
+                        "account_name": "Cash",
+                        "currency": "HKD",
+                    }
+                ],
+            }
+
+    monkeypatch.setattr(ledger_tools, "LedgerReadService", _Reads)
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+
+    with pytest.raises(ValueError, match="Underpayment requires"):
+        await handlers["propose_credit_card_payment"](
+            {
+                "account_id": "card-1",
+                "statement_id": "statement-1",
+                "as_of": "2026-06-10",
+                "scope_fingerprint": _payment_options_scope()["scope_fingerprint"],
+                "mode": "minimum",
+                "funding_account_id": "cash-1",
+                "payment_date": "2026-06-10",
+            },
+            session_id="session-card-payment",
+            actor="dev-token",
+        )
+
+
+@pytest.mark.asyncio
+async def test_credit_card_payment_executor_rechecks_finalized_and_preserves_key(
+    monkeypatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+
+    calls: list[dict[str, object]] = []
+
+    class _Payments:
+        async def pay_statement(self, **kwargs):
+            calls.append(kwargs)
+            return {
+                "statement": {"id": kwargs["statement_id"]},
+                "transaction": {"id": "tx-payment-1"},
+            }
+
+    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
+    monkeypatch.setattr(ledger_tools, "CreditCardPaymentService", _Payments)
+    service = ledger_tools.create_default_proposal_service()
+    doc = await service.create_single_item_group(
+        session_id="session-card-payment",
+        actor="dev-token",
+        action_type="pay_credit_card_statement",
+        kind="credit_card_payment",
+        title="Credit-card payment ready",
+        summary="",
+        item_summary="Pay statement",
+        payload={
+            "account_id": "card-1",
+            "statement_id": "statement-1",
+            "mode": "full",
+            "custom_amount": None,
+            "funding_account_id": "cash-1",
+            "funding_amount": None,
+            "over_under_decision": None,
+            "payment_date": "2026-06-10",
+            "idempotency_key": "proposal:credit-card-payment:stable-key",
+            "approved_payment_amount": "900.00",
+            "expected_snapshot_fingerprint": "c" * 64,
+        },
+    )
+
+    approved = await service.approve_all(doc.group_id, actor="dev-token")
+
+    assert approved.status == "approved"
+    assert calls == [
+        {
+            "account_id": "card-1",
+            "statement_id": "statement-1",
+            "mode": "full",
+            "custom_amount": None,
+            "funding_account_id": "cash-1",
+            "funding_amount": None,
+            "decision": None,
+            "payment_date": date(2026, 6, 10),
+            "idempotency_key": "proposal:credit-card-payment:stable-key",
+            "require_finalized": True,
+            "approved_payment_amount": Decimal("900.00"),
+            "expected_snapshot_fingerprint": "c" * 64,
+        }
+    ]
 
 
 def test_propose_subscription_change_handlers_replace_legacy_create_tool() -> None:

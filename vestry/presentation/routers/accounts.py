@@ -6,6 +6,7 @@ Handles account management operations for self-hosted ledger.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path
@@ -43,6 +44,7 @@ from vestry.presentation.schemas.accounts import (
 from vestry.presentation.schemas.ledger_reads import (
     LedgerAccountsReadResponse,
     LedgerCardStatementReadResponse,
+    LedgerCreditCardPaymentOptionsReadResponse,
 )
 from vestry.presentation.schemas.reconciliations import (
     ReconciliationRecordResponse,
@@ -218,6 +220,27 @@ async def read_credit_card_statement_preview(
                 account_repo=LedgerAccountRepository(owner_user_id=current_user.actor)
             ).card_statement_preview(account_id=account_id)
         return LedgerCardStatementReadResponse.model_validate(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get(
+    "/credit-cards/payment-options",
+    response_model=LedgerCreditCardPaymentOptionsReadResponse,
+)
+async def read_credit_card_payment_options(
+    as_of: date,
+    current_user: CurrentUser = Depends(get_current_user),
+    account_id: str | None = None,
+) -> LedgerCreditCardPaymentOptionsReadResponse:
+    """Return the same scoped payment-intake snapshot used by chat tools."""
+
+    try:
+        with ledger_owner_scope(current_user.actor):
+            payload = await LedgerReadService(
+                account_repo=LedgerAccountRepository(owner_user_id=current_user.actor)
+            ).credit_card_payment_options(account_id=account_id, as_of=as_of)
+        return LedgerCreditCardPaymentOptionsReadResponse.model_validate(payload)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

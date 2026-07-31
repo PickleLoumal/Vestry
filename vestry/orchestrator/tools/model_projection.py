@@ -1153,6 +1153,91 @@ def project_card_statement_for_model(output: Any) -> Any:
     }
 
 
+def project_credit_card_payment_options_for_model(output: Any) -> Any:
+    """Project payment identities while keeping every financial amount ref-owned."""
+
+    if not isinstance(output, dict):
+        return output
+    locators = _locator_index(_materialized_evidence(output))
+    cards: list[dict[str, Any]] = []
+    for card_position, card in enumerate(output.get("cards") or []):
+        if not isinstance(card, dict):
+            continue
+        statements: list[dict[str, Any]] = []
+        for statement_position, statement in enumerate(
+            card.get("payable_statements") or []
+        ):
+            if not isinstance(statement, dict):
+                continue
+            prefix = f"cards.{card_position}.payable_statements.{statement_position}"
+            statements.append(
+                {
+                    key: statement.get(key)
+                    for key in (
+                        "statement_id",
+                        "closing_date",
+                        "due_date",
+                        "cycle_state",
+                        "obligation_state",
+                        "payment_attribution_basis",
+                        "reminder_state",
+                        "reminder_reason",
+                        "recommendation_allowed",
+                        "payment_eligible",
+                        "payment_snapshot_fingerprint",
+                    )
+                }
+                | {
+                    "statement_balance": locators.get(f"{prefix}.statement_balance"),
+                    "remaining_due": locators.get(f"{prefix}.remaining_due"),
+                    "minimum_payment_due": locators.get(
+                        f"{prefix}.minimum_payment_due"
+                    ),
+                    "effective_paid_amount": locators.get(
+                        f"{prefix}.effective_paid_amount"
+                    ),
+                }
+            )
+        cards.append(
+            {
+                "account_id": card.get("account_id"),
+                "account_name": card.get("account_name"),
+                "card_network": card.get("card_network"),
+                "card_last4": card.get("card_last4"),
+                "currency": card.get("currency"),
+                "default_funding_account_id": card.get("default_funding_account_id"),
+                "payable_statements": statements,
+            }
+        )
+    funding_accounts = []
+    for position, account in enumerate(output.get("funding_accounts") or []):
+        if not isinstance(account, dict):
+            continue
+        funding_accounts.append(
+            {
+                "account_id": account.get("account_id"),
+                "account_name": account.get("account_name"),
+                "currency": account.get("currency"),
+                "current_balance": locators.get(
+                    f"funding_accounts.{position}.current_balance"
+                ),
+            }
+        )
+    return {
+        "tool_name": output.get("tool_name"),
+        "summary_text": output.get("summary_text")
+        or "Credit-card payment options were retrieved.",
+        "as_of": output.get("as_of"),
+        "timezone": output.get("timezone"),
+        "availability": output.get("availability"),
+        "query_scope": output.get("query_scope"),
+        "scope_fingerprint": output.get("scope_fingerprint"),
+        "card_count": locators.get("card_count"),
+        "funding_account_count": locators.get("funding_account_count"),
+        "cards": cards,
+        "funding_accounts": funding_accounts,
+    }
+
 
 def project_upcoming_payments_for_model(output: Any) -> Any:
     """Project obligations and attributable roll-ups with ref-owned amounts."""
