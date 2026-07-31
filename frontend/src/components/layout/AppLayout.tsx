@@ -31,8 +31,8 @@ import {
   Calendar03Icon,
   CreditCardChangeIcon,
   DashboardSpeed01Icon,
-  Home03Icon,
   HelpCircleIcon,
+  Home03Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
   LogoutSquare01Icon,
@@ -565,11 +565,7 @@ function SidebarProfileFooter({
             icon={<HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} />}
             onSelect={() => {
               setHelpMenuOpen(false)
-              window.open(
-                'https://vestry-docs.vercel.app/docs',
-                '_blank',
-                'noopener,noreferrer'
-              )
+              window.open('https://vestry-docs.vercel.app/docs', '_blank', 'noopener,noreferrer')
             }}
           />
         </VestrySelectionMenuContent>
@@ -934,6 +930,7 @@ function DesktopSidebarPeek({
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const globalSearchOpenRef = useRef(false)
 
   const clearCloseTimer = useCallback(() => {
     if (closeTimerRef.current == null) return
@@ -942,6 +939,7 @@ function DesktopSidebarPeek({
   }, [])
 
   const openPeek = useCallback(() => {
+    if (globalSearchOpenRef.current) return
     clearCloseTimer()
     setMounted(true)
     setOpen(true)
@@ -959,6 +957,14 @@ function DesktopSidebarPeek({
       closeTimerRef.current = null
     }, SIDEBAR_PEEK_CLOSE_MS)
   }, [clearCloseTimer])
+
+  const handleGlobalSearchOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      globalSearchOpenRef.current = nextOpen
+      if (nextOpen) closePeek()
+    },
+    [closePeek]
+  )
 
   useEffect(() => {
     apiRef.current = {
@@ -1032,7 +1038,11 @@ function DesktopSidebarPeek({
       >
         <div className="flex h-full min-h-0 w-full min-w-0 flex-col pb-2">
           <div className="shrink-0 px-2 pt-3">
-            <AppGlobalSearch marketData={marketData} marketLoading={marketLoading} />
+            <AppGlobalSearch
+              marketData={marketData}
+              marketLoading={marketLoading}
+              onDialogOpenChange={handleGlobalSearchOpenChange}
+            />
           </div>
           {mounted ? (
             <SidebarNavSections

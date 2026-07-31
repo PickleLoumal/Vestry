@@ -189,12 +189,14 @@ export interface AppGlobalSearchProps {
   marketData?: MarketDataResponse | null
   marketLoading?: boolean
   collapsed?: boolean
+  onDialogOpenChange?: (open: boolean) => void
 }
 
 function AppGlobalSearchContent({
   marketData,
   marketLoading = false,
   collapsed = false,
+  onDialogOpenChange,
 }: AppGlobalSearchProps) {
   const navigate = useNavigate()
   const { me } = useUserAuth()
@@ -252,10 +254,14 @@ function AppGlobalSearchContent({
       : remoteGroups
   }, [debouncedQuery, me?.isAdmin, searchQuery.data?.groups])
 
-  const handleOpenChange = useCallback((nextOpen: boolean) => {
-    setOpen(nextOpen)
-    if (!nextOpen) setQuery('')
-  }, [])
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setOpen(nextOpen)
+      onDialogOpenChange?.(nextOpen)
+      if (!nextOpen) setQuery('')
+    },
+    [onDialogOpenChange]
+  )
 
   const handleSelect = (item: AppSearchItem) => {
     if (item.entity === 'transaction') {
@@ -288,7 +294,12 @@ function AppGlobalSearchContent({
       switch (event.key.toLowerCase()) {
         case 'k':
           event.preventDefault()
-          setOpen((current) => !current)
+          setOpen((current) => {
+            const nextOpen = !current
+            onDialogOpenChange?.(nextOpen)
+            if (!nextOpen) setQuery('')
+            return nextOpen
+          })
           break
         case 't':
           event.preventDefault()
@@ -302,13 +313,13 @@ function AppGlobalSearchContent({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleCreateChat, handleCreateTransaction])
+  }, [handleCreateChat, handleCreateTransaction, onDialogOpenChange])
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => handleOpenChange(true)}
         className={cn(
           'electron-no-drag pointer-events-auto flex h-8 items-center gap-2 rounded-full bg-white text-left text-[13px] tracking-[-0.01em] text-zinc-400 shadow-[0_1px_2px_-1px_rgba(0,0,0,0.08),0_3px_8px_-5px_rgba(0,0,0,0.14)] transition-[color,box-shadow] duration-150 ease-out hover:text-zinc-600 hover:shadow-[0_1px_2px_-1px_rgba(0,0,0,0.1),0_4px_9px_-5px_rgba(0,0,0,0.17)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
           collapsed ? 'w-8 justify-center px-0' : 'w-full px-3'
