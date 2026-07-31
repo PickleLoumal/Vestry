@@ -23,7 +23,9 @@ function KpiCard({
       labelClassName="vestry-type-title"
       className="relative"
     >
-      <p className="vestry-type-money min-w-0 truncate text-foreground">{value}</p>
+      <div className="flex min-h-[var(--vestry-type-money-line-height)] min-w-0 flex-1 items-center">
+        <p className="vestry-type-money min-w-0 truncate text-foreground">{value}</p>
+      </div>
       <div className="flex min-h-4 flex-wrap items-center gap-x-1 text-[11px] font-normal tabular-nums">
         {sub ? (
           <span
