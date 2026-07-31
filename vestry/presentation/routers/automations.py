@@ -7,6 +7,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
+from vestry.application.services.automation_instruction_improvement import (
+    AutomationInstructionImprover,
+)
 from vestry.automation.service import (
     AutomationConflictError,
     AutomationNotFoundError,
@@ -23,10 +26,13 @@ from vestry.orchestrator.tool_pool import ToolRegistry
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import (
     get_automation_service,
+    get_provider_registry,
     get_tool_definition_registry,
 )
 from vestry.presentation.schemas.automations import (
     AutomationCreateRequest,
+    AutomationInstructionImproveRequest,
+    AutomationInstructionImproveResponse,
     AutomationListResponse,
     AutomationMemoryResponse,
     AutomationResponse,
@@ -39,6 +45,11 @@ from vestry.presentation.schemas.automations import (
     TriggerCompileRequest,
     TriggerCompileResponse,
 )
+from vestry.runtime.provider_credentials import (
+    load_actor_provider_credentials,
+    provider_credentials_scope,
+)
+from vestry.runtime.providers.base import ProviderRegistry
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
@@ -148,6 +159,55 @@ async def get_automation_tools_catalog(
         for item in project_automation_capabilities(registry.tool_defs)
     ]
     return AutomationToolCatalogResponse(items=items, total=len(items))
+
+
+@router.post(
+    "/automations/instructions/improve",
+    response_model=AutomationInstructionImproveResponse,
+)
+async def improve_automation_instruction(
+    request: AutomationInstructionImproveRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    provider_registry: Annotated[ProviderRegistry, Depends(get_provider_registry)],
+    registry: Annotated[ToolRegistry, Depends(get_tool_definition_registry)],
+) -> AutomationInstructionImproveResponse:
+    """Rewrite an unsaved instruction using the selected Automation context."""
+
+    capabilities = project_automation_capabilities(registry.tool_defs)
+    capability_by_name = {item.name: item for item in capabilities}
+    selected_capabilities = [
+        item
+        for name in request.enabled_tool_names
+        if (item := capability_by_name.get(name)) is not None
+    ]
+    capability_context = [
+        f"{item.display_name}: {item.description}" for item in selected_capabilities
+    ]
+    skill_context = [
+        skill_id.replace("-", " ").replace("_", " ")
+        for skill_id in request.skill_ids
+    ]
+
+    try:
+        credentials = await load_actor_provider_credentials(current_user.actor)
+        with provider_credentials_scope(credentials):
+            improved = await AutomationInstructionImprover(
+                provider_registry=provider_registry
+            ).improve(
+                instruction=request.instruction,
+                model_mode=request.model_mode,
+                capability_context=capability_context,
+                skill_context=skill_context,
+                forbidden_capability_names=(item.name for item in capabilities),
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    return AutomationInstructionImproveResponse(instruction=improved)
 
 
 @router.get("/automations/{automation_id}", response_model=AutomationResponse)

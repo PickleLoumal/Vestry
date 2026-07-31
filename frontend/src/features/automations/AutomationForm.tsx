@@ -1,9 +1,14 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CategoryTreeBranch } from '@/components/common/CategoryTreeBranch'
+import { CategoryPicker } from '@/components/transactions/CategoryPicker'
+import { TransactionFilterChipShell } from '@/components/transactions/TransactionFilterChips'
+import {
+  resolveBusinessTagOptions,
+  useTransactionBusinessTags,
+} from '@/components/transactions/useTransactionBusinessTags'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Calendar } from '@/components/ui/calendar'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -13,15 +18,10 @@ import {
   VestrySelectionMenuLabel,
   VestrySelectionMenuNavRow,
   VestrySelectionMenuOption,
+  VestrySelectionMenuSearchInput,
   vestrySelectionMenuShellClassName,
 } from '@/components/ui/vestry-selection-menu'
 import { workspaceAccountFormSelectTriggerClassName } from '@/components/ui/workspace-form-dialog'
-import { CategoryPicker } from '@/components/transactions/CategoryPicker'
-import { TransactionFilterChipShell } from '@/components/transactions/TransactionFilterChips'
-import {
-  resolveBusinessTagOptions,
-  useTransactionBusinessTags,
-} from '@/components/transactions/useTransactionBusinessTags'
 import { useCategories } from '@/features/categories/hooks'
 import type { CategoryRecord } from '@/features/categories/types'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
@@ -36,16 +36,16 @@ import {
 import currencyCodes from '@/shared/currency-codes.json'
 import {
   Cancel01Icon,
-  File02Icon,
+  Edit01Icon,
   FilterMailIcon,
-  Search01Icon,
-  Settings02Icon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ChevronDown, ChevronLeft, ChevronRight, Plus, Undo2, X } from 'lucide-react'
-import { type MonthCaptionProps, useDayPicker } from 'react-day-picker'
+import { ChevronDown, ChevronLeft, ChevronRight, Loader2, Plus, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { type MonthCaptionProps, useDayPicker } from 'react-day-picker'
+import { toast } from 'sonner'
+import { improveAutomationInstruction } from './api'
 import { createAutomationAvatarDefinition } from './avatar'
 import { useAutomationSkills, useAutomationToolCapabilities } from './hooks'
 import type {
@@ -76,6 +76,13 @@ type TransactionConditionField =
   | 'tags'
 type TransactionConditionOperator = 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'in'
 
+type TransactionFilterState = {
+  id: string
+  eventField: TransactionConditionField
+  eventOperator: TransactionConditionOperator
+  eventValue: string
+}
+
 function parseCategoryEventValues(value: string): string[] {
   if (!value.trim()) return []
   try {
@@ -94,6 +101,44 @@ function parseCategoryEventValues(value: string): string[] {
 function serializeCategoryEventValues(values: string[]): string {
   return JSON.stringify([...new Set(values.filter(Boolean))])
 }
+
+function transactionFilterFromCondition(
+  condition: AutomationEventCondition,
+  id: string
+): TransactionFilterState | null {
+  if (condition.op !== 'compare') return null
+  const eventField = String(condition.field) as TransactionConditionField
+  const eventOperator = String(condition.operator) as TransactionConditionOperator
+  if (
+    !['description', 'transaction_type', 'amount', 'category', 'currency', 'tags'].includes(
+      eventField
+    ) ||
+    !['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'in'].includes(eventOperator) ||
+    (eventField === 'category' && !['eq', 'in'].includes(eventOperator))
+  ) {
+    return null
+  }
+  const categoryValues =
+    eventField === 'category'
+      ? Array.isArray(condition.value)
+        ? condition.value.filter(
+            (item): item is string => typeof item === 'string' && item.trim().length > 0
+          )
+        : typeof condition.value === 'string' && condition.value.trim()
+          ? [condition.value]
+          : []
+      : []
+  return {
+    id,
+    eventField,
+    eventOperator: eventField === 'category' ? 'in' : eventOperator,
+    eventValue:
+      eventField === 'category'
+        ? serializeCategoryEventValues(categoryValues)
+        : String(condition.value ?? ''),
+  }
+}
+
 type SignalFunction = 'count' | 'sum'
 type SignalWindowUnit = 'hour' | 'day' | 'week'
 
@@ -115,6 +160,7 @@ type ScheduleEditorState = {
   eventOperator: TransactionConditionOperator
   eventValue: string
   eventFilterEnabled: boolean
+  additionalEventFilters: TransactionFilterState[]
   signalFunction: SignalFunction
   signalWindowValue: number
   signalWindowUnit: SignalWindowUnit
@@ -137,6 +183,7 @@ type FormState = {
   eventOperator: TransactionConditionOperator
   eventValue: string
   eventFilterEnabled: boolean
+  additionalEventFilters: TransactionFilterState[]
   signalFunction: SignalFunction
   signalWindowValue: number
   signalWindowUnit: SignalWindowUnit
@@ -207,6 +254,7 @@ function scheduleEditorFromSchedule(
     eventOperator: 'contains',
     eventValue: '',
     eventFilterEnabled: false,
+    additionalEventFilters: [],
     signalFunction: 'count',
     signalWindowValue: 7,
     signalWindowUnit: 'day',
@@ -238,43 +286,33 @@ function triggerEditorFromNode(
   ) {
     return null
   }
-  if (condition.op === 'compare') {
-    const field = String(condition.field) as TransactionConditionField
-    const operator = String(condition.operator) as TransactionConditionOperator
-    if (
-      !['description', 'transaction_type', 'amount', 'category', 'currency', 'tags'].includes(
-        field
-      ) ||
-      !['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'in'].includes(operator) ||
-      (field === 'category' && !['eq', 'in'].includes(operator))
-    ) {
-      return null
-    }
-    const categoryValues =
-      field === 'category'
-        ? Array.isArray(condition.value)
-          ? condition.value.filter(
-              (item): item is string => typeof item === 'string' && item.trim().length > 0
-            )
-          : typeof condition.value === 'string' && condition.value.trim()
-            ? [condition.value]
-            : []
-        : []
+  if (condition.op === 'compare' || condition.op === 'and') {
+    const filterConditions =
+      condition.op === 'and' && Array.isArray(condition.children) ? condition.children : [condition]
+    const filters = filterConditions.map((item, index) =>
+      item && typeof item === 'object'
+        ? transactionFilterFromCondition(
+            item as AutomationEventCondition,
+            index === 0 ? 'primary-filter' : `filter-${index}`
+          )
+        : null
+    )
+    if (filters.length === 0 || filters.some((filter) => filter === null)) return null
+    const [primaryFilter, ...additionalEventFilters] = filters as TransactionFilterState[]
     return {
       ...editor,
       scheduleKind: 'transaction',
       eventType,
-      eventField: field,
-      eventOperator: field === 'category' ? 'in' : operator,
-      eventValue:
-        field === 'category'
-          ? serializeCategoryEventValues(categoryValues)
-          : String(condition.value ?? ''),
+      eventField: primaryFilter.eventField,
+      eventOperator: primaryFilter.eventOperator,
+      eventValue: primaryFilter.eventValue,
       eventFilterEnabled: !(
-        field === 'description' &&
-        operator === 'contains' &&
-        String(condition.value ?? '') === ''
+        filters.length === 1 &&
+        primaryFilter.eventField === 'description' &&
+        primaryFilter.eventOperator === 'contains' &&
+        primaryFilter.eventValue === ''
       ),
+      additionalEventFilters,
     }
   }
   if (condition.op === 'aggregate') {
@@ -410,7 +448,7 @@ function AutomationDatePicker({
   const [calendarMonth, setCalendarMonth] = useState(selected ?? currentMonth)
   function CalendarMonthHeader({
     calendarMonth: displayedMonth,
-    displayIndex: _displayIndex,
+    displayIndex: DisplayIndex,
     className,
     ...props
   }: MonthCaptionProps) {
@@ -559,6 +597,7 @@ function formFromAutomation(automation: Automation | null, profileTimezone: stri
     eventOperator: primaryEditor.eventOperator,
     eventValue: primaryEditor.eventValue,
     eventFilterEnabled: primaryEditor.eventFilterEnabled,
+    additionalEventFilters: primaryEditor.additionalEventFilters,
     signalFunction: primaryEditor.signalFunction,
     signalWindowValue: primaryEditor.signalWindowValue,
     signalWindowUnit: primaryEditor.signalWindowUnit,
@@ -675,6 +714,139 @@ function AutomationSelection<T extends string>({
   )
 }
 
+type AutomationMultiSelectionOption = {
+  value: string
+  label: string
+  badge?: string
+  disabled?: boolean
+  ariaLabel: string
+}
+
+function AutomationMultiSelection({
+  selectedValues,
+  options,
+  search,
+  onSearchChange,
+  onToggle,
+  placeholder,
+  searchPlaceholder,
+  emptyText,
+  ariaLabel,
+  loading = false,
+  error = false,
+  onRetry,
+}: {
+  selectedValues: string[]
+  options: AutomationMultiSelectionOption[]
+  search: string
+  onSearchChange: (value: string) => void
+  onToggle: (value: string, selected: boolean) => void
+  placeholder: string
+  searchPlaceholder: string
+  emptyText: string
+  ariaLabel: string
+  loading?: boolean
+  error?: boolean
+  onRetry?: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const contentId = `${ariaLabel.toLowerCase().replaceAll(' ', '-')}-menu`
+  const selectedCount = selectedValues.length
+  const orderedOptions = useMemo(
+    () =>
+      [...options].sort(
+        (left, right) =>
+          Number(selectedValues.includes(right.value)) - Number(selectedValues.includes(left.value))
+      ),
+    [options, selectedValues]
+  )
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        if (!nextOpen) onSearchChange('')
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          // biome-ignore lint/a11y/useSemanticElements: multi-select popover follows the ARIA combobox button pattern.
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={contentId}
+          aria-label={ariaLabel}
+          className={cn(
+            workspaceAccountFormSelectTriggerClassName,
+            'flex h-11 w-full items-center justify-between gap-3 rounded-[14px] border-zinc-200 bg-white px-4 text-left text-[13px] shadow-[0_1px_2px_rgba(0,0,0,0.025)] transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/60'
+          )}
+        >
+          <span className={cn('min-w-0 truncate', selectedCount === 0 && 'text-zinc-400')}>
+            {selectedCount === 0 ? placeholder : `${selectedCount} selected`}
+          </span>
+          <ChevronDown className="size-3.5 shrink-0 text-zinc-400" aria-hidden />
+        </button>
+      </PopoverTrigger>
+      <VestrySelectionMenuContent
+        id={contentId}
+        align="start"
+        side="bottom"
+        sideOffset={6}
+        className="w-[var(--radix-popover-trigger-width)] min-w-[260px] overflow-hidden pt-1 pb-1"
+        onWheelCapture={(event) => event.stopPropagation()}
+        onTouchMoveCapture={(event) => event.stopPropagation()}
+      >
+        <div className="flex max-h-[min(22rem,var(--radix-popover-content-available-height,22rem))] flex-col">
+          <VestrySelectionMenuSearchInput
+            autoFocus
+            value={search}
+            onChange={(event) => onSearchChange(event.target.value)}
+            placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
+          />
+          <div className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide">
+            {loading ? (
+              <p className="px-2 py-3 text-[12px] text-zinc-400">Loading…</p>
+            ) : error ? (
+              <div className="px-2 py-3">
+                <p className="text-[12px] text-red-600">Could not load options.</p>
+                {onRetry ? (
+                  <button
+                    type="button"
+                    className="mt-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950"
+                    onClick={onRetry}
+                  >
+                    Try again
+                  </button>
+                ) : null}
+              </div>
+            ) : orderedOptions.length === 0 ? (
+              <p className="px-2 py-3 text-[12px] text-zinc-400">{emptyText}</p>
+            ) : (
+              orderedOptions.map((option) => {
+                const selected = selectedValues.includes(option.value)
+                return (
+                  <VestrySelectionMenuOption
+                    key={option.value}
+                    className="mx-0 w-full"
+                    label={option.label}
+                    value={option.badge}
+                    selected={selected}
+                    disabled={option.disabled}
+                    aria-label={option.ariaLabel}
+                    onSelect={() => onToggle(option.value, !selected)}
+                  />
+                )
+              })
+            )}
+          </div>
+        </div>
+      </VestrySelectionMenuContent>
+    </Popover>
+  )
+}
+
 function RecurrenceSelection({
   preset,
   daysOfWeek,
@@ -786,6 +958,7 @@ function TransactionFilterMenu<T extends string>({
   ariaLabel,
   edge = 'mid',
   contentClassName,
+  triggerClassName,
 }: {
   value: T
   options: AutomationSelectionOption<T>[]
@@ -793,6 +966,7 @@ function TransactionFilterMenu<T extends string>({
   ariaLabel: string
   edge?: 'start' | 'mid'
   contentClassName?: string
+  triggerClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   const selected = options.find((option) => option.value === value)
@@ -804,7 +978,8 @@ function TransactionFilterMenu<T extends string>({
           aria-label={ariaLabel}
           className={cn(
             'inline-flex h-full min-w-0 items-center px-2 text-[13px] font-medium leading-4 tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-300 data-[state=open]:bg-zinc-50',
-            edge !== 'start' && 'border-l border-zinc-200/90'
+            edge !== 'start' && 'border-l border-zinc-200/90',
+            triggerClassName
           )}
         >
           <span className="-translate-y-px truncate">{selected?.label ?? value}</span>
@@ -831,32 +1006,72 @@ function TransactionFilterMenu<T extends string>({
   )
 }
 
-function TransactionTriggerFilter({
-  editor,
+const TRANSACTION_FILTER_FIELD_OPTIONS: AutomationSelectionOption<TransactionConditionField>[] = [
+  { value: 'description', label: 'Description' },
+  { value: 'transaction_type', label: 'Type' },
+  { value: 'amount', label: 'Amount' },
+  { value: 'category', label: 'Category' },
+  { value: 'currency', label: 'Currency' },
+  { value: 'tags', label: 'Tag' },
+]
+
+function createTransactionFilter(
+  eventField: TransactionConditionField,
+  id: string,
+  currencyOptions: AutomationSelectionOption<string>[],
+  categories: CategoryRecord[],
+  tagOptions: AutomationSelectionOption<string>[]
+): TransactionFilterState {
+  const eventValue =
+    eventField === 'transaction_type'
+      ? 'expense'
+      : eventField === 'amount'
+        ? '0'
+        : eventField === 'currency'
+          ? (currencyOptions.find((option) => option.value === 'HKD')?.value ??
+            currencyOptions[0]?.value ??
+            '')
+          : eventField === 'category'
+            ? (() => {
+                const category = categories.find((item) => item.is_leaf)
+                const path = category?.full_path || category?.name
+                return path ? serializeCategoryEventValues([path]) : ''
+              })()
+            : eventField === 'tags'
+              ? (tagOptions[0]?.value ?? '')
+              : ''
+  return {
+    id,
+    eventField,
+    eventOperator:
+      eventField === 'category'
+        ? 'in'
+        : eventField === 'description' || eventField === 'tags'
+          ? 'contains'
+          : 'eq',
+    eventValue,
+  }
+}
+
+function TransactionFilterChip({
+  filter,
   onChange,
+  onRemove,
   currencyOptions,
   categories,
   tagOptions,
 }: {
-  editor: ScheduleEditorState
-  onChange: (patch: Partial<ScheduleEditorState>) => void
+  filter: TransactionFilterState
+  onChange: (patch: Partial<TransactionFilterState>) => void
+  onRemove: () => void
   currencyOptions: AutomationSelectionOption<string>[]
   categories: CategoryRecord[]
   tagOptions: AutomationSelectionOption<string>[]
 }) {
-  const [addFilterOpen, setAddFilterOpen] = useState(false)
-  const fieldOptions: AutomationSelectionOption<TransactionConditionField>[] = [
-    { value: 'description', label: 'Description' },
-    { value: 'transaction_type', label: 'Type' },
-    { value: 'amount', label: 'Amount' },
-    { value: 'category', label: 'Category' },
-    { value: 'currency', label: 'Currency' },
-    { value: 'tags', label: 'Tag' },
-  ]
   const operatorOptions: AutomationSelectionOption<TransactionConditionOperator>[] =
-    editor.eventField === 'category'
+    filter.eventField === 'category'
       ? [{ value: 'in', label: 'is' }]
-      : editor.eventField === 'amount'
+      : filter.eventField === 'amount'
         ? [
             { value: 'gte', label: 'is at least' },
             { value: 'gt', label: 'is greater than' },
@@ -865,7 +1080,7 @@ function TransactionTriggerFilter({
             { value: 'eq', label: 'is' },
             { value: 'ne', label: 'is not' },
           ]
-        : editor.eventField === 'description' || editor.eventField === 'tags'
+        : filter.eventField === 'description' || filter.eventField === 'tags'
           ? [
               { value: 'contains', label: 'contains' },
               { value: 'eq', label: 'is' },
@@ -877,13 +1092,13 @@ function TransactionTriggerFilter({
             ]
 
   const selectedValueOptions =
-    editor.eventField === 'currency'
+    filter.eventField === 'currency'
       ? currencyOptions
-      : editor.eventField === 'tags'
+      : filter.eventField === 'tags'
         ? tagOptions
         : null
   const selectedCategoryPaths =
-    editor.eventField === 'category' ? parseCategoryEventValues(editor.eventValue) : []
+    filter.eventField === 'category' ? parseCategoryEventValues(filter.eventValue) : []
   const selectedCategories = categories.filter(
     (category) =>
       category.is_leaf && selectedCategoryPaths.includes(category.full_path || category.name)
@@ -891,85 +1106,30 @@ function TransactionTriggerFilter({
   const selectedCategoryIds = selectedCategories.map((category) => category.id)
 
   const chooseField = (eventField: TransactionConditionField) => {
-    const defaultValue =
-      eventField === 'transaction_type'
-        ? 'expense'
-        : eventField === 'amount'
-          ? '0'
-          : eventField === 'currency'
-            ? (currencyOptions.find((option) => option.value === 'HKD')?.value ??
-              currencyOptions[0]?.value ??
-              '')
-            : eventField === 'category'
-              ? (() => {
-                  const category = categories.find((item) => item.is_leaf)
-                  const path = category?.full_path || category?.name
-                  return path ? serializeCategoryEventValues([path]) : ''
-                })()
-              : eventField === 'tags'
-                ? (tagOptions[0]?.value ?? '')
-                : ''
-    onChange({
-      eventFilterEnabled: true,
-      eventField,
-      eventOperator:
-        eventField === 'category'
-          ? 'in'
-          : eventField === 'description' || eventField === 'tags'
-            ? 'contains'
-            : 'eq',
-      eventValue: defaultValue,
-    })
-  }
-
-  if (!editor.eventFilterEnabled) {
-    return (
-      <Popover open={addFilterOpen} onOpenChange={setAddFilterOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            className="inline-flex h-7 items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 text-[13px] font-medium text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-          >
-            <HugeiconsIcon icon={FilterMailIcon} size={14} strokeWidth={1.8} aria-hidden />
-            Add filter
-          </button>
-        </PopoverTrigger>
-        <VestrySelectionMenuContent align="start" sideOffset={6} className="w-40 pt-1 pb-1">
-          {fieldOptions.map((option) => (
-            <VestrySelectionMenuOption
-              key={option.value}
-              label={option.label}
-              selected={false}
-              showCheck={false}
-              onSelect={() => {
-                chooseField(option.value)
-                setAddFilterOpen(false)
-              }}
-            />
-          ))}
-        </VestrySelectionMenuContent>
-      </Popover>
+    onChange(
+      createTransactionFilter(eventField, filter.id, currencyOptions, categories, tagOptions)
     )
   }
 
   return (
     <TransactionFilterChipShell className="h-7 max-w-full rounded-[10px]">
       <TransactionFilterMenu
-        value={editor.eventField}
-        options={fieldOptions}
+        value={filter.eventField}
+        options={TRANSACTION_FILTER_FIELD_OPTIONS}
         onChange={chooseField}
         ariaLabel="Transaction filter field"
         edge="start"
       />
       <TransactionFilterMenu
-        value={editor.eventOperator}
+        value={filter.eventOperator}
         options={operatorOptions}
         onChange={(eventOperator) => onChange({ eventOperator })}
         ariaLabel="Transaction filter operator"
+        triggerClassName="text-zinc-400 hover:text-zinc-600"
       />
-      {editor.eventField === 'transaction_type' ? (
+      {filter.eventField === 'transaction_type' ? (
         <TransactionFilterMenu
-          value={editor.eventValue || 'expense'}
+          value={filter.eventValue || 'expense'}
           options={[
             { value: 'expense', label: 'Expense' },
             { value: 'income', label: 'Income' },
@@ -978,7 +1138,7 @@ function TransactionTriggerFilter({
           onChange={(eventValue) => onChange({ eventValue })}
           ariaLabel="Transaction type"
         />
-      ) : editor.eventField === 'category' ? (
+      ) : filter.eventField === 'category' ? (
         <CategoryPicker
           value={selectedCategoryIds[0] ?? ''}
           values={selectedCategoryIds}
@@ -1012,32 +1172,175 @@ function TransactionTriggerFilter({
         />
       ) : selectedValueOptions ? (
         <TransactionFilterMenu
-          value={editor.eventValue}
+          value={filter.eventValue}
           options={selectedValueOptions}
           onChange={(eventValue) => onChange({ eventValue })}
-          ariaLabel={`Transaction ${editor.eventField} value`}
+          ariaLabel={`Transaction ${filter.eventField} value`}
           contentClassName="max-h-72 w-56 overflow-y-auto"
         />
       ) : (
         <input
-          value={editor.eventValue}
+          value={filter.eventValue}
           onChange={(event) => onChange({ eventValue: event.target.value })}
-          type={editor.eventField === 'amount' ? 'number' : 'text'}
-          inputMode={editor.eventField === 'amount' ? 'decimal' : undefined}
+          type={filter.eventField === 'amount' ? 'number' : 'text'}
+          inputMode={filter.eventField === 'amount' ? 'decimal' : undefined}
           aria-label="Transaction filter value"
           placeholder="Value"
-          className="h-full min-w-24 border-0 border-l border-zinc-200/90 bg-transparent px-2 pb-px text-[13px] font-medium leading-4 text-zinc-800 outline-none placeholder:text-zinc-400"
+          size={Math.max(5, Math.min(filter.eventValue.length || 5, 24))}
+          className="h-full min-w-16 max-w-48 border-0 border-l border-zinc-200/90 bg-transparent px-2 pb-px text-[13px] font-medium leading-4 text-zinc-800 outline-none placeholder:text-zinc-400"
         />
       )}
       <button
         type="button"
-        onClick={() => onChange({ eventFilterEnabled: false, eventValue: '' })}
+        onClick={onRemove}
         aria-label="Remove transaction filter"
         className="inline-flex h-full shrink-0 items-center border-l border-zinc-200/90 px-2 text-zinc-400 transition-colors hover:bg-zinc-50 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-300"
       >
         <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.9} aria-hidden />
       </button>
     </TransactionFilterChipShell>
+  )
+}
+
+function TransactionTriggerFilter({
+  editor,
+  onChange,
+  currencyOptions,
+  categories,
+  tagOptions,
+}: {
+  editor: ScheduleEditorState
+  onChange: (patch: Partial<ScheduleEditorState>) => void
+  currencyOptions: AutomationSelectionOption<string>[]
+  categories: CategoryRecord[]
+  tagOptions: AutomationSelectionOption<string>[]
+}) {
+  const [addFilterOpen, setAddFilterOpen] = useState(false)
+  const filters: TransactionFilterState[] = editor.eventFilterEnabled
+    ? [
+        {
+          id: 'primary-filter',
+          eventField: editor.eventField,
+          eventOperator: editor.eventOperator,
+          eventValue: editor.eventValue,
+        },
+        ...editor.additionalEventFilters,
+      ]
+    : []
+
+  const addFilter = (eventField: TransactionConditionField) => {
+    const filter = createTransactionFilter(
+      eventField,
+      `filter-${Date.now()}-${editor.additionalEventFilters.length}`,
+      currencyOptions,
+      categories,
+      tagOptions
+    )
+    if (!editor.eventFilterEnabled) {
+      onChange({
+        eventFilterEnabled: true,
+        eventField: filter.eventField,
+        eventOperator: filter.eventOperator,
+        eventValue: filter.eventValue,
+      })
+    } else {
+      onChange({
+        additionalEventFilters: [...editor.additionalEventFilters, filter],
+      })
+    }
+    setAddFilterOpen(false)
+  }
+
+  const updateFilter = (filterId: string, patch: Partial<TransactionFilterState>) => {
+    if (filterId === 'primary-filter') {
+      onChange({
+        ...(patch.eventField ? { eventField: patch.eventField } : {}),
+        ...(patch.eventOperator ? { eventOperator: patch.eventOperator } : {}),
+        ...(patch.eventValue !== undefined ? { eventValue: patch.eventValue } : {}),
+      })
+      return
+    }
+    onChange({
+      additionalEventFilters: editor.additionalEventFilters.map((filter) =>
+        filter.id === filterId ? { ...filter, ...patch } : filter
+      ),
+    })
+  }
+
+  const removeFilter = (filterId: string) => {
+    if (filterId !== 'primary-filter') {
+      onChange({
+        additionalEventFilters: editor.additionalEventFilters.filter(
+          (filter) => filter.id !== filterId
+        ),
+      })
+      return
+    }
+    const [nextPrimary, ...remainingFilters] = editor.additionalEventFilters
+    if (!nextPrimary) {
+      onChange({
+        eventFilterEnabled: false,
+        eventValue: '',
+        additionalEventFilters: [],
+      })
+      return
+    }
+    onChange({
+      eventField: nextPrimary.eventField,
+      eventOperator: nextPrimary.eventOperator,
+      eventValue: nextPrimary.eventValue,
+      additionalEventFilters: remainingFilters,
+    })
+  }
+
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {filters.map((filter) => (
+        <TransactionFilterChip
+          key={filter.id}
+          filter={filter}
+          onChange={(patch) => updateFilter(filter.id, patch)}
+          onRemove={() => removeFilter(filter.id)}
+          currencyOptions={currencyOptions}
+          categories={categories}
+          tagOptions={tagOptions}
+        />
+      ))}
+      {filters.length < 16 ? (
+        <Popover open={addFilterOpen} onOpenChange={setAddFilterOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label="Add transaction filter"
+              className={cn(
+                'inline-flex h-7 shrink-0 items-center justify-center text-[13px] font-medium text-zinc-500 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/60',
+                filters.length === 0
+                  ? 'gap-2 rounded-full border border-zinc-200 bg-white px-3 hover:bg-zinc-50'
+                  : 'w-7 rounded-[8px] hover:bg-zinc-100'
+              )}
+            >
+              {filters.length === 0 ? (
+                <HugeiconsIcon icon={FilterMailIcon} size={14} strokeWidth={1.8} aria-hidden />
+              ) : (
+                <Plus className="size-4" strokeWidth={1.8} aria-hidden />
+              )}
+              {filters.length === 0 ? 'Add filter' : null}
+            </button>
+          </PopoverTrigger>
+          <VestrySelectionMenuContent align="start" sideOffset={6} className="w-40 pt-1 pb-1">
+            {TRANSACTION_FILTER_FIELD_OPTIONS.map((option) => (
+              <VestrySelectionMenuOption
+                key={option.value}
+                label={option.label}
+                selected={false}
+                showCheck={false}
+                onSelect={() => addFilter(option.value)}
+              />
+            ))}
+          </VestrySelectionMenuContent>
+        </Popover>
+      ) : null}
+    </div>
   )
 }
 
@@ -1207,7 +1510,8 @@ function ScheduleTriggerEditor({
             </div>
           ) : (
             <div className="flex min-h-7 min-w-0 items-center">
-              <div className="flex min-w-0 items-center gap-3 text-[13px] text-zinc-700">
+              <div className="flex min-w-0 flex-wrap items-center gap-3 text-[13px] text-zinc-700">
+                <span className="shrink-0 text-zinc-500">Run when</span>
                 <AutomationSelection
                   value={editor.eventType}
                   onChange={(eventType) => onChange({ eventType })}
@@ -1244,9 +1548,18 @@ function ScheduleTriggerEditor({
                   value={editor.signalWindowUnit}
                   onChange={(signalWindowUnit) => onChange({ signalWindowUnit })}
                   options={[
-                    { value: 'hour', label: 'hour' },
-                    { value: 'day', label: 'day' },
-                    { value: 'week', label: 'week' },
+                    {
+                      value: 'hour',
+                      label: editor.signalWindowValue === 1 ? 'hour' : 'hours',
+                    },
+                    {
+                      value: 'day',
+                      label: editor.signalWindowValue === 1 ? 'day' : 'days',
+                    },
+                    {
+                      value: 'week',
+                      label: editor.signalWindowValue === 1 ? 'week' : 'weeks',
+                    },
                   ]}
                   ariaLabel="Signal window unit"
                   widthClassName="w-20 min-w-20"
@@ -1430,26 +1743,45 @@ function triggerNodeFromEditor(
         coalesce_seconds: 300,
       }
     }
-    const rawValue = editor.eventValue.trim()
-    if (!rawValue) return null
-    const value =
-      editor.eventField === 'category' && editor.eventOperator === 'in'
-        ? parseCategoryEventValues(rawValue)
-        : editor.eventField === 'amount'
-          ? Number.isFinite(Number(rawValue))
-            ? Number(rawValue)
-            : null
-          : rawValue
-    if (value === null || (Array.isArray(value) && value.length === 0)) return null
+    const filters: TransactionFilterState[] = [
+      {
+        id: 'primary-filter',
+        eventField: editor.eventField,
+        eventOperator: editor.eventOperator,
+        eventValue: editor.eventValue,
+      },
+      ...editor.additionalEventFilters,
+    ]
+    const conditions = filters.map((filter) => {
+      const rawValue = filter.eventValue.trim()
+      if (!rawValue) return null
+      const value =
+        filter.eventField === 'category' && filter.eventOperator === 'in'
+          ? parseCategoryEventValues(rawValue)
+          : filter.eventField === 'amount'
+            ? Number.isFinite(Number(rawValue))
+              ? Number(rawValue)
+              : null
+            : rawValue
+      if (value === null || (Array.isArray(value) && value.length === 0)) return null
+      return {
+        op: 'compare',
+        field: filter.eventField,
+        operator: filter.eventOperator,
+        value,
+      }
+    })
+    if (conditions.some((condition) => condition === null)) return null
     return {
       kind: 'event',
       event_type: editor.eventType,
-      condition: {
-        op: 'compare',
-        field: editor.eventField,
-        operator: editor.eventOperator,
-        value,
-      },
+      condition:
+        conditions.length === 1
+          ? conditions[0]!
+          : {
+              op: 'and',
+              children: conditions,
+            },
       coalesce_seconds: 300,
     }
   }
@@ -1492,6 +1824,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
   const [form, setForm] = useState<FormState>(() => formFromAutomation(automation, profileTimezone))
   const [skillSearch, setSkillSearch] = useState('')
   const [capabilitySearch, setCapabilitySearch] = useState('')
+  const [improvingInstruction, setImprovingInstruction] = useState(false)
   const skills = useAutomationSkills()
   const capabilities = useAutomationToolCapabilities()
   const categories = useCategories()
@@ -1581,6 +1914,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
     eventOperator: form.eventOperator,
     eventValue: form.eventValue,
     eventFilterEnabled: form.eventFilterEnabled,
+    additionalEventFilters: form.additionalEventFilters,
     signalFunction: form.signalFunction,
     signalWindowValue: form.signalWindowValue,
     signalWindowUnit: form.signalWindowUnit,
@@ -1599,6 +1933,27 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
     Boolean(
       form.name.trim() && form.instruction.trim() && form.timezone.trim() && triggerIsValid
     ) && !saving
+
+  const improveInstruction = async () => {
+    const instruction = form.instruction.trim()
+    if (!instruction || improvingInstruction) return
+    setImprovingInstruction(true)
+    try {
+      const improved = await improveAutomationInstruction({
+        instruction,
+        model_mode: form.modelMode,
+        enabled_tool_names: enabledToolNames,
+        skill_ids: form.skillIds,
+      })
+      setForm((current) => ({ ...current, instruction: improved }))
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Unable to improve the Automation instruction'
+      )
+    } finally {
+      setImprovingInstruction(false)
+    }
+  }
 
   const submit = async () => {
     if (!canSubmit) return
@@ -1660,8 +2015,13 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
           <div className="mx-auto w-full max-w-[760px] py-6 md:py-8">
             <div className="mb-10 flex min-w-0 items-center justify-between gap-6 px-1">
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-zinc-200/70 text-zinc-500">
-                  <HugeiconsIcon icon={File02Icon} size={17} strokeWidth={1.7} aria-hidden />
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-zinc-100/80 text-zinc-400">
+                  <HugeiconsIcon
+                    icon={WorkflowCircle06Icon}
+                    size={17}
+                    strokeWidth={1.7}
+                    aria-hidden
+                  />
                 </span>
                 <input
                   id="automation-name-input"
@@ -1671,7 +2031,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                   }
                   placeholder={automation ? 'Untitled automation' : 'New automation'}
                   maxLength={160}
-                  className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[24px] font-semibold tracking-[-0.035em] text-zinc-950 outline-none placeholder:text-zinc-400"
+                  className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[24px] font-semibold tracking-[-0.035em] text-zinc-950 outline-none placeholder:tracking-[-0.025em] placeholder:text-zinc-400"
                   data-testid="automation-name"
                   aria-label="Automation name"
                 />
@@ -1686,12 +2046,30 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
             <div className="space-y-8">
               <div className="space-y-8">
                 <section aria-labelledby="automation-instructions-heading">
-                  <h3
-                    id="automation-instructions-heading"
-                    className="mb-3 px-1 text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
-                  >
-                    Instructions
-                  </h3>
+                  <div className="mb-3 flex items-center justify-between gap-3 px-1">
+                    <h3
+                      id="automation-instructions-heading"
+                      className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+                    >
+                      Instructions
+                    </h3>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void improveInstruction()}
+                      disabled={!form.instruction.trim() || improvingInstruction}
+                      aria-busy={improvingInstruction}
+                      className="h-7 rounded-full border-zinc-200 bg-white px-2.5 text-[11px] font-medium leading-none tracking-[-0.01em] text-zinc-700 shadow-[0_1px_2px_rgba(0,0,0,0.035)] hover:bg-zinc-50"
+                    >
+                      {improvingInstruction ? (
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                      ) : (
+                        <HugeiconsIcon icon={Edit01Icon} size={13} strokeWidth={1.7} aria-hidden />
+                      )}
+                      <span className="relative -top-px">Improve for you</span>
+                    </Button>
+                  </div>
                   <Textarea
                     id="automation-instruction-input"
                     value={form.instruction}
@@ -1770,9 +2148,9 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                                     { value: 'or', label: 'OR' },
                                   ]}
                                   ariaLabel="Trigger operator"
-                                  widthClassName="w-auto min-w-[3.75rem]"
-                                  contentClassName="w-20 min-w-20"
-                                  triggerClassName="h-6 justify-center gap-1 rounded-full border-0 bg-zinc-100 px-3 text-[11px] font-medium text-zinc-600 shadow-none hover:bg-zinc-200/80 hover:text-zinc-900 focus-visible:border-0 focus-visible:ring-2 focus-visible:ring-zinc-300/60"
+                                  widthClassName="w-auto min-w-[3.25rem]"
+                                  contentClassName="w-20 min-w-20 [&_[role=option]]:text-[11px]"
+                                  triggerClassName="h-6 justify-center gap-1 rounded-full border-0 bg-zinc-100 px-2.5 text-[11px] font-medium text-zinc-600 shadow-none hover:bg-zinc-200/80 hover:text-zinc-900 focus-visible:border-0 focus-visible:ring-2 focus-visible:ring-zinc-300/60"
                                 />
                                 <span className="h-px flex-1 bg-zinc-200" />
                               </div>
@@ -1822,228 +2200,96 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
               </div>
 
               <aside className="space-y-8">
-                <section
-                  aria-labelledby="automation-capabilities-heading"
-                  className="rounded-[16px] border border-zinc-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.025)]"
-                >
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <HugeiconsIcon
-                        icon={Settings02Icon}
-                        size={14}
-                        strokeWidth={1.7}
-                        className="text-zinc-500"
-                      />
-                      <h3
-                        id="automation-capabilities-heading"
-                        className="text-[12px] font-semibold text-zinc-900"
-                      >
-                        Capabilities
-                      </h3>
-                    </div>
-                    <span className="text-[11px] tabular-nums text-zinc-400">
-                      {enabledToolNames.length} enabled
-                    </span>
-                  </div>
-                  <div className="relative mb-2.5">
-                    <HugeiconsIcon
-                      icon={Search01Icon}
-                      size={13}
-                      strokeWidth={1.7}
-                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
-                    />
-                    <Input
-                      type="search"
-                      value={capabilitySearch}
-                      onChange={(event) => setCapabilitySearch(event.target.value)}
-                      placeholder="Find a capability"
-                      aria-label="Search automation capabilities"
-                      className="h-8 rounded-full border-zinc-200 pl-8 text-[12px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
-                    />
-                  </div>
-                  <div
-                    className="max-h-72 space-y-1 overflow-y-auto pr-1"
-                    data-testid="automation-capability-list"
+                <section aria-labelledby="automation-capabilities-heading">
+                  <h3
+                    id="automation-capabilities-heading"
+                    className="mb-3 px-1 text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
                   >
-                    {capabilities.isLoading ? (
-                      <p className="py-4 text-center text-[11px] text-zinc-400">
-                        Loading capabilities…
-                      </p>
-                    ) : capabilities.error ? (
-                      <div className="py-3 text-center">
-                        <p className="text-[11px] text-red-600">Could not load capabilities.</p>
-                        <button
-                          type="button"
-                          className="mt-1 text-[10px] font-medium text-zinc-600 hover:text-zinc-950"
-                          onClick={() => void capabilities.refetch()}
-                        >
-                          Try again
-                        </button>
-                      </div>
-                    ) : filteredCapabilities.length === 0 ? (
-                      <p className="py-4 text-center text-[11px] text-zinc-400">
-                        No matching capabilities
-                      </p>
-                    ) : (
-                      filteredCapabilities.map((capability) => {
-                        const checked = form.toolNames.includes(capability.name)
-                        const suggested = suggestedToolNames.has(capability.name)
-                        const disabled = !capability.is_executable && !checked
-                        return (
-                          <label
-                            key={capability.name}
-                            htmlFor={`automation-capability-${encodeURIComponent(capability.name)}`}
-                            className={cn(
-                              'flex items-start gap-2.5 rounded-[10px] px-2.5 py-2 transition-colors',
-                              disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-                              checked ? 'bg-stone-100' : !disabled && 'hover:bg-zinc-50'
-                            )}
-                          >
-                            <Checkbox
-                              id={`automation-capability-${encodeURIComponent(capability.name)}`}
-                              checked={checked}
-                              disabled={disabled}
-                              onCheckedChange={(next) =>
-                                setForm((current) => ({
-                                  ...current,
-                                  toolNames: next
-                                    ? [...current.toolNames, capability.name]
-                                    : current.toolNames.filter((name) => name !== capability.name),
-                                }))
-                              }
-                              className="mt-0.5 size-3.5 rounded-[4px] border-zinc-300 data-[state=checked]:border-zinc-900 data-[state=checked]:bg-zinc-900"
-                              aria-label={`Enable ${capability.display_name}`}
-                            />
-                            <span className="min-w-0 flex-1">
-                              <span className="flex min-w-0 items-center gap-1.5">
-                                <span className="truncate text-[11px] font-medium text-zinc-800">
-                                  {capability.display_name}
-                                </span>
-                                {suggested ? (
-                                  <span className="shrink-0 rounded-full bg-stone-200/80 px-1.5 py-0.5 text-[8px] font-medium text-stone-600">
-                                    Suggested
-                                  </span>
-                                ) : null}
-                              </span>
-                            </span>
-                          </label>
-                        )
-                      })
-                    )}
-                  </div>
+                    Capabilities
+                  </h3>
+                  <AutomationMultiSelection
+                    selectedValues={form.toolNames}
+                    options={filteredCapabilities.map((capability) => ({
+                      value: capability.name,
+                      label: capability.display_name,
+                      badge: suggestedToolNames.has(capability.name) ? 'Suggested' : undefined,
+                      disabled:
+                        !capability.is_executable && !form.toolNames.includes(capability.name),
+                      ariaLabel: `Enable ${capability.display_name}`,
+                    }))}
+                    search={capabilitySearch}
+                    onSearchChange={setCapabilitySearch}
+                    onToggle={(name, selected) =>
+                      setForm((current) => ({
+                        ...current,
+                        toolNames: selected
+                          ? [...current.toolNames, name]
+                          : current.toolNames.filter((toolName) => toolName !== name),
+                      }))
+                    }
+                    placeholder="Select capabilities"
+                    searchPlaceholder="Find a capability"
+                    emptyText="No matching capabilities"
+                    ariaLabel="Select automation capabilities"
+                    loading={capabilities.isLoading}
+                    error={Boolean(capabilities.error)}
+                    onRetry={() => void capabilities.refetch()}
+                  />
                 </section>
 
-                <section
-                  aria-labelledby="automation-skills-heading"
-                  className="rounded-[16px] border border-zinc-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.025)]"
-                >
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                    <h3
-                      id="automation-skills-heading"
-                      className="text-[12px] font-semibold text-zinc-900"
-                    >
-                      Skills
-                    </h3>
-                    <span className="text-[11px] tabular-nums text-zinc-400">
-                      {form.skillIds.length} selected
-                    </span>
-                  </div>
-                  <div className="relative mb-2.5">
-                    <HugeiconsIcon
-                      icon={Search01Icon}
-                      size={13}
-                      strokeWidth={1.7}
-                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
-                    />
-                    <Input
-                      type="search"
-                      value={skillSearch}
-                      onChange={(event) => setSkillSearch(event.target.value)}
-                      placeholder="Find a skill"
-                      aria-label="Search skills for automation"
-                      className="h-8 rounded-[9px] border-zinc-200 pl-8 text-[12px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
-                    />
-                  </div>
-                  <div
-                    className="max-h-72 space-y-1 overflow-y-auto pr-1"
-                    data-testid="automation-skill-list"
+                <section aria-labelledby="automation-skills-heading">
+                  <h3
+                    id="automation-skills-heading"
+                    className="mb-3 px-1 text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
                   >
-                    {skills.isLoading ? (
-                      <p className="py-4 text-center text-[11px] text-zinc-400">Loading skills…</p>
-                    ) : filteredSkills.length === 0 ? (
-                      <p className="py-4 text-center text-[11px] text-zinc-400">
-                        No matching skills
-                      </p>
-                    ) : (
-                      filteredSkills.map((skill) => {
-                        const checked = form.skillIds.includes(skill.id)
-                        return (
-                          <label
-                            key={skill.id}
-                            htmlFor={`automation-skill-${encodeURIComponent(skill.id)}`}
-                            className={cn(
-                              'flex cursor-pointer items-start gap-2.5 rounded-[10px] px-2.5 py-2 transition-colors',
-                              checked ? 'bg-stone-100' : 'hover:bg-zinc-50'
-                            )}
-                          >
-                            <Checkbox
-                              id={`automation-skill-${encodeURIComponent(skill.id)}`}
-                              checked={checked}
-                              onCheckedChange={(next) =>
-                                setForm((current) => ({
-                                  ...current,
-                                  skillIds: next
-                                    ? [...current.skillIds, skill.id]
-                                    : current.skillIds.filter((id) => id !== skill.id),
-                                }))
-                              }
-                              className="mt-0.5 size-3.5 rounded-[4px] border-zinc-300 data-[state=checked]:border-zinc-900 data-[state=checked]:bg-zinc-900"
-                              aria-label={`Use ${skill.display_name}`}
-                            />
-                            <span className="min-w-0">
-                              <span className="block truncate text-[11px] font-medium text-zinc-800">
-                                {skill.display_name}
-                              </span>
-                              {skill.description ? (
-                                <span className="mt-0.5 line-clamp-2 block text-[10px] leading-4 text-zinc-400">
-                                  {skill.description}
-                                </span>
-                              ) : null}
-                            </span>
-                          </label>
-                        )
-                      })
-                    )}
-                  </div>
+                    Skills
+                  </h3>
+                  <AutomationMultiSelection
+                    selectedValues={form.skillIds}
+                    options={filteredSkills.map((skill) => ({
+                      value: skill.id,
+                      label: skill.display_name,
+                      ariaLabel: `Use ${skill.display_name}`,
+                    }))}
+                    search={skillSearch}
+                    onSearchChange={setSkillSearch}
+                    onToggle={(id, selected) =>
+                      setForm((current) => ({
+                        ...current,
+                        skillIds: selected
+                          ? [...current.skillIds, id]
+                          : current.skillIds.filter((skillId) => skillId !== id),
+                      }))
+                    }
+                    placeholder="Select skills"
+                    searchPlaceholder="Find a skill"
+                    emptyText="No matching skills"
+                    ariaLabel="Select automation skills"
+                    loading={skills.isLoading}
+                    error={Boolean(skills.error)}
+                    onRetry={() => void skills.refetch()}
+                  />
                 </section>
               </aside>
+
+              <div className="flex items-center justify-end gap-2 px-1 pt-1">
+                <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void submit()}
+                  disabled={!canSubmit}
+                  data-testid="automation-save"
+                >
+                  {saving ? 'Saving…' : 'Confirm'}
+                </Button>
+              </div>
             </div>
           </div>
         </main>
       </div>
-
-      <footer className="shrink-0 border-t border-zinc-200 bg-white px-6 py-4">
-        <div className="mx-auto flex w-full max-w-[760px] items-center justify-between gap-3">
-          <p className="hidden text-[11px] text-zinc-400 sm:block">
-            Selected capabilities define this Automation&apos;s access.
-          </p>
-          <div className="ml-auto flex items-center gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void submit()}
-              disabled={!canSubmit}
-              className="min-w-28 bg-zinc-950 text-white hover:bg-zinc-800"
-              data-testid="automation-save"
-            >
-              {saving ? 'Saving…' : automation ? 'Save changes' : 'Create automation'}
-            </Button>
-          </div>
-        </div>
-      </footer>
     </div>
   )
 }

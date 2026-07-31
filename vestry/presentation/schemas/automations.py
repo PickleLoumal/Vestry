@@ -203,6 +203,32 @@ class AutomationCreateRequest(BaseModel):
     )
 
 
+class AutomationInstructionImproveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    instruction: str = Field(min_length=1, max_length=50_000)
+    model_mode: str = Field(min_length=1, max_length=128)
+    enabled_tool_names: list[str] = Field(default_factory=list, max_length=64)
+    skill_ids: list[str] = Field(default_factory=list, max_length=64)
+
+    @field_validator("model_mode")
+    @classmethod
+    def _validate_model_mode(cls, value: str) -> str:
+        from vestry.orchestrator.chat_model_modes import (
+            chat_model_mode_ids,
+            resolve_chat_model_mode,
+        )
+
+        normalized = resolve_chat_model_mode(value).id
+        if value not in chat_model_mode_ids() and normalized != value:
+            raise ValueError("unknown Automation model mode")
+        return normalized
+
+
+class AutomationInstructionImproveResponse(BaseModel):
+    instruction: str = Field(min_length=1, max_length=50_000)
+
+
 class AutomationUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

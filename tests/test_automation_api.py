@@ -118,6 +118,7 @@ def test_automation_router_exposes_crud_and_capability_contracts() -> None:
     assert "/automations/grants/infer" not in paths
     assert "post" in paths["/automations/triggers/compile"]
     assert "get" in paths["/automations/tools/catalog"]
+    assert "post" in paths["/automations/instructions/improve"]
     assert "post" in paths["/automations/{automation_id}/run-now"]
     assert "post" in paths["/automations/{automation_id}/pause"]
     assert "post" in paths["/automations/{automation_id}/resume"]

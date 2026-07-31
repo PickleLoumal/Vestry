@@ -206,6 +206,12 @@ describe('AutomationsPage', () => {
           currentAutomationStatus = 'active'
           return json(200, currentAutomation)
         }
+        if (url.endsWith('/automations/instructions/improve') && method === 'POST') {
+          return json(200, {
+            instruction:
+              'Review this week’s cash flow, flag material budget variances, and return a concise action summary.',
+          })
+        }
         if (url.endsWith('/automation-1') && method === 'DELETE') return json(204)
         if (url.endsWith('/automations') && method === 'POST') return json(201, AUTOMATION)
         if (url.endsWith('/automation-1') && method === 'PATCH') {
@@ -370,8 +376,9 @@ describe('AutomationsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Monday cash-flow brief' }))
     const nameInput = await screen.findByTestId('automation-name')
+    fireEvent.click(screen.getByRole('combobox', { name: 'Select automation capabilities' }))
     expect(await screen.findByLabelText('Enable Ledger read')).toHaveAttribute(
-      'aria-checked',
+      'aria-pressed',
       'true'
     )
     fireEvent.change(nameInput, { target: { value: 'Updated cash-flow brief' } })
@@ -385,7 +392,7 @@ describe('AutomationsPage', () => {
         })
       )
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Close automation details' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Close automation details' }))
     await screen.findByTestId('automation-card-automation-1')
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Monday cash-flow brief' }))
@@ -410,9 +417,11 @@ describe('AutomationsPage', () => {
     fireEvent.change(screen.getByTestId('automation-instruction'), {
       target: { value: 'Review the ledger and leave a concise budget note.' },
     })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Select automation skills' }))
     fireEvent.click(await screen.findByLabelText('Use Budget review'))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Select automation capabilities' }))
     const ledgerCapability = await screen.findByLabelText('Enable Ledger read')
-    expect(ledgerCapability).toHaveAttribute('aria-checked', 'false')
+    expect(ledgerCapability).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByText('Suggested')).toBeInTheDocument()
     fireEvent.click(ledgerCapability)
     expect(screen.getByTestId('automation-save')).toBeEnabled()
@@ -446,6 +455,39 @@ describe('AutomationsPage', () => {
       },
     })
     expect(JSON.parse(String(createCall?.[1]?.body))).not.toHaveProperty('grants')
+  })
+
+  it('improves an instruction with the selected Automation model and access context', async () => {
+    renderPage()
+    await screen.findByTestId('automation-card-automation-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    fireEvent.click(await screen.findByTestId('automation-manual-create-open'))
+
+    fireEvent.change(await screen.findByTestId('automation-instruction'), {
+      target: { value: 'Review my weekly spending.' },
+    })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Select automation skills' }))
+    fireEvent.click(await screen.findByLabelText('Use Budget review'))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Select automation capabilities' }))
+    fireEvent.click(await screen.findByLabelText('Enable Ledger read'))
+    fireEvent.click(screen.getByRole('button', { name: 'Improve for you' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('automation-instruction')).toHaveValue(
+        'Review this week’s cash flow, flag material budget variances, and return a concise action summary.'
+      )
+    })
+    const improveCall = vi
+      .mocked(fetch)
+      .mock.calls.find(
+        ([url, init]) =>
+          String(url).endsWith('/automations/instructions/improve') && init?.method === 'POST'
+      )
+    expect(JSON.parse(String(improveCall?.[1]?.body))).toMatchObject({
+      instruction: 'Review my weekly spending.',
+      enabled_tool_names: ['ledger_read'],
+      skill_ids: ['budget-review'],
+    })
   })
 
   it('shows and preserves an advanced trigger while editing other settings', async () => {
@@ -500,6 +542,77 @@ describe('AutomationsPage', () => {
       expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({
         name: 'Updated event watch',
         triggers: advancedTriggers,
+      })
+    })
+  })
+
+  it('adds another transaction filter and saves the conditions as an AND group', async () => {
+    currentAutomation = {
+      ...AUTOMATION,
+      triggers: {
+        version: 1,
+        root: {
+          kind: 'event',
+          event_type: 'ledger.transaction.created',
+          condition: {
+            op: 'compare',
+            field: 'description',
+            operator: 'contains',
+            value: 'Apple',
+          },
+          coalesce_seconds: 300,
+        },
+      },
+      trigger_summary: 'When a transaction description contains Apple',
+    }
+    renderPage()
+    await screen.findByTestId('automation-card-automation-1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Monday cash-flow brief' }))
+    const addFilterButton = await screen.findByRole('button', { name: 'Add transaction filter' })
+    fireEvent.click(addFilterButton)
+    expect(addFilterButton).toHaveAttribute('data-state', 'open')
+    fireEvent.click(await screen.findByRole('button', { name: 'Amount' }))
+
+    const filterFields = screen.getAllByRole('button', { name: 'Transaction filter field' })
+    expect(filterFields).toHaveLength(2)
+    expect(filterFields[1]).toHaveTextContent('Amount')
+    const filterValues = screen.getAllByLabelText('Transaction filter value')
+    fireEvent.change(filterValues[1], { target: { value: '100' } })
+    fireEvent.click(screen.getByTestId('automation-save'))
+
+    await waitFor(() => {
+      const patchCall = vi
+        .mocked(fetch)
+        .mock.calls.find(
+          ([url, init]) =>
+            String(url).endsWith('/automations/automation-1') && init?.method === 'PATCH'
+        )
+      expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({
+        triggers: {
+          version: 1,
+          root: {
+            kind: 'event',
+            condition: {
+              op: 'and',
+              children: [
+                {
+                  op: 'compare',
+                  field: 'description',
+                  operator: 'contains',
+                  value: 'Apple',
+                },
+                {
+                  op: 'compare',
+                  field: 'amount',
+                  operator: 'eq',
+                  value: 100,
+                },
+              ],
+            },
+          },
+        },
       })
     })
   })
@@ -647,11 +760,20 @@ describe('AutomationsPage', () => {
       target: { value: 'Build a fresh travel budget and explain material changes.' },
     })
 
-    fireEvent.change(await screen.findByLabelText('Search automation capabilities'), {
+    fireEvent.click(screen.getByRole('combobox', { name: 'Select automation capabilities' }))
+    const capabilitySearchInput = await screen.findByLabelText('Find a capability')
+    fireEvent.change(capabilitySearchInput, {
       target: { value: 'travel' },
     })
     expect(screen.queryByLabelText('Enable Ledger read')).not.toBeInTheDocument()
     fireEvent.click(await screen.findByLabelText('Enable Travel budget builder'))
+    fireEvent.change(capabilitySearchInput, { target: { value: '' } })
+    await waitFor(() => {
+      const capabilityOptions = screen
+        .getAllByRole('button')
+        .filter((button) => button.getAttribute('aria-label')?.startsWith('Enable '))
+      expect(capabilityOptions[0]).toHaveAccessibleName('Enable Travel budget builder')
+    })
     fireEvent.click(screen.getByTestId('automation-save'))
 
     await waitFor(() => {

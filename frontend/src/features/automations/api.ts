@@ -19,6 +19,13 @@ import type {
 } from './types'
 
 const AUTOMATIONS_BASE = '/automations'
+
+export type AutomationInstructionImproveInput = {
+  instruction: string
+  model_mode: string
+  enabled_tool_names: string[]
+  skill_ids: string[]
+}
 const EVIDENCE_SOURCES = new Set<AutomationTriggerEvidence['source']>([
   'quant',
   'calc',
@@ -365,6 +372,22 @@ export async function getAutomation(automationId: string): Promise<Automation> {
     { method: 'GET' }
   )
   return normalizeAutomation(raw)
+}
+
+export async function improveAutomationInstruction(
+  input: AutomationInstructionImproveInput
+): Promise<string> {
+  const raw = asRecord(
+    await customFetch<unknown>(`${AUTOMATIONS_BASE}/instructions/improve`, {
+      method: 'POST',
+      body: input,
+    })
+  )
+  const instruction = asString(raw.instruction).trim()
+  if (!instruction) {
+    throw new Error('The Automation agent returned an empty instruction')
+  }
+  return instruction
 }
 
 export async function listAutomationRuns(automationId: string): Promise<AutomationRun[]> {
