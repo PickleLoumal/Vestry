@@ -265,7 +265,7 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert "[cite:vN,vM]" in result["protocol_markdown"]
     assert result.get("skill_id") == "fact-citation"
     protocol = result["protocol_markdown"]
-    assert SkillRegistry.default().get("fact-citation").version == "17"
+    assert SkillRegistry.default().get("fact-citation").version == "19"
     assert "**Emit every producer value through a short reference.**" in protocol
     assert "The server renders the canonical display value" in " ".join(
         protocol.split()
@@ -282,6 +282,9 @@ async def test_skill_tool_loads_fact_citation() -> None:
         protocol.split()
     )
     assert "Copy one complete `vN`" in " ".join(protocol.split())
+    assert "合计 HKD 4,603.31 [value:v3]" in protocol
+    assert "**Separate visible quantities from source pointers.**" in protocol
+    assert "source/引用/来源 columns" in protocol
     assert "**Cite qualitative claims.**" in protocol
     assert "[cite:vN,vM]" in protocol
     assert "**Make derivations reproducible.**" in protocol
@@ -376,7 +379,7 @@ def test_domain_skill_numeric_contracts_do_not_restore_alias_first_authoring(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "17"),
+        ("fact-citation", "19"),
         ("travel-budget", "7"),
         ("goal-builder", "2"),
         ("mkt-yfinance-data", "3"),

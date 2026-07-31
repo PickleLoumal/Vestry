@@ -14,6 +14,9 @@ from vestry.attribution.references import (
 
 ATTRIBUTION_CATALOG_DELTA_MAX_ITEMS = 64
 ATTRIBUTION_CATALOG_DELTA_MAX_CHARS = 12_000
+# A ready-to-copy [cite:…] pointer is only worth its prompt cost for small
+# groups; long repeated-amount runs report their size instead.
+IDENTICAL_DISPLAY_POINTER_MAX_REFS = 6
 
 
 def _quantity_identities(
@@ -102,6 +105,7 @@ def _catalog_line(
     *,
     reference: str,
     handle_required: bool,
+    identical_display_refs: tuple[str, ...] = (),
 ) -> str:
     scope = item.quantity
     marker = (
@@ -110,6 +114,10 @@ def _catalog_line(
     qualifiers = [f"field={item.locator}"]
     if handle_required:
         qualifiers.insert(0, "binding=handle_required")
+    if len(identical_display_refs) > IDENTICAL_DISPLAY_POINTER_MAX_REFS:
+        qualifiers.append(f"identical_display_count={len(identical_display_refs)}")
+    elif identical_display_refs:
+        qualifiers.append(f"source_pointer=[cite:{','.join(identical_display_refs)}]")
     if scope is not None and scope.temporal_scope:
         qualifiers.append(f"time={scope.temporal_scope}")
     if scope is not None and scope.entity_scope:
@@ -137,6 +145,33 @@ def _catalog_line(
     return f"- copy={marker}; {item.label} = {item.display_value}; " + "; ".join(
         qualifiers
     )
+
+
+def _identical_display_groups(
+    items: list[EvidenceItem],
+    *,
+    references: ModelEvidenceReferenceIndex,
+) -> dict[str, tuple[str, ...]]:
+    """Map each short ref to the ordered peer group sharing its display value."""
+
+    by_display: dict[str, list[str]] = {}
+    for item in items:
+        if item.quantity is None:
+            continue
+        reference = references.reference_for_evidence_id(item.evidence_id)
+        if reference is None:
+            continue
+        by_display.setdefault(item.display_value, []).append(reference)
+    groups = {
+        display: tuple(dict.fromkeys(refs))
+        for display, refs in by_display.items()
+        if len(refs) >= 2
+    }
+    result: dict[str, tuple[str, ...]] = {}
+    for refs in groups.values():
+        for reference in refs:
+            result[reference] = refs
+    return result
 
 
 def _record_catalog_line(
@@ -197,6 +232,11 @@ def format_evidence_catalog(
             candidate[0],
         )
     )
+    candidate_items = [item for _, item in candidates]
+    identical_display_by_ref = _identical_display_groups(
+        candidate_items,
+        references=references,
+    )
     lines: list[str] = []
     partial = False
     rendered_chars = 0
@@ -219,6 +259,7 @@ def format_evidence_catalog(
             item,
             reference=reference,
             handle_required=item.evidence_id in handle_required_ids,
+            identical_display_refs=identical_display_by_ref.get(reference, ()),
         )
         if max_items is not None and len(lines) >= max_items:
             partial = True
@@ -241,8 +282,17 @@ def format_evidence_catalog(
         "brackets and value: prefix are mandatory: [value:v7] is valid; [v7] "
         "is invalid. The server renders the canonical "
         "value during streaming; never copy the number or unit into the draft. "
-        "Use prose or a real Markdown table, never a fenced code block."
+        "Use prose or a real Markdown table, never a fenced code block. "
+        "[value:vN] is only for a visible quantity; source/引用 columns and "
+        "other evidence pointers must use [cite:vN,...]."
     )
+    if identical_display_by_ref:
+        prelude.append(
+            "Refs marked source_pointer or identical_display_count share one "
+            "rendered amount with other refs. Do not stack those [value:] "
+            "markers side by side; keep one [value:vN] where the amount should "
+            "appear and point at the group with [cite:vN,...]."
+        )
     if record_candidates:
         prelude.append(
             "Producer record fields keep their own vN refs. When presenting a "
