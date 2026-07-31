@@ -192,7 +192,7 @@ describe('AppLayout chat session navigation', () => {
     expect(screen.getByTestId('active-session')).toBeVisible()
   })
 
-  it('exposes budgeting as a primary Core Ledger destination', () => {
+  it('exposes budgeting and categories as primary Core Ledger destinations', () => {
     render(
       <MemoryRouter initialEntries={['/subscriptions']}>
         <Routes>
@@ -204,5 +204,6 @@ describe('AppLayout chat session navigation', () => {
     )
 
     expect(screen.getByRole('link', { name: 'Budgeting' })).toHaveAttribute('href', '/budgeting')
+    expect(screen.getByRole('link', { name: 'Categories' })).toHaveAttribute('href', '/categories')
   })
 })

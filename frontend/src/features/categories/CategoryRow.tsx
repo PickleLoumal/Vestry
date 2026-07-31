@@ -5,8 +5,6 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
-import { useSortable } from '@dnd-kit/sortable'
-import { CSS } from '@dnd-kit/utilities'
 import { ArrowDown01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import {
   CubeIcon,
@@ -16,7 +14,7 @@ import {
   MoveToIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { CategorySelectionCheckbox } from './CategorySelectionCheckbox'
 import {
@@ -90,7 +88,6 @@ export function CategoryRow({
   const navigate = useNavigate()
   const showHistoryColumns = mode === 'ledger'
   const showViewTransactions = mode === 'ledger'
-  const dragEnabled = mode === 'ledger'
   const gridClassName = categoryTreeTableGrid(mode)
   const nameRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(item.name)
@@ -98,10 +95,6 @@ export function CategoryRow({
   const [actionsOpen, setActionsOpen] = useState(false)
   const [groupsOpen, setGroupsOpen] = useState(false)
   const color = item.color || defaultColorForName(item.name)
-  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: item.id,
-    disabled: !dragEnabled,
-  })
 
   useEffect(() => {
     setName(item.name)
@@ -113,11 +106,6 @@ export function CategoryRow({
     nameRef.current?.focus()
     nameRef.current?.select()
   }, [focusNameToken])
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  }
 
   const commitName = async () => {
     const next = name.trim()
@@ -135,39 +123,26 @@ export function CategoryRow({
     await onPatch(item.id, { notes: next || null })
   }
 
-  const handleRowPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragEnabled) return
-    const target = event.target
-    if (!(target instanceof Element)) return
-    if (target.closest('a, button, input, select, textarea')) return
-    listeners?.onPointerDown?.(event)
-  }
-
   return (
     <div
-      ref={dragEnabled ? setNodeRef : undefined}
-      style={dragEnabled ? style : undefined}
-      onPointerDown={dragEnabled ? handleRowPointerDown : undefined}
       data-category-row
       className={cn(
         'group relative isolate grid h-11 items-center gap-2 rounded-[10px] py-2 text-[13px]',
-        gridClassName,
-        dragEnabled && isDragging && 'z-20 opacity-90 shadow-sm'
+        gridClassName
       )}
     >
       <span
         aria-hidden
         data-category-row-background
         className={cn(
-          'pointer-events-auto absolute inset-y-0 -left-[72px] -right-16 z-0 cursor-default transition-colors',
+          'pointer-events-none absolute inset-y-0 -left-[72px] -right-16 z-0 transition-colors',
           selected
             ? [
                 'bg-zinc-100 group-hover:bg-zinc-100',
                 selectedAbove ? 'rounded-t-none' : 'rounded-t-[10px]',
                 selectedBelow ? 'rounded-b-none' : 'rounded-b-[10px]',
               ]
-            : 'rounded-[10px] group-hover:bg-zinc-100/80',
-          isDragging && 'bg-white'
+            : 'rounded-[10px] group-hover:bg-zinc-100/80'
         )}
       />
 

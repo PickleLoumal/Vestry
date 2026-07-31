@@ -236,13 +236,6 @@ function getSkillDomain(item: SkillCatalogItem): SkillDomain {
   return DOMAIN_DEFINITIONS.find((domain) => domain.matches(item, text)) ?? GENERAL_DOMAIN
 }
 
-function getToolSummary(item: SkillCatalogItem): string {
-  if (item.allowedTools.length === 0) return 'No dedicated tools'
-  const visibleTools = item.allowedTools.slice(0, 4).join(' · ')
-  const remaining = item.allowedTools.length - 4
-  return remaining > 0 ? `${visibleTools} · +${remaining}` : visibleTools
-}
-
 function groupByDomain(
   items: SkillWithDomain[]
 ): { domain: SkillDomain; items: SkillWithDomain[] }[] {
@@ -288,14 +281,6 @@ function SkillCard({ entry, onPreview }: SkillCardProps) {
         <p className="mt-2 line-clamp-2 max-w-[84ch] text-sm leading-6 text-zinc-600">
           {getSkillSummary(item)}
         </p>
-        <dl className="mt-3 grid gap-x-4 gap-y-1 text-[12px] leading-5 text-zinc-500 sm:grid-cols-[88px_minmax(0,1fr)]">
-          <dt className="font-medium text-zinc-400">Trigger</dt>
-          <dd className="min-w-0 text-zinc-600">
-            {item.whenToUse || 'No trigger guidance provided.'}
-          </dd>
-          <dt className="font-medium text-zinc-400">Tools</dt>
-          <dd className="min-w-0 truncate text-zinc-600">{getToolSummary(item)}</dd>
-        </dl>
       </button>
     </Card>
   )
@@ -759,7 +744,7 @@ export function SkillsPage() {
             </p>
           </header>
 
-          <div className="w-full max-w-md">
+          <div className="w-full">
             <div className="relative">
               <HugeiconsIcon
                 icon={Search01Icon}
@@ -773,7 +758,7 @@ export function SkillsPage() {
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder="Search skills"
-                className="h-10 rounded-[10px] border-zinc-200 bg-white pl-9 text-[14px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                className="h-10 rounded-full border-zinc-200 bg-white pl-9 text-[14px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
                 aria-label="Search skills"
               />
             </div>

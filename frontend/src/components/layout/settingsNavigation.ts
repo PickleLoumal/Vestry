@@ -7,8 +7,6 @@ import {
   FileImportIcon,
   Key01Icon,
   Knowledge02Icon,
-  Layers01Icon,
-  LayoutAlignLeftIcon,
   SecurityCheckIcon,
   UserCircleIcon,
 } from '@hugeicons/core-free-icons'
@@ -29,10 +27,7 @@ export type SettingsNavSection = {
   items: SettingsNavItem[]
 }
 
-export function buildSettingsSections(
-  showTools: boolean,
-  showDesktopSettings: boolean
-): SettingsNavSection[] {
+export function buildSettingsSections(showDesktopSettings: boolean): SettingsNavSection[] {
   const aiItems: SettingsNavItem[] = [
     {
       text: 'AI models',
@@ -65,16 +60,6 @@ export function buildSettingsSections(
       keywords: ['dream memory', 'user memory'],
       activePrefix: '/settings/memory',
     },
-    ...(showTools
-      ? [
-          {
-            text: 'Tools',
-            href: '/settings/tools',
-            icon: LayoutAlignLeftIcon,
-            keywords: ['tool playground'],
-          } satisfies SettingsNavItem,
-        ]
-      : []),
   ]
 
   return [
@@ -113,12 +98,6 @@ export function buildSettingsSections(
     {
       title: 'Finance',
       items: [
-        {
-          text: 'Categories',
-          href: '/settings/categories',
-          icon: Layers01Icon,
-          keywords: ['transaction categories', 'category settings'],
-        },
         {
           text: 'CSV imports',
           href: '/settings/imports/csv',

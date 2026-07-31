@@ -263,21 +263,19 @@ export function AiModelsPage() {
               </div>
             </section>
           ))}
+
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              disabled={!changed || mutation.isPending || query.isLoading}
+              onClick={() => mutation.mutate()}
+            >
+              {mutation.isPending ? 'Saving…' : 'Save changes'}
+            </Button>
+          </div>
         </div>
       </main>
-
-      <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
-        <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
-          <Button
-            type="button"
-            size="sm"
-            disabled={!changed || mutation.isPending || query.isLoading}
-            onClick={() => mutation.mutate()}
-          >
-            {mutation.isPending ? 'Saving…' : 'Save changes'}
-          </Button>
-        </div>
-      </footer>
     </div>
   )
 }

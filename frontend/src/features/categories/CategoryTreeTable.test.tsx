@@ -53,7 +53,6 @@ describe('CategoryTreeTable', () => {
           onToggleSelectAll={vi.fn()}
           onPatch={vi.fn()}
           onDelete={vi.fn()}
-          onReorder={vi.fn()}
           draft={null}
           roots={[nodes[0]]}
           onCancelDraft={vi.fn()}
@@ -156,7 +155,7 @@ describe('CategoryTreeTable', () => {
         .closest('[data-category-row]')
         ?.querySelector('[data-category-row-background]')
     ).toHaveClass(
-      'pointer-events-auto',
+      'pointer-events-none',
       '-left-[72px]',
       '-right-16',
       'rounded-[10px]',

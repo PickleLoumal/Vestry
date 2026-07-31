@@ -3,7 +3,6 @@ import {
   type SettingsNavItem,
   buildSettingsSections,
 } from '@/components/layout/settingsNavigation'
-import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -27,13 +26,8 @@ function isSettingsItemActive(item: SettingsNavItem, pathname: string) {
 export function SettingsLayout() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { me } = useUserAuth()
-  const showTools = Boolean(me?.isAdmin)
   const hasDesktopApi = typeof window !== 'undefined' && Boolean(window.vestryDesktop)
-  const sections = useMemo(
-    () => buildSettingsSections(showTools, hasDesktopApi),
-    [hasDesktopApi, showTools]
-  )
+  const sections = useMemo(() => buildSettingsSections(hasDesktopApi), [hasDesktopApi])
   const isDesktopShell = isLocalAppMode() || hasDesktopApi
 
   return (

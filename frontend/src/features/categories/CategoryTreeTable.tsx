@@ -1,14 +1,5 @@
 import { CategoryTreeTableGroupRail } from '@/components/common/CategoryTreeBranch'
 import { cn } from '@/lib/utils'
-import {
-  DndContext,
-  type DragEndEvent,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-} from '@dnd-kit/core'
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { useMemo, useState } from 'react'
 import {
   categoryTreeTableGrid,
@@ -29,7 +20,6 @@ type CategoryTreeTableProps = {
   onToggleSelectAll: (ids: string[]) => void
   onPatch: CategoryRowPropsOnPatch
   onDelete: (item: CategoryRecord) => void
-  onReorder: (activeId: string, overId: string) => void
   draft: null | {
     mode: 'group' | 'label'
     defaultType: CategoryType
@@ -73,7 +63,6 @@ export function CategoryTreeTable({
   onToggleSelectAll,
   onPatch,
   onDelete,
-  onReorder,
   draft,
   roots,
   onCancelDraft,
@@ -85,7 +74,6 @@ export function CategoryTreeTable({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [sortKey, setSortKey] = useState<SortKey>('name')
   const [sortDir, setSortDir] = useState<SortDir>('asc')
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
   const gridClassName = categoryTreeTableGrid(mode)
   const showHistoryColumns = mode === 'ledger'
   const tableMinWidth = mode === 'import-draft' ? 'min-w-[640px]' : 'min-w-[900px]'
@@ -153,13 +141,6 @@ export function CategoryTreeTable({
     }
     setSortKey(key)
     setSortDir('asc')
-  }
-
-  const onDragEnd = (event: DragEndEvent) => {
-    if (mode === 'import-draft') return
-    const { active, over } = event
-    if (!over || active.id === over.id) return
-    onReorder(String(active.id), String(over.id))
   }
 
   const SortHeader = ({
@@ -233,57 +214,53 @@ export function CategoryTreeTable({
         />
       ) : null}
 
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-        <SortableContext items={visibleIds} strategy={verticalListSortingStrategy}>
-          {sortedNodes.map((node) => {
-            const isOpen = expanded[node.id] ?? true
-            return (
-              <CategoryTreeTableGroupRail
-                key={node.id}
-                gridClassName={gridClassName}
-                showRail={node.isGroup && isOpen && node.children.length > 0}
-              >
-                <CategoryRow
-                  item={node}
-                  depth={0}
-                  isGroup={node.isGroup}
-                  expanded={isOpen}
-                  onToggleExpand={() => setExpanded((prev) => ({ ...prev, [node.id]: !isOpen }))}
-                  selected={selectedIds.has(node.id)}
-                  selectionState={groupSelectionStates.get(node.id)}
-                  selectedAbove={selectedAdjacency.get(node.id)?.above}
-                  selectedBelow={selectedAdjacency.get(node.id)?.below}
-                  onToggleSelect={onToggleSelect}
-                  roots={roots}
-                  focusNameToken={focusNameId === node.id ? focusNameNonce : undefined}
-                  mode={mode}
-                  onPatch={onPatch}
-                  onDelete={onDelete}
-                />
-                {node.isGroup && isOpen
-                  ? node.children.map((child, index) => (
-                      <CategoryRow
-                        key={child.id}
-                        item={child}
-                        depth={1}
-                        isLast={index === node.children.length - 1}
-                        selected={selectedIds.has(child.id)}
-                        selectedAbove={selectedAdjacency.get(child.id)?.above}
-                        selectedBelow={selectedAdjacency.get(child.id)?.below}
-                        onToggleSelect={onToggleSelect}
-                        roots={roots}
-                        focusNameToken={focusNameId === child.id ? focusNameNonce : undefined}
-                        mode={mode}
-                        onPatch={onPatch}
-                        onDelete={onDelete}
-                      />
-                    ))
-                  : null}
-              </CategoryTreeTableGroupRail>
-            )
-          })}
-        </SortableContext>
-      </DndContext>
+      {sortedNodes.map((node) => {
+        const isOpen = expanded[node.id] ?? true
+        return (
+          <CategoryTreeTableGroupRail
+            key={node.id}
+            gridClassName={gridClassName}
+            showRail={node.isGroup && isOpen && node.children.length > 0}
+          >
+            <CategoryRow
+              item={node}
+              depth={0}
+              isGroup={node.isGroup}
+              expanded={isOpen}
+              onToggleExpand={() => setExpanded((prev) => ({ ...prev, [node.id]: !isOpen }))}
+              selected={selectedIds.has(node.id)}
+              selectionState={groupSelectionStates.get(node.id)}
+              selectedAbove={selectedAdjacency.get(node.id)?.above}
+              selectedBelow={selectedAdjacency.get(node.id)?.below}
+              onToggleSelect={onToggleSelect}
+              roots={roots}
+              focusNameToken={focusNameId === node.id ? focusNameNonce : undefined}
+              mode={mode}
+              onPatch={onPatch}
+              onDelete={onDelete}
+            />
+            {node.isGroup && isOpen
+              ? node.children.map((child, index) => (
+                  <CategoryRow
+                    key={child.id}
+                    item={child}
+                    depth={1}
+                    isLast={index === node.children.length - 1}
+                    selected={selectedIds.has(child.id)}
+                    selectedAbove={selectedAdjacency.get(child.id)?.above}
+                    selectedBelow={selectedAdjacency.get(child.id)?.below}
+                    onToggleSelect={onToggleSelect}
+                    roots={roots}
+                    focusNameToken={focusNameId === child.id ? focusNameNonce : undefined}
+                    mode={mode}
+                    onPatch={onPatch}
+                    onDelete={onDelete}
+                  />
+                ))
+              : null}
+          </CategoryTreeTableGroupRail>
+        )
+      })}
     </div>
   )
 }

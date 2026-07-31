@@ -203,52 +203,6 @@ export function CategoriesPage() {
     }
   }
 
-  const onReorder = async (activeId: string, overId: string) => {
-    const active = items.find((item) => item.id === activeId)
-    const over = items.find((item) => item.id === overId)
-    if (!active || !over) return
-
-    // Same parent sibling reorder, or drop onto a root to reparent (labels only).
-    let nextParentId = active.parent_id ?? null
-    if (!over.parent_id && active.parent_id !== over.id && active.id !== over.id) {
-      // Dropping onto a root: reparent label under that root (not cross-type, not nesting a group).
-      const activeIsGroup = items.some((item) => item.parent_id === active.id)
-      if (!activeIsGroup && over.type === active.type) {
-        nextParentId = over.id
-      }
-    } else {
-      nextParentId = over.parent_id ?? null
-    }
-
-    if (nextParentId) {
-      const parent = items.find((item) => item.id === nextParentId)
-      if (!parent || parent.parent_id || parent.type !== active.type) return
-      if (items.some((item) => item.parent_id === active.id)) return
-    }
-
-    const siblings = items
-      .filter((item) => (item.parent_id ?? null) === nextParentId && item.type === active.type)
-      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name))
-
-    const withoutActive = siblings.filter((item) => item.id !== activeId)
-    const overIndex = withoutActive.findIndex((item) => item.id === overId)
-    const insertAt = overIndex >= 0 ? overIndex : withoutActive.length
-    const nextOrder = [...withoutActive]
-    nextOrder.splice(insertAt, 0, { ...active, parent_id: nextParentId })
-
-    try {
-      await reorderCategories.mutateAsync(
-        nextOrder.map((item, index) => ({
-          id: item.id,
-          parent_id: nextParentId,
-          sort_order: index,
-        }))
-      )
-    } catch (error) {
-      toast.error('Could not reorder', { description: getErrorMessage(error) })
-    }
-  }
-
   const defaultDraftType: CategoryType = typeFilter === 'all' ? 'expense' : typeFilter
 
   return (
@@ -301,7 +255,6 @@ export function CategoriesPage() {
                   onToggleSelectAll={toggleSelectAll}
                   onPatch={onPatch}
                   onDelete={setDeleteTarget}
-                  onReorder={(activeId, overId) => void onReorder(activeId, overId)}
                   draft={draft}
                   roots={roots}
                   focusNameId={focusNameId}
