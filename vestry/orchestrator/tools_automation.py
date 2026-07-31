@@ -409,6 +409,42 @@ def _automation_trigger_schema() -> dict[str, Any]:
         "required": ["kind", "expression"],
         "additionalProperties": False,
     }
+    interval_schedule = {
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": ["interval"]},
+            "every": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12,
+                "description": "Number of selected interval units between runs.",
+            },
+            "unit": {"type": "string", "enum": ["day", "week", "month"]},
+            "days_of_week": {
+                "type": "array",
+                "items": {"type": "integer", "minimum": 0, "maximum": 6},
+                "minItems": 1,
+                "maxItems": 7,
+                "uniqueItems": True,
+                "description": (
+                    "Optional cron weekday numbers (Sunday=0) for week intervals."
+                ),
+            },
+            "local_time": {
+                "type": "string",
+                "pattern": "^\\d{2}:\\d{2}$",
+                "description": "Local wall-clock time in HH:MM format.",
+            },
+            "anchor_date": {
+                "type": "string",
+                "format": "date",
+                "description": "ISO date that anchors the recurring interval.",
+            },
+            "timezone": profile_timezone,
+        },
+        "required": ["kind", "every", "unit", "local_time", "anchor_date"],
+        "additionalProperties": False,
+    }
     once_schedule = {
         "type": "object",
         "properties": {
@@ -430,6 +466,7 @@ def _automation_trigger_schema() -> dict[str, Any]:
             "schedule": {
                 "anyOf": [
                     {"$ref": f"{definitions_ref}/cronSchedule"},
+                    {"$ref": f"{definitions_ref}/intervalSchedule"},
                     {"$ref": f"{definitions_ref}/onceSchedule"},
                 ]
             },
@@ -496,7 +533,10 @@ def _automation_trigger_schema() -> dict[str, Any]:
         "type": "object",
         "description": (
             "Required for create and whenever update changes the trigger. Always "
-            "pass the complete versioned expression. Canonical recurring example: "
+            "pass the complete versioned expression. Canonical daily-interval example: "
+            '{"version":1,"root":{"kind":"schedule","schedule":{"kind":"interval",'
+            '"every":2,"unit":"day","local_time":"09:00",'
+            '"anchor_date":"2026-07-31"}}}. Canonical cron example: '
             '{"version":1,"root":{"kind":"schedule","schedule":{"kind":"cron",'
             '"expression":"0 9 * * 1-5"}}}. Vestry injects the profile timezone.'
         ),
@@ -522,6 +562,7 @@ def _automation_trigger_schema() -> dict[str, Any]:
                 ]
             },
             "cronSchedule": cron_schedule,
+            "intervalSchedule": interval_schedule,
             "onceSchedule": once_schedule,
             "triggerNode": {
                 "anyOf": [
@@ -580,9 +621,7 @@ def _automation_manage_action_variants() -> list[dict[str, Any]]:
             "required": ["action", "automation_id"],
         },
         {
-            "properties": {
-                "action": {"type": "string", "enum": ["mark_reviewed"]}
-            },
+            "properties": {"action": {"type": "string", "enum": ["mark_reviewed"]}},
             "required": ["action", "run_id"],
         },
     ]
@@ -797,17 +836,10 @@ def make_automation_tool_defs(
             }
         raise ValueError(f"unsupported automation_query action: {action}")
 
-    def normalize_capability_selection(
-        names: object,
-        *,
-        user_id: str,
-    ) -> tuple[list[str], tuple[dict[str, Any], ...]]:
+    def normalize_capability_selection(names: object) -> list[str]:
         return build_automation_capability_catalog(
             catalog_provider()
-        ).normalize_selection(
-            names,
-            scope={"user_id": user_id},
-        )
+        ).normalize_enabled(names)
 
     def validate_skills(values: object) -> list[str]:
         if not isinstance(values, list):
@@ -841,9 +873,8 @@ def make_automation_tool_defs(
                     "A similar Automation already exists. Ask whether to update "
                     f"or create a duplicate: {labels}"
                 )
-            enabled, grants = normalize_capability_selection(
-                arguments.get("enabled_tool_names"),
-                user_id=user_id,
+            enabled = normalize_capability_selection(
+                arguments.get("enabled_tool_names")
             )
             skills = validate_skills(arguments.get("skill_ids"))
             execution_config = {
@@ -870,7 +901,6 @@ def make_automation_tool_defs(
                     timezone=_require_profile_timezone(),
                 ),
                 execution_config=execution_config,
-                grants=grants,
             )
             return {
                 "summary": f"Created Automation {automation.name}.",
@@ -935,12 +965,10 @@ def make_automation_tool_defs(
                 if "skill_ids" in arguments:
                     config["skill_ids"] = validate_skills(arguments.get("skill_ids"))
                 if "enabled_tool_names" in arguments:
-                    enabled, grants = normalize_capability_selection(
-                        arguments.get("enabled_tool_names"),
-                        user_id=user_id,
+                    enabled = normalize_capability_selection(
+                        arguments.get("enabled_tool_names")
                     )
                     config["enabled_tool_names"] = enabled
-                    changes["grants"] = grants
                 changes["execution_config"] = config
             automation = await service.update_automation(
                 user_id=user_id,
@@ -1038,12 +1066,10 @@ def make_automation_tool_defs(
         "meta": {
             "type": "object",
             "description": (
-                "Optional Automation expert identity shown in Overview. When "
-                "provided, include expert_name, role, and a marble avatar definition."
+                "Optional Automation avatar shown in Overview. When provided, "
+                "include a marble avatar definition."
             ),
             "properties": {
-                "expert_name": {"type": "string"},
-                "role": {"type": "string"},
                 "avatar": {
                     "type": "object",
                     "properties": {
@@ -1063,7 +1089,7 @@ def make_automation_tool_defs(
                     "additionalProperties": False,
                 },
             },
-            "required": ["expert_name", "role", "avatar"],
+            "required": ["avatar"],
             "additionalProperties": False,
         },
         "triggers": _automation_trigger_schema(),

@@ -49,17 +49,9 @@ _DEFAULT_AUTOMATION_AVATAR_COLORS = (
 def _normalize_automation_meta(
     meta: Mapping[str, Any] | None,
     *,
-    fallback_name: str,
     fallback_seed: str,
 ) -> dict[str, Any]:
     raw = dict(meta or {})
-    expert_name = str(raw.get("expert_name") or fallback_name).strip()
-    role = str(raw.get("role") or "Vestry expert").strip()
-    if not expert_name or len(expert_name) > 120:
-        raise ValueError("expert_name must contain 1 to 120 characters")
-    if not role or len(role) > 160:
-        raise ValueError("role must contain 1 to 160 characters")
-
     avatar_value = raw.get("avatar")
     avatar = dict(avatar_value) if isinstance(avatar_value, Mapping) else {}
     variant = str(avatar.get("variant") or "marble").strip()
@@ -84,14 +76,44 @@ def _normalize_automation_meta(
     ):
         raise ValueError("avatar colors must be six-digit hex colors")
     return {
-        "expert_name": expert_name,
-        "role": role,
         "avatar": {
             "variant": variant,
             "seed": seed,
             "colors": colors,
         },
     }
+
+
+def _reconcile_automation_grants(
+    catalog: AutomationCapabilityCatalog,
+    *,
+    enabled_names: object,
+    existing_grants: Sequence[Mapping[str, Any]],
+    user_id: str,
+) -> tuple[dict[str, Any], ...]:
+    enabled = catalog.normalize_enabled(enabled_names)
+    defaults = catalog.build_grants(
+        enabled,
+        scope={"user_id": user_id},
+    )
+    reconciled = {
+        str(grant["tool_name"]): dict(grant)
+        for grant in defaults
+    }
+    for raw_grant in existing_grants:
+        canonical = catalog.canonical_name(raw_grant.get("tool_name"))
+        if canonical not in reconciled:
+            continue
+        normalized = catalog.normalize_grants(
+            (raw_grant,),
+            enabled_names=enabled,
+        )
+        if normalized:
+            reconciled[canonical] = normalized[0]
+    return tuple(
+        reconciled[str(grant["tool_name"])]
+        for grant in defaults
+    )
 
 
 class AutomationNotFoundError(LookupError):
@@ -339,7 +361,7 @@ class AutomationService:
         triggers: Mapping[str, Any],
         meta: Mapping[str, Any] | None = None,
         execution_config: Mapping[str, Any] | None = None,
-        grants: Sequence[Mapping[str, Any]] = (),
+        grants: Sequence[Mapping[str, Any]] | None = None,
     ) -> Automation:
         owner = user_id.strip()
         normalized_name = name.strip()
@@ -362,9 +384,23 @@ class AutomationService:
         automation_id = self._id_factory()
         normalized_meta = _normalize_automation_meta(
             meta,
-            fallback_name=normalized_name,
             fallback_seed=str(automation_id),
         )
+        derived_grants = _reconcile_automation_grants(
+            catalog,
+            enabled_names=config["enabled_tool_names"],
+            existing_grants=(),
+            user_id=owner,
+        )
+        if grants is not None:
+            supplied_grants = catalog.normalize_grants(
+                grants,
+                enabled_names=config["enabled_tool_names"],
+            )
+            if supplied_grants != derived_grants:
+                raise ValueError(
+                    "Automation grants are derived from enabled_tool_names"
+                )
         automation = Automation(
             id=automation_id,
             user_id=owner,
@@ -374,10 +410,7 @@ class AutomationService:
             triggers=normalized_triggers,
             meta=normalized_meta,
             execution_config=config,
-            grants=catalog.normalize_grants(
-                grants,
-                enabled_names=config["enabled_tool_names"],
-            ),
+            grants=derived_grants,
             next_run_at=next_run_at,
             event_cursor_at=now,
             created_at=now,
@@ -407,7 +440,17 @@ class AutomationService:
         return created
 
     async def list_automations(self, *, user_id: str) -> list[Automation]:
-        return await self._store.list_automations(user_id=user_id)
+        automations = await self._store.list_automations(user_id=user_id)
+        return [
+            replace(
+                automation,
+                meta=_normalize_automation_meta(
+                    automation.meta,
+                    fallback_seed=str(automation.id),
+                ),
+            )
+            for automation in automations
+        ]
 
     async def get_automation(self, *, user_id: str, automation_id: UUID) -> Automation:
         automation = await self._store.get_automation(
@@ -416,7 +459,13 @@ class AutomationService:
         )
         if automation is None:
             raise AutomationNotFoundError(str(automation_id))
-        return automation
+        return replace(
+            automation,
+            meta=_normalize_automation_meta(
+                automation.meta,
+                fallback_seed=str(automation.id),
+            ),
+        )
 
     async def rebase_user_timezone(
         self,
@@ -513,11 +562,28 @@ class AutomationService:
         )
         if not name:
             raise ValueError("name is required")
-        grants_value = changes.get("grants", automation.grants)
+        grants = (
+            _reconcile_automation_grants(
+                catalog,
+                enabled_names=normalized_config["enabled_tool_names"],
+                existing_grants=automation.grants,
+                user_id=user_id,
+            )
+            if "execution_config" in changes
+            else automation.grants
+        )
+        if "grants" in changes:
+            supplied_grants = catalog.normalize_grants(
+                changes["grants"],
+                enabled_names=normalized_config["enabled_tool_names"],
+            )
+            if supplied_grants != grants:
+                raise ValueError(
+                    "Automation grants are derived from enabled_tool_names"
+                )
         meta = (
             _normalize_automation_meta(
                 changes.get("meta"),
-                fallback_name=name,
                 fallback_seed=str(automation.id),
             )
             if "meta" in changes
@@ -531,10 +597,7 @@ class AutomationService:
                 triggers=triggers,
                 meta=meta,
                 execution_config=normalized_config,
-                grants=catalog.normalize_grants(
-                    grants_value,
-                    enabled_names=normalized_config["enabled_tool_names"],
-                ),
+                grants=grants,
                 next_run_at=next_run_at,
                 event_cursor_at=now,
                 version=automation.version + 1,

@@ -18,10 +18,7 @@ from vestry.automation.triggers import (
     describe_trigger_expression,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
-from vestry.orchestrator.automation_capabilities import (
-    build_automation_capability_catalog,
-    project_automation_capabilities,
-)
+from vestry.orchestrator.automation_capabilities import project_automation_capabilities
 from vestry.orchestrator.tool_pool import ToolRegistry
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import (
@@ -39,8 +36,6 @@ from vestry.presentation.schemas.automations import (
     AutomationToolCatalogResponse,
     AutomationUnreadCountResponse,
     AutomationUpdateRequest,
-    GrantInferenceRequest,
-    GrantInferenceResponse,
     TriggerCompileRequest,
     TriggerCompileResponse,
 )
@@ -119,7 +114,6 @@ async def create_automation(
                     timezone=current_user.timezone,
                 ),
                 execution_config=request.execution_config.model_dump(mode="json"),
-                grants=[grant.model_dump(mode="json") for grant in request.grants],
             )
         return AutomationResponse.model_validate(automation)
     except ValueError as exc:
@@ -139,33 +133,6 @@ async def list_automations(
         automations = await service.list_automations(user_id=current_user.actor)
     items = [AutomationResponse.model_validate(item) for item in automations]
     return AutomationListResponse(automations=items, total=len(items))
-
-
-@router.post(
-    "/automations/grants/infer",
-    response_model=GrantInferenceResponse,
-)
-async def infer_automation_grants(
-    request: GrantInferenceRequest,
-    registry: Annotated[ToolRegistry, Depends(get_tool_definition_registry)],
-) -> GrantInferenceResponse:
-    # Expand the explicitly selected capability names into a confirmation
-    # draft. Persisting grants still requires the caller to send that confirmed
-    # list in create/update, and runtime policy intersects the snapshot with
-    # global denies and tool-level validation.
-    try:
-        grants = build_automation_capability_catalog(
-            registry.tool_defs
-        ).build_grants(
-            request.enabled_tool_names,
-            scope={},
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return GrantInferenceResponse(
-        grants=list(grants),
-        requires_confirmation=True,
-    )
 
 
 @router.get(

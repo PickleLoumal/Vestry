@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -13,6 +13,7 @@ from pydantic import (
     Field,
     computed_field,
     field_validator,
+    model_validator,
 )
 
 from vestry.attribution.tool_evidence import EvidenceObservation
@@ -74,8 +75,51 @@ class CronAutomationSchedule(BaseModel):
         return normalized
 
 
+class IntervalAutomationSchedule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["interval"] = "interval"
+    every: int = Field(ge=1, le=12)
+    unit: Literal["day", "week", "month"]
+    days_of_week: list[Annotated[int, Field(ge=0, le=6)]] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=7,
+        description=(
+            "Cron weekday numbers (Sunday=0) selected within each interval week."
+        ),
+    )
+    local_time: str = Field(pattern=r"^\d{2}:\d{2}$")
+    anchor_date: date
+    timezone: str
+
+    @field_validator("timezone")
+    @classmethod
+    def _validate_timezone(cls, value: str) -> str:
+        return _validated_timezone(value)
+
+    @field_validator("local_time")
+    @classmethod
+    def _validate_local_time(cls, value: str) -> str:
+        hour, minute = (int(field) for field in value.split(":"))
+        if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+            raise ValueError("local_time must use HH:MM")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_days_of_week(self) -> IntervalAutomationSchedule:
+        if self.days_of_week is None:
+            return self
+        if self.unit != "week":
+            raise ValueError("days_of_week is only valid for week intervals")
+        if len(set(self.days_of_week)) != len(self.days_of_week):
+            raise ValueError("days_of_week values must be unique")
+        self.days_of_week.sort()
+        return self
+
+
 AutomationSchedule = Annotated[
-    OnceAutomationSchedule | CronAutomationSchedule,
+    OnceAutomationSchedule | IntervalAutomationSchedule | CronAutomationSchedule,
     Field(discriminator="kind"),
 ]
 
@@ -132,8 +176,6 @@ class AutomationAvatarDefinition(BaseModel):
 class AutomationMeta(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    expert_name: str | None = Field(default=None, min_length=1, max_length=120)
-    role: str | None = Field(default=None, min_length=1, max_length=160)
     avatar: AutomationAvatarDefinition | None = None
 
 
@@ -159,7 +201,6 @@ class AutomationCreateRequest(BaseModel):
     execution_config: AutomationExecutionConfig = Field(
         default_factory=AutomationExecutionConfig
     )
-    grants: list[AutomationGrant] = Field(default_factory=list)
 
 
 class AutomationUpdateRequest(BaseModel):
@@ -170,7 +211,6 @@ class AutomationUpdateRequest(BaseModel):
     meta: AutomationMeta | None = None
     triggers: AutomationTriggerExpression | None = None
     execution_config: AutomationExecutionConfig | None = None
-    grants: list[AutomationGrant] | None = None
 
 
 class AutomationResponse(BaseModel):
@@ -254,18 +294,6 @@ class AutomationUnreadCountResponse(BaseModel):
 class AutomationMemoryResponse(BaseModel):
     automation_id: UUID
     content: str
-
-
-class GrantInferenceRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    instruction: str = Field(min_length=1, max_length=50_000)
-    enabled_tool_names: list[str] = Field(default_factory=list)
-
-
-class GrantInferenceResponse(BaseModel):
-    grants: list[AutomationGrant]
-    requires_confirmation: Literal[True] = True
 
 
 class TriggerCompileRequest(BaseModel):

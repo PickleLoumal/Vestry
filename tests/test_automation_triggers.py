@@ -157,3 +157,25 @@ def test_trigger_history_requirements_use_largest_group_or_aggregate_window() ->
     assert requirements.event_types == frozenset({"ledger.transaction.created"})
     assert requirements.lookback_seconds == 604800
     assert requirements.requires_history is True
+
+
+def test_week_interval_summary_names_selected_weekday_and_time() -> None:
+    expression = {
+        "version": 1,
+        "root": {
+            "kind": "schedule",
+            "schedule": {
+                "kind": "interval",
+                "every": 1,
+                "unit": "week",
+                "days_of_week": [6],
+                "local_time": "09:00",
+                "anchor_date": "2026-07-31",
+                "timezone": "Asia/Hong_Kong",
+            },
+        },
+    }
+
+    assert describe_trigger_expression(expression) == (
+        "Saturdays at 9:00 AM (Asia/Hong_Kong)"
+    )
