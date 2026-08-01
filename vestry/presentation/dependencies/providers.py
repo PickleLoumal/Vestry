@@ -303,7 +303,7 @@ def get_memory_extractor() -> PostTurnMemoryExtractor | None:
             provider_registry=provider_registry,
             settings=settings,
         )
-        logger.info("memory_extractor_created", model=extractor.model)
+        logger.info("memory_extractor_created")
         return extractor
     except Exception as exc:
         logger.warning("memory_extractor_init_failed", error=str(exc))
