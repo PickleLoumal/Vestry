@@ -66,8 +66,21 @@ class SlotDefinition:
     default_enabled: bool = True
     """Only meaningful when ``has_enable_flag`` is True."""
 
+    default_mode: str | None = None
+    """Canonical chat-model mode id (effort) when the actor has no override."""
+
     user_configurable: bool = True
     """Whether this internal slot is exposed through user model preferences."""
+
+
+@dataclass(frozen=True, slots=True)
+class SlotSettingsDefault:
+    """Effective non-actor binding plus its provenance."""
+
+    provider: ProviderId
+    model: str
+    enabled: bool
+    source: Literal["settings", "catalog"]
 
 
 # Curated product options. Keep this list intentional — not every upstream
@@ -140,20 +153,22 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             description=(
                 "Finds the best skills for the current request before the main reply."
             ),
-            default_provider="glm",
-            default_model="glm-4.7-flash",
+            default_provider="qwen",
+            default_model="Qwen3.6-27B",
             allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
-            default_enabled=False,
+            default_enabled=True,
+            default_mode="qwen3.6-27b-thinking",
         ),
         SlotDefinition(
             slot=ModelSlot.SESSION_TITLE,
             group="Chat",
             title="Session titles",
             description="Names new chat sessions from the first exchange.",
-            default_provider="glm",
-            default_model="glm-4.7-flash",
+            default_provider="qwen",
+            default_model="Qwen3.6-27B",
             allowed_keys=_SETTINGS_MODEL_KEYS,
+            default_mode="qwen3.6-27b",
         ),
         SlotDefinition(
             slot=ModelSlot.ATTRIBUTION_EVALUATOR,
@@ -167,6 +182,7 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
             default_enabled=False,
+            default_mode="glm-5.2-effort-high",
             user_configurable=False,
         ),
         SlotDefinition(
@@ -179,24 +195,27 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
             default_enabled=False,
+            default_mode="glm-5.2-effort-high",
         ),
         SlotDefinition(
             slot=ModelSlot.ONBOARDING,
             group="Chat",
             title="Onboarding",
             description="Powers the guided setup conversation.",
-            default_provider="glm",
-            default_model="glm-5.2",
+            default_provider="deepseek",
+            default_model="deepseek-v4-flash",
             allowed_keys=_SETTINGS_MODEL_KEYS,
+            default_mode="deepseek-v4-flash-effort-high",
         ),
         SlotDefinition(
             slot=ModelSlot.TRANSACTION_PARSE,
             group="Transactions",
             title="Natural-language parse",
             description="Turns a sentence into a filled transaction draft.",
-            default_provider="glm",
-            default_model="glm-5.2",
+            default_provider="qwen",
+            default_model="Qwen3.6-27B",
             allowed_keys=_SETTINGS_MODEL_KEYS,
+            default_mode="qwen3.6-27b-thinking",
         ),
         SlotDefinition(
             slot=ModelSlot.TRANSACTION_DEFAULTS,
@@ -205,9 +224,10 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             description=(
                 "Suggests account, category, and tags while you edit a transaction."
             ),
-            default_provider="glm",
-            default_model="glm-5.2",
+            default_provider="qwen",
+            default_model="Qwen3.6-27B",
             allowed_keys=_SETTINGS_MODEL_KEYS,
+            default_mode="qwen3.6-27b-thinking",
         ),
         SlotDefinition(
             slot=ModelSlot.CSV_IMPORT,
@@ -218,10 +238,11 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
                 "for an upload."
             ),
             default_provider="glm",
-            default_model="glm-5.2",
+            default_model="glm-4.7-flash",
             allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
             default_enabled=True,
+            default_mode="glm-4.7-flash",
         ),
         SlotDefinition(
             slot=ModelSlot.SCOUT,
@@ -230,9 +251,10 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             description=(
                 "Synthesizes web and market research when Scout tools run in chat."
             ),
-            default_provider="glm",
-            default_model="glm-5.2",
+            default_provider="deepseek",
+            default_model="deepseek-v4-flash",
             allowed_keys=_SETTINGS_MODEL_KEYS,
+            default_mode="deepseek-v4-flash-effort-high",
         ),
     )
 
@@ -251,98 +273,212 @@ def get_slot_definition(slot: ModelSlot | str) -> SlotDefinition:
         raise KeyError(f"Unknown model slot: {slot}") from exc
 
 
-def defaults_from_settings() -> dict[ModelSlot, tuple[ProviderId, str, bool]]:
-    """Map env Settings into per-slot defaults without mutating the catalog.
+def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
+    """Resolve explicit env/settings values over product catalog defaults.
 
-    Returns ``{slot: (provider, model, enabled)}``.
+    A field's class default is not an environment override. This distinction
+    lets the API report ``catalog`` until a deployment actually configures the
+    slot, while preserving legacy ``TRANSACTION_PARSE_MODEL`` and ``GLM_MODEL``
+    behavior.
     """
     from vestry.config import get_settings
 
     settings = get_settings()
+    explicit_fields = settings.model_fields_set
 
-    def _pick(
-        provider: ProviderId,
+    def _is_explicit(*field_names: str) -> bool:
+        return any(field_name in explicit_fields for field_name in field_names)
+
+    def _inferred_provider(
         model: str | None,
         *,
-        fallback_provider: ProviderId,
-        fallback_model: str,
-    ) -> tuple[ProviderId, str]:
-        candidate_model = (model or "").strip() or fallback_model
-        if get_option(provider, candidate_model) is not None:
-            return provider, candidate_model
-        if get_option(fallback_provider, fallback_model) is not None:
-            return fallback_provider, fallback_model
-        return fallback_provider, fallback_model
+        allowed_keys: frozenset[str],
+    ) -> ProviderId | None:
+        candidate = (model or "").strip()
+        if not candidate:
+            return None
+        providers = {
+            option.provider
+            for option in MODEL_OPTIONS
+            if option.model == candidate and option.key in allowed_keys
+        }
+        if len(providers) != 1:
+            return None
+        return next(iter(providers))
 
-    out: dict[ModelSlot, tuple[ProviderId, str, bool]] = {}
+    def _provider_default(provider: ProviderId) -> str:
+        values = {
+            "xai": settings.xai_reasoning_model,
+            "gemini": settings.gemini_model,
+            "glm": settings.glm_model,
+            "deepseek": settings.deepseek_model,
+            "qwen": settings.qwen_model,
+        }
+        return values[provider]
+
+    def _pick(
+        provider: ProviderId | None,
+        model: str | None,
+        *,
+        definition: SlotDefinition,
+        configured: bool,
+        provider_explicit: bool = False,
+        model_explicit: bool = False,
+    ) -> tuple[ProviderId, str, Literal["settings", "catalog"]]:
+        if not configured:
+            return (
+                definition.default_provider,
+                definition.default_model,
+                "catalog",
+            )
+
+        candidate_model = (model or "").strip()
+        candidate_provider = provider
+        if model_explicit and not provider_explicit:
+            candidate_provider = _inferred_provider(
+                candidate_model,
+                allowed_keys=definition.allowed_keys,
+            )
+        elif (
+            provider_explicit
+            and not model_explicit
+            and candidate_provider is not None
+        ):
+            candidate_model = _provider_default(candidate_provider)
+
+        if (
+            candidate_provider is not None
+            and candidate_model
+            and get_option(candidate_provider, candidate_model) is not None
+            and option_key(candidate_provider, candidate_model)
+            in definition.allowed_keys
+        ):
+            return candidate_provider, candidate_model, "settings"
+        return definition.default_provider, definition.default_model, "catalog"
+
+    out: dict[ModelSlot, SlotSettingsDefault] = {}
     for definition in SLOT_DEFINITIONS:
         if definition.slot is ModelSlot.TURN_OPENING:
-            provider, model = _pick(
+            provider_explicit = _is_explicit("turn_opening_provider")
+            model_explicit = _is_explicit("turn_opening_model")
+            provider, model, source = _pick(
                 settings.turn_opening_provider,
                 settings.turn_opening_model,
-                fallback_provider=definition.default_provider,
-                fallback_model=definition.default_model,
+                definition=definition,
+                configured=provider_explicit or model_explicit,
+                provider_explicit=provider_explicit,
+                model_explicit=model_explicit,
             )
             enabled = True
         elif definition.slot is ModelSlot.SKILL_DISCOVERY:
-            provider, model = _pick(
+            provider_explicit = _is_explicit("skill_discovery_provider")
+            model_explicit = _is_explicit("skill_discovery_model")
+            provider, model, source = _pick(
                 settings.skill_discovery_provider,
                 getattr(settings, "skill_discovery_model", None),
-                fallback_provider=definition.default_provider,
-                fallback_model=definition.default_model,
+                definition=definition,
+                configured=(
+                    provider_explicit
+                    or model_explicit
+                    or _is_explicit("skill_discovery_enabled")
+                ),
+                provider_explicit=provider_explicit,
+                model_explicit=model_explicit,
             )
             enabled = bool(getattr(settings, "skill_discovery_enabled", False))
         elif definition.slot is ModelSlot.SESSION_TITLE:
-            provider, model = _pick(
+            provider_explicit = _is_explicit("session_title_provider")
+            model_explicit = _is_explicit("session_title_model")
+            provider, model, source = _pick(
                 settings.session_title_provider,
                 settings.session_title_model,
-                fallback_provider=definition.default_provider,
-                fallback_model=definition.default_model,
+                definition=definition,
+                configured=provider_explicit or model_explicit,
+                provider_explicit=provider_explicit,
+                model_explicit=model_explicit,
             )
             enabled = True
         elif definition.slot is ModelSlot.TRANSACTION_PARSE:
-            # Settings slots are GLM-only; env model ids are interpreted as
-            # GLM models and fall back to the catalog default when invalid.
-            provider, model = _pick(
-                "glm",
+            provider_explicit = _is_explicit("transaction_parse_provider")
+            model_explicit = _is_explicit("transaction_parse_model")
+            provider, model, source = _pick(
+                settings.transaction_parse_provider,
                 settings.transaction_parse_model,
-                fallback_provider=definition.default_provider,
-                fallback_model=definition.default_model,
+                definition=definition,
+                configured=provider_explicit or model_explicit,
+                provider_explicit=provider_explicit,
+                model_explicit=model_explicit,
             )
             enabled = True
         elif definition.slot is ModelSlot.ATTRIBUTION_EVALUATOR:
-            provider, model = _pick(
+            model_explicit = _is_explicit("attribution_evaluator_model")
+            provider, model, source = _pick(
                 "glm",
                 settings.attribution_evaluator_model,
-                fallback_provider=definition.default_provider,
-                fallback_model=definition.default_model,
+                definition=definition,
+                configured=model_explicit,
+                provider_explicit=True,
+                model_explicit=model_explicit,
             )
             enabled = bool(settings.attribution_evaluator_enabled)
+            if (
+                not model_explicit
+                and _is_explicit("attribution_evaluator_enabled")
+            ):
+                source = "settings"
         elif definition.slot is ModelSlot.MEMORY_EXTRACTOR:
-            provider, model = _pick(
-                "glm",
+            model_explicit = _is_explicit("extract_memories_model")
+            provider, model, source = _pick(
+                None,
                 settings.extract_memories_model,
-                fallback_provider=definition.default_provider,
-                fallback_model=definition.default_model,
+                definition=definition,
+                configured=model_explicit,
+                model_explicit=model_explicit,
             )
             enabled = bool(
                 getattr(settings, "extract_memories_enabled", False)
                 and getattr(settings, "use_curated_memory", False)
             )
+            if (
+                not model_explicit
+                and _is_explicit(
+                    "extract_memories_enabled",
+                    "use_curated_memory",
+                )
+            ):
+                source = "settings"
         elif definition.slot is ModelSlot.CSV_IMPORT:
-            provider, model = _pick(
-                "glm",
-                settings.glm_model,
-                fallback_provider=definition.default_provider,
-                fallback_model=definition.default_model,
+            provider_explicit = _is_explicit("csv_import_provider")
+            model_explicit = _is_explicit("csv_import_model")
+            dedicated = provider_explicit or model_explicit
+            legacy_glm = not dedicated and _is_explicit("glm_model")
+            provider, model, source = _pick(
+                settings.csv_import_provider if dedicated else "glm",
+                settings.csv_import_model if dedicated else settings.glm_model,
+                definition=definition,
+                configured=dedicated or legacy_glm,
+                provider_explicit=provider_explicit or legacy_glm,
+                model_explicit=model_explicit or legacy_glm,
             )
             enabled = bool(settings.csv_import_ai_enabled)
+            if (
+                not dedicated
+                and not legacy_glm
+                and _is_explicit("csv_import_ai_enabled")
+            ):
+                source = "settings"
         elif definition.slot is ModelSlot.SCOUT:
-            provider, model = _pick(
-                "glm",
-                settings.glm_model,
-                fallback_provider=definition.default_provider,
-                fallback_model=definition.default_model,
+            provider_explicit = _is_explicit("scout_provider")
+            model_explicit = _is_explicit("scout_model")
+            dedicated = provider_explicit or model_explicit
+            legacy_glm = not dedicated and _is_explicit("glm_model")
+            provider, model, source = _pick(
+                settings.scout_provider if dedicated else "glm",
+                settings.scout_model if dedicated else settings.glm_model,
+                definition=definition,
+                configured=dedicated or legacy_glm,
+                provider_explicit=provider_explicit or legacy_glm,
+                model_explicit=model_explicit or legacy_glm,
             )
             enabled = True
         else:
@@ -351,10 +487,20 @@ def defaults_from_settings() -> dict[ModelSlot, tuple[ProviderId, str, bool]]:
                 definition.default_model,
             )
             enabled = definition.default_enabled
+            source = "catalog"
 
-        # Clamp to allowed keys; fall back to catalog default if env drifts.
-        if option_key(provider, model) not in definition.allowed_keys:
+        # Defensive clamp for future slot branches.
+        if (
+            option_key(provider, model) not in definition.allowed_keys
+            or get_option(provider, model) is None
+        ):
             provider = definition.default_provider
             model = definition.default_model
-        out[definition.slot] = (provider, model, enabled)
+            source = "catalog"
+        out[definition.slot] = SlotSettingsDefault(
+            provider=provider,
+            model=model,
+            enabled=enabled,
+            source=source,
+        )
     return out

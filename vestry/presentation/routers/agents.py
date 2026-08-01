@@ -1547,7 +1547,6 @@ def _model_preferences_response(
         if not definition.user_configurable:
             continue
         allowed.update(definition.allowed_keys)
-        override = prefs.override_for(binding.slot) if prefs else None
         slots.append(
             ModelSlotStateSchema(
                 slot=binding.slot.value,
@@ -1561,7 +1560,7 @@ def _model_preferences_response(
                 has_enable_flag=definition.has_enable_flag,
                 allowed_keys=sorted(definition.allowed_keys),
                 source=binding.source,
-                mode=override.mode if override is not None else None,
+                mode=binding.mode,
             )
         )
     options = [

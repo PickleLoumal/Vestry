@@ -724,9 +724,7 @@ def extract_transactions_query_evidence(
             unit="count",
             locator=f"returned_period_totals.{total_idx}.count",
             api_endpoint="tool:ledger_transactions_query",
-            calculation_method=(
-                "Count of returned transactions by month and currency"
-            ),
+            calculation_method=("Count of returned transactions by month and currency"),
             group="transaction_query_period_totals",
             metadata=_clean_metadata(
                 {
@@ -981,9 +979,7 @@ def extract_subscriptions_read_evidence(
         if _coerce_decimal(total_count) is not None:
             _add_scalar_evidence(
                 rows,
-                label=(
-                    f"{frequency.title()} subscription count ({currency})"
-                ),
+                label=(f"{frequency.title()} subscription count ({currency})"),
                 value=total_count,
                 display_value=str(total_count),
                 unit="count",
@@ -1164,6 +1160,141 @@ def extract_card_statement_read_evidence(
                 entity_scope=str(pending.get("account_id") or account_id),
                 measure="settlement_remaining_due",
             )
+
+    return _materialize_observations(rows)
+
+
+def extract_credit_card_payment_options_evidence(
+    payload: dict[str, Any],
+) -> list[EvidenceObservation]:
+    """Materialize statement-payment intake values with stable source identities."""
+
+    rows: list[dict[str, Any]] = []
+    query_scope = (
+        payload.get("query_scope")
+        if isinstance(payload.get("query_scope"), dict)
+        else {}
+    )
+    scope_fingerprint = str(payload.get("scope_fingerprint") or "").strip()
+    scope_metadata = {
+        "query_scope": query_scope,
+        "query_scope_fingerprint": scope_fingerprint,
+        "scope_fingerprint": scope_fingerprint,
+        "ledger_id": str(query_scope.get("ledger_id") or ""),
+        "as_of": str(query_scope.get("as_of") or payload.get("as_of") or ""),
+        "timezone": str(query_scope.get("timezone") or payload.get("timezone") or ""),
+    }
+    for field, label, measure in (
+        ("card_count", "Credit cards available for payment", "card_count"),
+        (
+            "funding_account_count",
+            "Funding accounts available for card payment",
+            "funding_account_count",
+        ),
+    ):
+        value = payload.get(field)
+        if _coerce_decimal(value) is not None:
+            _add_scalar_evidence(
+                rows,
+                label=label,
+                value=value,
+                display_value=str(value),
+                unit="count",
+                locator=field,
+                api_endpoint="ledger_credit_card_payment_options_read",
+                calculation_method="Count of authoritative payment intake rows",
+                group="credit_card_payment_options",
+                metadata=scope_metadata,
+                entity_scope="credit_card_payment",
+                measure=measure,
+            )
+
+    for card_idx, card in enumerate(payload.get("cards") or []):
+        if not isinstance(card, dict):
+            continue
+        account_id = str(card.get("account_id") or "")
+        account_name = str(card.get("account_name") or "Credit card")
+        currency = str(card.get("currency") or "")
+        for statement_idx, statement in enumerate(card.get("payable_statements") or []):
+            if not isinstance(statement, dict):
+                continue
+            statement_id = str(statement.get("statement_id") or "")
+            metadata = _metadata_with_account_identity(
+                {
+                    **scope_metadata,
+                    "entity_type": "statement",
+                    "source_record_key": statement_id,
+                    "statement_id": statement_id,
+                    "due_date": str(statement.get("due_date") or ""),
+                    "cycle_state": str(statement.get("cycle_state") or ""),
+                    "obligation_state": str(statement.get("obligation_state") or ""),
+                    "payment_attribution_basis": str(
+                        statement.get("payment_attribution_basis") or ""
+                    ),
+                    "currency": currency,
+                },
+                card,
+                account_id=account_id,
+                account_name=account_name,
+            )
+            prefix = f"cards.{card_idx}.payable_statements.{statement_idx}"
+            for field, label_suffix, measure in (
+                ("statement_balance", "statement balance", "statement_balance"),
+                ("remaining_due", "remaining due", "settlement_remaining_due"),
+                (
+                    "minimum_payment_due",
+                    "minimum payment due",
+                    "minimum_payment_due",
+                ),
+                (
+                    "effective_paid_amount",
+                    "effective paid amount",
+                    "effective_fifo_paid_amount",
+                ),
+            ):
+                _add_currency_evidence(
+                    rows,
+                    label=f"{account_name} {label_suffix}",
+                    value=statement.get(field),
+                    currency=currency,
+                    locator=f"{prefix}.{field}",
+                    api_endpoint="ledger_credit_card_payment_options_read",
+                    calculation_method=(
+                        "Persisted finalized statement using effective FIFO payment "
+                        "attribution"
+                    ),
+                    group="credit_card_payment_statement",
+                    metadata=metadata,
+                    temporal_scope=str(statement.get("due_date") or "") or None,
+                    entity_scope=statement_id,
+                    measure=measure,
+                )
+
+    for account_idx, account in enumerate(payload.get("funding_accounts") or []):
+        if not isinstance(account, dict):
+            continue
+        funding_id = str(account.get("account_id") or "")
+        funding_name = str(account.get("account_name") or "Funding account")
+        currency = str(account.get("currency") or "")
+        _add_currency_evidence(
+            rows,
+            label=f"{funding_name} available account balance",
+            value=account.get("current_balance"),
+            currency=currency,
+            locator=f"funding_accounts.{account_idx}.current_balance",
+            api_endpoint="ledger_credit_card_payment_options_read",
+            calculation_method="Current ledger asset-account balance",
+            group="credit_card_payment_funding",
+            metadata={
+                **scope_metadata,
+                "entity_type": "account",
+                "source_record_key": funding_id,
+                "source_id": funding_id,
+                "currency": currency,
+            },
+            entity_scope=funding_id,
+            measure="account_balance",
+        )
 
     return _materialize_observations(rows)
 
@@ -2061,6 +2192,7 @@ __all__ = [
     "extract_budget_plan_definition_evidence",
     "extract_budget_plan_evidence",
     "extract_card_statement_read_evidence",
+    "extract_credit_card_payment_options_evidence",
     "extract_subscriptions_read_evidence",
     "extract_transactions_query_evidence",
     "extract_upcoming_payments_read_evidence",

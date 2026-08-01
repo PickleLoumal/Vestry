@@ -90,9 +90,11 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         *,
         month: str,
         as_of_date: date,
+        assume_total: Decimal | None = None,
     ) -> dict[str, Any]:
         """Resolve the effective MPVP monthly budget plan for ``month``."""
         self._period_bounds(period_type="month", period_value=month)
+        assume_total = self._validate_assume_total(assume_total, required=False)
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             ledger = await session.get(LedgerModel, ledger_id)
@@ -119,7 +121,131 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 source_type=source_type,
                 effective_month=effective_month,
                 as_of_date=as_of_date,
+                assume_total=assume_total,
             )
+
+    async def get_history(
+        self,
+        *,
+        start_month: date,
+        end_month: date,
+        as_of_date: date,
+        assume_total: Decimal,
+    ) -> dict[str, Any]:
+        """Read lightweight monthly budget utilization in one DB session."""
+        validated_total = self._validate_assume_total(assume_total, required=True)
+        assert validated_total is not None
+        month_starts = self._validate_history_range(
+            start_month=start_month,
+            end_month=end_month,
+            as_of_date=as_of_date,
+        )
+
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            ledger = await session.get(LedgerModel, ledger_id)
+            if ledger is None:
+                raise ValueError("Ledger not found")
+            currency = ledger.reporting_currency.upper()
+            timezone_name = resolve_ledger_timezone().key
+
+            history_end = min(
+                as_of_date,
+                date(
+                    end_month.year,
+                    end_month.month,
+                    calendar.monthrange(end_month.year, end_month.month)[1],
+                ),
+            )
+            flow_rows = await self._plan_expense_flow_rows(
+                session=session,
+                ledger_id=ledger_id,
+                start_bound=start_month,
+                end_bound=history_end,
+                base_currency=currency,
+            )
+            spend_by_month: dict[str, Decimal] = {}
+            for row in flow_rows:
+                month_key = self._flow_month_key(row.get("transaction_date"))
+                if month_key is None:
+                    continue
+                spend_by_month[month_key] = spend_by_month.get(
+                    month_key, Decimal("0")
+                ) + Decimal(str(row.get("amount_base") or 0))
+
+            points: list[dict[str, Any]] = []
+            current_month = as_of_date.isoformat()[:7]
+            for month_start in month_starts:
+                month = month_start.isoformat()[:7]
+                plan_rows, source_type, _effective_month = (
+                    await self._resolve_plan_rows(
+                        session=session,
+                        ledger_id=ledger_id,
+                        month=month,
+                    )
+                )
+                total_row = next(
+                    (row for row in plan_rows if row.scope_type == "total"),
+                    None,
+                )
+                if total_row is None:
+                    total_amount = validated_total
+                    point_source_type = "assumed"
+                    source_revision = self._assumed_source_revision(
+                        ledger_id=ledger_id,
+                        month=month,
+                        currency=currency,
+                        total_amount=total_amount,
+                    )
+                else:
+                    total_amount = self._plan_row_amount(total_row, currency)
+                    point_source_type = source_type
+                    source_revision = self._plan_source_revision(plan_rows, currency)
+                    if source_revision is None:
+                        raise ValueError("effective budget plan has no source revision")
+
+                spent = spend_by_month.get(month, Decimal("0"))
+                utilization = spent / total_amount * Decimal("100")
+                points.append(
+                    {
+                        "month": month,
+                        "spent": round(float(spent), 2),
+                        "total_amount": round(float(total_amount), 2),
+                        "utilization_pct": round(float(utilization), 2),
+                        "currency": currency,
+                        "source_type": point_source_type,
+                        "source_revision": source_revision,
+                        "period_state": (
+                            "current" if month == current_month else "complete"
+                        ),
+                    }
+                )
+
+            query_scope = {
+                "ledger_id": str(ledger_id),
+                "start_month": start_month.isoformat()[:7],
+                "end_month": end_month.isoformat()[:7],
+                "as_of": as_of_date.isoformat(),
+                "timezone": timezone_name,
+                "reporting_currency": currency,
+                "category_grain": "all_expense",
+                "respect_budget_exclusion": True,
+                "fallback_total_amount": self._canonical_decimal_text(
+                    validated_total
+                ),
+                "fallback_total_authority": "caller_assumption",
+                "range_semantics": "complete_months_and_current_mtd",
+            }
+            return {
+                "query_scope": query_scope,
+                "scope_fingerprint": self._budget_scope_fingerprint(query_scope),
+                "ledger_id": str(ledger_id),
+                "timezone": timezone_name,
+                "start_month": start_month.isoformat()[:7],
+                "end_month": end_month.isoformat()[:7],
+                "as_of_date": as_of_date.isoformat(),
+                "points": points,
+            }
 
     async def save_plan(
         self,
@@ -726,17 +852,37 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         source_type: str,
         effective_month: str | None,
         as_of_date: date | None = None,
+        assume_total: Decimal | None = None,
     ) -> dict[str, Any]:
         total_row = next((row for row in plan_rows if row.scope_type == "total"), None)
         effective_as_of = as_of_date or ledger_business_date()
+        assumed_total = self._validate_assume_total(assume_total, required=False)
+        if total_row is None and assumed_total is not None:
+            total_amount = assumed_total
+            source_type = "assumed"
+            effective_month = month
+            source_revision = self._assumed_source_revision(
+                ledger_id=ledger_id,
+                month=month,
+                currency=currency,
+                total_amount=total_amount,
+            )
+        else:
+            total_amount = (
+                self._plan_row_amount(total_row, currency)
+                if total_row is not None
+                else None
+            )
+            source_revision = self._plan_source_revision(plan_rows, currency)
+
         query_scope = self._budget_query_scope(
             ledger_id=ledger_id,
             month=month,
             as_of_date=effective_as_of,
             currency=currency,
+            assumed_total=(total_amount if source_type == "assumed" else None),
         )
         scope_fingerprint = self._budget_scope_fingerprint(query_scope)
-        source_revision = self._plan_source_revision(plan_rows, currency)
         identity = {
             "issues": [],
             "query_scope": query_scope,
@@ -748,14 +894,12 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "source_type": source_type,
             "effective_month": effective_month,
         }
-        if total_row is None:
+        if total_amount is None:
             return {
                 **identity,
                 "availability": "unavailable",
                 "unavailable_reason": "no_effective_plan",
             }
-
-        total_amount = self._plan_row_amount(total_row, currency)
         period_start, period_end = self._period_bounds(
             period_type="month",
             period_value=month,
@@ -968,8 +1112,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         month: str,
         as_of_date: date,
         currency: str,
+        assumed_total: Decimal | None = None,
     ) -> dict[str, Any]:
-        return {
+        scope = {
             "ledger_id": str(ledger_id),
             "month": month,
             "as_of": as_of_date.isoformat(),
@@ -978,6 +1123,16 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "category_grain": "root_expense",
             "respect_budget_exclusion": True,
         }
+        if assumed_total is not None:
+            scope.update(
+                {
+                    "assumed_total_amount": (
+                        LedgerBudgetRepository._canonical_decimal_text(assumed_total)
+                    ),
+                    "total_authority": "caller_assumption",
+                }
+            )
+        return scope
 
     @staticmethod
     def _budget_scope_fingerprint(query_scope: dict[str, Any]) -> str:
@@ -1012,6 +1167,87 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         return hashlib.sha256(
             json.dumps(source_rows, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
+
+    @classmethod
+    def _assumed_source_revision(
+        cls,
+        *,
+        ledger_id: Any,
+        month: str,
+        currency: str,
+        total_amount: Decimal,
+    ) -> str:
+        canonical_source = {
+            "authority": "caller_assumption",
+            "currency": currency,
+            "ledger_id": str(ledger_id),
+            "month": month,
+            "total_amount": cls._canonical_decimal_text(total_amount),
+        }
+        digest = hashlib.sha256(
+            json.dumps(
+                canonical_source,
+                allow_nan=False,
+                ensure_ascii=True,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        return f"assumed:{digest}"
+
+    @staticmethod
+    def _canonical_decimal_text(value: Decimal) -> str:
+        if value == 0:
+            return "0"
+        text = format(value, "f")
+        if "." in text:
+            text = text.rstrip("0").rstrip(".")
+        return text
+
+    @staticmethod
+    def _validate_assume_total(
+        value: Decimal | None,
+        *,
+        required: bool,
+    ) -> Decimal | None:
+        if value is None:
+            if required:
+                raise ValueError("assume_total is required")
+            return None
+        if not isinstance(value, Decimal):
+            raise TypeError("assume_total must be a Decimal")
+        if not value.is_finite() or value <= 0:
+            raise ValueError("assume_total must be finite and positive")
+        return value
+
+    @classmethod
+    def _validate_history_range(
+        cls,
+        *,
+        start_month: date,
+        end_month: date,
+        as_of_date: date,
+    ) -> list[date]:
+        if start_month.day != 1 or end_month.day != 1:
+            raise ValueError(
+                "budget history start_month and end_month must be month-aligned"
+            )
+        if start_month > end_month:
+            raise ValueError("budget history start_month must not exceed end_month")
+        current_month = date(as_of_date.year, as_of_date.month, 1)
+        if end_month > current_month:
+            raise ValueError(
+                "budget history end_month must not be after the as_of month"
+            )
+
+        months: list[date] = []
+        cursor = start_month
+        while cursor <= end_month:
+            months.append(cursor)
+            if len(months) > 120:
+                raise ValueError("budget history range cannot exceed 120 months")
+            cursor = cls._add_months(cursor, 1)
+        return months
 
     @staticmethod
     async def _lock_budget_plan_write(*, session, ledger_id: Any) -> None:
@@ -1225,6 +1461,35 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             return value[:7]
         return None
 
+    async def _plan_expense_flow_rows(
+        self,
+        *,
+        session,
+        ledger_id,
+        start_bound: date,
+        end_bound: date,
+        base_currency: str | None = None,
+    ) -> list[dict[str, Any]]:
+        currency = base_currency
+        if currency is None:
+            ledger = await session.get(LedgerModel, ledger_id)
+            if ledger is None:
+                raise ValueError("Ledger not found")
+            currency = ledger.reporting_currency.upper()
+        analytics_repo = LedgerAnalyticsRepository(
+            self._ledger_id,
+            owner_user_id=self._owner_user_id,
+        )
+        return await analytics_repo._flow_rows(
+            session=session,
+            ledger_id=ledger_id,
+            base_currency=currency,
+            start_bound=start_bound,
+            end_bound=end_bound,
+            tx_type="expense",
+            respect_budget_exclusion=True,
+        )
+
     async def _plan_spending_by_root(
         self,
         *,
@@ -1238,22 +1503,11 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         )
         if as_of_date is not None:
             end_date = min(end_date, as_of_date)
-        ledger = await session.get(LedgerModel, ledger_id)
-        if ledger is None:
-            raise ValueError("Ledger not found")
-        base_currency = ledger.reporting_currency.upper()
-        analytics_repo = LedgerAnalyticsRepository(
-            self._ledger_id,
-            owner_user_id=self._owner_user_id,
-        )
-        flow_rows = await analytics_repo._flow_rows(
+        flow_rows = await self._plan_expense_flow_rows(
             session=session,
             ledger_id=ledger_id,
-            base_currency=base_currency,
             start_bound=start_date,
             end_bound=end_date,
-            tx_type="expense",
-            respect_budget_exclusion=True,
         )
 
         all_category_rows = (

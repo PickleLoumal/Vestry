@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
+from vestry.config import Settings
+from vestry.presentation.dependencies.auth import CurrentUser
+from vestry.presentation.routers.agents import _model_preferences_response
+from vestry.presentation.schemas.model_preferences import ModelPreferencesUpdate
 from vestry.runtime.model_routing import (
     MODEL_OPTIONS,
     SLOT_DEFINITIONS,
@@ -17,6 +22,19 @@ from vestry.runtime.model_routing import (
     resolve,
     resolve_all,
 )
+
+
+def _install_settings(
+    monkeypatch: pytest.MonkeyPatch,
+    **values: Any,
+) -> Settings:
+    """Install isolated settings with only the supplied fields marked explicit."""
+
+    from vestry import config as config_module
+
+    configured = Settings.model_construct(_fields_set=set(values), **values)
+    monkeypatch.setattr(config_module, "get_settings", lambda: configured)
+    return configured
 
 
 def test_catalog_covers_every_product_slot() -> None:
@@ -53,10 +71,63 @@ def test_model_preferences_response_omits_attribution_evaluator() -> None:
 
 def test_resolve_falls_back_to_settings_defaults() -> None:
     binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=UserModelPreferences())
-    assert binding.provider == "glm"
-    assert binding.model == "glm-4.7-flash"
+    assert binding.provider == "qwen"
+    assert binding.model == "Qwen3.6-27B"
+    assert binding.enabled is True
+    assert binding.mode == "qwen3.6-27b-thinking"
     assert binding.source in {"settings", "catalog"}
-    assert isinstance(binding.enabled, bool)
+
+
+def test_product_defaults_match_settings_ui_baseline() -> None:
+    """Empty prefs should surface the shipping AI-models page defaults."""
+
+    prefs = UserModelPreferences()
+    expected = {
+        ModelSlot.SKILL_DISCOVERY: (
+            "qwen",
+            "Qwen3.6-27B",
+            True,
+            "qwen3.6-27b-thinking",
+        ),
+        ModelSlot.SESSION_TITLE: ("qwen", "Qwen3.6-27B", True, "qwen3.6-27b"),
+        ModelSlot.MEMORY_EXTRACTOR: ("glm", "glm-5.2", False, "glm-5.2-effort-high"),
+        ModelSlot.ONBOARDING: (
+            "deepseek",
+            "deepseek-v4-flash",
+            True,
+            "deepseek-v4-flash-effort-high",
+        ),
+        ModelSlot.TRANSACTION_PARSE: (
+            "qwen",
+            "Qwen3.6-27B",
+            True,
+            "qwen3.6-27b-thinking",
+        ),
+        ModelSlot.TRANSACTION_DEFAULTS: (
+            "qwen",
+            "Qwen3.6-27B",
+            True,
+            "qwen3.6-27b-thinking",
+        ),
+        ModelSlot.CSV_IMPORT: ("glm", "glm-4.7-flash", True, "glm-4.7-flash"),
+        ModelSlot.SCOUT: (
+            "deepseek",
+            "deepseek-v4-flash",
+            True,
+            "deepseek-v4-flash-effort-high",
+        ),
+    }
+    for slot, (provider, model, enabled, mode) in expected.items():
+        binding = resolve(slot, prefs=prefs)
+        assert binding.provider == provider, slot
+        assert binding.model == model, slot
+        assert binding.enabled is enabled, slot
+        assert binding.mode == mode, slot
+
+    response = _model_preferences_response(prefs)
+    by_slot = {item.slot: item for item in response.slots}
+    assert by_slot["session_title"].mode == "qwen3.6-27b"
+    assert by_slot["skill_discovery"].enabled is True
 
 
 def test_resolve_honors_actor_override() -> None:
@@ -126,6 +197,245 @@ def test_open_llm_carries_deepseek_effort_into_the_client(
     assert observed["provider_options"] == {
         "thinking": True,
         "reasoning_effort": "max",
+    }
+
+
+@pytest.mark.parametrize(
+    ("slot", "expected_options"),
+    [
+        (
+            ModelSlot.TRANSACTION_DEFAULTS,
+            {"thinking": True},
+        ),
+        (
+            ModelSlot.CSV_IMPORT,
+            {"thinking": False},
+        ),
+    ],
+)
+def test_open_llm_carries_catalog_mode_into_the_client(
+    monkeypatch: pytest.MonkeyPatch,
+    slot: ModelSlot,
+    expected_options: dict[str, Any],
+) -> None:
+    from vestry.runtime.model_routing import clients as clients_module
+
+    _install_settings(monkeypatch)
+    observed: dict[str, Any] = {}
+
+    class RecordingClient:
+        def __init__(self, **kwargs: Any) -> None:
+            observed.update(kwargs)
+
+    monkeypatch.setattr(clients_module, "AsyncLLMClient", RecordingClient)
+    _client, binding = clients_module.open_llm(slot)
+
+    assert binding.source == "catalog"
+    assert observed["provider_options"].items() >= expected_options.items()
+
+
+def test_transaction_parse_model_only_override_infers_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_settings(monkeypatch, transaction_parse_model="glm-5.1")
+
+    binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=UserModelPreferences())
+
+    assert (binding.provider, binding.model) == ("glm", "glm-5.1")
+    assert binding.mode == "glm-5.1"
+    assert binding.source == "settings"
+
+
+def test_transaction_parse_environment_model_alias_infers_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry import config as config_module
+
+    monkeypatch.delenv("TRANSACTION_PARSE_PROVIDER", raising=False)
+    monkeypatch.delenv("transaction_parse_provider", raising=False)
+    monkeypatch.setenv("TRANSACTION_PARSE_MODEL", "deepseek-v4-flash")
+    configured = Settings(_env_file=None)
+    monkeypatch.setattr(config_module, "get_settings", lambda: configured)
+
+    binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=UserModelPreferences())
+
+    assert "transaction_parse_model" in configured.model_fields_set
+    assert (binding.provider, binding.model) == (
+        "deepseek",
+        "deepseek-v4-flash",
+    )
+    assert binding.source == "settings"
+
+
+def test_invalid_transaction_parse_setting_falls_back_to_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_settings(monkeypatch, transaction_parse_model="unknown-model")
+
+    binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=UserModelPreferences())
+
+    assert (binding.provider, binding.model) == ("qwen", "Qwen3.6-27B")
+    assert binding.mode == "qwen3.6-27b-thinking"
+    assert binding.source == "catalog"
+
+
+def test_legacy_glm_model_applies_to_csv_import_and_scout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_settings(monkeypatch, glm_model="glm-5.1")
+
+    csv_binding = resolve(ModelSlot.CSV_IMPORT, prefs=UserModelPreferences())
+    scout_binding = resolve(ModelSlot.SCOUT, prefs=UserModelPreferences())
+
+    assert (csv_binding.provider, csv_binding.model, csv_binding.source) == (
+        "glm",
+        "glm-5.1",
+        "settings",
+    )
+    assert (scout_binding.provider, scout_binding.model, scout_binding.source) == (
+        "glm",
+        "glm-5.1",
+        "settings",
+    )
+
+
+def test_legacy_glm_model_does_not_leak_into_attribution_evaluator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_settings(
+        monkeypatch,
+        glm_model="glm-5.1",
+        attribution_evaluator_enabled=True,
+    )
+
+    binding = resolve(
+        ModelSlot.ATTRIBUTION_EVALUATOR,
+        prefs=UserModelPreferences(),
+    )
+
+    assert (binding.provider, binding.model) == ("glm", "glm-5.2")
+    assert binding.enabled is True
+    assert binding.source == "settings"
+
+
+@pytest.mark.parametrize(
+    ("slot", "settings_values", "expected_enabled"),
+    [
+        (
+            ModelSlot.MEMORY_EXTRACTOR,
+            {
+                "extract_memories_enabled": True,
+                "use_curated_memory": True,
+            },
+            True,
+        ),
+        (
+            ModelSlot.CSV_IMPORT,
+            {"csv_import_ai_enabled": False},
+            False,
+        ),
+    ],
+)
+def test_enable_only_environment_settings_report_settings_source(
+    monkeypatch: pytest.MonkeyPatch,
+    slot: ModelSlot,
+    settings_values: dict[str, Any],
+    expected_enabled: bool,
+) -> None:
+    _install_settings(monkeypatch, **settings_values)
+
+    binding = resolve(slot, prefs=UserModelPreferences())
+
+    assert binding.enabled is expected_enabled
+    assert binding.source == "settings"
+
+
+def test_dedicated_csv_and_scout_settings_supersede_legacy_glm_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_settings(
+        monkeypatch,
+        glm_model="glm-5.1",
+        csv_import_model="Qwen3.6-27B",
+        scout_provider="deepseek",
+        scout_model="deepseek-v4-pro",
+    )
+
+    csv_binding = resolve(ModelSlot.CSV_IMPORT, prefs=UserModelPreferences())
+    scout_binding = resolve(ModelSlot.SCOUT, prefs=UserModelPreferences())
+
+    assert (csv_binding.provider, csv_binding.model, csv_binding.source) == (
+        "qwen",
+        "Qwen3.6-27B",
+        "settings",
+    )
+    assert (scout_binding.provider, scout_binding.model, scout_binding.source) == (
+        "deepseek",
+        "deepseek-v4-pro",
+        "settings",
+    )
+
+
+def test_disallowed_override_falls_back_with_catalog_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_settings(monkeypatch)
+    prefs = UserModelPreferences(
+        overrides={
+            ModelSlot.TRANSACTION_PARSE: SlotOverride(
+                provider="xai",
+                model="grok-4.3-latest",
+                mode="fast",
+            )
+        }
+    )
+
+    binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=prefs)
+
+    assert (binding.provider, binding.model) == ("qwen", "Qwen3.6-27B")
+    assert binding.source == "catalog"
+
+
+@pytest.mark.asyncio
+async def test_resolve_provider_client_injects_effective_mode_options(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from vestry.runtime.model_routing.clients import resolve_provider_client
+
+    _install_settings(
+        monkeypatch,
+        extract_memories_enabled=True,
+        use_curated_memory=True,
+    )
+    observed: dict[str, Any] = {}
+
+    class RecordingNativeClient:
+        enabled = True
+
+        async def create(self, **kwargs: Any) -> dict[str, Any]:
+            observed.update(kwargs)
+            return {}
+
+    native = RecordingNativeClient()
+
+    class Registry:
+        def resolve(self, **_kwargs: Any) -> Any:
+            return SimpleNamespace(client=native)
+
+    client, binding = resolve_provider_client(
+        ModelSlot.MEMORY_EXTRACTOR,
+        provider_registry=Registry(),
+    )
+    await client.create(model=binding.model, input=[], extra_body={"trace": "kept"})
+
+    assert observed["extra_body"] == {
+        "trace": "kept",
+        "provider_options": {
+            "thinking": True,
+            "reasoning_effort": "high",
+        },
     }
 
 
@@ -245,3 +555,53 @@ def test_rejects_disallowed_option_in_payload() -> None:
         }
     )
     assert restored.override_for(ModelSlot.SKILL_DISCOVERY) is None
+
+
+def test_empty_preferences_response_has_no_override_sources() -> None:
+    """Reset-to-default (PUT empty slots) must surface catalog/settings bindings."""
+
+    response = _model_preferences_response(UserModelPreferences())
+    assert response.slots
+    assert all(slot.source != "override" for slot in response.slots)
+    assert {slot.slot for slot in response.slots} >= {
+        "skill_discovery",
+        "session_title",
+        "csv_import",
+        "scout",
+    }
+
+
+@pytest.mark.asyncio
+async def test_empty_put_persists_reset_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.presentation.routers.agents import put_model_preferences
+
+    _install_settings(monkeypatch)
+
+    class RecordingMemory:
+        payload: dict[str, Any] | None = None
+
+        async def upsert_user_model_preferences(
+            self,
+            _actor: str,
+            payload: dict[str, Any],
+        ) -> None:
+            self.payload = payload
+
+    memory = RecordingMemory()
+    response = await put_model_preferences(
+        ModelPreferencesUpdate(slots=[]),
+        CurrentUser(
+            id=uuid4(),
+            username="model-routing-test",
+            display_name=None,
+            avatar_url=None,
+            is_admin=False,
+        ),
+        memory,  # type: ignore[arg-type]
+    )
+
+    assert memory.payload == {"version": 1, "slots": {}}
+    assert response.slots
+    assert all(slot.source != "override" for slot in response.slots)

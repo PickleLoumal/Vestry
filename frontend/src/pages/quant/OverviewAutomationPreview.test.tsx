@@ -1,8 +1,41 @@
-import type { Automation } from '@/features/automations/types'
+import type { Automation, AutomationRun } from '@/features/automations/types'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import { OverviewAutomationPreviewView, OverviewExpertTeamView } from './OverviewAutomationPreview'
+import {
+  OverviewAutomationPreviewView,
+  OverviewExpertTeamView,
+  sortExpertsByUpdatedAt,
+} from './OverviewAutomationPreview'
+
+function expertFixture(
+  id: string,
+  name: string,
+  updatedAt: string | null
+): {
+  automation: Automation
+  run: AutomationRun | null
+  preview: null
+} {
+  return {
+    automation: {
+      id,
+      name,
+      instruction: `${name} instruction`,
+    } as Automation,
+    run: updatedAt
+      ? ({
+          id: `run-${id}`,
+          automation_id: id,
+          status: 'succeeded',
+          updated_at: updatedAt,
+          created_at: updatedAt,
+          attempts: [],
+        } as AutomationRun)
+      : null,
+    preview: null,
+  }
+}
 
 describe('OverviewAutomationPreviewView budget progress', () => {
   it('shows the spent and total budget amounts beneath the percentage', () => {
@@ -23,9 +56,94 @@ describe('OverviewAutomationPreviewView budget progress', () => {
     expect(screen.getByText('23,963.62 HKD / 25,000.00 HKD')).toBeInTheDocument()
     expect(screen.queryByText('Monthly budget used')).not.toBeInTheDocument()
   })
+
+  it('exposes pace and projected ring markers with amount tooltips', () => {
+    render(
+      <OverviewAutomationPreviewView
+        automations={[]}
+        automation={null}
+        run={null}
+        preview={null}
+        budgetProgress={2.8}
+        budgetSpentAmount={710.14}
+        budgetTotalAmount={25_000}
+        budgetCurrency="HKD"
+        budgetPaceMarker={3}
+        budgetPaceAmount={750}
+        budgetProjectedAmount={24_353.61}
+        showExpertTeam={false}
+      />
+    )
+
+    expect(
+      screen.getByRole('figure', {
+        name: /pace marker at 3 percent.*projected marker at 97 percent/i,
+      })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Expected pace 750\.00 HKD/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Projected 24,353\.61 HKD/i })).toBeInTheDocument()
+  })
+
+  it('merges adjacent marker hotspots into one accessible tooltip control', () => {
+    render(
+      <OverviewAutomationPreviewView
+        automations={[]}
+        automation={null}
+        run={null}
+        preview={null}
+        budgetProgress={50}
+        budgetSpentAmount={12_500}
+        budgetTotalAmount={25_000}
+        budgetCurrency="HKD"
+        budgetPaceMarker={50}
+        budgetPaceAmount={12_500}
+        budgetProjectedAmount={13_250}
+        showExpertTeam={false}
+      />
+    )
+
+    expect(
+      screen.getByRole('button', {
+        name: /Expected pace 12,500\.00 HKD; Projected 13,250\.00 HKD/i,
+      })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /monthly budget/i })).not.toBeInTheDocument()
+  })
+})
+
+describe('sortExpertsByUpdatedAt', () => {
+  it('orders experts by latest run update time, newest first', () => {
+    const sorted = sortExpertsByUpdatedAt([
+      expertFixture('a', 'One hour ago', '2026-07-31T12:00:00Z'),
+      expertFixture('b', 'Nine hours ago', '2026-07-31T04:00:00Z'),
+      expertFixture('c', 'Twelve minutes ago', '2026-07-31T12:48:00Z'),
+      expertFixture('d', 'Never run', null),
+    ])
+
+    expect(sorted.map((item) => item.automation.id)).toEqual(['c', 'a', 'b', 'd'])
+  })
 })
 
 describe('OverviewExpertTeamView', () => {
+  it('renders cards newest-updated first', () => {
+    render(
+      <MemoryRouter>
+        <OverviewExpertTeamView
+          experts={[
+            expertFixture('a', 'Older expert', '2026-07-31T04:00:00Z'),
+            expertFixture('b', 'Newest expert', '2026-07-31T12:48:00Z'),
+            expertFixture('c', 'Mid expert', '2026-07-31T12:00:00Z'),
+          ]}
+        />
+      </MemoryRouter>
+    )
+
+    const cards = screen.getAllByRole('button', { name: /Open / })
+    expect(cards[0]).toHaveAccessibleName(/Newest expert/)
+    expect(cards[1]).toHaveAccessibleName(/Mid expert/)
+    expect(cards[2]).toHaveAccessibleName(/Older expert/)
+  })
+
   it('uses the generated automation output title as the card headline', () => {
     const automation = {
       id: 'automation-1',

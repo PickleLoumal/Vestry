@@ -21,7 +21,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { motion, useReducedMotion } from 'framer-motion'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, memo, useEffect, useMemo, useRef, useState } from 'react'
 
 import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
@@ -1913,9 +1913,16 @@ const renderBlock = (block: AnswerBlock, context: RenderContext): ReactNode => {
   )
 }
 
-export const AttributedAnswerRenderer = ({
+const NO_ARTIFACTS: ArtifactPayload[] = []
+
+/**
+ * Memoized: a completed answer never changes, but its parent row re-renders on
+ * every stream tick of a *later* turn, and re-walking the block tree for each
+ * past answer is what makes a long session feel slow.
+ */
+export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
   answer,
-  artifacts = [],
+  artifacts = NO_ARTIFACTS,
   renderArtifactRef,
   renderProposalRef,
   onEvidenceSelect,
@@ -1923,7 +1930,7 @@ export const AttributedAnswerRenderer = ({
   postHocVerificationPending = false,
   initialOpenEvidenceId,
   className,
-}: AttributedAnswerRendererProps) => {
+}: AttributedAnswerRendererProps) {
   const parsed = useMemo<AttributedAnswer>(() => parseAttributedAnswer(answer), [answer])
   const verifyingEvidenceIds = useMemo(
     () => postHocVerifiableNumericEvidenceIds(parsed.attribution),
@@ -1987,7 +1994,7 @@ export const AttributedAnswerRenderer = ({
       {parsed.document.blocks.map((block) => renderBlock(block, context))}
     </article>
   )
-}
+})
 
 export const attributedAnswerFromParts = (
   document: AnswerDocument,

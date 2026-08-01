@@ -11,6 +11,7 @@ from vestry.application.services.ledger_transaction_query_contract import (
     make_ledger_transaction_query_scope,
 )
 from vestry.attribution.run import AttributionRun
+from vestry.attribution.scope import scope_fingerprint
 from vestry.ledger.payment_obligations import obligation_scope_fingerprint
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
@@ -65,6 +66,20 @@ def _transaction_query_scope() -> dict[str, object]:
         cursor_offset=0,
         limit=50,
     )
+
+
+def _card_payment_scope(*, account_id: str | None = None) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "ledger_id": "ledger-test",
+        "entity_scope": (
+            f"account:{account_id}" if account_id else "ledger:ledger-test"
+        ),
+        "account_id": account_id,
+        "as_of": "2026-06-10",
+        "timezone": "Asia/Hong_Kong",
+        "source_types": ["credit_card_statement", "asset_account"],
+    }
+    return {**payload, "scope_fingerprint": scope_fingerprint(payload)}
 
 
 def test_accounts_fact_labels_profile_amount_as_forecast_not_due() -> None:
@@ -136,6 +151,20 @@ class _FakeReadService:
     async def card_statement_preview(self, **_kwargs):
         return {"cards": [], "count": 0}
 
+    async def credit_card_payment_options(self, **_kwargs):
+        scope = _card_payment_scope()
+        return {
+            "availability": {"state": "available", "reason": None, "issues": []},
+            "query_scope": scope,
+            "scope_fingerprint": scope["scope_fingerprint"],
+            "as_of": "2026-06-10",
+            "timezone": "Asia/Hong_Kong",
+            "cards": [],
+            "card_count": 0,
+            "funding_accounts": [],
+            "funding_account_count": 0,
+        }
+
     async def upcoming_payments(self, **_kwargs):
         scope = _obligation_scope()
         return {
@@ -206,6 +235,10 @@ def test_account_read_endpoints_require_authentication(monkeypatch) -> None:
 
     assert client.get("/accounts/read-summary").status_code == 401
     assert client.get("/accounts/credit-cards/statement-preview").status_code == 401
+    assert (
+        client.get("/accounts/credit-cards/payment-options?as_of=2026-06-10").status_code
+        == 401
+    )
 
 
 def test_account_read_endpoints_construct_actor_scoped_read_service(
@@ -231,7 +264,14 @@ def test_account_read_endpoints_construct_actor_scoped_read_service(
         ).status_code
         == 200
     )
-    assert captured_owner_user_ids == ["test-user", "test-user"]
+    assert (
+        client.get(
+            "/accounts/credit-cards/payment-options?as_of=2026-06-10&account_id=card-1",
+            headers=headers,
+        ).status_code
+        == 200
+    )
+    assert captured_owner_user_ids == ["test-user", "test-user", "test-user"]
 
 
 def test_ledger_read_endpoints_return_response_models(monkeypatch) -> None:
@@ -250,6 +290,13 @@ def test_ledger_read_endpoints_return_response_models(monkeypatch) -> None:
     assert (
         client.get(
             "/accounts/credit-cards/statement-preview",
+            headers=headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(
+            "/accounts/credit-cards/payment-options?as_of=2026-06-10",
             headers=headers,
         ).status_code
         == 200
@@ -347,6 +394,7 @@ def test_ledger_read_tools_register_as_read_only() -> None:
         "ledger_accounts_read",
         "ledger_subscriptions_read",
         "ledger_card_statement_read",
+        "ledger_credit_card_payment_options_read",
         "ledger_upcoming_payments_read",
     }
 
@@ -359,15 +407,190 @@ def test_ledger_read_tools_register_as_read_only() -> None:
     transaction_tool = registry.get_tool_def("ledger_transactions_query")
     assert transaction_tool is not None
     assert transaction_tool.display.result_summary is not None
-    assert transaction_tool.display.result_summary(
-        {
-            "output": {
-                "matched_count": 930,
-                "returned_count": 100,
-                "has_more": True,
+    assert (
+        transaction_tool.display.result_summary(
+            {
+                "output": {
+                    "matched_count": 930,
+                    "returned_count": 100,
+                    "has_more": True,
+                }
             }
+        )
+        == "Ledger Transactions Query returned 100 of 930 matching rows"
+    )
+
+
+@pytest.mark.asyncio
+async def test_payment_options_separates_finalized_debt_from_open_forecast() -> None:
+    from vestry.application.services.ledger_reads import LedgerReadService
+
+    class _Accounts:
+        async def resolved_ledger_id(self):
+            return "ledger-test"
+
+        async def list_accounts(self, account_type: str):
+            if account_type == "asset":
+                return [
+                    {
+                        "id": "cash-1",
+                        "name": "HSBC current",
+                        "type": "asset",
+                        "currency_code": "HKD",
+                        "current_balance": 5000.0,
+                        "is_system": False,
+                    }
+                ]
+            return [
+                {
+                    "id": "card-1",
+                    "name": "HSBC Pulse",
+                    "type": "credit_card",
+                    "currency_code": "HKD",
+                    "card_network": "visa",
+                    "card_last4": "4242",
+                    "credit_card": {"default_funding_account_id": "cash-1"},
+                }
+            ]
+
+    class _Statements:
+        async def list_statements(self, account_id: str, *, as_of: date):
+            assert account_id == "card-1"
+            assert as_of == date(2026, 6, 10)
+            common = {
+                "statement_balance": 1000.0,
+                "minimum_payment_due": 200.0,
+                "effective_paid_amount": 100.0,
+                "payment_attribution_basis": "effective_fifo_allocated",
+                "reminder_reason": "user_suppressed",
+                "recommendation_allowed": False,
+            }
+            return [
+                {
+                    **common,
+                    "id": "open-1",
+                    "closing_date": "2026-06-30",
+                    "due_date": "2026-07-10",
+                    "settlement_remaining_due": 900.0,
+                    "cycle_state": "open",
+                    "obligation_state": "forecast",
+                    "reminder_state": "not_eligible",
+                },
+                {
+                    **common,
+                    "id": "closed-1",
+                    "closing_date": "2026-05-31",
+                    "due_date": "2026-06-10",
+                    "settlement_remaining_due": 900.0,
+                    "cycle_state": "naturally_closed",
+                    "obligation_state": "partially_paid",
+                    "reminder_state": "suppressed",
+                },
+            ]
+
+    result = await LedgerReadService(
+        account_repo=_Accounts(),
+        statement_repo=_Statements(),
+        today_provider=lambda: date(2026, 6, 10),
+    ).credit_card_payment_options()
+
+    statements = result["cards"][0]["payable_statements"]
+    assert [row["statement_id"] for row in statements] == ["closed-1"]
+    assert statements[0]["recommendation_allowed"] is False
+    assert statements[0]["payment_eligible"] is True
+    assert result["funding_accounts"][0]["account_id"] == "cash-1"
+    assert result["scope_fingerprint"] == result["query_scope"]["scope_fingerprint"]
+    assert len(statements[0]["payment_snapshot_fingerprint"]) == 64
+
+
+@pytest.mark.asyncio
+async def test_payment_options_read_materializes_statement_and_funding_evidence(
+    monkeypatch,
+) -> None:
+    class _PaymentOptionsReadService:
+        async def credit_card_payment_options(self, **_kwargs):
+            scope = _card_payment_scope()
+            return {
+                "availability": {"state": "available", "reason": None, "issues": []},
+                "query_scope": scope,
+                "scope_fingerprint": scope["scope_fingerprint"],
+                "as_of": "2026-06-10",
+                "timezone": "Asia/Hong_Kong",
+                "cards": [
+                    {
+                        "account_id": "card-1",
+                        "account_name": "HSBC Pulse",
+                        "card_network": "visa",
+                        "card_last4": "4242",
+                        "currency": "HKD",
+                        "default_funding_account_id": "cash-1",
+                        "payable_statements": [
+                            {
+                                "statement_id": "statement-1",
+                                "closing_date": "2026-05-31",
+                                "due_date": "2026-06-10",
+                                "statement_balance": 1000.0,
+                                "remaining_due": 900.0,
+                                "minimum_payment_due": 200.0,
+                                "effective_paid_amount": 100.0,
+                                "cycle_state": "naturally_closed",
+                                "obligation_state": "partially_paid",
+                                "payment_attribution_basis": "effective_fifo_allocated",
+                                "reminder_state": "suppressed",
+                                "reminder_reason": "user_suppressed",
+                                "recommendation_allowed": False,
+                                "payment_eligible": True,
+                                "payment_snapshot_fingerprint": "a" * 64,
+                            }
+                        ],
+                    }
+                ],
+                "card_count": 1,
+                "funding_accounts": [
+                    {
+                        "account_id": "cash-1",
+                        "account_name": "HSBC current",
+                        "currency": "HKD",
+                        "current_balance": 5000.0,
+                    }
+                ],
+                "funding_account_count": 1,
+            }
+
+    monkeypatch.setattr(
+        ledger_read_handlers,
+        "LedgerReadService",
+        _PaymentOptionsReadService,
+    )
+    attribution_run = AttributionRun.open(
+        run_id="run-card-payment-options",
+        session_id="session",
+    )
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers=ledger_read_handlers.build_ledger_read_handlers(),
+        attribution_run=attribution_run,
+    )
+    output = await handlers["ledger_credit_card_payment_options_read"](
+        {"as_of": "2026-06-10"},
+        call_id="call-card-payment-options",
+    )
+
+    labels = [entry["item"]["label"] for entry in output["evidence"]]
+    assert "HSBC Pulse remaining due" in labels
+    assert "HSBC Pulse minimum payment due" in labels
+    assert "HSBC current available account balance" in labels
+    statement_evidence = next(
+        entry["item"]
+        for entry in output["evidence"]
+        if entry["item"]["label"] == "HSBC Pulse remaining due"
+    )
+    assert statement_evidence["metadata"]["scope_fingerprint"] == scope_fingerprint(
+        {
+            key: value
+            for key, value in _card_payment_scope().items()
+            if key != "scope_fingerprint"
         }
-    ) == "Ledger Transactions Query returned 100 of 930 matching rows"
+    )
 
 
 @pytest.mark.asyncio
@@ -716,19 +939,16 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
     assert spotify.metadata["source_record_key"] == (
         "subscription:sub-spotify:2026-06-12"
     )
-    assert spotify.metadata["occurrence_key"] == (
-        "subscription:sub-spotify:2026-06-12"
-    )
+    assert spotify.metadata["occurrence_key"] == ("subscription:sub-spotify:2026-06-12")
     assert spotify.metadata["account_name"] == "HSBC Pulse CNY"
     assert spotify.metadata["frequency"] == "monthly"
     assert spotify.metadata["billing_anchor_date"] == "2026-01-12"
     assert spotify.metadata["category"] == "App subscriptions / Media"
-    assert spotify.metadata["query_scope_fingerprint"] == (
-        expected_scope["scope_fingerprint"]
+    assert (
+        spotify.metadata["query_scope_fingerprint"]
+        == (expected_scope["scope_fingerprint"])
     )
-    assert spotify.metadata["scope_fingerprint"] == expected_scope[
-        "scope_fingerprint"
-    ]
+    assert spotify.metadata["scope_fingerprint"] == expected_scope["scope_fingerprint"]
     assert spotify.metadata["raw_fields"]["name"] == "Spotify Premium"
 
     installment = by_label["Phone installment due (2026-06-16)"]
@@ -747,9 +967,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
     assert total.quantity.aggregation == "sum"
     assert total.quantity.temporal_scope == "2026-06-10/2026-06-17"
     assert total.metadata["obligation_count"] == 2
-    assert total.metadata["scope_fingerprint"] == expected_scope[
-        "scope_fingerprint"
-    ]
+    assert total.metadata["scope_fingerprint"] == expected_scope["scope_fingerprint"]
     formula = next(
         item
         for item in snapshot.formulas

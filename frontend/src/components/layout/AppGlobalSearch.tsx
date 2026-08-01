@@ -14,7 +14,6 @@ import {
 } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { vestrySelectionMenuShellClassName } from '@/components/ui/vestry-selection-menu'
-import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useCategories } from '@/features/categories/hooks'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
@@ -131,15 +130,11 @@ function destinationFor(item: AppSearchItem): string | null {
   }
 }
 
-function settingsSearchItems(
-  query: string,
-  showTools: boolean,
-  showDesktopSettings: boolean
-): AppSearchItem[] {
+function settingsSearchItems(query: string, showDesktopSettings: boolean): AppSearchItem[] {
   const normalizedQuery = query.trim().toLocaleLowerCase()
   if (!normalizedQuery) return []
 
-  return buildSettingsSections(showTools, showDesktopSettings)
+  return buildSettingsSections(showDesktopSettings)
     .flatMap((section) =>
       section.items.map((item) => {
         const normalizedTitle = item.text.toLocaleLowerCase()
@@ -199,7 +194,6 @@ function AppGlobalSearchContent({
   onDialogOpenChange,
 }: AppGlobalSearchProps) {
   const navigate = useNavigate()
-  const { me } = useUserAuth()
   const inputRef = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -246,13 +240,12 @@ function AppGlobalSearchContent({
     const remoteGroups: AppSearchGroup[] = searchQuery.data?.groups ?? []
     const settingItems = settingsSearchItems(
       debouncedQuery,
-      Boolean(me?.isAdmin),
       typeof window !== 'undefined' && Boolean(window.vestryDesktop)
     )
     return settingItems.length
       ? [...remoteGroups, { entity: 'setting', items: settingItems }]
       : remoteGroups
-  }, [debouncedQuery, me?.isAdmin, searchQuery.data?.groups])
+  }, [debouncedQuery, searchQuery.data?.groups])
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -321,7 +314,7 @@ function AppGlobalSearchContent({
         type="button"
         onClick={() => handleOpenChange(true)}
         className={cn(
-          'electron-no-drag pointer-events-auto flex h-8 items-center gap-2 rounded-full bg-white text-left text-[13px] tracking-[-0.01em] text-zinc-400 shadow-[0_1px_2px_-1px_rgba(0,0,0,0.08),0_3px_8px_-5px_rgba(0,0,0,0.14)] transition-[color,box-shadow] duration-150 ease-out hover:text-zinc-600 hover:shadow-[0_1px_2px_-1px_rgba(0,0,0,0.1),0_4px_9px_-5px_rgba(0,0,0,0.17)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+          'electron-no-drag pointer-events-auto flex h-8 items-center gap-2 rounded-full border border-zinc-200/80 bg-white text-left text-[13px] tracking-[-0.01em] text-zinc-400 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors duration-150 ease-out hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
           collapsed ? 'w-8 justify-center px-0' : 'w-full px-3'
         )}
         aria-label="Search Vestry"

@@ -141,6 +141,11 @@ export const CHAT_SESSION_TAG_FILTERS = [
     kinds: ['subscription_change', 'create_subscription'],
   },
   { value: 'installment', label: 'Installment', kinds: ['create_installment'] },
+  {
+    value: 'credit-card-payment',
+    label: 'Card payment',
+    kinds: ['credit_card_payment'],
+  },
 ] as const
 
 const PROPOSAL_KIND_LABELS = new Map<string, string>(

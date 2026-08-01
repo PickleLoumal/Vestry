@@ -6,7 +6,12 @@ from decimal import Decimal
 
 import pytest
 
-from vestry.application.services.credit_card_payment import CreditCardPaymentService
+from vestry.application.services.credit_card_payment import (
+    CreditCardPaymentService,
+    CreditCardPaymentSnapshotConflictError,
+    credit_card_payment_snapshot_fingerprint,
+    validate_credit_card_payment_approval_snapshot,
+)
 from vestry.ledger.models import CreditCardStatementModel
 from vestry.ledger.services.credit_card_statements import (
     classify_payment,
@@ -105,6 +110,59 @@ def test_payment_service_response_wraps_statement_and_transaction() -> None:
     assert response["statement"]["manually_closed"] is True
     assert response["statement"]["manual_close_actionable"] is True
     assert response["transaction"]["id"] == "tx-1"
+
+
+def test_future_manual_close_does_not_finalize_statement_early() -> None:
+    statement = CreditCardStatementModel(
+        closing_date=date(2026, 8, 1),
+        manual_close_date=date(2026, 7, 25),
+    )
+
+    assert CreditCardPaymentService._statement_is_open(statement, date(2026, 7, 20))
+    assert not CreditCardPaymentService._statement_is_open(statement, date(2026, 7, 25))
+
+
+def test_payment_snapshot_fingerprint_changes_with_fifo_settlement() -> None:
+    common = {
+        "account_id": "card-1",
+        "statement_id": "statement-1",
+        "closing_date": date(2026, 5, 31),
+        "due_date": date(2026, 6, 10),
+        "currency": "HKD",
+        "statement_balance": Decimal("1000.00"),
+        "minimum_payment_due": Decimal("200.00"),
+        "remaining_due": Decimal("900.00"),
+    }
+
+    approved = credit_card_payment_snapshot_fingerprint(
+        **common,
+        effective_paid_amount=Decimal("100.00"),
+    )
+    changed = credit_card_payment_snapshot_fingerprint(
+        **common,
+        effective_paid_amount=Decimal("150.00"),
+    )
+
+    assert approved != changed
+
+    with pytest.raises(
+        CreditCardPaymentSnapshotConflictError,
+        match="statement changed",
+    ):
+        validate_credit_card_payment_approval_snapshot(
+            current_snapshot_fingerprint=changed,
+            expected_snapshot_fingerprint=approved,
+            current_payment_amount=Decimal("850.00"),
+            approved_payment_amount=Decimal("900.00"),
+        )
+
+    with pytest.raises(CreditCardPaymentSnapshotConflictError, match="amount changed"):
+        validate_credit_card_payment_approval_snapshot(
+            current_snapshot_fingerprint=approved,
+            expected_snapshot_fingerprint=approved,
+            current_payment_amount=Decimal("850.00"),
+            approved_payment_amount=Decimal("900.00"),
+        )
 
 
 def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:

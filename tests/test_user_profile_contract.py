@@ -219,6 +219,85 @@ async def test_local_app_avatar_storage_stays_local_when_supabase_is_configured(
 
 
 @pytest.mark.asyncio
+async def test_local_avatar_replacement_keeps_current_file_when_replace_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    uid = uuid4()
+    avatars_dir = tmp_path / "avatars"
+    avatars_dir.mkdir()
+    current = avatars_dir / f"{uid}.jpg"
+    current.write_bytes(b"current-avatar")
+
+    def fail_replace(_source, _destination) -> None:
+        raise OSError("simulated replace failure")
+
+    monkeypatch.setattr(avatar_storage.os, "replace", fail_replace)
+    storage = avatar_storage.LocalAvatarStorage(upload_root=str(tmp_path))
+
+    with pytest.raises(OSError, match="simulated replace failure"):
+        await storage.store_avatar(
+            user_id=uid,
+            raw=b"replacement-avatar",
+            extension="png",
+            content_type="image/png",
+        )
+
+    assert current.read_bytes() == b"current-avatar"
+    assert not (avatars_dir / f"{uid}.png").exists()
+    assert list(avatars_dir.glob(f".{uid}.*")) == []
+
+
+@pytest.mark.asyncio
+async def test_local_avatar_profile_failure_preserves_previous_profile_url(
+    tmp_path: Path,
+) -> None:
+    uid = uuid4()
+    avatars_dir = tmp_path / "avatars"
+    avatars_dir.mkdir()
+    current = avatars_dir / f"{uid}.jpg"
+    current.write_bytes(b"current-avatar")
+    seen: dict[str, object] = {}
+
+    class FailingProfileService:
+        async def update_avatar_only(self, *, auth_user_id, avatar_url):
+            seen.update(
+                {
+                    "auth_user_id": auth_user_id,
+                    "avatar_url": avatar_url,
+                }
+            )
+            raise RuntimeError("simulated profile persistence failure")
+
+    facade = product_auth.ProductAuthFacade(
+        memory=None,
+        avatar_storage=product_auth.AvatarStorageService(
+            avatar_storage.LocalAvatarStorage(
+                upload_root=str(tmp_path),
+                clock=lambda: 173,
+            )
+        ),
+        supabase_product_auth_enabled=True,
+        profile_service_factory=FailingProfileService,
+    )
+
+    with pytest.raises(RuntimeError, match="profile persistence failure"):
+        await facade.update_avatar(
+            user_id=uid,
+            raw=b"\x89PNG\r\n\x1a\nreplacement-avatar",
+        )
+
+    assert current.read_bytes() == b"current-avatar"
+    assert (avatars_dir / f"{uid}.png").read_bytes() == (
+        b"\x89PNG\r\n\x1a\nreplacement-avatar"
+    )
+    assert seen == {
+        "auth_user_id": uid,
+        "avatar_url": f"/uploads/avatars/{uid}.png?v=173",
+    }
+
+
+@pytest.mark.asyncio
 async def test_legacy_product_login_is_disabled_with_supabase(monkeypatch) -> None:
     monkeypatch.setattr(
         auth_router.settings,

@@ -185,7 +185,7 @@ describe('beta feedback outbox', () => {
     await submitBetaFeedback({
       category: 'ai_response',
       source: 'thumbs_down',
-      reason: 'incorrect',
+      reasons: ['incorrect', 'missing_context'],
       message: 'The cited balance is wrong.',
       allowContact: false,
       includeDiagnostics: false,
@@ -201,6 +201,8 @@ describe('beta feedback outbox', () => {
       'submit-beta-feedback',
       expect.objectContaining({
         body: expect.objectContaining({
+          reasons: ['incorrect', 'missing_context'],
+          reason: 'incorrect',
           context: {
             session_id: 'session-123',
             interaction_id: 'interaction-456',

@@ -81,6 +81,7 @@ export function VestryDecisionRequest({
           type="button"
           variant="outline"
           size="xs"
+          className="vestry-type-small rounded-full"
           disabled={pendingAction !== null || rejectDisabled}
           aria-busy={pendingAction === 'reject'}
           onClick={() => onDecision(false)}
@@ -90,6 +91,7 @@ export function VestryDecisionRequest({
         <Button
           type="button"
           size="xs"
+          className="vestry-type-small rounded-full"
           disabled={pendingAction !== null || approveDisabled}
           aria-busy={pendingAction === 'approve'}
           onClick={() => onDecision(true)}

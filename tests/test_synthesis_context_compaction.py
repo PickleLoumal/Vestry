@@ -233,6 +233,9 @@ async def test_intent_frontier_budget_includes_tool_payload_size(
     assert result.checkpoint is not None
     assert persisted == []
     request = context.provider.client.requests[0]  # type: ignore[attr-defined]
+    assert request["extra_body"] == {
+        "provider_options": {"thinking": False},
+    }
     transcript = request["input"][1]["content"]  # type: ignore[index]
     assert '"name":"large_tool"' in transcript
     assert "Output exceeded the available model context and was truncated" in transcript

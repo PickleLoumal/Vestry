@@ -22,6 +22,7 @@ import type { ResilienceFloor } from '@/shared/api/generated/model/resilienceFlo
 import NumberFlow, { type Format } from '@number-flow/react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { OverviewRecentActivity } from './OverviewRecentActivity'
 import { OverviewSectionTitle } from './OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
@@ -447,6 +448,8 @@ function SpendingOverviewCard({
   isLoading,
   baseCurrency,
   currentPeriod,
+  startDate,
+  endDate,
   className,
 }: {
   spend: { total: number; categories: SpendOverviewCategory[] }
@@ -454,6 +457,8 @@ function SpendingOverviewCard({
   isLoading: boolean
   baseCurrency: string
   currentPeriod: string
+  startDate?: string
+  endDate?: string
   className?: string
 }) {
   const delta = comparison?.percentage_state === 'available' ? comparison.percentage_change : null
@@ -461,17 +466,13 @@ function SpendingOverviewCard({
 
   return (
     <section
-      className={cn('flex h-full min-w-0 flex-col', className)}
+      className={cn('flex min-w-0 flex-col', className)}
       aria-labelledby="overview-spending-heading"
     >
       <OverviewSectionTitle id="overview-spending-heading">
         Current cycle spending
       </OverviewSectionTitle>
-      <MetricCard
-        padding="md"
-        className={cn('flex min-h-0 flex-1 flex-col', OVERVIEW_OUTER_CARD_SHADOW_CLASS)}
-        contentClassName="flex min-h-0 flex-1 flex-col"
-      >
+      <MetricCard padding="md" className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}>
         <div className="flex w-fit flex-wrap items-baseline gap-x-3 gap-y-1">
           <p className="vestry-type-money text-foreground">
             {isLoading ? (
@@ -511,6 +512,7 @@ function SpendingOverviewCard({
         </div>
 
         <CategoryBreakdown categories={spend.categories} baseCurrency={baseCurrency} />
+        <OverviewRecentActivity embedded startDate={startDate} endDate={endDate} />
       </MetricCard>
     </section>
   )
@@ -557,6 +559,8 @@ export function OverviewSpendingPanel({
       isLoading={isLoading}
       baseCurrency={baseCurrency}
       currentPeriod={currentPeriod}
+      startDate={startDate}
+      endDate={endDate}
       className={className}
     />
   )

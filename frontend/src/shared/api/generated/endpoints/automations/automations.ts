@@ -23,6 +23,8 @@ import type {
 
 import type {
   AutomationCreateRequest,
+  AutomationInstructionImproveRequest,
+  AutomationInstructionImproveResponse,
   AutomationListResponse,
   AutomationMemoryResponse,
   AutomationResponse,
@@ -583,6 +585,123 @@ export function useGetAutomationToolsCatalogAutomationsToolsCatalogGet<
   return query
 }
 
+/**
+ * Rewrite an unsaved instruction using the selected Automation context.
+ * @summary Improve Automation Instruction
+ */
+export type improveAutomationInstructionAutomationsInstructionsImprovePostResponse200 = {
+  data: AutomationInstructionImproveResponse
+  status: 200
+}
+
+export type improveAutomationInstructionAutomationsInstructionsImprovePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type improveAutomationInstructionAutomationsInstructionsImprovePostResponseSuccess =
+  improveAutomationInstructionAutomationsInstructionsImprovePostResponse200 & {
+    headers: Headers
+  }
+export type improveAutomationInstructionAutomationsInstructionsImprovePostResponseError =
+  improveAutomationInstructionAutomationsInstructionsImprovePostResponse422 & {
+    headers: Headers
+  }
+
+export type improveAutomationInstructionAutomationsInstructionsImprovePostResponse =
+  | improveAutomationInstructionAutomationsInstructionsImprovePostResponseSuccess
+  | improveAutomationInstructionAutomationsInstructionsImprovePostResponseError
+
+export const getImproveAutomationInstructionAutomationsInstructionsImprovePostUrl = () => {
+  return `/automations/instructions/improve`
+}
+
+export const improveAutomationInstructionAutomationsInstructionsImprovePost = async (
+  automationInstructionImproveRequest: AutomationInstructionImproveRequest,
+  options?: RequestInit
+): Promise<improveAutomationInstructionAutomationsInstructionsImprovePostResponse> => {
+  return customFetch<improveAutomationInstructionAutomationsInstructionsImprovePostResponse>(
+    getImproveAutomationInstructionAutomationsInstructionsImprovePostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(automationInstructionImproveRequest),
+    }
+  )
+}
+
+export const getImproveAutomationInstructionAutomationsInstructionsImprovePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof improveAutomationInstructionAutomationsInstructionsImprovePost>>,
+    TError,
+    { data: AutomationInstructionImproveRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof improveAutomationInstructionAutomationsInstructionsImprovePost>>,
+  TError,
+  { data: AutomationInstructionImproveRequest },
+  TContext
+> => {
+  const mutationKey = ['improveAutomationInstructionAutomationsInstructionsImprovePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof improveAutomationInstructionAutomationsInstructionsImprovePost>>,
+    { data: AutomationInstructionImproveRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return improveAutomationInstructionAutomationsInstructionsImprovePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ImproveAutomationInstructionAutomationsInstructionsImprovePostMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof improveAutomationInstructionAutomationsInstructionsImprovePost>>
+  >
+export type ImproveAutomationInstructionAutomationsInstructionsImprovePostMutationBody =
+  AutomationInstructionImproveRequest
+export type ImproveAutomationInstructionAutomationsInstructionsImprovePostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Improve Automation Instruction
+ */
+export const useImproveAutomationInstructionAutomationsInstructionsImprovePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof improveAutomationInstructionAutomationsInstructionsImprovePost>>,
+      TError,
+      { data: AutomationInstructionImproveRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof improveAutomationInstructionAutomationsInstructionsImprovePost>>,
+  TError,
+  { data: AutomationInstructionImproveRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getImproveAutomationInstructionAutomationsInstructionsImprovePostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
 /**
  * @summary Get Automation
  */

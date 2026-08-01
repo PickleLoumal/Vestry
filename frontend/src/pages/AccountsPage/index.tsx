@@ -488,7 +488,7 @@ export function AccountsPage() {
               Archived accounts stay out of balances and account pickers until restored.
             </DialogDescription>
           </DialogHeader>
-          <div className="max-h-[420px] overflow-y-auto border-y border-zinc-100 px-5">
+          <div className="max-h-[420px] overflow-y-auto px-5">
             {archivedAccountsQuery.isLoading ? (
               <p className="py-8 text-center text-sm text-zinc-400">Loading…</p>
             ) : archivedAccountsQuery.isError ? (

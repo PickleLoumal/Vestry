@@ -4966,6 +4966,98 @@
         }
       }
     },
+    "/accounts/credit-cards/payment-options": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Read Credit Card Payment Options",
+        "description": "Return the same scoped payment-intake snapshot used by chat tools.",
+        "operationId": "read_credit_card_payment_options_accounts_credit_cards_payment_options_get",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerCreditCardPaymentOptionsReadResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/accounts/{account_id}/statements": {
       "get": {
         "tags": [
@@ -12558,6 +12650,82 @@
         }
       }
     },
+    "/automations/instructions/improve": {
+      "post": {
+        "tags": [
+          "Automations"
+        ],
+        "summary": "Improve Automation Instruction",
+        "description": "Rewrite an unsaved instruction using the selected Automation context.",
+        "operationId": "improve_automation_instruction_automations_instructions_improve_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationInstructionImproveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationInstructionImproveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/automations/{automation_id}": {
       "get": {
         "tags": [
@@ -19136,6 +19304,60 @@
         ],
         "title": "AutomationGrant"
       },
+      "AutomationInstructionImproveRequest": {
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "maxLength": 50000,
+            "minLength": 1,
+            "title": "Instruction"
+          },
+          "model_mode": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model Mode"
+          },
+          "enabled_tool_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "title": "Enabled Tool Names"
+          },
+          "skill_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "title": "Skill Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "instruction",
+          "model_mode"
+        ],
+        "title": "AutomationInstructionImproveRequest"
+      },
+      "AutomationInstructionImproveResponse": {
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "maxLength": 50000,
+            "minLength": 1,
+            "title": "Instruction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instruction"
+        ],
+        "title": "AutomationInstructionImproveResponse"
+      },
       "AutomationListResponse": {
         "properties": {
           "automations": {
@@ -19415,6 +19637,16 @@
             "type": "array",
             "title": "Attempts"
           },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutomationRunResultResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -19442,6 +19674,66 @@
           "updated_at"
         ],
         "title": "AutomationRunResponse"
+      },
+      "AutomationRunResultResponse": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Summary"
+          },
+          "full_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Full Text"
+          },
+          "document_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Document Id"
+          },
+          "document_digest": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Document Digest"
+          },
+          "source": {
+            "type": "string",
+            "const": "answer_document_extract",
+            "title": "Source"
+          },
+          "verified": {
+            "type": "boolean",
+            "const": true,
+            "title": "Verified"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "title",
+          "summary",
+          "full_text",
+          "document_id",
+          "document_digest",
+          "source",
+          "verified"
+        ],
+        "title": "AutomationRunResultResponse"
       },
       "AutomationRunStatus": {
         "type": "string",
@@ -31530,6 +31822,346 @@
         ],
         "title": "LedgerCreateRequest",
         "description": "Request payload for ledger creation."
+      },
+      "LedgerCreditCardFundingAccount": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "current_balance": {
+            "type": "number",
+            "title": "Current Balance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_name",
+          "currency",
+          "current_balance"
+        ],
+        "title": "LedgerCreditCardFundingAccount"
+      },
+      "LedgerCreditCardPaymentAvailability": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "available",
+              "partial",
+              "unavailable"
+            ],
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "issues": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "LedgerCreditCardPaymentAvailability"
+      },
+      "LedgerCreditCardPaymentCard": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "card_network": {
+            "type": "string",
+            "enum": [
+              "generic",
+              "visa",
+              "mastercard",
+              "amex",
+              "unionpay",
+              "jcb"
+            ],
+            "title": "Card Network"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "default_funding_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Funding Account Id"
+          },
+          "payable_statements": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerCreditCardPaymentStatement"
+            },
+            "type": "array",
+            "title": "Payable Statements"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_name",
+          "card_network",
+          "currency",
+          "payable_statements"
+        ],
+        "title": "LedgerCreditCardPaymentCard"
+      },
+      "LedgerCreditCardPaymentOptionsReadResponse": {
+        "properties": {
+          "availability": {
+            "$ref": "#/components/schemas/LedgerCreditCardPaymentAvailability"
+          },
+          "query_scope": {
+            "$ref": "#/components/schemas/LedgerCreditCardPaymentQueryScope"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Scope Fingerprint"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerCreditCardPaymentCard"
+            },
+            "type": "array",
+            "title": "Cards"
+          },
+          "card_count": {
+            "type": "integer",
+            "title": "Card Count"
+          },
+          "funding_accounts": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerCreditCardFundingAccount"
+            },
+            "type": "array",
+            "title": "Funding Accounts"
+          },
+          "funding_account_count": {
+            "type": "integer",
+            "title": "Funding Account Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "availability",
+          "query_scope",
+          "scope_fingerprint",
+          "as_of",
+          "timezone",
+          "cards",
+          "card_count",
+          "funding_accounts",
+          "funding_account_count"
+        ],
+        "title": "LedgerCreditCardPaymentOptionsReadResponse"
+      },
+      "LedgerCreditCardPaymentQueryScope": {
+        "properties": {
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "entity_scope": {
+            "type": "string",
+            "title": "Entity Scope"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "source_types": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "credit_card_statement",
+                "asset_account"
+              ]
+            },
+            "type": "array",
+            "title": "Source Types"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Scope Fingerprint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ledger_id",
+          "entity_scope",
+          "as_of",
+          "timezone",
+          "source_types",
+          "scope_fingerprint"
+        ],
+        "title": "LedgerCreditCardPaymentQueryScope"
+      },
+      "LedgerCreditCardPaymentStatement": {
+        "properties": {
+          "statement_id": {
+            "type": "string",
+            "title": "Statement Id"
+          },
+          "closing_date": {
+            "type": "string",
+            "title": "Closing Date"
+          },
+          "due_date": {
+            "type": "string",
+            "title": "Due Date"
+          },
+          "statement_balance": {
+            "type": "number",
+            "title": "Statement Balance"
+          },
+          "remaining_due": {
+            "type": "number",
+            "title": "Remaining Due"
+          },
+          "minimum_payment_due": {
+            "type": "number",
+            "title": "Minimum Payment Due"
+          },
+          "effective_paid_amount": {
+            "type": "number",
+            "title": "Effective Paid Amount"
+          },
+          "cycle_state": {
+            "type": "string",
+            "enum": [
+              "naturally_closed",
+              "manually_closed"
+            ],
+            "title": "Cycle State"
+          },
+          "obligation_state": {
+            "type": "string",
+            "enum": [
+              "unpaid",
+              "partially_paid"
+            ],
+            "title": "Obligation State"
+          },
+          "payment_attribution_basis": {
+            "type": "string",
+            "const": "effective_fifo_allocated",
+            "title": "Payment Attribution Basis"
+          },
+          "reminder_state": {
+            "type": "string",
+            "title": "Reminder State"
+          },
+          "reminder_reason": {
+            "type": "string",
+            "title": "Reminder Reason"
+          },
+          "recommendation_allowed": {
+            "type": "boolean",
+            "title": "Recommendation Allowed"
+          },
+          "payment_eligible": {
+            "type": "boolean",
+            "const": true,
+            "title": "Payment Eligible"
+          },
+          "payment_snapshot_fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Payment Snapshot Fingerprint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statement_id",
+          "closing_date",
+          "due_date",
+          "statement_balance",
+          "remaining_due",
+          "minimum_payment_due",
+          "effective_paid_amount",
+          "cycle_state",
+          "obligation_state",
+          "payment_attribution_basis",
+          "reminder_state",
+          "reminder_reason",
+          "recommendation_allowed",
+          "payment_eligible",
+          "payment_snapshot_fingerprint"
+        ],
+        "title": "LedgerCreditCardPaymentStatement"
       },
       "LedgerCurrencyTotal": {
         "properties": {

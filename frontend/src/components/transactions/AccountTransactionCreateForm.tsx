@@ -62,8 +62,8 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
-import type { ButtonHTMLAttributes, ComponentProps, FormEvent, ReactNode } from 'react'
-import { forwardRef, useEffect, useMemo, useRef, useState } from 'react'
+import type { ButtonHTMLAttributes, ComponentProps, FormEvent, ReactElement, ReactNode } from 'react'
+import { cloneElement, forwardRef, isValidElement, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
@@ -142,7 +142,7 @@ const SOURCE_LINKED_ENTRY_KINDS = new Set([
   'installment_adjustment',
 ])
 
-function sourceLinkedEntryKind(transaction: TransactionResponse): string | null {
+export function sourceLinkedEntryKind(transaction: TransactionResponse): string | null {
   const kind = (transaction.entry_kind ?? '').trim().toLowerCase()
   return SOURCE_LINKED_ENTRY_KINDS.has(kind) ? kind : null
 }
@@ -976,10 +976,13 @@ export function DatePickerChip({
   value,
   onValueChange,
   disabled,
+  trigger,
 }: {
   value: string
   onValueChange: (value: string) => void
   disabled?: boolean
+  /** Custom PopoverTrigger (asChild). Defaults to the add-transaction date chip. */
+  trigger?: ReactElement
 }) {
   const timezone = useProfileTimezone()
   const [open, setOpen] = useState(false)
@@ -1025,18 +1028,26 @@ export function DatePickerChip({
     }
   }
 
+  const defaultTrigger = (
+    <AttributeChip
+      icon={Calendar03Icon}
+      label="Date"
+      value={formatDateChipLabel(value, timezone)}
+      open={open}
+      disabled={disabled}
+    />
+  )
+  const triggerNode =
+    trigger && isValidElement(trigger)
+      ? cloneElement(trigger as ReactElement<{ disabled?: boolean }>, {
+          disabled: disabled || Boolean((trigger.props as { disabled?: boolean }).disabled),
+        })
+      : defaultTrigger
+
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <AttributeChip
-            icon={Calendar03Icon}
-            label="Date"
-            value={formatDateChipLabel(value, timezone)}
-            open={open}
-            disabled={disabled}
-          />
-        </PopoverTrigger>
+        <PopoverTrigger asChild>{triggerNode}</PopoverTrigger>
         <VestrySelectionMenuContent
           align="start"
           side="bottom"

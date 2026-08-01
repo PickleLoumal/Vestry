@@ -15,6 +15,7 @@ from vestry.agents.ledger.evidence import (
     extract_budget_plan_definition_evidence,
     extract_budget_plan_evidence,
     extract_card_statement_read_evidence,
+    extract_credit_card_payment_options_evidence,
     extract_subscriptions_read_evidence,
     extract_transactions_query_evidence,
     extract_upcoming_payments_read_evidence,
@@ -124,6 +125,10 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
     "ledger_card_statement_read": ToolEvidenceConfig(
         extractors=(extract_card_statement_read_evidence,),
         summary="Card statement preview",
+    ),
+    "ledger_credit_card_payment_options_read": ToolEvidenceConfig(
+        extractors=(extract_credit_card_payment_options_evidence,),
+        summary="Credit-card payment options",
     ),
     "ledger_upcoming_payments_read": ToolEvidenceConfig(
         extractors=(extract_upcoming_payments_read_evidence,),

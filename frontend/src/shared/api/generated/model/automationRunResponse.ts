@@ -12,6 +12,7 @@ import type { AutomationRunResponseReviewedAt } from './automationRunResponseRev
 import type { AutomationRunResponseError } from './automationRunResponseError'
 import type { EvidenceObservation } from './evidenceObservation'
 import type { AutomationAttemptResponse } from './automationAttemptResponse'
+import type { AutomationRunResponseResult } from './automationRunResponseResult'
 
 export interface AutomationRunResponse {
   id: string
@@ -27,6 +28,7 @@ export interface AutomationRunResponse {
   trigger_evidence_snapshot?: EvidenceObservation[]
   contributing_event_ids?: string[]
   attempts?: AutomationAttemptResponse[]
+  result?: AutomationRunResponseResult
   created_at: string
   updated_at: string
 }

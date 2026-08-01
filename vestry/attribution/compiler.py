@@ -204,6 +204,7 @@ _CJK_LATIN_BOUNDARY_SPACE_RE = re.compile(
 )
 _ALIAS_CANDIDATE_RE = re.compile(r"^e_[a-f0-9]{19,21}$", re.IGNORECASE)
 _CONTEXT_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_CLAIM_ANCHOR_TEXT_RE = re.compile(r"[^\W_]", re.UNICODE)
 _GENERIC_CONTEXT_TOKENS = frozenset(
     {
         "amount",
@@ -370,6 +371,47 @@ class _CompilationState:
 
 class AnswerAttributor:
     """Compile one buffered model answer into a typed document and graph."""
+
+    @staticmethod
+    def compile_model_draft(
+        *,
+        raw_markdown: str,
+        evidence: AttributionRunSnapshot,
+        visibility: Literal["user", "transient"] = "user",
+        revision: int = 1,
+    ) -> AttributedAnswer:
+        """Compile the runtime model-authoring interface without legacy recovery.
+
+        Model evidence references are explicit replacement slots. Provider-written
+        quantities remain visible but unbound so a misplaced marker can never turn
+        into a second, apparently verified value through the legacy recovery path.
+        """
+
+        return AnswerAttributor.compile(
+            raw_markdown=raw_markdown,
+            evidence=evidence,
+            visibility=visibility,
+            revision=revision,
+            binding_mode="explicit",
+        )
+
+    @staticmethod
+    def compile_legacy_markdown(
+        *,
+        raw_markdown: str,
+        evidence: AttributionRunSnapshot,
+        visibility: Literal["user", "transient"] = "user",
+        revision: int = 1,
+    ) -> AttributedAnswer:
+        """Compile compatibility Markdown with deterministic quantity recovery."""
+
+        return AnswerAttributor.compile(
+            raw_markdown=raw_markdown,
+            evidence=evidence,
+            visibility=visibility,
+            revision=revision,
+            binding_mode="recovery",
+        )
 
     @staticmethod
     def repair_value_references(
@@ -2362,8 +2404,13 @@ class _MarkdownAttributionCompiler:
         self._markdown = (
             MarkdownIt("commonmark").enable("table").enable("strikethrough")
         )
+        self._document_has_semantic_anchor = False
 
     def compile_blocks(self, raw_markdown: str) -> tuple[AnswerBlock, ...]:
+        marker_free_markdown = _MARKER_RE.sub("", raw_markdown)
+        self._document_has_semantic_anchor = bool(
+            _CLAIM_ANCHOR_TEXT_RE.search(marker_free_markdown)
+        )
         tokens = self._markdown.parse(raw_markdown)
         blocks, index = self._parse_sequence(tokens, 0, closing=None)
         if index != len(tokens):
@@ -2481,7 +2528,10 @@ class _MarkdownAttributionCompiler:
                 nested, index = self._parse_sequence(
                     tokens, index + 1, closing="blockquote_close"
                 )
-                blocks.append(BlockquoteBlock(block_id=block_id, blocks=tuple(nested)))
+                if nested:
+                    blocks.append(
+                        BlockquoteBlock(block_id=block_id, blocks=tuple(nested))
+                    )
                 continue
 
             if token.type in {"bullet_list_open", "ordered_list_open"}:
@@ -2496,24 +2546,26 @@ class _MarkdownAttributionCompiler:
                     item_blocks, index = self._parse_sequence(
                         tokens, index + 1, closing="list_item_close"
                     )
-                    list_items.append(
-                        ListItem(
-                            item_id=f"{block_id}:item:{len(list_items) + 1}",
-                            blocks=tuple(item_blocks),
+                    if item_blocks:
+                        list_items.append(
+                            ListItem(
+                                item_id=f"{block_id}:item:{len(list_items) + 1}",
+                                blocks=tuple(item_blocks),
+                            )
                         )
-                    )
                 if index >= len(tokens):
                     raise AttributionContractError("Unclosed Markdown list")
                 index += 1
                 start = int(token.attrGet("start") or 1) if ordered else None
-                blocks.append(
-                    ListBlock(
-                        block_id=block_id,
-                        ordered=ordered,
-                        start=start,
-                        items=tuple(list_items),
+                if list_items:
+                    blocks.append(
+                        ListBlock(
+                            block_id=block_id,
+                            ordered=ordered,
+                            start=start,
+                            items=tuple(list_items),
+                        )
                     )
-                )
                 continue
 
             if token.type == "table_open":
@@ -2905,6 +2957,7 @@ class _MarkdownAttributionCompiler:
         container_id: str,
         terminal_citations: bool,
         derivation_hint: Literal["change", "growth", "mean"] | None = None,
+        allow_value_only_claim: bool = False,
     ) -> tuple[InlineNode, ...]:
         output: list[InlineNode] = []
         for sentence in _segment_sentences(raw):
@@ -2915,6 +2968,23 @@ class _MarkdownAttributionCompiler:
             sentence_edge_ids: list[str] = []
 
             for segment in _segment_atomic_claims(sentence_content):
+                if (
+                    any(item.type == "evidence" for item in segment)
+                    and not _raw_segment_has_semantic_anchor(segment)
+                    and not allow_value_only_claim
+                    and self._document_has_semantic_anchor
+                ):
+                    self.state.issues.append(
+                        AttributionIssue(
+                            code="DETACHED_VALUE_MARKER",
+                            severity="warning",
+                            message=(
+                                "A value marker had no claim-local semantic anchor "
+                                "and was withheld."
+                            ),
+                        )
+                    )
+                    continue
                 visible_text = _raw_visible_text(
                     segment, self.state.evidence_by_id
                 ).strip()
@@ -3322,6 +3392,7 @@ class _MarkdownAttributionCompiler:
             container_id=container_id,
             terminal_citations=False,
             derivation_hint=derivation_hint,
+            allow_value_only_claim=True,
         )
 
     def _bind_heading(
@@ -3553,6 +3624,16 @@ def _raw_segment_has_claim_content(raw: list[_RawInline]) -> bool:
         if item.type in {"text", "link", "inline_math"} and item.text.strip():
             return True
     return False
+
+
+def _raw_segment_has_semantic_anchor(raw: list[_RawInline]) -> bool:
+    """Return whether a value slot is owned by claim-local authored language."""
+
+    return any(
+        item.type in {"text", "link", "inline_math"}
+        and bool(_CLAIM_ANCHOR_TEXT_RE.search(item.text))
+        for item in raw
+    )
 
 
 def _is_structural_table_cell(

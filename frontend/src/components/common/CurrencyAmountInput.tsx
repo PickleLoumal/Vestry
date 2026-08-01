@@ -23,6 +23,8 @@ export interface CurrencyAmountInputProps {
   disabled?: boolean
   currencyDisabled?: boolean
   currencyReadOnly?: boolean
+  /** Hide the currency control; keep the ISO suffix beside the amount. */
+  hideCurrencyPicker?: boolean
   currencyPickerPosition?: 'start' | 'end'
   required?: boolean
   className?: string
@@ -52,12 +54,16 @@ export function CurrencyAmountInput({
   disabled = false,
   currencyDisabled = false,
   currencyReadOnly = false,
+  hideCurrencyPicker = false,
   currencyPickerPosition = 'start',
   required = false,
   className,
 }: CurrencyAmountInputProps) {
   const normalizedCurrency = currency.trim().toUpperCase()
-  const currencyPicker = (
+  const accessibleAmountLabel = hideCurrencyPicker
+    ? `${amountAriaLabel} (${normalizedCurrency})`
+    : amountAriaLabel
+  const currencyPicker = hideCurrencyPicker ? null : (
     <CurrencyPicker
       id={`${id}-currency`}
       value={normalizedCurrency}
@@ -85,9 +91,11 @@ export function CurrencyAmountInput({
       <div
         className={cn(
           'flex min-w-0 flex-1 items-baseline gap-1',
-          currencyPickerPosition === 'start'
+          currencyPicker && currencyPickerPosition === 'start'
             ? 'ml-3 justify-end sm:ml-4'
-            : 'mr-3 justify-start sm:mr-4'
+            : currencyPicker && currencyPickerPosition === 'end'
+              ? 'mr-3 justify-start sm:mr-4'
+              : 'justify-end px-1'
         )}
       >
         {amountLeadingContent ? (
@@ -100,7 +108,7 @@ export function CurrencyAmountInput({
           id={`${id}-amount`}
           type="text"
           inputMode="decimal"
-          aria-label={amountAriaLabel}
+          aria-label={accessibleAmountLabel}
           aria-invalid={amountAriaInvalid}
           value={amount}
           onChange={(event) => onAmountChange(event.target.value)}

@@ -45,6 +45,13 @@ import { resolveTimelineToolPermission } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
 import type { ChatMessage, MessageFeedback, RunTimelineItem, ToolPermissionState } from './types'
 
+// Shared empties keep the derived `useMemo`s and child `memo` comparisons
+// stable on rows whose optional collections are absent.
+const NO_THINKING_STEPS: NonNullable<ChatMessage['thinkingSteps']> = []
+const NO_RUN_TIMELINE: NonNullable<ChatMessage['runTimeline']> = []
+const NO_PROPOSAL_GROUPS: NonNullable<ChatMessage['proposalGroups']> = []
+const NO_TOOL_PERMISSIONS: NonNullable<ChatMessage['toolPermissions']> = []
+
 /** Resolved permissions echoed on the *next* assistant message use empty arguments; hide those without dropping the original request card (still has payload). */
 const shouldShowToolPermissionCard = (permission: ToolPermissionState): boolean => {
   if (permission.status === 'pending') {
@@ -232,7 +239,7 @@ const workActivityAction = (item: Extract<RunTimelineItem, { kind: 'work_activit
   }
 }
 
-const ThinkingSection = ({
+const ThinkingSection = memo(function ThinkingSection({
   msg,
   thinkingSteps,
   renderRunItem,
@@ -243,18 +250,27 @@ const ThinkingSection = ({
     item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
     context: { isActive: boolean }
   ) => ReactElement | null
-}) => {
-  const allRunTimeline = msg.runTimeline ?? []
+}) {
+  const allRunTimeline = msg.runTimeline ?? NO_RUN_TIMELINE
+  const runTimeline = useMemo(
+    () =>
+      allRunTimeline.filter(
+        (item) =>
+          item.kind !== 'work_update' && item.kind !== 'final_answer' && item.kind !== 'error'
+      ),
+    [allRunTimeline]
+  )
+  // A row with no recorded start keeps its first-render clock rather than
+  // minting a new `startTime` — and defeating ThinkingBlock's memo — each pass.
+  const startTime = useMemo(() => msg.thinkingStartTime ?? Date.now(), [msg.thinkingStartTime])
   const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
   const hasCanonicalAnswer = Boolean(msg.document && msg.attribution)
-  const runTimeline = allRunTimeline.filter(
-    (item) => item.kind !== 'work_update' && item.kind !== 'final_answer' && item.kind !== 'error'
-  )
+
   if (runTimeline.length > 0) {
     const hasPendingInteraction = runTimeline.some((item) =>
       isPendingTimelineInteraction(item, msg)
     )
-    const hasTerminal = (msg.runTimeline ?? []).some(
+    const hasTerminal = allRunTimeline.some(
       (item) =>
         (item.kind === 'final_answer' && item.status === 'completed') || item.kind === 'error'
     )
@@ -264,10 +280,10 @@ const ThinkingSection = ({
       (!hasPendingInteraction && !msg.isLoading && msg.sseComplete !== false)
     return (
       <ThinkingBlock
-        steps={[]}
+        steps={NO_THINKING_STEPS}
         runTimeline={runTimeline}
         messageScopeId={`message-${msg.id}`}
-        startTime={msg.thinkingStartTime ?? Date.now()}
+        startTime={startTime}
         isComplete={isComplete}
         completedDurationMs={msg.durationMs ?? null}
         usage={msg.usage}
@@ -282,7 +298,7 @@ const ThinkingSection = ({
     return (
       <ThinkingBlock
         steps={thinkingSteps}
-        startTime={msg.thinkingStartTime ?? Date.now()}
+        startTime={startTime}
         isComplete={false}
         reasoningText={msg.reasoningText}
         usage={msg.usage}
@@ -298,7 +314,7 @@ const ThinkingSection = ({
   return (
     <ThinkingBlock
       steps={thinkingSteps}
-      startTime={msg.thinkingStartTime ?? Date.now()}
+      startTime={startTime}
       isComplete={true}
       reasoningText={msg.reasoningText}
       completedDurationMs={msg.durationMs ?? null}
@@ -306,9 +322,9 @@ const ThinkingSection = ({
       pricingModelId={msg.providerModel}
     />
   )
-}
+})
 
-const NarrativeSection = ({
+const NarrativeSection = memo(function NarrativeSection({
   msg,
   renderProposalRef,
   postHocVerification,
@@ -318,8 +334,17 @@ const NarrativeSection = ({
   renderProposalRef: (groupId: string) => ReactNode
   postHocVerification?: PostHocVerificationResult | null
   postHocVerificationPending: boolean
-}) => {
+}) {
   const shouldReduceMotion = useReducedMotion()
+  // A fresh object literal here would re-parse the whole attribution graph on
+  // every render, for every past answer in the session.
+  const answer = useMemo(
+    () =>
+      msg.document && msg.attribution
+        ? { document: msg.document, attribution: msg.attribution }
+        : null,
+    [msg.document, msg.attribution]
+  )
 
   const answerSurface = (kind: 'preview' | 'canonical', children: ReactNode, className: string) => (
     <AnimatePresence initial={false} mode="popLayout">
@@ -338,11 +363,11 @@ const NarrativeSection = ({
     </AnimatePresence>
   )
 
-  if (msg.document && msg.attribution) {
+  if (answer) {
     return answerSurface(
       'canonical',
       <AttributedAnswerRenderer
-        answer={{ document: msg.document, attribution: msg.attribution }}
+        answer={answer}
         artifacts={msg.artifacts}
         renderProposalRef={renderProposalRef}
         postHocVerification={postHocVerification}
@@ -368,7 +393,7 @@ const NarrativeSection = ({
     )
   }
   return null
-}
+})
 
 const ToolPermissionSection = ({
   visibleToolPermissions,
@@ -829,10 +854,10 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       : null
   )
   const [verificationPending, setVerificationPending] = useState(false)
-  const thinkingSteps = msg.thinkingSteps ?? []
-  const runTimeline = msg.runTimeline ?? []
-  const proposalGroups = msg.proposalGroups ?? []
-  const toolPermissions = msg.toolPermissions ?? []
+  const thinkingSteps = msg.thinkingSteps ?? NO_THINKING_STEPS
+  const runTimeline = msg.runTimeline ?? NO_RUN_TIMELINE
+  const proposalGroups = msg.proposalGroups ?? NO_PROPOSAL_GROUPS
+  const toolPermissions = msg.toolPermissions ?? NO_TOOL_PERMISSIONS
   const visibleToolPermissions = useMemo(
     () =>
       toolPermissions.filter(
@@ -945,90 +970,148 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
     verificationWaveCharacterCount,
   ])
 
-  const latestPermission = (item: Extract<RunTimelineItem, { kind: 'permission' }>) =>
-    resolveTimelineToolPermission(
-      item.permission,
-      toolPermissions.find((permission) => permission.callId === item.callId)
-    )
-  const latestQuestionPermission = (item: Extract<RunTimelineItem, { kind: 'ask_question' }>) =>
-    resolveTimelineToolPermission(
-      item.permission,
-      toolPermissions.find((permission) => permission.callId === item.callId)
-    )
+  const latestPermission = useCallback(
+    (item: Extract<RunTimelineItem, { kind: 'permission' | 'ask_question' }>) =>
+      resolveTimelineToolPermission(
+        item.permission,
+        toolPermissions.find((permission) => permission.callId === item.callId)
+      ),
+    [toolPermissions]
+  )
 
-  const renderProposalRef = (groupId: string): ReactNode => {
-    const proposalGroup = displayedProposalGroups.find((group) => group.group_id === groupId)
-    if (!proposalGroup) {
-      return null
-    }
-
-    return (
-      <div className="max-w-3xl">
-        <ToolPermissionCard
-          proposalGroup={proposalGroup}
-          messageId={msg.id}
-          canAct={canActOnProposalGroups}
-          hideActions={proposalGroup.group_id === dockedProposalGroupId}
-          onApproveProposalGroup={onApproveProposalGroup}
-          onApproveProposalGroupItem={onApproveProposalGroupItem}
-          onRejectProposalGroup={onRejectProposalGroup}
-          onRejectProposalGroupItem={onRejectProposalGroupItem}
-          onEditProposalGroupItem={onEditProposalGroupItem}
-        />
-      </div>
-    )
-  }
-
-  const renderTimelineItem = (
-    item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
-    context?: { isActive: boolean }
-  ) => {
-    const isActive = context?.isActive ?? false
-    switch (item.kind) {
-      case 'work_activity':
-        return (
-          <ToolActivityRow
-            step={{
-              type: 'log',
-              agent: 'orchestrator',
-              action: workActivityAction(item),
-              metadata: {
-                ...item.metadata,
-                activity_key: item.activityKey,
-                status: item.status,
-                ...(item.durationMs != null ? { duration_ms: item.durationMs } : {}),
-              },
-            }}
-            isActive={isActive && item.status === 'started'}
-          />
-        )
-
-      case 'work_update':
-        // Runtime-only progress is not a durable work row.
+  const renderProposalRef = useCallback(
+    (groupId: string): ReactNode => {
+      const proposalGroup = displayedProposalGroups.find((group) => group.group_id === groupId)
+      if (!proposalGroup) {
         return null
+      }
 
-      case 'activity':
-      case 'tool':
-      case 'verification':
-        return <ToolActivityRow step={item.step} isActive={isActive} />
+      return (
+        <div className="max-w-3xl">
+          <ToolPermissionCard
+            proposalGroup={proposalGroup}
+            messageId={msg.id}
+            canAct={canActOnProposalGroups}
+            hideActions={proposalGroup.group_id === dockedProposalGroupId}
+            onApproveProposalGroup={onApproveProposalGroup}
+            onApproveProposalGroupItem={onApproveProposalGroupItem}
+            onRejectProposalGroup={onRejectProposalGroup}
+            onRejectProposalGroupItem={onRejectProposalGroupItem}
+            onEditProposalGroupItem={onEditProposalGroupItem}
+          />
+        </div>
+      )
+    },
+    [
+      canActOnProposalGroups,
+      displayedProposalGroups,
+      dockedProposalGroupId,
+      msg.id,
+      onApproveProposalGroup,
+      onApproveProposalGroupItem,
+      onEditProposalGroupItem,
+      onRejectProposalGroup,
+      onRejectProposalGroupItem,
+    ]
+  )
 
-      case 'thinking':
-        return <ThinkingTimelineRow item={item} isActive={isActive} />
-
-      case 'ask_question': {
-        const permission = latestQuestionPermission(item)
-        const questions = permission.arguments?.questions
-        const questionCount = Array.isArray(questions) ? Math.max(1, questions.length) : 1
-        if (permission.status === 'pending') {
+  // Identity matters: `ThinkingBlock` compares this prop, so an inline
+  // definition would re-render every past turn's timeline on each stream tick.
+  const renderTimelineItem = useCallback(
+    (item: Exclude<RunTimelineItem, { kind: 'commentary' }>, context?: { isActive: boolean }) => {
+      const isActive = context?.isActive ?? false
+      switch (item.kind) {
+        case 'work_activity':
           return (
             <ToolActivityRow
-              isActive={isActive}
               step={{
                 type: 'log',
                 agent: 'orchestrator',
-                action: `Asking ${questionCount} ${questionCount === 1 ? 'question' : 'questions'}`,
+                action: workActivityAction(item),
+                metadata: {
+                  ...item.metadata,
+                  activity_key: item.activityKey,
+                  status: item.status,
+                  ...(item.durationMs != null ? { duration_ms: item.durationMs } : {}),
+                },
+              }}
+              isActive={isActive && item.status === 'started'}
+            />
+          )
+
+        case 'work_update':
+          // Runtime-only progress is not a durable work row.
+          return null
+
+        case 'activity':
+        case 'tool':
+        case 'verification':
+          return <ToolActivityRow step={item.step} isActive={isActive} />
+
+        case 'thinking':
+          return <ThinkingTimelineRow item={item} isActive={isActive} />
+
+        case 'ask_question': {
+          const permission = latestPermission(item)
+          const questions = permission.arguments?.questions
+          const questionCount = Array.isArray(questions) ? Math.max(1, questions.length) : 1
+          if (permission.status === 'pending') {
+            return (
+              <ToolActivityRow
+                isActive={isActive}
+                step={{
+                  type: 'log',
+                  agent: 'orchestrator',
+                  action: `Asking ${questionCount} ${questionCount === 1 ? 'question' : 'questions'}`,
+                  metadata: {
+                    tool: ASK_USER_QUESTION_TOOL_NAME,
+                    call_id: permission.callId,
+                    status: permission.status,
+                  },
+                }}
+              />
+            )
+          }
+
+          const action =
+            permission.status === 'denied'
+              ? 'Question cancelled'
+              : `Asked ${questionCount} ${questionCount === 1 ? 'question' : 'questions'}`
+          return (
+            <ToolActivityRow
+              isActive={false}
+              step={{
+                type: 'log',
+                agent: 'orchestrator',
+                action,
                 metadata: {
                   tool: ASK_USER_QUESTION_TOOL_NAME,
+                  call_id: permission.callId,
+                  status: permission.status,
+                  ...(permission.status === 'allowed' ? { arguments: permission.arguments } : {}),
+                },
+              }}
+            />
+          )
+        }
+
+        case 'permission': {
+          const permission = latestPermission(item)
+          const action =
+            permission.status === 'pending'
+              ? 'Waiting for authorization'
+              : permission.status === 'denied'
+                ? 'Authorization declined'
+                : 'Tool authorized'
+          return (
+            <ToolActivityRow
+              isActive={isActive && permission.status === 'pending'}
+              step={{
+                type: 'log',
+                agent: 'orchestrator',
+                action,
+                metadata: {
+                  tool: permission.toolName,
                   call_id: permission.callId,
                   status: permission.status,
                 },
@@ -1037,91 +1120,49 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           )
         }
 
-        const action =
-          permission.status === 'denied'
-            ? 'Question cancelled'
-            : `Asked ${questionCount} ${questionCount === 1 ? 'question' : 'questions'}`
-        return (
-          <ToolActivityRow
-            isActive={false}
-            step={{
-              type: 'log',
-              agent: 'orchestrator',
-              action,
-              metadata: {
-                tool: ASK_USER_QUESTION_TOOL_NAME,
-                call_id: permission.callId,
-                status: permission.status,
-                ...(permission.status === 'allowed' ? { arguments: permission.arguments } : {}),
-              },
-            }}
-          />
-        )
+        case 'proposal': {
+          const proposalGroup =
+            displayedProposalGroups.find((group) => group.group_id === item.groupId) ??
+            item.proposalGroup
+          return (
+            <ToolActivityRow
+              isActive={isActive}
+              step={{
+                type: 'log',
+                agent: 'orchestrator',
+                action: proposalActivityAction(proposalGroup),
+                metadata: {
+                  tool: 'proposal',
+                  proposal_group_id: proposalGroup.group_id,
+                  proposal_kind: proposalGroup.kind,
+                  proposal_status: proposalGroup.status,
+                  proposal_count: proposalGroup.items.length,
+                },
+              }}
+            />
+          )
+        }
+
+        case 'final_answer':
+          // Narrative owns one stable answer slot below the work timeline.
+          // The canonical document replaces its live preview in place.
+          return null
+
+        case 'error':
+          return (
+            <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-700">
+              {item.message}
+            </p>
+          )
       }
+    },
+    [displayedProposalGroups, latestPermission]
+  )
 
-      case 'permission': {
-        const permission = latestPermission(item)
-        const action =
-          permission.status === 'pending'
-            ? 'Waiting for authorization'
-            : permission.status === 'denied'
-              ? 'Authorization declined'
-              : 'Tool authorized'
-        return (
-          <ToolActivityRow
-            isActive={isActive && permission.status === 'pending'}
-            step={{
-              type: 'log',
-              agent: 'orchestrator',
-              action,
-              metadata: {
-                tool: permission.toolName,
-                call_id: permission.callId,
-                status: permission.status,
-              },
-            }}
-          />
-        )
-      }
-
-      case 'proposal': {
-        const proposalGroup =
-          displayedProposalGroups.find((group) => group.group_id === item.groupId) ??
-          item.proposalGroup
-        return (
-          <ToolActivityRow
-            isActive={isActive}
-            step={{
-              type: 'log',
-              agent: 'orchestrator',
-              action: proposalActivityAction(proposalGroup),
-              metadata: {
-                tool: 'proposal',
-                proposal_group_id: proposalGroup.group_id,
-                proposal_kind: proposalGroup.kind,
-                proposal_status: proposalGroup.status,
-                proposal_count: proposalGroup.items.length,
-              },
-            }}
-          />
-        )
-      }
-
-      case 'final_answer':
-        // Narrative owns one stable answer slot below the work timeline.
-        // The canonical document replaces its live preview in place.
-        return null
-
-      case 'error':
-        return (
-          <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-700">
-            {item.message}
-          </p>
-        )
-    }
-  }
-
-  const terminalTimeline = runTimeline.filter((item) => item.kind === 'error')
+  const terminalTimeline = useMemo(
+    () => runTimeline.filter((item) => item.kind === 'error'),
+    [runTimeline]
+  )
 
   return (
     <div className="relative py-1">

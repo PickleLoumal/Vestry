@@ -1999,6 +1999,7 @@ class AgentTurnExecutor:
                     stream=False,
                     temperature=0.0,
                     max_output_tokens=min(max_output_tokens, self._max_output_tokens),
+                    extra_body={"provider_options": {"thinking": False}},
                     metadata={
                         "usage_scenario": usage_scenario,
                         "run_id": context.request.run_id,
@@ -2225,10 +2226,20 @@ class AgentTurnExecutor:
         return base_prompt
 
 
+# Presentation defects: the bound quantity is still exactly supported, so these
+# must not degrade a claim's assessment the way an unresolved binding does.
+_PRESENTATION_ONLY_ISSUE_CODES = frozenset(
+    {
+        "ADJACENT_IDENTICAL_VALUE_DISPLAY",
+        "ADJACENT_VALUE_MARKERS_COLLAPSED",
+    }
+)
+
 _CLAIM_LOCAL_VALIDATION_CODES = frozenset(
     {
         "BARE_QUANTITY",
         "DETACHED_CITATION_MARKER",
+        "DETACHED_VALUE_MARKER",
         "FORMULA_QUANTITY_IDENTITY_MISMATCH",
         "FORMULA_RESULT_MISMATCH",
         "INVALID_CITATION_MARKER",
@@ -2283,8 +2294,13 @@ def _compile_answer_for_delivery(
         authoring = EvidenceAuthoringResolver.from_snapshot(
             snapshot
         ).normalize_draft(draft)
+        compile_draft = (
+            AnswerAttributor.compile_model_draft
+            if authoring.used_value_references
+            else AnswerAttributor.compile_legacy_markdown
+        )
         return (
-            AnswerAttributor.compile(
+            compile_draft(
                 raw_markdown=authoring.markdown,
                 evidence=snapshot,
                 visibility=visibility,
@@ -2315,7 +2331,7 @@ def _compile_answer_for_delivery(
         session_id=snapshot.session_id,
     )
     try:
-        answer = AnswerAttributor.compile(
+        answer = AnswerAttributor.compile_model_draft(
             raw_markdown=visible_text or draft,
             evidence=fallback_snapshot,
             visibility=visibility,
@@ -2437,7 +2453,14 @@ class AnswerVerifier:
             )
         )
         answer = _answer_with_validation_issues(answer, combined_issues)
-        status = "flagged" if combined_issues or not report.is_valid else "passed"
+        # Informational issues describe a repair that already succeeded; they
+        # belong in the record without flagging an otherwise clean answer.
+        status = (
+            "flagged"
+            if not report.is_valid
+            or any(issue.severity != "info" for issue in combined_issues)
+            else "passed"
+        )
 
         return VerificationOutcome(
             answer=answer,
@@ -2559,7 +2582,11 @@ def _bind_authoring_issues_to_claims(
     unresolved_claim_ids = iter(candidate_claim_ids)
     bound: list[AttributionIssue] = []
     for issue in issues:
-        if issue.claim_id is not None or "value" not in issue.message.lower():
+        if (
+            issue.claim_id is not None
+            or issue.code in _PRESENTATION_ONLY_ISSUE_CODES
+            or "value" not in issue.message.lower()
+        ):
             bound.append(issue)
             continue
         claim_id = next(unresolved_claim_ids, None)

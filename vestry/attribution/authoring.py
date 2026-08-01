@@ -18,7 +18,11 @@ from vestry.attribution.contracts import (
     EvidenceHandle,
     EvidenceItem,
 )
-from vestry.attribution.quantity_parser import parse_visible_quantities
+from vestry.attribution.quantity_parser import (
+    ParsedVisibleQuantity,
+    normalize_visible_unit,
+    parse_visible_quantities,
+)
 from vestry.attribution.references import ModelEvidenceReferenceIndex
 
 _PREVIEW_MARKER_PREFIXES = ("[value:", "[cite:", "[artifact:", "[proposal:")
@@ -31,6 +35,9 @@ _VALUE_MARKER_CLAUSE_BOUNDARY_RE = re.compile(
 )
 _REMOVED_VALUE_MARKER_SENTINEL = "\u2063"
 _MARKDOWN_VALUE_WRAPPER = r"(?:\*\*|__|~~|\*|_)"
+_BETWEEN_QUANTITY_AND_MARKER_RE = re.compile(
+    rf"(?:[ \t]|{_MARKDOWN_VALUE_WRAPPER})*\Z"
+)
 _PREFIXED_VALUE_MARKER_RE = re.compile(
     r"\b(?P<unit>[A-Z]{3})[ \t]+"
     rf"(?P<open>{_MARKDOWN_VALUE_WRAPPER})?"
@@ -43,6 +50,21 @@ _SUFFIXED_VALUE_MARKER_RE = re.compile(
     r"(?P<marker>\[value:(?P<reference>[^\]\n,]+)\])"
     rf"(?P<close>{_MARKDOWN_VALUE_WRAPPER})?"
     r"[ \t]+(?P<unit>[A-Z]{3})\b",
+    re.IGNORECASE,
+)
+_VALUE_MARKER_TOKEN_RE = re.compile(
+    rf"(?P<open>{_MARKDOWN_VALUE_WRAPPER})?"
+    r"(?P<marker>\[value:(?P<reference>[^\]\n,]+)\])"
+    rf"(?P<close>{_MARKDOWN_VALUE_WRAPPER})?",
+    re.IGNORECASE,
+)
+_ADJACENT_VALUE_RUN_RE = re.compile(
+    r"\[value:(?P<first>[^\]\n,]+)\]"
+    r"(?P<rest>(?:[ \t,，、]*\[value:[^\]\n,]+\])+)",  # noqa: RUF001
+    re.IGNORECASE,
+)
+_ADJACENT_VALUE_REF_RE = re.compile(
+    r"\[value:([^\]\n,]+)\]",
     re.IGNORECASE,
 )
 _EVIDENCE_FENCE_RE = re.compile(
@@ -66,6 +88,7 @@ _UNAVAILABLE_VALUE_TEXT = "value unavailable"
 class EvidenceAuthoringResult:
     markdown: str
     issues: tuple[AttributionIssue, ...]
+    used_value_references: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +131,7 @@ class EvidenceAuthoringResolver:
             include_unclosed_fence=True,
         )
         visible_raw = self._dedupe_redundant_value_units(visible_raw)
+        visible_raw, _ = self._collapse_adjacent_value_markers(visible_raw)
         last_open = visible_raw.rfind("[")
         if last_open > visible_raw.rfind("]"):
             trailing = visible_raw[last_open:].lower()
@@ -143,12 +167,19 @@ class EvidenceAuthoringResolver:
     def normalize_draft(self, raw_markdown: str) -> EvidenceAuthoringResult:
         """Translate model refs into canonical aliases with claim-local issues."""
 
+        used_value_references = any(
+            match.group("kind").lower() == "value"
+            for match in MARKER_RE.finditer(raw_markdown)
+        )
         raw_markdown = self._normalize_authoring_surface(
             raw_markdown,
             include_unclosed_fence=False,
         )
         raw_markdown = self._dedupe_redundant_value_units(raw_markdown)
-        issues: list[AttributionIssue] = []
+        raw_markdown, collapse_issues = self._collapse_adjacent_value_markers(
+            raw_markdown
+        )
+        issues: list[AttributionIssue] = list(collapse_issues)
 
         def _replace_marker(match: re.Match[str]) -> str:
             kind = match.group("kind").lower()
@@ -253,6 +284,7 @@ class EvidenceAuthoringResolver:
         return EvidenceAuthoringResult(
             markdown=_remove_value_marker_sentinels(normalized),
             issues=tuple(issues),
+            used_value_references=used_value_references,
         )
 
     def _dedupe_redundant_value_units(self, raw_markdown: str) -> str:
@@ -284,7 +316,100 @@ class EvidenceAuthoringResolver:
             _replace,
             raw_markdown,
         )
-        return _SUFFIXED_VALUE_MARKER_RE.sub(_replace, without_prefixes)
+        without_units = _SUFFIXED_VALUE_MARKER_RE.sub(_replace, without_prefixes)
+        return self._strip_adjacent_display_copies(without_units)
+
+    def _strip_adjacent_display_copies(self, raw_markdown: str) -> str:
+        """Remove prose that duplicates a marker's canonical display value."""
+
+        parts: list[str] = []
+        cursor = 0
+        for match in _VALUE_MARKER_TOKEN_RE.finditer(raw_markdown):
+            reference = match.group("reference").strip()
+            display = self.display_for_reference(reference)
+            preceding = raw_markdown[cursor : match.start()]
+            if display is not None:
+                strip_before = _redundant_display_prefix_len(preceding, display)
+                if strip_before:
+                    preceding = preceding[:-strip_before]
+            parts.append(preceding)
+            parts.append(match.group(0))
+            cursor = match.end()
+            if display is None:
+                continue
+            following = raw_markdown[cursor:]
+            strip_after = _redundant_display_suffix_len(following, display)
+            if strip_after:
+                cursor += strip_after
+        parts.append(raw_markdown[cursor:])
+        return "".join(parts)
+
+    def _collapse_adjacent_value_markers(
+        self,
+        raw_markdown: str,
+    ) -> tuple[str, tuple[AttributionIssue, ...]]:
+        """Fold adjacent same-amount ``[value:]`` stacks into evidence pointers.
+
+        Source/引用 columns often stack several value markers that share one
+        display amount. Value markers render amounts; citation markers point at
+        evidence. A run is only collapsible when every ref resolves to the same
+        display value, so ``[value:v1]、[value:v2]`` enumerating two different
+        amounts stays untouched. The amount itself is only dropped when another
+        value marker still renders it; otherwise the first ref keeps rendering
+        it and the remaining refs become one citation group.
+        """
+
+        issues: list[AttributionIssue] = []
+        marker_spans = tuple(
+            (
+                match.start(),
+                match.end(),
+                self.display_for_reference(match.group(1).strip()),
+            )
+            for match in _ADJACENT_VALUE_REF_RE.finditer(raw_markdown)
+        )
+
+        def _rendered_outside(display: str, start: int, end: int) -> bool:
+            return any(
+                marker_display == display
+                and (marker_end <= start or marker_start >= end)
+                for marker_start, marker_end, marker_display in marker_spans
+            )
+
+        def _flag() -> None:
+            issues.append(
+                AttributionIssue(
+                    code="ADJACENT_VALUE_MARKERS_COLLAPSED",
+                    severity="info",
+                    message=(
+                        "Adjacent markers rendering one amount were folded into a "
+                        "single quantity and citation group. Use [value:vN] only "
+                        "where the amount should be visible, and [cite:vN,...] "
+                        "when pointing at evidence."
+                    ),
+                )
+            )
+
+        def _replace(match: re.Match[str]) -> str:
+            references = [
+                item.group(1).strip()
+                for item in _ADJACENT_VALUE_REF_RE.finditer(match.group(0))
+            ]
+            displays = {self.display_for_reference(item) for item in references}
+            if len(displays) != 1 or None in displays:
+                return match.group(0)
+            display = displays.pop()
+            if display is None:  # pragma: no cover - narrowed above
+                raise AssertionError("collapsible run must resolve one display")
+            ordered = tuple(dict.fromkeys(references))
+            _flag()
+            if len(ordered) == 1:
+                return f"[value:{ordered[0]}]"
+            if _rendered_outside(display, match.start(), match.end()):
+                return f"[cite:{','.join(ordered)}]"
+            return f"[value:{ordered[0]}][cite:{','.join(ordered[1:])}]"
+
+        return _ADJACENT_VALUE_RUN_RE.sub(_replace, raw_markdown), tuple(issues)
 
     def _normalize_authoring_surface(
         self,
@@ -392,6 +517,67 @@ def _remove_value_marker_sentinels(text: str) -> str:
         " ",
         without_punctuation_gap,
     )
+
+
+def _quantity_matches_display(
+    quantity: ParsedVisibleQuantity,
+    display: str,
+) -> bool:
+    expected = parse_visible_quantities(display)
+    if len(expected) != 1:
+        return _normalize_display_surface(
+            quantity.surface
+        ) == _normalize_display_surface(display)
+    target = expected[0]
+    if quantity.decimal_value != target.decimal_value:
+        return False
+    quantity_unit = normalize_visible_unit(quantity.unit)
+    target_unit = normalize_visible_unit(target.unit)
+    if target_unit is None:
+        return quantity_unit is None
+    return quantity_unit in {None, target_unit}
+
+
+def _normalize_display_surface(text: str) -> str:
+    return re.sub(r"[\s,]", "", text).casefold()
+
+
+def _redundant_display_prefix_len(preceding: str, display: str) -> int:
+    if not preceding or not display:
+        return 0
+    quantities = parse_visible_quantities(preceding)
+    if not quantities:
+        return 0
+    candidate = quantities[-1]
+    between = preceding[candidate.end :]
+    if between and _BETWEEN_QUANTITY_AND_MARKER_RE.fullmatch(between) is None:
+        return 0
+    if not _quantity_matches_display(candidate, display):
+        return 0
+    return len(preceding) - candidate.start
+
+
+def _redundant_display_suffix_len(following: str, display: str) -> int:
+    if not following or not display:
+        return 0
+    bridge = re.match(rf"(?:[ \t]|{_MARKDOWN_VALUE_WRAPPER})*", following)
+    bridge_end = bridge.end() if bridge is not None else 0
+    remainder = following[bridge_end:]
+    quantities = parse_visible_quantities(remainder)
+    if not quantities:
+        return 0
+    candidate = quantities[0]
+    if candidate.start != 0:
+        return 0
+    if not _quantity_matches_display(candidate, display):
+        return 0
+    trailing = remainder[candidate.end :]
+    trailing_wrappers = re.match(
+        rf"(?:{_MARKDOWN_VALUE_WRAPPER})*",
+        trailing,
+    )
+    wrapper_len = trailing_wrappers.end() if trailing_wrappers is not None else 0
+    return bridge_end + candidate.end + wrapper_len
 
 
 __all__ = [

@@ -14,12 +14,13 @@ import expertBackgroundRose from '@/assets/quant/expert-backgrounds/rose.jpg'
 import expertBackgroundSage from '@/assets/quant/expert-backgrounds/sage.jpg'
 import expertBackgroundSand from '@/assets/quant/expert-backgrounds/sand.jpg'
 import expertBackgroundSlate from '@/assets/quant/expert-backgrounds/slate.jpg'
-import { moneyDisplayString } from '@/components/common/MoneyParts'
+import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import { VestryCard } from '@/components/ui/VestryCard'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { automationCreateAiPrefill } from '@/features/automations/AutomationCreateMenu'
 import { listAutomationRuns } from '@/features/automations/api'
@@ -65,6 +66,7 @@ const BUDGET_RING_TICK_COUNT = 96
 const BUDGET_RING_TICKS = Array.from({ length: BUDGET_RING_TICK_COUNT }, (_, tick) => tick)
 const BUDGET_RING_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
 const BUDGET_RING_MARKER_FILL = '#f2b705'
+const BUDGET_RING_PROJECTED_FILL = '#8b7cf0'
 const BUDGET_RING_CRITICAL_FILL = '#dc2626'
 const BUDGET_MONEY_FORMAT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
@@ -76,17 +78,31 @@ function budgetRingTickFill(filledIndex: number, filledCount: number): string {
   return '#77bba6'
 }
 
+function budgetRingTickIndex(ratio: number): number {
+  return Math.min(
+    BUDGET_RING_TICK_COUNT - 1,
+    Math.max(0, Math.round(ratio * BUDGET_RING_TICK_COUNT) - 1)
+  )
+}
+
 function budgetRingTickColor({
   tick,
   filledTicks,
   paceMarkerTick,
+  projectedMarkerTick,
+  projectedOverBudget,
   criticalRisk,
 }: {
   tick: number
   filledTicks: number
   paceMarkerTick: number | null
+  projectedMarkerTick: number | null
+  projectedOverBudget: boolean
   criticalRisk?: boolean
 }): string {
+  if (tick === projectedMarkerTick) {
+    return projectedOverBudget ? BUDGET_RING_CRITICAL_FILL : BUDGET_RING_PROJECTED_FILL
+  }
   if (tick === paceMarkerTick) return BUDGET_RING_MARKER_FILL
   if (criticalRisk && paceMarkerTick != null && tick > paceMarkerTick && tick < filledTicks) {
     return BUDGET_RING_CRITICAL_FILL
@@ -98,15 +114,115 @@ function budgetRingAriaLabel({
   progress,
   filledTicks,
   paceMarker,
+  projectedMarker,
+  projectedOverBudget,
 }: {
   progress: number | null
   filledTicks: number
   paceMarker: number | null
+  projectedMarker: number | null
+  projectedOverBudget: boolean
 }): string {
   if (progress == null) return 'Monthly budget progress unavailable'
-  const markerLabel =
+  const paceLabel =
     paceMarker == null ? '' : `, pace marker at ${(paceMarker * 100).toFixed(0)} percent`
-  return `About ${(progress * 100).toFixed(0)} percent; ${filledTicks} filled circular segments${markerLabel}`
+  const projectedLabel =
+    projectedMarker == null
+      ? ''
+      : projectedOverBudget
+        ? ', projected over budget marker at end'
+        : `, projected marker at ${(projectedMarker * 100).toFixed(0)} percent`
+  return `About ${(progress * 100).toFixed(0)} percent; ${filledTicks} filled circular segments${paceLabel}${projectedLabel}`
+}
+
+function budgetRingMarkerPoint(tickIndex: number, size: number, radius: number) {
+  const theta = (tickIndex / BUDGET_RING_TICK_COUNT) * Math.PI * 2
+  return {
+    left: size / 2 + radius * Math.sin(theta),
+    top: size / 2 - radius * Math.cos(theta),
+  }
+}
+
+export function budgetRingMarkersShouldMerge({
+  paceMarkerTick,
+  projectedMarkerTick,
+  size,
+  radius,
+  minimumDistance = 24,
+}: {
+  paceMarkerTick: number | null
+  projectedMarkerTick: number | null
+  size: number
+  radius: number
+  minimumDistance?: number
+}) {
+  if (paceMarkerTick == null || projectedMarkerTick == null) return false
+  const pacePoint = budgetRingMarkerPoint(paceMarkerTick, size, radius)
+  const projectedPoint = budgetRingMarkerPoint(projectedMarkerTick, size, radius)
+  return (
+    Math.hypot(pacePoint.left - projectedPoint.left, pacePoint.top - projectedPoint.top) <
+    minimumDistance
+  )
+}
+
+function BudgetRingMarkerHotspot({
+  tickIndex,
+  size,
+  radius,
+  label,
+  description,
+}: {
+  tickIndex: number
+  size: number
+  radius: number
+  label: string
+  description: ReactNode
+}) {
+  const point = budgetRingMarkerPoint(tickIndex, size, radius)
+  return (
+    <div
+      className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
+      style={{ left: point.left, top: point.top }}
+    >
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={label}
+            className="size-3 cursor-help rounded-full border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+          />
+        </TooltipTrigger>
+        <TooltipContent
+          side="top"
+          className="rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[12px] font-normal leading-relaxed whitespace-normal text-zinc-700 shadow-[0_6px_18px_-10px_rgba(0,0,0,0.24),0_1px_5px_-3px_rgba(0,0,0,0.16)]"
+        >
+          {description}
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  )
+}
+
+function BudgetRingAmountTooltip({
+  title,
+  amount,
+  currency,
+  suffix,
+}: {
+  title: string
+  amount: number
+  currency: string
+  suffix?: string
+}) {
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
+      <span>{title}</span>
+      <span className="tabular-nums text-zinc-900">
+        <MoneyParts amount={amount} currency={currency} options={BUDGET_MONEY_FORMAT} />
+      </span>
+      {suffix ? <span className="text-zinc-500">{suffix}</span> : null}
+    </span>
+  )
 }
 
 export type OverviewAutomationExpert = {
@@ -124,6 +240,20 @@ function latestRun(runs: AutomationRun[] | undefined): AutomationRun | null {
       return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime()
     })[0] ?? null
   )
+}
+
+function expertUpdatedAtMs(item: OverviewAutomationExpert): number {
+  const raw = item.run?.updated_at
+  if (!raw) return 0
+  const time = new Date(raw).getTime()
+  return Number.isNaN(time) ? 0 : time
+}
+
+/** Newest run first; experts that have never run stay at the end. */
+export function sortExpertsByUpdatedAt(
+  experts: OverviewAutomationExpert[]
+): OverviewAutomationExpert[] {
+  return [...experts].sort((left, right) => expertUpdatedAtMs(right) - expertUpdatedAtMs(left))
 }
 
 function formatRunTime(value: string | null | undefined) {
@@ -171,6 +301,8 @@ function BudgetProgressHero({
   budgetAmount,
   currency,
   paceMarker,
+  paceMarkerAmount,
+  projectedMarkerAmount,
   criticalRisk,
   avatarUrl,
   avatarLabel,
@@ -182,6 +314,8 @@ function BudgetProgressHero({
   budgetAmount?: number | null
   currency?: string | null
   paceMarker?: number | null
+  paceMarkerAmount?: number | null
+  projectedMarkerAmount?: number | null
   criticalRisk?: boolean
   avatarUrl?: string | null
   avatarLabel: string
@@ -192,6 +326,8 @@ function BudgetProgressHero({
   const center = size / 2
   const tickInnerRadius = 58
   const tickOuterRadius = 64
+  const markerRadius = (tickInnerRadius + tickOuterRadius) / 2
+  const markerCurrency = currency?.trim() ?? ''
   const normalizedProgress =
     progress != null && Number.isFinite(progress) ? Math.max(0, progress) : null
   const ringProgress = Math.min(normalizedProgress ?? 0, 100) / 100
@@ -199,14 +335,67 @@ function BudgetProgressHero({
     paceMarker != null && Number.isFinite(paceMarker)
       ? Math.min(1, Math.max(0, paceMarker / 100))
       : null
+  const projectedMarkerRatio =
+    projectedMarkerAmount != null &&
+    Number.isFinite(projectedMarkerAmount) &&
+    budgetAmount != null &&
+    Number.isFinite(budgetAmount) &&
+    budgetAmount > 0
+      ? projectedMarkerAmount / budgetAmount
+      : null
+  const projectedOverBudget = projectedMarkerRatio != null && projectedMarkerRatio > 1
+  const normalizedProjectedMarker =
+    projectedMarkerRatio == null ? null : Math.min(1, Math.max(0, projectedMarkerRatio))
   const filledTicks = Math.round(ringProgress * BUDGET_RING_TICK_COUNT)
   const paceMarkerTick =
-    normalizedPaceMarker == null
+    normalizedPaceMarker == null ? null : budgetRingTickIndex(normalizedPaceMarker)
+  const projectedMarkerTick =
+    normalizedProjectedMarker == null
       ? null
-      : Math.min(
-          BUDGET_RING_TICK_COUNT - 1,
-          Math.max(0, Math.round(normalizedPaceMarker * BUDGET_RING_TICK_COUNT) - 1)
-        )
+      : projectedOverBudget
+        ? BUDGET_RING_TICK_COUNT - 1
+        : budgetRingTickIndex(normalizedProjectedMarker)
+  const markersOverlap = budgetRingMarkersShouldMerge({
+    paceMarkerTick,
+    projectedMarkerTick,
+    size,
+    radius: markerRadius,
+  })
+  const showPaceTooltip =
+    paceMarkerTick != null &&
+    paceMarkerAmount != null &&
+    Number.isFinite(paceMarkerAmount) &&
+    Boolean(markerCurrency)
+  const showProjectedTooltip =
+    projectedMarkerTick != null &&
+    projectedMarkerAmount != null &&
+    Number.isFinite(projectedMarkerAmount) &&
+    Boolean(markerCurrency)
+  const paceAriaLabel = showPaceTooltip
+    ? `Expected pace ${moneyDisplayString(paceMarkerAmount, markerCurrency, BUDGET_MONEY_FORMAT)}`
+    : null
+  const projectedAriaLabel = showProjectedTooltip
+    ? projectedOverBudget
+      ? `Projected ${moneyDisplayString(projectedMarkerAmount, markerCurrency, BUDGET_MONEY_FORMAT)} over budget`
+      : `Projected ${moneyDisplayString(projectedMarkerAmount, markerCurrency, BUDGET_MONEY_FORMAT)}`
+    : null
+  const paceTooltipNode =
+    showPaceTooltip && paceMarkerAmount != null ? (
+      <BudgetRingAmountTooltip
+        title="Expected pace"
+        amount={paceMarkerAmount}
+        currency={markerCurrency}
+      />
+    ) : null
+  const projectedTooltipNode =
+    showProjectedTooltip && projectedMarkerAmount != null ? (
+      <BudgetRingAmountTooltip
+        title="Projected"
+        amount={projectedMarkerAmount}
+        currency={markerCurrency}
+        suffix={projectedOverBudget ? 'over budget' : undefined}
+      />
+    ) : null
   const displayProgress =
     normalizedProgress == null
       ? '—'
@@ -228,13 +417,14 @@ function BudgetProgressHero({
     <section className="min-w-0" aria-label="Profile budget overview">
       <div className="min-w-0" aria-label="Profile budget progress">
         <div className="flex flex-col items-start gap-6 py-4 sm:flex-row sm:items-center sm:gap-7">
-          <div
+          <figure
             className="relative flex size-[132px] shrink-0 items-center justify-center"
-            role="img"
             aria-label={budgetRingAriaLabel({
               progress: normalizedProgress == null ? null : ringProgress,
               filledTicks,
               paceMarker: normalizedPaceMarker,
+              projectedMarker: normalizedProjectedMarker,
+              projectedOverBudget,
             })}
           >
             <svg viewBox={`0 0 ${size} ${size}`} className="absolute inset-0 size-full" aria-hidden>
@@ -251,6 +441,8 @@ function BudgetProgressHero({
                       tick,
                       filledTicks,
                       paceMarkerTick,
+                      projectedMarkerTick,
+                      projectedOverBudget,
                       criticalRisk,
                     })}
                     strokeWidth={2}
@@ -260,6 +452,46 @@ function BudgetProgressHero({
                 )
               })}
             </svg>
+            {markersOverlap &&
+            paceTooltipNode &&
+            projectedTooltipNode &&
+            paceMarkerTick != null &&
+            paceAriaLabel &&
+            projectedAriaLabel ? (
+              <BudgetRingMarkerHotspot
+                tickIndex={paceMarkerTick}
+                size={size}
+                radius={markerRadius}
+                label={`${paceAriaLabel}; ${projectedAriaLabel}`}
+                description={
+                  <>
+                    <span className="block">{paceTooltipNode}</span>
+                    <span className="mt-0.5 block">{projectedTooltipNode}</span>
+                  </>
+                }
+              />
+            ) : (
+              <>
+                {paceMarkerTick != null && paceTooltipNode && paceAriaLabel ? (
+                  <BudgetRingMarkerHotspot
+                    tickIndex={paceMarkerTick}
+                    size={size}
+                    radius={markerRadius}
+                    label={paceAriaLabel}
+                    description={paceTooltipNode}
+                  />
+                ) : null}
+                {projectedMarkerTick != null && projectedTooltipNode && projectedAriaLabel ? (
+                  <BudgetRingMarkerHotspot
+                    tickIndex={projectedMarkerTick}
+                    size={size}
+                    radius={markerRadius}
+                    label={projectedAriaLabel}
+                    description={projectedTooltipNode}
+                  />
+                ) : null}
+              </>
+            )}
             <Avatar className="size-[108px] border border-white/80 bg-zinc-100 shadow-sm">
               {avatarUrl ? (
                 <AvatarImage
@@ -272,7 +504,7 @@ function BudgetProgressHero({
                 {initial}
               </AvatarFallback>
             </Avatar>
-          </div>
+          </figure>
 
           <div className="min-w-0 text-center sm:text-left">
             {isLoading ? (
@@ -437,6 +669,7 @@ export function OverviewExpertTeamView({
   onOpenExpert,
 }: OverviewExpertTeamViewProps) {
   const carouselRef = useRef<HTMLDivElement>(null)
+  const sortedExperts = useMemo(() => sortExpertsByUpdatedAt(experts), [experts])
 
   const scrollExperts = (direction: -1 | 1) => {
     const carousel = carouselRef.current
@@ -465,7 +698,7 @@ export function OverviewExpertTeamView({
         ref={carouselRef}
         className="scrollbar-hide -mx-2 -mt-1 flex snap-x snap-mandatory scroll-px-2 gap-3 overflow-x-auto px-2 pb-3 pt-1 scroll-smooth"
       >
-        {experts.map((item, index) => (
+        {sortedExperts.map((item, index) => (
           <ExpertAutomationCard
             key={item.automation.id}
             item={item}
@@ -540,6 +773,8 @@ export type OverviewAutomationPreviewViewProps = {
   budgetTotalAmount?: number | null
   budgetCurrency?: string | null
   budgetPaceMarker?: number | null
+  budgetPaceAmount?: number | null
+  budgetProjectedAmount?: number | null
   budgetCriticalRisk?: boolean
   isBudgetLoading?: boolean
   avatarUrl?: string | null
@@ -564,6 +799,8 @@ export function OverviewAutomationPreviewView({
   budgetTotalAmount = null,
   budgetCurrency = null,
   budgetPaceMarker = null,
+  budgetPaceAmount = null,
+  budgetProjectedAmount = null,
   budgetCriticalRisk = false,
   isBudgetLoading = false,
   avatarUrl,
@@ -602,6 +839,8 @@ export function OverviewAutomationPreviewView({
         budgetAmount={budgetTotalAmount}
         currency={budgetCurrency}
         paceMarker={budgetPaceMarker}
+        paceMarkerAmount={budgetPaceAmount}
+        projectedMarkerAmount={budgetProjectedAmount}
         criticalRisk={budgetCriticalRisk}
         avatarUrl={avatarUrl}
         avatarLabel={avatarLabel}
@@ -717,6 +956,14 @@ export function OverviewAutomationPreview({
       budgetTotalAmount={budgetPlan?.total_amount ?? null}
       budgetCurrency={budgetPlan?.currency ?? null}
       budgetPaceMarker={budgetPlan?.pace.expected_pct ?? null}
+      budgetPaceAmount={budgetPlan?.pace.expected_amount ?? null}
+      budgetProjectedAmount={
+        budgetPlan?.pace.status === 'past' ||
+        budgetPlan?.pace.status === 'future' ||
+        budgetPlan?.pace.status === 'no_budget'
+          ? null
+          : (budgetPlan?.pace.projected_month_end_amount ?? null)
+      }
       budgetCriticalRisk={budgetPlan?.pace.historical_risk_band === 'critical'}
       isBudgetLoading={budgetPlanQuery.isLoading}
       avatarUrl={me?.avatarUrl}

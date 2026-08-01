@@ -116,9 +116,6 @@ class ConfiguredCsvReviewResolutionLLM:
                     temperature=0.0,
                     json_mode=True,
                     model=binding.model,
-                    provider_options=(
-                        {"thinking": False} if binding.provider == "glm" else None
-                    ),
                 )
         finally:
             await client.close()

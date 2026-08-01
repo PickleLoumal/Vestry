@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
@@ -24,6 +25,14 @@ class BudgetPlanQueryScope(BaseModel):
     reporting_currency: str = Field(pattern=r"^[A-Z]{3}$")
     category_grain: Literal["root_expense"]
     respect_budget_exclusion: bool
+    assumed_total_amount: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    total_authority: Literal["caller_assumption"] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
 
     @model_validator(mode="after")
     def validate_canonical_scope(self) -> BudgetPlanQueryScope:
@@ -32,6 +41,18 @@ class BudgetPlanQueryScope(BaseModel):
             raise ValueError("budget query scope timezone is not canonical")
         if normalize_currency_code(self.reporting_currency) != self.reporting_currency:
             raise ValueError("budget query scope currency is not canonical")
+        if (self.assumed_total_amount is None) != (self.total_authority is None):
+            raise ValueError(
+                "budget query scope assumption amount and authority must be paired"
+            )
+        if self.assumed_total_amount is not None:
+            amount = Decimal(self.assumed_total_amount)
+            if (
+                not amount.is_finite()
+                or amount <= 0
+                or _canonical_decimal_text(amount) != self.assumed_total_amount
+            ):
+                raise ValueError("budget query scope assumed total is not canonical")
         return self
 
 
@@ -142,7 +163,9 @@ class _BudgetPlanIdentity(BaseModel):
             raise ValueError("budget result timezone mismatch")
         if self.month != self.query_scope.month:
             raise ValueError("budget result month mismatch")
-        expected = scope_fingerprint(self.query_scope.model_dump(mode="json"))
+        expected = scope_fingerprint(
+            self.query_scope.model_dump(mode="json", exclude_none=True)
+        )
         if self.scope_fingerprint != expected:
             raise ValueError("budget result scope fingerprint mismatch")
         return self
@@ -154,7 +177,7 @@ class BudgetPlanAvailable(_BudgetPlanIdentity):
     availability: Literal["available"]
     unavailable_reason: None = None
     source_revision: str = Field(min_length=1)
-    source_type: Literal["override", "template"]
+    source_type: Literal["override", "template", "assumed"]
     effective_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     total_amount: float
     currency: str
@@ -238,6 +261,97 @@ BudgetPlanDefinitionResult = Annotated[
 _BUDGET_PLAN_DEFINITION_ADAPTER = TypeAdapter(BudgetPlanDefinitionResult)
 
 
+class AssumedBudgetPlanDefinitionError(ValueError):
+    """An execution-only fallback cannot masquerade as an authored plan."""
+
+
+class BudgetHistoryQueryScope(BaseModel):
+    """Canonical identity of one batch monthly budget-history read."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    ledger_id: str = Field(min_length=1)
+    start_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    end_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    as_of: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    timezone: str = Field(min_length=1)
+    reporting_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    category_grain: Literal["all_expense"]
+    respect_budget_exclusion: bool
+    fallback_total_amount: str
+    fallback_total_authority: Literal["caller_assumption"]
+    range_semantics: Literal["complete_months_and_current_mtd"]
+
+    @model_validator(mode="after")
+    def validate_canonical_scope(self) -> BudgetHistoryQueryScope:
+        date.fromisoformat(self.as_of)
+        if self.start_month > self.end_month:
+            raise ValueError("budget history query scope range is inverted")
+        if normalize_timezone_name(self.timezone) != self.timezone:
+            raise ValueError("budget history query scope timezone is not canonical")
+        if normalize_currency_code(self.reporting_currency) != self.reporting_currency:
+            raise ValueError("budget history query scope currency is not canonical")
+        amount = Decimal(self.fallback_total_amount)
+        if (
+            not amount.is_finite()
+            or amount <= 0
+            or _canonical_decimal_text(amount) != self.fallback_total_amount
+        ):
+            raise ValueError("budget history fallback total is not canonical")
+        return self
+
+
+class BudgetHistoryPoint(BaseModel):
+    """Lightweight monthly spend and budget identity."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    spent: float
+    total_amount: float
+    utilization_pct: float
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    source_type: Literal["override", "template", "assumed"]
+    source_revision: str = Field(min_length=1)
+    period_state: Literal["current", "complete"]
+
+
+class BudgetHistoryReadResult(BaseModel):
+    """Typed response for a bounded batch of monthly history points."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    query_scope: BudgetHistoryQueryScope
+    scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    ledger_id: str = Field(min_length=1)
+    timezone: str = Field(min_length=1)
+    start_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    end_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    as_of_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    points: list[BudgetHistoryPoint]
+
+    @model_validator(mode="after")
+    def validate_scope_identity(self) -> BudgetHistoryReadResult:
+        if self.ledger_id != self.query_scope.ledger_id:
+            raise ValueError("budget history ledger identity mismatch")
+        if self.timezone != self.query_scope.timezone:
+            raise ValueError("budget history timezone mismatch")
+        if self.start_month != self.query_scope.start_month:
+            raise ValueError("budget history start month mismatch")
+        if self.end_month != self.query_scope.end_month:
+            raise ValueError("budget history end month mismatch")
+        if self.as_of_date != self.query_scope.as_of:
+            raise ValueError("budget history as_of mismatch")
+        if self.scope_fingerprint != scope_fingerprint(
+            self.query_scope.model_dump(mode="json")
+        ):
+            raise ValueError("budget history scope fingerprint mismatch")
+        return self
+
+
+_BUDGET_HISTORY_RESULT_ADAPTER = TypeAdapter(BudgetHistoryReadResult)
+
+
 class _BudgetPlanDefinitionAvailableToolResult(BudgetPlanDefinitionAvailable):
     model_config = ConfigDict(strict=True, extra="allow", allow_inf_nan=False)
 
@@ -295,6 +409,16 @@ class BudgetPlanReadRepository(Protocol):
         *,
         month: str,
         as_of_date: date,
+        assume_total: Decimal | None = None,
+    ) -> dict[str, Any]: ...
+
+    async def get_history(
+        self,
+        *,
+        start_month: date,
+        end_month: date,
+        as_of_date: date,
+        assume_total: Decimal,
     ) -> dict[str, Any]: ...
 
 
@@ -304,13 +428,58 @@ class BudgetPlanService:
     def __init__(self, repository: BudgetPlanReadRepository) -> None:
         self._repository = repository
 
-    async def get_plan(self, *, month: str, as_of_date: date) -> BudgetPlanReadResult:
-        payload = await self._repository.get_plan(month=month, as_of_date=as_of_date)
+    async def get_plan(
+        self,
+        *,
+        month: str,
+        as_of_date: date,
+        assume_total: Decimal | None = None,
+    ) -> BudgetPlanReadResult:
+        assume_total = self.validate_assume_total(assume_total, required=False)
+        payload = await self._repository.get_plan(
+            month=month,
+            as_of_date=as_of_date,
+            assume_total=assume_total,
+        )
         return self.validate(payload)
 
     @staticmethod
     def validate(payload: Any) -> BudgetPlanReadResult:
         return _BUDGET_PLAN_RESULT_ADAPTER.validate_python(payload)
+
+    async def get_history(
+        self,
+        *,
+        start_month: date,
+        end_month: date,
+        as_of_date: date,
+        assume_total: Decimal,
+    ) -> BudgetHistoryReadResult:
+        validated_total = self.validate_assume_total(assume_total, required=True)
+        assert validated_total is not None
+        payload = await self._repository.get_history(
+            start_month=start_month,
+            end_month=end_month,
+            as_of_date=as_of_date,
+            assume_total=validated_total,
+        )
+        return _BUDGET_HISTORY_RESULT_ADAPTER.validate_python(payload)
+
+    @staticmethod
+    def validate_assume_total(
+        value: Decimal | None,
+        *,
+        required: bool,
+    ) -> Decimal | None:
+        if value is None:
+            if required:
+                raise ValueError("assume_total is required")
+            return None
+        if not isinstance(value, Decimal):
+            raise TypeError("assume_total must be a Decimal")
+        if not value.is_finite() or value <= 0:
+            raise ValueError("assume_total must be finite and positive")
+        return value
 
 
 def budget_plan_output_schema() -> dict[str, Any]:
@@ -345,6 +514,11 @@ def budget_plan_definition_from_read(
     payload = result.model_dump(mode="json")
     if payload["availability"] == "unavailable":
         return _BUDGET_PLAN_DEFINITION_ADAPTER.validate_python(payload)
+    if payload["source_type"] == "assumed":
+        raise AssumedBudgetPlanDefinitionError(
+            "an assumed budget read is execution-only and cannot be converted "
+            "to an authored plan definition"
+        )
     definition = {
         key: payload[key]
         for key in (
@@ -382,7 +556,20 @@ def budget_plan_definition_from_read(
     return _BUDGET_PLAN_DEFINITION_ADAPTER.validate_python(definition)
 
 
+def _canonical_decimal_text(value: Decimal) -> str:
+    if value == 0:
+        return "0"
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
+
+
 __all__ = [
+    "AssumedBudgetPlanDefinitionError",
+    "BudgetHistoryPoint",
+    "BudgetHistoryQueryScope",
+    "BudgetHistoryReadResult",
     "BudgetPlanAvailable",
     "BudgetPlanDefinitionAvailable",
     "BudgetPlanDefinitionResult",

@@ -1,9 +1,13 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { BudgetPaceKpiRow } from '@/components/budgeting/BudgetPaceKpiRow'
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
+import { BudgetUtilizationHistory } from '@/components/budgeting/BudgetUtilizationHistory'
 import { MonthlyPaceCard, setMonthlyBudgetChatHref } from '@/components/budgeting/MonthlyPaceCard'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
+import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
+import { MetricCard } from '@/components/ui/MetricCard'
+import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Dialog,
@@ -13,8 +17,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
+import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
 import { Skeleton } from '@/components/ui/skeleton'
+import { VestrySelection } from '@/components/ui/vestry-selection-menu'
 import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
@@ -27,6 +32,8 @@ import {
   useSaveBudgetPlan,
 } from '@/shared/api/budgetPlan'
 import { shortBusinessTagLabel } from '@/shared/businessTags'
+import { Edit01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
@@ -50,6 +57,28 @@ function formatMonthLabel(monthValue: string): string {
     month: 'long',
     year: 'numeric',
   }).format(monthValueToDate(monthValue))
+}
+
+function shiftMonthKey(monthValue: string, deltaMonths: number): string {
+  const date = monthValueToDate(monthValue)
+  date.setMonth(date.getMonth() + deltaMonths)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  return `${year}-${month}`
+}
+
+function buildBudgetMonthOptions(
+  currentMonth: string,
+  selectedMonth: string
+): { value: string; label: string }[] {
+  const months = new Set<string>()
+  for (let offset = -24; offset <= 6; offset += 1) {
+    months.add(shiftMonthKey(currentMonth, offset))
+  }
+  months.add(selectedMonth)
+  return [...months]
+    .sort((left, right) => right.localeCompare(left))
+    .map((value) => ({ value, label: formatMonthLabel(value) }))
 }
 
 function parseBudgetDraft(value: string): number | null {
@@ -95,13 +124,18 @@ export function BudgetingPage() {
   const queryClient = useQueryClient()
   const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
     useReportingCurrency()
-  const [selectedMonth, setSelectedMonth] = useState(() => getLocalMonthKey(new Date(), timezone))
+  const currentMonth = getLocalMonthKey(new Date(), timezone)
+  const [selectedMonth, setSelectedMonth] = useState(currentMonth)
   const budgetAsOfDate = getLocalDateKey(new Date(), timezone)
   const planQuery = useBudgetPlan(selectedMonth, { asOfDate: budgetAsOfDate })
   const savePlan = useSaveBudgetPlan()
   const planResult = planQuery.data ?? null
   const plan = planResult?.availability === 'available' ? planResult : null
   const currency = reportingCurrency ?? ''
+  const monthOptions = useMemo(
+    () => buildBudgetMonthOptions(currentMonth, selectedMonth),
+    [currentMonth, selectedMonth]
+  )
 
   const [totalDraft, setTotalDraft] = useState('')
   const [categoryDrafts, setCategoryDrafts] = useState<CategoryDrafts>({})
@@ -284,40 +318,64 @@ export function BudgetingPage() {
               </p>
             </header>
 
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="budget-month">Budget month</Label>
-                <Input
-                  id="budget-month"
-                  type="text"
-                  placeholder="YYYY-MM"
-                  value={selectedMonth}
-                  onChange={(event) => setSelectedMonth(event.target.value)}
-                  className="w-full max-w-sm"
-                />
-                {plan && (
-                  <p className="text-xs text-zinc-400">
-                    {getPlanSourceLabel(plan.source_type, plan.effective_month)}
-                  </p>
-                )}
+            {plan ? <BudgetPaceKpiRow plan={plan} /> : null}
+
+            <section aria-labelledby="budgeting-plan-settings-heading">
+              <OverviewSectionTitle id="budgeting-plan-settings-heading">
+                Plan settings
+              </OverviewSectionTitle>
+              <div className="w-full divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200 bg-white">
+                <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
+                  <div className="min-w-0">
+                    <label className="text-sm font-normal text-zinc-900" htmlFor="budget-month">
+                      Budget month
+                    </label>
+                    {plan ? (
+                      <p className="mt-1 text-xs leading-5 text-zinc-400">
+                        {getPlanSourceLabel(plan.source_type, plan.effective_month)}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="w-full sm:w-60 sm:max-w-full sm:justify-self-end">
+                    <VestrySelection
+                      id="budget-month"
+                      ariaLabel="Budget month"
+                      value={selectedMonth}
+                      options={monthOptions}
+                      onValueChange={setSelectedMonth}
+                      placeholder="Select month"
+                      triggerClassName="h-8 rounded-[9px] px-2.5 text-[13px]"
+                      contentClassName="overflow-hidden"
+                      viewportClassName="max-h-72 overflow-y-auto overscroll-contain"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
+                  <div className="min-w-0">
+                    <SettingsRowTitle as="h3">Global monthly budget</SettingsRowTitle>
+                  </div>
+                  <div className="w-full sm:w-60 sm:max-w-full sm:justify-self-end">
+                    <CurrencyAmountInput
+                      id="global-budget"
+                      currency={currency}
+                      currencyOptions={currency ? [currency] : []}
+                      userCurrencyCodes={currency ? [currency] : []}
+                      amount={totalDraft}
+                      onCurrencyChange={() => undefined}
+                      onAmountChange={setTotalDraft}
+                      amountAriaLabel="Global monthly budget"
+                      amountPlaceholder="0.00"
+                      hideCurrencyPicker
+                      currencyReadOnly
+                      className="h-8 rounded-[9px] border-zinc-200 px-2.5 shadow-none focus-within:border-zinc-200 focus-within:ring-2 focus-within:ring-zinc-300"
+                      amountInputClassName="text-[13px] font-normal tracking-normal sm:text-[13px]"
+                      currencyLabelClassName="text-[13px] font-normal tracking-normal sm:text-[13px]"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="global-budget-amount">Global monthly budget</Label>
-                <CurrencyAmountInput
-                  id="global-budget"
-                  currency={currency}
-                  currencyOptions={[currency]}
-                  userCurrencyCodes={[currency]}
-                  amount={totalDraft}
-                  onCurrencyChange={() => undefined}
-                  onAmountChange={setTotalDraft}
-                  amountAriaLabel="Global monthly budget"
-                  amountPlaceholder="0.00"
-                  currencyReadOnly
-                  className="w-full max-w-sm"
-                />
-              </div>
-            </div>
+            </section>
 
             {planQuery.isLoading || reportingCurrencyLoading || !reportingCurrency ? (
               <BudgetPlanSkeleton />
@@ -340,64 +398,67 @@ export function BudgetingPage() {
 
                 <MonthlyPaceCard plan={plan} />
 
-                <section className="flex flex-col gap-4">
-                  <div className="border-b border-zinc-100 pb-3">
-                    <h2 className="text-lg font-semibold tracking-tight text-zinc-950">
-                      Category allocations
-                    </h2>
-                    <p className="text-xs text-zinc-400 mt-0.5">
-                      Allocate the global budget across root expense categories. Child category
-                      spending rolls up automatically.
-                    </p>
-                  </div>
+                <BudgetUtilizationHistory
+                  timezone={timezone}
+                  selectedMonth={selectedMonth}
+                  onSelectMonth={setSelectedMonth}
+                />
 
-                  <div className="min-w-0 overflow-x-auto">
-                    {categoryRows.length > 0 ? (
-                      <BudgetScopeTable
-                        rows={categoryRows}
-                        bufferAmount={categoryBuffer}
-                        mixLabel="Category mix"
-                      />
-                    ) : (
-                      <div className="py-8 text-center text-sm text-zinc-500">
-                        No budgetable root expense categories found.
-                      </div>
-                    )}
-                  </div>
+                <section aria-labelledby="budgeting-category-allocations-heading">
+                  <OverviewSectionTitle id="budgeting-category-allocations-heading">
+                    Category allocations
+                  </OverviewSectionTitle>
+                  <MetricCard padding="md" className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}>
+                    <div className="min-w-0 overflow-x-auto">
+                      {categoryRows.length > 0 ? (
+                        <BudgetScopeTable
+                          rows={categoryRows}
+                          bufferAmount={categoryBuffer}
+                          mixLabel="Category mix"
+                        />
+                      ) : (
+                        <div className="py-8 text-center text-sm text-zinc-500">
+                          No budgetable root expense categories found.
+                        </div>
+                      )}
+                    </div>
+                  </MetricCard>
                 </section>
-                <section className="flex flex-col gap-4">
-                  <div className="border-b border-zinc-100 pb-3">
-                    <h2 className="text-lg font-semibold tracking-tight text-zinc-950">
-                      Business tag allocations
-                    </h2>
-                    <p className="text-xs text-zinc-400 mt-0.5">
-                      Required proposal tags use the same global monthly budget cap. This is an
-                      allocation view, not a separate tag budget.
-                    </p>
-                  </div>
-
-                  <div className="min-w-0 overflow-x-auto">
-                    {tagRows.length > 0 ? (
-                      <BudgetScopeTable
-                        rows={tagRows}
-                        bufferAmount={tagBuffer}
-                        mixLabel="Tag mix"
-                      />
-                    ) : (
-                      <div className="py-8 text-center text-sm text-zinc-500">
-                        No business tags found for this plan.
-                      </div>
-                    )}
-                  </div>
+                <section aria-labelledby="budgeting-tag-allocations-heading">
+                  <OverviewSectionTitle id="budgeting-tag-allocations-heading">
+                    Business tag allocations
+                  </OverviewSectionTitle>
+                  <MetricCard padding="md" className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}>
+                    <div className="min-w-0 overflow-x-auto">
+                      {tagRows.length > 0 ? (
+                        <BudgetScopeTable
+                          rows={tagRows}
+                          bufferAmount={tagBuffer}
+                          mixLabel="Tag mix"
+                        />
+                      ) : (
+                        <div className="py-8 text-center text-sm text-zinc-500">
+                          No business tags found for this plan.
+                        </div>
+                      )}
+                    </div>
+                  </MetricCard>
                 </section>
               </>
             ) : planResult?.availability === 'unavailable' ? (
-              <Alert>
-                <AlertTitle>No budget plan for this month</AlertTitle>
-                <AlertDescription>
-                  Enter a global monthly budget, then save it for this month or as a template.
-                </AlertDescription>
-              </Alert>
+              <>
+                <Alert>
+                  <AlertTitle>No budget plan for this month</AlertTitle>
+                  <AlertDescription>
+                    Enter a global monthly budget, then save it for this month or as a template.
+                  </AlertDescription>
+                </Alert>
+                <BudgetUtilizationHistory
+                  timezone={timezone}
+                  selectedMonth={selectedMonth}
+                  onSelectMonth={setSelectedMonth}
+                />
+              </>
             ) : null}
 
             <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
@@ -444,10 +505,13 @@ export function BudgetingPage() {
         </main>
       </div>
 
-      <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
+      <footer className="shrink-0 bg-white px-8 py-3 lg:px-16">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-end gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link to={setMonthlyBudgetChatHref()}>Set with AI</Link>
+            <Link to={setMonthlyBudgetChatHref()}>
+              <HugeiconsIcon icon={Edit01Icon} size={13} strokeWidth={1.7} aria-hidden />
+              <span className="relative -top-px">Set for you</span>
+            </Link>
           </Button>
           <Button
             type="button"

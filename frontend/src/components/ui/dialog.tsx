@@ -67,7 +67,7 @@ const DialogContent = React.forwardRef<
       >
         {children}
         {showClose ? (
-          <DialogClose className="absolute right-4 top-4 flex size-8 items-center justify-center text-zinc-400 transition-[color,background-color,transform,opacity] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:pointer-events-none disabled:opacity-40">
+          <DialogClose className="absolute right-4 top-4 flex size-8 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform,opacity] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:pointer-events-none disabled:opacity-40">
             <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
             <span className="sr-only">Close</span>
           </DialogClose>

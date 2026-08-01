@@ -7,10 +7,13 @@ Week/month/year budget targets and spending comparison.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query
 
 from vestry.application.services.budget_plan import (
+    BudgetHistoryReadResult,
     BudgetPlanAvailable,
     BudgetPlanReadResult,
     BudgetPlanService,
@@ -78,11 +81,61 @@ async def get_budget_plan(
         ...,
         description="User-local date used for pacing and spend cut-off",
     ),
+    assume_total: Annotated[
+        Decimal | None,
+        Query(
+            gt=0,
+            allow_inf_nan=False,
+            description=(
+                "When no saved plan exists, backfill this total budget so real "
+                "spending can still be returned."
+            ),
+        ),
+    ] = None,
 ) -> BudgetPlanReadResult:
     try:
         return await BudgetPlanService(repo).get_plan(
             month=month,
             as_of_date=as_of_date,
+            assume_total=assume_total,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get(
+    "/plan/history",
+    response_model=BudgetHistoryReadResult,
+)
+async def get_budget_history(
+    repo: BudgetRepositoryDep,
+    assume_total: Annotated[
+        Decimal,
+        Query(
+            gt=0,
+            allow_inf_nan=False,
+            description="Fallback monthly total when no saved plan exists",
+        ),
+    ],
+    start_month: date = Query(
+        ...,
+        description="Inclusive first month, aligned to YYYY-MM-01",
+    ),
+    end_month: date = Query(
+        ...,
+        description="Inclusive last month, aligned to YYYY-MM-01",
+    ),
+    as_of_date: date = Query(
+        ...,
+        description="User-local cut-off date for the current month",
+    ),
+) -> BudgetHistoryReadResult:
+    try:
+        return await BudgetPlanService(repo).get_history(
+            start_month=start_month,
+            end_month=end_month,
+            as_of_date=as_of_date,
+            assume_total=assume_total,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

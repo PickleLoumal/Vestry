@@ -4200,6 +4200,98 @@ export const readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGe
   })
 
 /**
+ * Return the same scoped payment-intake snapshot used by chat tools.
+ * @summary Read Credit Card Payment Options
+ */
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetQueryParams =
+  zod.object({
+    as_of: zod.string().date(),
+    account_id: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseQueryScopeScopeFingerprintRegExp =
+  new RegExp('^[a-f0-9]{64}$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseScopeFingerprintRegExp =
+  new RegExp('^[a-f0-9]{64}$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemPaymentSnapshotFingerprintRegExp =
+  new RegExp('^[a-f0-9]{64}$')
+
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse = zod.object({
+  availability: zod.object({
+    state: zod.enum(['available', 'partial', 'unavailable']),
+    reason: zod.union([zod.string(), zod.null()]).optional(),
+    issues: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
+  }),
+  query_scope: zod.object({
+    ledger_id: zod.string(),
+    entity_scope: zod.string(),
+    account_id: zod.union([zod.string(), zod.null()]).optional(),
+    as_of: zod.string(),
+    timezone: zod.string(),
+    source_types: zod.array(zod.enum(['credit_card_statement', 'asset_account'])),
+    scope_fingerprint: zod
+      .string()
+      .regex(
+        readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseQueryScopeScopeFingerprintRegExp
+      ),
+  }),
+  scope_fingerprint: zod
+    .string()
+    .regex(
+      readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseScopeFingerprintRegExp
+    ),
+  as_of: zod.string(),
+  timezone: zod.string(),
+  cards: zod.array(
+    zod.object({
+      account_id: zod.string(),
+      account_name: zod.string(),
+      card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
+      card_last4: zod.union([zod.string(), zod.null()]).optional(),
+      currency: zod.string(),
+      default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+      payable_statements: zod.array(
+        zod.object({
+          statement_id: zod.string(),
+          closing_date: zod.string(),
+          due_date: zod.string(),
+          statement_balance: zod.number(),
+          remaining_due: zod.number(),
+          minimum_payment_due: zod.number(),
+          effective_paid_amount: zod.number(),
+          cycle_state: zod.enum(['naturally_closed', 'manually_closed']),
+          obligation_state: zod.enum(['unpaid', 'partially_paid']),
+          payment_attribution_basis: zod.literal('effective_fifo_allocated'),
+          reminder_state: zod.string(),
+          reminder_reason: zod.string(),
+          recommendation_allowed: zod.boolean(),
+          payment_eligible: zod.boolean(),
+          payment_snapshot_fingerprint: zod
+            .string()
+            .regex(
+              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemPaymentSnapshotFingerprintRegExp
+            ),
+        })
+      ),
+    })
+  ),
+  card_count: zod.number(),
+  funding_accounts: zod.array(
+    zod.object({
+      account_id: zod.string(),
+      account_name: zod.string(),
+      currency: zod.string(),
+      current_balance: zod.number(),
+    })
+  ),
+  funding_account_count: zod.number(),
+})
+
+/**
  * @summary List Credit Card Statements
  */
 export const listCreditCardStatementsAccountsAccountIdStatementsGetParams = zod.object({
@@ -12697,6 +12789,50 @@ export const getAutomationToolsCatalogAutomationsToolsCatalogGetResponse = zod.o
 })
 
 /**
+ * Rewrite an unsaved instruction using the selected Automation context.
+ * @summary Improve Automation Instruction
+ */
+export const improveAutomationInstructionAutomationsInstructionsImprovePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const improveAutomationInstructionAutomationsInstructionsImprovePostBodyInstructionMax = 50000
+
+export const improveAutomationInstructionAutomationsInstructionsImprovePostBodyModelModeMax = 128
+
+export const improveAutomationInstructionAutomationsInstructionsImprovePostBodyEnabledToolNamesMax = 64
+
+export const improveAutomationInstructionAutomationsInstructionsImprovePostBodySkillIdsMax = 64
+
+export const improveAutomationInstructionAutomationsInstructionsImprovePostBody = zod.object({
+  instruction: zod
+    .string()
+    .min(1)
+    .max(improveAutomationInstructionAutomationsInstructionsImprovePostBodyInstructionMax),
+  model_mode: zod
+    .string()
+    .min(1)
+    .max(improveAutomationInstructionAutomationsInstructionsImprovePostBodyModelModeMax),
+  enabled_tool_names: zod
+    .array(zod.string())
+    .max(improveAutomationInstructionAutomationsInstructionsImprovePostBodyEnabledToolNamesMax)
+    .optional(),
+  skill_ids: zod
+    .array(zod.string())
+    .max(improveAutomationInstructionAutomationsInstructionsImprovePostBodySkillIdsMax)
+    .optional(),
+})
+
+export const improveAutomationInstructionAutomationsInstructionsImprovePostResponseInstructionMax = 50000
+
+export const improveAutomationInstructionAutomationsInstructionsImprovePostResponse = zod.object({
+  instruction: zod
+    .string()
+    .min(1)
+    .max(improveAutomationInstructionAutomationsInstructionsImprovePostResponseInstructionMax),
+})
+
+/**
  * @summary Get Automation
  */
 export const getAutomationAutomationsAutomationIdGetParams = zod.object({
@@ -13300,6 +13436,12 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTri
   []
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationUnresolvedReasonDefault =
   'input_evidence_not_materialized'
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultTitleMax = 120
+
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultSummaryMax = 2000
+
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultDocumentDigestMin = 64
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultDocumentDigestMax = 64
 
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.object({
   runs: zod.array(
@@ -13475,6 +13617,36 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
           })
         )
         .optional(),
+      result: zod
+        .union([
+          zod.object({
+            schema_version: zod.number(),
+            title: zod
+              .string()
+              .min(1)
+              .max(listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultTitleMax),
+            summary: zod
+              .string()
+              .min(1)
+              .max(
+                listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultSummaryMax
+              ),
+            full_text: zod.string().min(1),
+            document_id: zod.string().min(1),
+            document_digest: zod
+              .string()
+              .min(
+                listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultDocumentDigestMin
+              )
+              .max(
+                listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultDocumentDigestMax
+              ),
+            source: zod.literal('answer_document_extract'),
+            verified: zod.boolean(),
+          }),
+          zod.null(),
+        ])
+        .optional(),
       created_at: zod.string().datetime({}),
       updated_at: zod.string().datetime({}),
     })
@@ -13507,6 +13679,12 @@ export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvi
   []
 export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationUnresolvedReasonDefault =
   'input_evidence_not_materialized'
+export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultTitleMax = 120
+
+export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultSummaryMax = 2000
+
+export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultDocumentDigestMin = 64
+export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultDocumentDigestMax = 64
 
 export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
   runs: zod.array(
@@ -13682,6 +13860,32 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
           })
         )
         .optional(),
+      result: zod
+        .union([
+          zod.object({
+            schema_version: zod.number(),
+            title: zod
+              .string()
+              .min(1)
+              .max(listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultTitleMax),
+            summary: zod
+              .string()
+              .min(1)
+              .max(listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultSummaryMax),
+            full_text: zod.string().min(1),
+            document_id: zod.string().min(1),
+            document_digest: zod
+              .string()
+              .min(listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultDocumentDigestMin)
+              .max(
+                listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultDocumentDigestMax
+              ),
+            source: zod.literal('answer_document_extract'),
+            verified: zod.boolean(),
+          }),
+          zod.null(),
+        ])
+        .optional(),
       created_at: zod.string().datetime({}),
       updated_at: zod.string().datetime({}),
     })
@@ -13723,6 +13927,12 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
   []
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemUnresolvedDerivationUnresolvedReasonDefault =
   'input_evidence_not_materialized'
+export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultTitleMax = 120
+
+export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultSummaryMax = 2000
+
+export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultDocumentDigestMin = 64
+export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultDocumentDigestMax = 64
 
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponse = zod.object({
   id: zod.string().uuid(),
@@ -13893,6 +14103,36 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
         updated_at: zod.string().datetime({}),
       })
     )
+    .optional(),
+  result: zod
+    .union([
+      zod.object({
+        schema_version: zod.number(),
+        title: zod
+          .string()
+          .min(1)
+          .max(markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultTitleMax),
+        summary: zod
+          .string()
+          .min(1)
+          .max(
+            markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultSummaryMax
+          ),
+        full_text: zod.string().min(1),
+        document_id: zod.string().min(1),
+        document_digest: zod
+          .string()
+          .min(
+            markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultDocumentDigestMin
+          )
+          .max(
+            markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultDocumentDigestMax
+          ),
+        source: zod.literal('answer_document_extract'),
+        verified: zod.boolean(),
+      }),
+      zod.null(),
+    ])
     .optional(),
   created_at: zod.string().datetime({}),
   updated_at: zod.string().datetime({}),

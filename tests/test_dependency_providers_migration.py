@@ -48,6 +48,36 @@ def test_attribution_evaluator_is_disabled_by_default_for_chat_runtime():
     assert Settings.model_fields["attribution_evaluator_enabled"].default is False
 
 
+def test_memory_extractor_creation_does_not_read_a_stale_model_property() -> None:
+    _clear_provider_caches()
+    extractor = SimpleNamespace()
+    settings = SimpleNamespace(
+        use_curated_memory=True,
+        extract_memories_enabled=True,
+    )
+    try:
+        with (
+            patch("vestry.config.get_settings", return_value=settings),
+            patch.object(
+                providers,
+                "get_curated_memory_service",
+                return_value=SimpleNamespace(),
+            ),
+            patch.object(
+                providers,
+                "get_provider_registry",
+                return_value=SimpleNamespace(),
+            ),
+            patch(
+                "vestry.runtime.post_turn.memory_extractor.PostTurnMemoryExtractor",
+                return_value=extractor,
+            ),
+        ):
+            assert providers.get_memory_extractor() is extractor
+    finally:
+        _clear_provider_caches()
+
+
 def test_composition_root_exposes_no_legacy_graph_factories() -> None:
     for name in (
         "get_langgraph_provider_registry",

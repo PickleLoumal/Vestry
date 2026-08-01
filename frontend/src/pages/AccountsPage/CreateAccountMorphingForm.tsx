@@ -423,30 +423,39 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
     return nextErrors
   }
 
-  const handlePrimary = () => {
-    if (status !== 'idle') return
-    if (step === 2) {
-      formRef.current?.requestSubmit()
-      return
-    }
-
-    const nextErrors = validateStep(step)
+  const advanceFromStep = (current: number) => {
+    const nextErrors = validateStep(current)
     if (Object.keys(nextErrors).length > 0) {
-      setErrors((current) => ({ ...current, ...nextErrors }))
+      setErrors((prev) => ({ ...prev, ...nextErrors }))
       setShake(true)
       requestAnimationFrame(() =>
         panelRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus({
           preventScroll: true,
         })
       )
+      return false
+    }
+    navigate(current + 1)
+    return true
+  }
+
+  const handlePrimary = () => {
+    if (status !== 'idle') return
+    if (step === 2) {
+      formRef.current?.requestSubmit()
       return
     }
-    navigate(step + 1)
+    advanceFromStep(step)
   }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (step !== 2 || status !== 'idle') return
+    if (status !== 'idle') return
+    // Enter in step fields submits the <form>; advance instead of silently no-op.
+    if (step < 2) {
+      advanceFromStep(step)
+      return
+    }
     const parsedOpeningBalance = parseMoney(openingBalance, currencyCode) ?? 0
     const parsedCreditLimit = parseMoney(creditLimit, currencyCode)
     const parsedFixedMinimum = parseMoney(minimumPaymentFixedAmount, currencyCode)

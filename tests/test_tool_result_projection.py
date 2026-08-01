@@ -494,6 +494,70 @@ def test_formula_projection_exposes_results_and_failures_without_fetching() -> N
     assert "tool_result_fetch" not in projected["usage"]
 
 
+def test_formula_projection_surfaces_error_envelopes_without_results() -> None:
+    from vestry.orchestrator.tools.model_projection import project_formula_for_model
+
+    projected = project_formula_for_model(
+        {
+            "error": True,
+            "kind": "tool_invocation_resolution_error",
+            "code": "schema_validation_failed",
+            "summary": (
+                "Arguments for quant_eval_formula@1 do not satisfy the declared "
+                "schema at $.extra_context.ticket.value: expected type number. "
+                "Revise that field and retry."
+            ),
+            "tool_ref": "quant_eval_formula@1",
+            "validation_path": "$.extra_context.ticket.value",
+            "validation_keyword": "type",
+        }
+    )
+
+    assert projected["status"] == "failed"
+    assert projected["evidence"] == []
+    assert projected["errors"] == [
+        {
+            "error_code": "schema_validation_failed",
+            "error": (
+                "Arguments for quant_eval_formula@1 do not satisfy the declared "
+                "schema at $.extra_context.ticket.value: expected type number. "
+                "Revise that field and retry."
+            ),
+            "validation_path": "$.extra_context.ticket.value",
+            "validation_keyword": "type",
+            "tool_ref": "quant_eval_formula@1",
+            "kind": "tool_invocation_resolution_error",
+        }
+    ]
+    assert projected["summary_text"] == projected["errors"][0]["error"]
+    assert "read errors before retrying" in projected["usage"]
+
+
+def test_formula_projection_surfaces_runtime_failure_envelopes() -> None:
+    from vestry.orchestrator.tools.model_projection import project_formula_for_model
+
+    projected = project_formula_for_model(
+        {
+            "error": True,
+            "error_type": "ValueError",
+            "error_message": "normalized Quant tools require a ledger-scoped repository",
+            "summary": (
+                "Tool 'quant_eval_formula' failed: ValueError: "
+                "normalized Quant tools require a ledger-scoped repository"
+            ),
+        }
+    )
+
+    assert projected["status"] == "failed"
+    assert projected["errors"] == [
+        {
+            "error_code": "ValueError",
+            "error": "normalized Quant tools require a ledger-scoped repository",
+        }
+    ]
+    assert projected["summary_text"] == projected["errors"][0]["error"]
+
+
 def test_budget_plan_uses_compact_evidence_model_view() -> None:
     from types import SimpleNamespace
 

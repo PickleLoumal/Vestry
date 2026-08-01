@@ -178,6 +178,14 @@ export interface ApplyProjectionEffectsContext {
   addThinkingChunk?: (chunk: ThinkingTimelineEvent) => void
   /** Flush any buffered thinking chunks (live throttle) before a commit. */
   flushThinking?: () => void
+  /**
+   * Run-timeline sink. Reasoning and assistant-message deltas each emit one
+   * timeline item per token, so the live path supplies a coalescing batcher;
+   * the replay rebuild omits it and merges straight into the reducer.
+   */
+  addRunTimelineItem?: (item: RunTimelineItem) => void
+  /** Flush any buffered run-timeline items (live throttle) before a commit. */
+  flushRunTimeline?: () => void
   /** Override the committed answer ref (defaults to {@link refForInteraction}). */
   makeRef?: (interactionId: string) => string
   /** Timestamp stamped on the committed answer (defaults to {@link getTimeCode}). */
@@ -203,6 +211,8 @@ export const applyProjectionEffects = (
     userMessageId,
     addThinkingChunk,
     flushThinking,
+    addRunTimelineItem,
+    flushRunTimeline,
     makeRef = refForInteraction,
     timestamp,
     commitErrorToMessage = true,
@@ -227,7 +237,11 @@ export const applyProjectionEffects = (
         break
 
       case 'run_timeline_item':
-        dispatch(chatPageActions.upsertRunTimelineItem(loadingMessageId, effect.item))
+        if (addRunTimelineItem) {
+          addRunTimelineItem(effect.item)
+        } else {
+          dispatch(chatPageActions.upsertRunTimelineItem(loadingMessageId, effect.item))
+        }
         break
 
       case 'proposal_group':
@@ -264,6 +278,7 @@ export const applyProjectionEffects = (
 
       case 'assistant_done':
         flushThinking?.()
+        flushRunTimeline?.()
         dispatch(
           chatPageActions.commitAssistantDone({
             messageId: loadingMessageId,
@@ -286,6 +301,7 @@ export const applyProjectionEffects = (
 
       case 'run_failed':
         flushThinking?.()
+        flushRunTimeline?.()
         if (commitErrorToMessage) {
           dispatch(chatPageActions.commitAssistantError(loadingMessageId, effect.errorMessage))
         } else {

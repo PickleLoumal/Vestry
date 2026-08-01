@@ -182,19 +182,6 @@ export function moveCategoryNode(
   return attached ? next : nodes
 }
 
-function currentParentId(
-  nodes: EditableCategoryNode[],
-  id: string,
-  parent: EditableCategoryNode | null = null
-): string | null | undefined {
-  for (const node of nodes) {
-    if (node.id === id) return parent?.id ?? null
-    const found = currentParentId(node.children, id, node)
-    if (found !== undefined) return found
-  }
-  return undefined
-}
-
 function subtreeTransactionCount(node: EditableCategoryNode): number {
   return (
     node.transactionCount +
@@ -233,7 +220,6 @@ function CategoryTypeSection({
   onToggleSelectAll,
   onPatch,
   onDelete,
-  onReorder,
 }: {
   label: string
   records: CategoryRecord[]
@@ -250,7 +236,6 @@ function CategoryTypeSection({
     }
   ) => Promise<void>
   onDelete: (item: CategoryRecord) => void
-  onReorder: (activeId: string, overId: string) => void
 }) {
   const nodes = useMemo(() => buildCategoryTree(records), [records])
   const roots = useMemo(() => records.filter((record) => !record.parent_id), [records])
@@ -267,7 +252,6 @@ function CategoryTypeSection({
           onToggleSelectAll={onToggleSelectAll}
           onPatch={onPatch}
           onDelete={onDelete}
-          onReorder={onReorder}
           draft={null}
           roots={roots}
           onCancelDraft={() => undefined}
@@ -406,23 +390,6 @@ export function CsvImportCategoriesConfirm({
     })
   }
 
-  const handleReorder = (activeId: string, overId: string) => {
-    if (activeId === overId) return
-    setTree((current) => {
-      const active = findNode(current, activeId)
-      const over = findNode(current, overId)
-      if (!active || !over) return current
-      if (active.categoryType !== over.categoryType) return current
-      if (active.children.length > 0) return current
-      const overParent = currentParentId(current, overId) ?? null
-      const activeParent = currentParentId(current, activeId) ?? null
-      // Dropping a label onto a root nests it there; onto a child adopts its group.
-      const nextParent = overParent === null ? overId : overParent
-      if (nextParent === activeParent || nextParent === activeId) return current
-      return moveCategoryNode(current, activeId, nextParent)
-    })
-  }
-
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => toggleCategoryTreeSelection(prev, allTableNodes, id))
   }
@@ -490,7 +457,6 @@ export function CsvImportCategoriesConfirm({
         onToggleSelectAll={toggleSelectAll}
         onPatch={handlePatch}
         onDelete={handleDelete}
-        onReorder={handleReorder}
       />
       <CategoryTypeSection
         label="Income"
@@ -500,7 +466,6 @@ export function CsvImportCategoriesConfirm({
         onToggleSelectAll={toggleSelectAll}
         onPatch={handlePatch}
         onDelete={handleDelete}
-        onReorder={handleReorder}
       />
     </>
   )

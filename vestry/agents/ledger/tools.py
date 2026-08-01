@@ -20,6 +20,7 @@ import structlog
 from sqlalchemy import select
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
+from vestry.application.services.credit_card_payment import CreditCardPaymentService
 from vestry.application.services.installment_policy import (
     InstallmentAmountBasis,
     InstallmentFeeBasis,
@@ -31,6 +32,7 @@ from vestry.application.services.installments import (
     InstallmentCommand,
     InstallmentLifecycle,
 )
+from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.proposal_models import grouped_tool_result
 from vestry.application.services.proposals import (
     ProposalRevisionContent,
@@ -54,6 +56,10 @@ from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.proposal_store import PostgresProposalStore
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.ledger.services.credit_card_statements import (
+    classify_payment,
+    resolve_payment_amount,
+)
 from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
     normalize_transaction_tags_for_write,
@@ -1898,9 +1904,7 @@ def _normalize_installment_amounts(payload: dict[str, Any]) -> dict[str, Any]:
         amount=amount,
         installments_total=installments_total,
         fee_basis=fee_basis,
-        fee_amount=(
-            Decimal(str(fee_amount)) if fee_amount is not None else None
-        ),
+        fee_amount=(Decimal(str(fee_amount)) if fee_amount is not None else None),
         currency=str(payload["currency"]),
         regular_payment_amount=(
             Decimal(str(asserted_regular_payment))
@@ -1908,9 +1912,10 @@ def _normalize_installment_amounts(payload: dict[str, Any]) -> dict[str, Any]:
             else None
         ),
     )
-    if payload.get("total_amount") is not None and Decimal(
-        str(payload["total_amount"])
-    ) != contract.total_amount:
+    if (
+        payload.get("total_amount") is not None
+        and Decimal(str(payload["total_amount"])) != contract.total_amount
+    ):
         raise ValueError("total_amount conflicts with the normalized contract")
     return {
         **payload,
@@ -1942,7 +1947,10 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
         raise ValueError("frequency is required")
     await _assert_account_exists(str(payload.get("account_id") or ""))
     is_statement_conversion = bool(payload.get("conversion_context"))
-    if not is_statement_conversion and not str(payload.get("category_id") or "").strip():
+    if (
+        not is_statement_conversion
+        and not str(payload.get("category_id") or "").strip()
+    ):
         raise ValueError("category_id is required")
     if str(payload.get("category_id") or "").strip():
         await _assert_category_exists(
@@ -1951,7 +1959,9 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
         )
     date.fromisoformat(str(payload["start_date"]))
     normalized = _normalize_installment_amounts(payload)
-    source_already_recorded = bool(payload.get("source_transaction_id")) or is_statement_conversion
+    source_already_recorded = (
+        bool(payload.get("source_transaction_id")) or is_statement_conversion
+    )
     normalized.update(
         {
             "tags": (
@@ -1989,7 +1999,7 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
     ):
         raise ValueError(
             "next_due_date is derived from start_date and installments_paid"
-    )
+        )
     normalized["next_due_date"] = derived_next_due_date.isoformat()
     InstallmentCommand.from_mapping(normalized)
     return normalized
@@ -2433,6 +2443,36 @@ def create_default_proposal_service() -> ProposalService:
             ),
         }
 
+    async def _pay_credit_card_statement(
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        raw_custom_amount = payload.get("custom_amount")
+        raw_funding_amount = payload.get("funding_amount")
+        return await CreditCardPaymentService().pay_statement(
+            account_id=str(payload["account_id"]),
+            statement_id=str(payload["statement_id"]),
+            mode=str(payload["mode"]),
+            custom_amount=(
+                None if raw_custom_amount is None else Decimal(str(raw_custom_amount))
+            ),
+            funding_account_id=str(payload["funding_account_id"]),
+            funding_amount=(
+                None if raw_funding_amount is None else Decimal(str(raw_funding_amount))
+            ),
+            decision=(
+                str(payload["over_under_decision"])
+                if payload.get("over_under_decision") is not None
+                else None
+            ),
+            payment_date=date.fromisoformat(str(payload["payment_date"])),
+            idempotency_key=str(payload["idempotency_key"]),
+            require_finalized=True,
+            approved_payment_amount=Decimal(str(payload["approved_payment_amount"])),
+            expected_snapshot_fingerprint=str(
+                payload["expected_snapshot_fingerprint"]
+            ),
+        )
+
     store = (
         InMemoryProposalStore()
         if settings.proposal_store_backend == "memory"
@@ -2453,6 +2493,7 @@ def create_default_proposal_service() -> ProposalService:
             "update_goal": _update_goal,
             "contribute_goal_funds": _contribute_goal_funds,
             "release_goal_funds": _release_goal_funds,
+            "pay_credit_card_statement": _pay_credit_card_statement,
         },
         revision_builders={
             "create_transaction": _transaction_revision_content,
@@ -2547,6 +2588,78 @@ def create_ledger_proposal_tools(
                     },
                 },
                 "required": ["query"],
+                "additionalProperties": False,
+            },
+        ),
+        _function_tool(
+            name="propose_credit_card_payment",
+            description=(
+                "Prepare one credit-card statement payment for explicit approval. "
+                "Always call ledger_credit_card_payment_options_read first and use its "
+                "exact finalized statement_id, card account_id, and asset funding_account_id. "
+                "Open-cycle forecasts are not payable. The approved amount and statement "
+                "snapshot are immutable; approval fails if the statement changes. Custom "
+                "mode requires custom_amount. "
+                "For cross-currency funding, funding_amount is the exact amount debited in "
+                "the funding account currency and must come from the user, not an estimate. "
+                "Underpayment requires carry or reconcile; overpayment requires overpay or "
+                "reconcile. The proposal creates no ledger transaction until approved."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "account_id": {"type": "string"},
+                    "statement_id": {"type": "string"},
+                    "as_of": {
+                        "type": "string",
+                        "description": "Exact as_of returned by the payment-options read.",
+                    },
+                    "scope_fingerprint": {
+                        "type": "string",
+                        "description": (
+                            "Exact scope_fingerprint returned by the payment-options read."
+                        ),
+                    },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["minimum", "full", "custom"],
+                    },
+                    "custom_amount": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "description": "Card-currency amount; required for custom mode.",
+                    },
+                    "funding_account_id": {"type": "string"},
+                    "funding_amount": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "description": (
+                            "Exact amount debited in the funding account currency. "
+                            "Required for cross-currency payment."
+                        ),
+                    },
+                    "over_under_decision": {
+                        "type": "string",
+                        "enum": ["carry", "overpay", "reconcile"],
+                    },
+                    "payment_date": {
+                        "type": "string",
+                        "description": "Explicit ledger payment date in YYYY-MM-DD.",
+                    },
+                    "memo": {
+                        "type": "string",
+                        "description": "Optional short memo shown on the approval card.",
+                    },
+                },
+                "required": [
+                    "account_id",
+                    "statement_id",
+                    "as_of",
+                    "scope_fingerprint",
+                    "mode",
+                    "funding_account_id",
+                    "payment_date",
+                ],
                 "additionalProperties": False,
             },
         ),
@@ -3416,6 +3529,187 @@ def create_ledger_proposal_tools(
             summary=tool_summary,
         )
 
+    async def propose_credit_card_payment(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        account_id = str(arguments.get("account_id") or "").strip()
+        statement_id = str(arguments.get("statement_id") or "").strip()
+        funding_account_id = str(arguments.get("funding_account_id") or "").strip()
+        if not account_id or not statement_id or not funding_account_id:
+            raise ValueError(
+                "account_id, statement_id, and funding_account_id are required"
+            )
+        payment_date = date.fromisoformat(str(arguments.get("payment_date") or ""))
+        as_of = date.fromisoformat(str(arguments.get("as_of") or ""))
+        provided_scope_fingerprint = str(
+            arguments.get("scope_fingerprint") or ""
+        ).strip()
+        if not provided_scope_fingerprint:
+            raise ValueError("scope_fingerprint is required")
+        mode = str(arguments.get("mode") or "").strip().lower()
+        if mode not in {"minimum", "full", "custom"}:
+            raise ValueError("mode must be minimum, full, or custom")
+        custom_amount = arguments.get("custom_amount")
+        if mode == "custom" and custom_amount is None:
+            raise ValueError("custom_amount is required when mode='custom'")
+        if mode != "custom" and custom_amount is not None:
+            raise ValueError("custom_amount is only valid when mode='custom'")
+
+        options = await LedgerReadService().credit_card_payment_options(
+            account_id=account_id,
+            as_of=as_of,
+        )
+        if str(options.get("scope_fingerprint") or "") != provided_scope_fingerprint:
+            raise ValueError(
+                "Payment-options scope changed; read payment options again"
+            )
+        card = next(
+            (
+                row
+                for row in options.get("cards") or []
+                if str(row.get("account_id") or "") == account_id
+            ),
+            None,
+        )
+        if card is None:
+            raise ValueError("Credit-card account not found")
+        statement = next(
+            (
+                row
+                for row in card.get("payable_statements") or []
+                if str(row.get("statement_id") or "") == statement_id
+            ),
+            None,
+        )
+        if statement is None:
+            raise ValueError(
+                "Statement is not a finalized unpaid payment obligation; read payment "
+                "options again"
+            )
+        funding = next(
+            (
+                row
+                for row in options.get("funding_accounts") or []
+                if str(row.get("account_id") or "") == funding_account_id
+            ),
+            None,
+        )
+        if funding is None:
+            raise ValueError("Funding account is not an eligible asset account")
+
+        card_currency = str(card.get("currency") or "").upper()
+        funding_currency = str(funding.get("currency") or "").upper()
+        resolved_amount = resolve_payment_amount(
+            mode=mode,
+            custom_amount=(
+                None if custom_amount is None else Decimal(str(custom_amount))
+            ),
+            minimum_due=Decimal(str(statement["minimum_payment_due"])),
+            statement_balance=Decimal(str(statement["statement_balance"])),
+            paid_amount=Decimal(str(statement["effective_paid_amount"])),
+            currency=card_currency,
+        )
+        if resolved_amount <= Decimal("0"):
+            if mode == "minimum":
+                raise ValueError("Minimum payment is already satisfied")
+            raise ValueError("Payment amount must be greater than zero")
+        remaining_due = Decimal(str(statement["remaining_due"]))
+        payment_kind = classify_payment(
+            paid_amount=resolved_amount,
+            statement_balance=remaining_due,
+            currency=card_currency,
+        )
+        decision = str(arguments.get("over_under_decision") or "").strip() or None
+        if payment_kind == "under" and decision not in {"carry", "reconcile"}:
+            raise ValueError(
+                "Underpayment requires over_under_decision='carry' or 'reconcile'"
+            )
+        if payment_kind == "over" and decision not in {"overpay", "reconcile"}:
+            raise ValueError(
+                "Overpayment requires over_under_decision='overpay' or 'reconcile'"
+            )
+        if payment_kind == "exact" and decision not in {None, "reconcile"}:
+            raise ValueError(
+                "carry/overpay is inconsistent with an exact statement payment"
+            )
+
+        funding_amount = arguments.get("funding_amount")
+        source_amount = CreditCardPaymentService._resolve_funding_amount(
+            payment_amount=resolved_amount,
+            card_currency=card_currency,
+            funding_amount=(
+                None if funding_amount is None else Decimal(str(funding_amount))
+            ),
+            funding_currency=funding_currency,
+        )
+        payload = {
+            "account_id": account_id,
+            "statement_id": statement_id,
+            "mode": mode,
+            "custom_amount": (
+                None if custom_amount is None else float(Decimal(str(custom_amount)))
+            ),
+            "funding_account_id": funding_account_id,
+            "funding_amount": (
+                None if funding_amount is None else float(Decimal(str(funding_amount)))
+            ),
+            "over_under_decision": decision,
+            "payment_date": payment_date.isoformat(),
+            "approved_payment_amount": str(resolved_amount),
+            "expected_snapshot_fingerprint": str(
+                statement["payment_snapshot_fingerprint"]
+            ),
+            "payment_options_as_of": as_of.isoformat(),
+            "payment_options_scope_fingerprint": provided_scope_fingerprint,
+            "idempotency_key": f"proposal:credit-card-payment:{uuid.uuid4().hex}",
+        }
+        details = {
+            "card_account_id": account_id,
+            "card_account": str(card.get("account_name") or account_id),
+            "card_network": card.get("card_network"),
+            "card_last4": card.get("card_last4"),
+            "statement_id": statement_id,
+            "closing_date": statement.get("closing_date"),
+            "due_date": statement.get("due_date"),
+            "cycle_state": statement.get("cycle_state"),
+            "obligation_state": statement.get("obligation_state"),
+            "payment_attribution_basis": statement.get("payment_attribution_basis"),
+            "mode": mode,
+            "payment_amount": float(resolved_amount),
+            "payment_currency": card_currency,
+            "payment_kind": payment_kind,
+            "funding_account_id": funding_account_id,
+            "funding_account": str(funding.get("account_name") or funding_account_id),
+            "funding_amount": float(source_amount),
+            "funding_currency": funding_currency,
+            "payment_date": payment_date.isoformat(),
+            "over_under_decision": decision,
+        }
+        return await _grouped_single_item_result(
+            context=context,
+            action_type="pay_credit_card_statement",
+            kind="credit_card_payment",
+            title="Credit-card payment ready",
+            group_summary=_proposal_group_memo_from_arguments(arguments),
+            item_summary=(f"Pay {card.get('account_name') or 'credit card'} statement"),
+            tool_summary="Prepared credit-card payment proposal",
+            payload=payload,
+            details=details,
+            impact_snapshot={
+                "payment_amount": float(resolved_amount),
+                "payment_currency": card_currency,
+                "funding_amount": float(source_amount),
+                "funding_currency": funding_currency,
+            },
+        )
+
     async def propose_transactions(
         arguments: dict[str, Any],
         *,
@@ -3521,7 +3815,9 @@ def create_ledger_proposal_tools(
         current_plan = await repo.get_plan(month=month, as_of_date=as_of)
         availability = current_plan.get("availability")
         if availability not in {"available", "unavailable"}:
-            raise ValueError("budget plan availability is invalid; call budget_get_plan again")
+            raise ValueError(
+                "budget plan availability is invalid; call budget_get_plan again"
+            )
         is_initial_plan = availability == "unavailable"
         if is_initial_plan:
             expected_revision = repo.NO_EFFECTIVE_PLAN_REVISION
@@ -3529,7 +3825,9 @@ def create_ledger_proposal_tools(
             expected_revision = str(current_plan.get("source_revision") or "").strip()
         expected_scope = str(current_plan.get("scope_fingerprint") or "").strip()
         if not expected_revision or not expected_scope:
-            raise ValueError("budget plan provenance is incomplete; call budget_get_plan again")
+            raise ValueError(
+                "budget plan provenance is incomplete; call budget_get_plan again"
+            )
         provided_revision = str(arguments.get("base_source_revision") or "").strip()
         provided_scope = str(arguments.get("scope_fingerprint") or "").strip()
         if is_initial_plan and provided_revision not in {
@@ -3559,12 +3857,10 @@ def create_ledger_proposal_tools(
             else _budget_plan_baseline_from_plan(current_plan)
         )
         required_category_ids = {
-            str(row.get("category_id") or "").strip()
-            for row in baseline["allocations"]
+            str(row.get("category_id") or "").strip() for row in baseline["allocations"]
         }
         required_tags = {
-            str(row.get("tag") or "").strip()
-            for row in baseline["tag_allocations"]
+            str(row.get("tag") or "").strip() for row in baseline["tag_allocations"]
         }
         recent_averages: dict[str, Any] = {}
         recent_stats: dict[str, Any] = {}
@@ -3588,8 +3884,7 @@ def create_ledger_proposal_tools(
                 for row in scenario["allocations"]
             }
             scenario_tags = {
-                str(row.get("tag") or "").strip()
-                for row in scenario["tag_allocations"]
+                str(row.get("tag") or "").strip() for row in scenario["tag_allocations"]
             }
             if not is_initial_plan and scenario_category_ids != required_category_ids:
                 raise ValueError(
@@ -3920,9 +4215,7 @@ def create_ledger_proposal_tools(
                 str(resolved_arguments["category_id"]),
                 expected_type="expense",
             )
-        resolved_arguments = await _normalize_installment_payload(
-            resolved_arguments
-        )
+        resolved_arguments = await _normalize_installment_payload(resolved_arguments)
         is_statement_conversion = (
             resolved_arguments.get("origin") == "statement_conversion"
         )
@@ -4113,6 +4406,7 @@ def create_ledger_proposal_tools(
 
     return tools, {
         "bookkeeping_suggest_defaults": bookkeeping_suggest_defaults,
+        "propose_credit_card_payment": propose_credit_card_payment,
         "propose_transactions": propose_transactions,
         "propose_transaction": propose_transaction,
         "propose_budget_plan": propose_budget_plan,

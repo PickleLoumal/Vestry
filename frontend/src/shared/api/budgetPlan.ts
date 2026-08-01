@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { customFetch } from './fetcher'
 
 export type BudgetPlanSaveScope = 'this_month' | 'from_month'
-export type BudgetPlanSourceType = 'override' | 'template' | 'empty'
+export type BudgetPlanSourceType = 'override' | 'template' | 'assumed' | 'empty'
 
 export type BudgetPlanCategoryItem = {
   category_id: string
@@ -121,6 +121,40 @@ export type BudgetPlanUnavailable = BudgetPlanIdentity & {
 
 export type BudgetPlanReadResult = BudgetPlanResponse | BudgetPlanUnavailable
 
+export type BudgetHistoryPoint = {
+  month: string
+  spent: number
+  total_amount: number
+  utilization_pct: number
+  currency: string
+  source_type: Exclude<BudgetPlanSourceType, 'empty'>
+  source_revision: string
+  period_state: 'current' | 'complete'
+}
+
+export type BudgetHistoryResponse = {
+  query_scope: {
+    ledger_id: string
+    start_month: string
+    end_month: string
+    as_of: string
+    timezone: string
+    reporting_currency: string
+    category_grain: 'all_expense'
+    respect_budget_exclusion: boolean
+    fallback_total_amount: string
+    fallback_total_authority: 'caller_assumption'
+    range_semantics: 'complete_months_and_current_mtd'
+  }
+  scope_fingerprint: string
+  ledger_id: string
+  timezone: string
+  start_month: string
+  end_month: string
+  as_of_date: string
+  points: BudgetHistoryPoint[]
+}
+
 export type BudgetPlanSaveRequest = {
   scope: BudgetPlanSaveScope
   month: string
@@ -136,18 +170,58 @@ export type BudgetPlanSaveRequest = {
   }>
 }
 
-export function getBudgetPlanQueryKey(month: string, asOfDate: string) {
-  return ['/budgets/plan', month, asOfDate] as const
+export function getBudgetPlanQueryKey(
+  month: string,
+  asOfDate: string,
+  assumeTotal?: number | null
+) {
+  return ['/budgets/plan', month, asOfDate, assumeTotal ?? null] as const
+}
+
+export function getBudgetHistoryQueryKey(
+  startMonth: string,
+  endMonth: string,
+  asOfDate: string,
+  assumeTotal: number
+) {
+  return ['/budgets/plan/history', startMonth, endMonth, asOfDate, assumeTotal] as const
 }
 
 function localIsoDate(value = new Date(), timeZone?: string): string {
   return getLocalDateKey(value, timeZone)
 }
 
-export function getBudgetPlan(month: string, asOfDate: string, options?: RequestInit) {
+export function getBudgetPlan(
+  month: string,
+  asOfDate: string,
+  options?: RequestInit & { assumeTotal?: number | null }
+) {
+  const { assumeTotal, ...requestInit } = options ?? {}
   const query = new URLSearchParams({ month, as_of_date: asOfDate })
+  if (assumeTotal != null && assumeTotal > 0) {
+    query.set('assume_total', String(assumeTotal))
+  }
   return customFetch<BudgetPlanReadResult>(`/budgets/plan?${query.toString()}`, {
-    ...options,
+    ...requestInit,
+    method: 'GET',
+  })
+}
+
+export function getBudgetHistory(
+  startMonth: string,
+  endMonth: string,
+  asOfDate: string,
+  options: RequestInit & { assumeTotal: number }
+) {
+  const { assumeTotal, ...requestInit } = options
+  const query = new URLSearchParams({
+    start_month: `${startMonth}-01`,
+    end_month: `${endMonth}-01`,
+    as_of_date: asOfDate,
+    assume_total: String(assumeTotal),
+  })
+  return customFetch<BudgetHistoryResponse>(`/budgets/plan/history?${query.toString()}`, {
+    ...requestInit,
     method: 'GET',
   })
 }
@@ -166,6 +240,27 @@ export function useBudgetPlan(month: string, options?: { asOfDate?: string | nul
   return useQuery({
     queryKey: getBudgetPlanQueryKey(month, asOfDate),
     queryFn: ({ signal }) => getBudgetPlan(month, asOfDate, { signal }),
+  })
+}
+
+export function useBudgetHistory({
+  startMonth,
+  endMonth,
+  asOfDate,
+  assumeTotal,
+  enabled = true,
+}: {
+  startMonth: string
+  endMonth: string
+  asOfDate: string
+  assumeTotal: number
+  enabled?: boolean
+}) {
+  return useQuery({
+    queryKey: getBudgetHistoryQueryKey(startMonth, endMonth, asOfDate, assumeTotal),
+    queryFn: ({ signal }) =>
+      getBudgetHistory(startMonth, endMonth, asOfDate, { signal, assumeTotal }),
+    enabled: enabled && Boolean(startMonth && endMonth && asOfDate),
   })
 }
 

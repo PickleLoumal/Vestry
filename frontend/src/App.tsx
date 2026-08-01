@@ -94,11 +94,6 @@ const SubscriptionDetailPage = lazy(() =>
 const SkillsPage = lazy(() =>
   import('./pages/SkillsPage').then((module) => ({ default: module.SkillsPage }))
 )
-const ToolPlaygroundPage = lazy(() =>
-  import('./pages/ToolPlaygroundPage').then((module) => ({
-    default: module.ToolPlaygroundPage,
-  }))
-)
 const MemoryManagerPage = lazy(() =>
   import('./pages/MemoryManagerPage').then((module) => ({
     default: module.MemoryManagerPage,
@@ -214,6 +209,7 @@ function AppContent() {
                 <Route path="/accounts" element={<AccountsPage />} />
                 <Route path="/accounts/:id" element={<AccountDetailPage />} />
                 <Route path="/budgeting" element={<BudgetingPage />} />
+                <Route path="/categories" element={<CategoriesPage />} />
                 <Route path="/installments" element={<InstallmentsPage />} />
                 <Route path="/subscriptions" element={<SubscriptionsPage />} />
                 <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
@@ -226,12 +222,12 @@ function AppContent() {
                 <Route path="ai-models" element={<AiModelsPage />} />
                 <Route path="ai-providers" element={<AiProviderKeysPage />} />
                 <Route path="ai-usage" element={<AiUsagePage />} />
-                <Route path="categories" element={<CategoriesPage />} />
+                <Route path="categories" element={<Navigate to="/categories" replace />} />
                 <Route path="imports/csv" element={<CsvImportPage />} />
                 <Route path="skills" element={<SkillsPage />} />
                 <Route path="memory" element={<MemoryManagerPage />} />
                 <Route path="memory/dream" element={<DreamMemoryPage />} />
-                <Route path="tools" element={<ToolPlaygroundPage />} />
+                <Route path="tools" element={<Navigate to="/settings/skills" replace />} />
                 <Route path="archived-chats" element={<ArchivedChatsPage />} />
               </Route>
             </Route>

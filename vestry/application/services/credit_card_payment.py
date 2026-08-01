@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
@@ -41,6 +42,96 @@ PaymentMode = Literal["minimum", "full", "custom"]
 OverUnderDecision = Literal["carry", "overpay", "reconcile"]
 
 
+class CreditCardPaymentSnapshotConflictError(ValueError):
+    """The statement changed after the user approved a payment revision."""
+
+
+def is_credit_card_statement_payment_eligible(row: dict[str, Any]) -> bool:
+    """Project payability from the statement lifecycle and FIFO obligation state."""
+
+    return (
+        row.get("cycle_state") in {"naturally_closed", "manually_closed"}
+        and row.get("obligation_state") in {"unpaid", "partially_paid"}
+        and Decimal(str(row.get("settlement_remaining_due") or 0)) > 0
+    )
+
+
+def credit_card_payment_snapshot_fingerprint(
+    *,
+    account_id: str,
+    statement_id: str,
+    closing_date: date | str,
+    due_date: date | str,
+    currency: str,
+    statement_balance: Decimal,
+    minimum_payment_due: Decimal,
+    effective_paid_amount: Decimal,
+    remaining_due: Decimal,
+) -> str:
+    """Hash the exact statement values from which an approved amount is derived."""
+
+    normalized_currency = str(currency).upper()
+
+    def money(value: Decimal) -> str:
+        return format(
+            quantize_currency_amount(Decimal(str(value)), normalized_currency),
+            "f",
+        )
+
+    payload = {
+        "account_id": str(account_id),
+        "statement_id": str(statement_id),
+        "closing_date": (
+            closing_date.isoformat()
+            if isinstance(closing_date, date)
+            else str(closing_date)
+        ),
+        "due_date": (
+            due_date.isoformat() if isinstance(due_date, date) else str(due_date)
+        ),
+        "currency": normalized_currency,
+        "statement_balance": money(statement_balance),
+        "minimum_payment_due": money(minimum_payment_due),
+        "effective_paid_amount": money(effective_paid_amount),
+        "remaining_due": money(remaining_due),
+    }
+    encoded = json.dumps(
+        payload,
+        allow_nan=False,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def validate_credit_card_payment_approval_snapshot(
+    *,
+    current_snapshot_fingerprint: str,
+    expected_snapshot_fingerprint: str | None,
+    current_payment_amount: Decimal,
+    approved_payment_amount: Decimal | None,
+) -> None:
+    """Fail closed when execution no longer matches the approved revision."""
+
+    if (
+        expected_snapshot_fingerprint is not None
+        and current_snapshot_fingerprint != expected_snapshot_fingerprint
+    ):
+        raise CreditCardPaymentSnapshotConflictError(
+            "Credit-card statement changed after approval; refresh payment options "
+            "and approve a new proposal"
+        )
+    if (
+        approved_payment_amount is not None
+        and current_payment_amount != approved_payment_amount
+    ):
+        raise CreditCardPaymentSnapshotConflictError(
+            "Credit-card payment amount changed after approval; refresh payment "
+            "options and approve a new proposal"
+        )
+
+
 class CreditCardPaymentService(LedgerRepositoryBase):
     """Pay a statement by creating a real funding-account to card transfer."""
 
@@ -56,6 +147,9 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         decision: OverUnderDecision | None = None,
         payment_date: date | None = None,
         idempotency_key: str | None = None,
+        require_finalized: bool = False,
+        approved_payment_amount: Decimal | None = None,
+        expected_snapshot_fingerprint: str | None = None,
     ) -> dict[str, Any]:
         # Re-derive snapshots first so we pay against the live cycle, not a stale
         # one. This matters most for the open cycle, which keeps accruing charges
@@ -73,9 +167,15 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             account = statement.account
             if account is None or account.type != "credit_card":
                 raise ValueError("Statement account is not a credit card")
+            business_date = ledger_business_date()
+            if require_finalized and self._statement_is_open(statement, business_date):
+                raise ValueError(
+                    "Open-cycle forecasts cannot be paid through the conversational "
+                    "statement-payment tool"
+                )
             if (
                 decision == "reconcile"
-                and statement.closing_date > ledger_business_date()
+                and self._statement_is_open(statement, business_date)
             ):
                 raise ValueError(
                     "Cannot reconcile an open cycle that is still accruing charges"
@@ -173,6 +273,34 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 if mode == "minimum":
                     raise ValueError("Minimum payment is already satisfied")
                 raise ValueError("Payment amount must be greater than zero")
+
+            current_snapshot_fingerprint = credit_card_payment_snapshot_fingerprint(
+                account_id=str(account.id),
+                statement_id=str(statement.id),
+                closing_date=statement.closing_date,
+                due_date=statement.due_date,
+                currency=account.currency,
+                statement_balance=original_statement_balance,
+                minimum_payment_due=self._money(
+                    statement.minimum_payment_due,
+                    currency=account.currency,
+                ),
+                effective_paid_amount=existing_paid_amount,
+                remaining_due=remaining_due,
+            )
+            validate_credit_card_payment_approval_snapshot(
+                current_snapshot_fingerprint=current_snapshot_fingerprint,
+                expected_snapshot_fingerprint=expected_snapshot_fingerprint,
+                current_payment_amount=amount,
+                approved_payment_amount=(
+                    None
+                    if approved_payment_amount is None
+                    else self._money(
+                        approved_payment_amount,
+                        currency=account.currency,
+                    )
+                ),
+            )
 
             source_amount = self._resolve_funding_amount(
                 payment_amount=amount,

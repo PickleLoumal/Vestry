@@ -29,6 +29,7 @@ const accountHooks = vi.hoisted(() => {
     account,
     otherAccounts: [] as Record<string, unknown>[],
     transactions: [] as Record<string, unknown>[],
+    updateTransaction: { mutateAsync: vi.fn(), isPending: false },
     updateAccount: { mutateAsync: vi.fn() },
     deleteAccount: { mutateAsync: vi.fn(), isPending: false },
   }
@@ -49,6 +50,7 @@ vi.mock('@/components/transactions/api', () => ({
     data: { transactions: accountHooks.transactions },
     isLoading: false,
   }),
+  useUpdateTransaction: () => accountHooks.updateTransaction,
 }))
 
 vi.mock('@/hooks/useProfileTimezone', () => ({
@@ -102,10 +104,18 @@ function renderAccountDetailPage() {
   )
 }
 
+async function openStatementBreakdown(title = 'Statement June 2026') {
+  await userEvent.click(
+    await screen.findByRole('button', { name: `Statement due details for ${title}` })
+  )
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
+}
+
 describe('AccountDetailPage', () => {
   beforeEach(() => {
     accountHooks.updateAccount.mutateAsync.mockReset()
     accountHooks.deleteAccount.mutateAsync.mockReset()
+    accountHooks.updateTransaction.mutateAsync.mockReset()
     vi.mocked(customFetch).mockReset()
     vi.mocked(customFetch).mockResolvedValue([])
     accountHooks.otherAccounts = []
@@ -127,6 +137,50 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     expect(screen.getByLabelText('1,234.56 HKD')).toBeInTheDocument()
+  })
+
+  it('clears the full FX contract when editing a foreign purchase amount', async () => {
+    const user = userEvent.setup()
+    accountHooks.transactions = [
+      transactionFixture({
+        description: 'Foreign dinner',
+        amount: 100,
+        currency: 'USD',
+        original_amount: 100,
+        original_currency: 'USD',
+        settled_amount: 780,
+        settled_currency: 'HKD',
+        executed_fx_rate: 7.8,
+        entry_kind: 'foreign_purchase',
+      }),
+    ]
+    accountHooks.updateTransaction.mutateAsync.mockResolvedValue({ success: true })
+
+    renderAccountDetailPage()
+    await user.click(await screen.findByText('Foreign dinner'))
+    await user.click(await screen.findByRole('button', { name: 'Edit amount' }))
+    const amountInput = screen.getByRole('spinbutton', { name: 'Edit amount' })
+    await user.clear(amountInput)
+    await user.type(amountInput, '120')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(accountHooks.updateTransaction.mutateAsync).toHaveBeenCalledTimes(1))
+    expect(accountHooks.updateTransaction.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'tx-1',
+        amount: 120,
+        currency: 'USD',
+        entry_kind: null,
+        original_amount: 120,
+        original_currency: 'USD',
+        settled_amount: null,
+        settled_currency: null,
+        executed_fx_rate: null,
+        fx_fee_amount: null,
+        fx_fee_currency: null,
+        fx_rate_source: null,
+      })
+    )
   })
 
   it('deletes an account through an explicit confirmation dialog', async () => {
@@ -254,7 +308,7 @@ describe('AccountDetailPage', () => {
     expect(adjustmentPill).toHaveTextContent('265.44 HKD')
   })
 
-  it('disables statement carry forward from the statement detail hover', async () => {
+  it('disables statement carry forward from the statement breakdown dialog', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
       type: 'credit_card',
@@ -285,6 +339,7 @@ describe('AccountDetailPage', () => {
     })
 
     renderAccountDetailPage()
+    await openStatementBreakdown()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Disable carry forward' }))
     expect(screen.getByRole('heading', { name: 'Disable carry forward?' })).toBeInTheDocument()
@@ -335,6 +390,7 @@ describe('AccountDetailPage', () => {
     })
 
     renderAccountDetailPage()
+    await openStatementBreakdown()
 
     expect(await screen.findByText('Carry forward')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Restore carry forward' }))
@@ -405,8 +461,8 @@ describe('AccountDetailPage', () => {
 
     renderAccountDetailPage()
 
-    expect(await screen.findByText('open')).toBeInTheDocument()
-    expect(await screen.findByText('overdue')).toBeInTheDocument()
+    expect(await screen.findByText('Open')).toBeInTheDocument()
+    expect(await screen.findByText('Overdue')).toBeInTheDocument()
     expect(screen.queryByText('current')).not.toBeInTheDocument()
   })
 
@@ -448,10 +504,11 @@ describe('AccountDetailPage', () => {
 
     renderAccountDetailPage()
 
-    expect(await screen.findByText('closed')).toBeInTheDocument()
-    expect(screen.queryByText('overdue')).not.toBeInTheDocument()
+    expect(await screen.findByText('Closed')).toBeInTheDocument()
+    expect(screen.queryByText('Overdue')).not.toBeInTheDocument()
     expect(screen.getAllByLabelText('282.00 CNY').length).toBeGreaterThan(0)
-    expect(screen.getByText('Statement closed')).toBeInTheDocument()
+    await openStatementBreakdown()
+    expect(within(screen.getByRole('dialog')).getByText('Statement closed')).toBeInTheDocument()
   })
 
   it('does not offer manual close for an expired historical statement', async () => {
@@ -533,6 +590,7 @@ describe('AccountDetailPage', () => {
     })
 
     renderAccountDetailPage()
+    await openStatementBreakdown()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Close statement' }))
 

@@ -37,6 +37,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import type { ProposalItemView } from '../proposals/types'
 import type { BudgetPlanScope } from './budgetPlan'
 import { BudgetPlanCarousel } from './budgetPlan/BudgetPlanCarousel'
+import { CreditCardPaymentProposal } from './creditCardPayment'
 import { renderGoalCard } from './goal'
 import { renderInstallmentCard } from './installment'
 import { ProposalDecisionButton, ProposalDecisionPills } from './shared/ProposalDecisionPills'
@@ -123,14 +124,15 @@ export function useProposalGroupController({
     [items]
   )
   const isPendingGroup = proposalGroup.status === 'pending'
-  const isInstallmentGroup =
-    proposalGroup.kind === 'create_installment'
+  const isInstallmentGroup = proposalGroup.kind === 'create_installment'
   const isBudgetPlanGroup = proposalGroup.kind === 'budget_plan'
   const isGoalGroup = proposalGroup.kind === 'goal' || proposalGroup.kind === 'goal_funds'
   const isSubscriptionGroup =
     proposalGroup.kind === 'subscription_change' || proposalGroup.kind === 'create_subscription'
   const isTransactionGroup = proposalGroup.kind === 'transaction_batch'
-  const isCompactDecisionGroup = isTransactionGroup || isInstallmentGroup
+  const isCreditCardPaymentGroup = proposalGroup.kind === 'credit_card_payment'
+  const isCompactDecisionGroup =
+    isTransactionGroup || isInstallmentGroup || isCreditCardPaymentGroup
   const hasPendingItems = items.some((item) => item.status === 'pending')
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
   const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
@@ -641,6 +643,7 @@ export function useProposalGroupController({
     isGoalGroup,
     isSubscriptionGroup,
     isTransactionGroup,
+    isCreditCardPaymentGroup,
     compactDecisionStage,
     hasPendingItems,
     canEdit,
@@ -710,6 +713,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     isGoalGroup,
     isSubscriptionGroup,
     isTransactionGroup,
+    isCreditCardPaymentGroup,
     compactDecisionStage,
     hasPendingItems,
     canEdit,
@@ -794,7 +798,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     ) : null
 
   const compactDecisionControl =
-    isTransactionGroup || isInstallmentGroup ? (
+    isTransactionGroup || isInstallmentGroup || isCreditCardPaymentGroup ? (
       <AnimatePresence mode="wait">
         {compactDecisionStage === null && isPendingGroup && hasPendingItems && !hideActions ? (
           <motion.div
@@ -809,12 +813,24 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
             className="mt-2 w-full"
           >
             <VestryDecisionRequest
-              icon={isInstallmentGroup ? CreditCardChangeIcon : TransactionIcon}
-              iconLabel={isInstallmentGroup ? 'Installments' : 'Transactions'}
+              icon={
+                isInstallmentGroup || isCreditCardPaymentGroup
+                  ? CreditCardChangeIcon
+                  : TransactionIcon
+              }
+              iconLabel={
+                isCreditCardPaymentGroup
+                  ? 'Credit-card payment'
+                  : isInstallmentGroup
+                    ? 'Installments'
+                    : 'Transactions'
+              }
               message={
-                isInstallmentGroup
-                  ? `Vestry would like to create ${items.length} installment ${items.length === 1 ? 'plan' : 'plans'}.`
-                  : `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
+                isCreditCardPaymentGroup
+                  ? 'Vestry would like to pay this credit-card statement.'
+                  : isInstallmentGroup
+                    ? `Vestry would like to create ${items.length} installment ${items.length === 1 ? 'plan' : 'plans'}.`
+                    : `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
               }
               pendingAction={pendingAction}
               rejectLabel={groupRejectLabel}
@@ -859,7 +875,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
       </AnimatePresence>
     ) : null
 
-  if (decisionOnly && (isTransactionGroup || isInstallmentGroup)) {
+  if (decisionOnly && (isTransactionGroup || isInstallmentGroup || isCreditCardPaymentGroup)) {
     return compactDecisionControl
   }
 
@@ -993,7 +1009,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
           <div className="flex items-start justify-between gap-4 px-6 pb-5 pt-6">
             <div className="flex min-w-0 flex-col gap-1">
               <CardTitle className="text-balance text-lg font-semibold leading-snug tracking-tight text-foreground">
-                Proposal
+                {isCreditCardPaymentGroup ? 'Credit-card payment' : 'Proposal'}
               </CardTitle>
             </div>
           </div>
@@ -1032,7 +1048,13 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
             isSubscriptionGroup && 'pb-30 pt-5'
           )}
         >
-          {isInstallmentGroup ? (
+          {isCreditCardPaymentGroup ? (
+            <div className="flex flex-col gap-4">
+              {items.map((item) => (
+                <CreditCardPaymentProposal key={item.item_id} item={item} />
+              ))}
+            </div>
+          ) : isInstallmentGroup ? (
             <div className="flex flex-col gap-4">
               {items.map((item) => (
                 <Fragment key={item.item_id}>

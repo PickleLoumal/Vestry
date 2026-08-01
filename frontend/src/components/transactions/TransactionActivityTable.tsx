@@ -12,9 +12,10 @@ import { splitCategoryPath } from './categoryUi'
 import { type TransactionResponse, isBalanceReconciliationTransaction } from './types'
 
 export type TransactionActivityAmountBasis = 'transaction' | 'reporting'
+export type TransactionActivityDensity = 'default' | 'compact'
 
 const ACTIVITY_HEADER_CELL_CLASS =
-  'sticky top-0 z-10 h-9 border-b border-zinc-100 bg-white px-2 text-xs text-left font-normal text-zinc-500'
+  'sticky top-0 z-10 border-b border-zinc-100 bg-white px-2 text-xs text-left font-normal text-zinc-500'
 const EMPTY_VALUE_MARK = '–'
 const ACTIVITY_LOADING_ROW_IDS = [
   'activity-loading-1',
@@ -211,6 +212,7 @@ function ActivityTableHeader({
   showAccount,
   showCategory,
   headerSurface,
+  density,
   onToggleSelectAll,
 }: {
   selectionEnabled: boolean
@@ -220,19 +222,18 @@ function ActivityTableHeader({
   showAccount: boolean
   showCategory: boolean
   headerSurface: boolean
+  density: TransactionActivityDensity
   onToggleSelectAll?: (ids: string[]) => void
 }) {
   const headerCellClassName = cn(
     ACTIVITY_HEADER_CELL_CLASS,
+    density === 'compact' ? 'h-8' : 'h-9',
     headerSurface && 'border-b-0 bg-zinc-50 first:rounded-l-[10px] last:rounded-r-[10px]'
   )
   return (
     <thead>
       <tr>
-        <th
-          scope="col"
-          className={cn(headerCellClassName, 'group/header', headerSurface ? 'pl-3' : 'pl-0')}
-        >
+        <th scope="col" className={cn(headerCellClassName, 'group/header pl-0')}>
           {selectionEnabled ? (
             <CategorySelectionCheckbox
               checked={allSelected ? true : someSelected ? 'indeterminate' : false}
@@ -259,10 +260,7 @@ function ActivityTableHeader({
             Category
           </th>
         ) : null}
-        <th
-          scope="col"
-          className={cn(headerCellClassName, 'text-right', headerSurface ? 'pr-3' : 'pr-0')}
-        >
+        <th scope="col" className={cn(headerCellClassName, 'pr-0 text-right')}>
           Amount
         </th>
       </tr>
@@ -274,16 +272,18 @@ function ActivityLoadingRows({
   showAccount,
   showCategory,
   headerSurface,
+  density,
 }: {
   showAccount: boolean
   showCategory: boolean
   headerSurface: boolean
+  density: TransactionActivityDensity
 }) {
   return (
     <tbody aria-label="Loading recent activity">
       {ACTIVITY_LOADING_ROW_IDS.map((rowId) => (
-        <tr key={rowId} className="h-11">
-          <td className={cn('px-2', headerSurface ? 'pl-3' : 'pl-0')}>
+        <tr key={rowId} className={density === 'compact' ? 'h-9' : 'h-11'}>
+          <td className="px-2 pl-0">
             <Skeleton className="h-3 w-10 rounded-sm bg-zinc-100" />
           </td>
           <td className="px-2">
@@ -299,7 +299,7 @@ function ActivityLoadingRows({
               <Skeleton className="h-3 w-24 rounded-sm bg-zinc-100" />
             </td>
           ) : null}
-          <td className={cn('px-2', headerSurface ? 'pr-3' : 'pr-0')}>
+          <td className="px-2 pr-0">
             <Skeleton className="ml-auto h-3 w-20 rounded-sm bg-zinc-100" />
           </td>
         </tr>
@@ -324,6 +324,7 @@ export function TransactionActivityTable({
   showAccount = true,
   showCategory = true,
   headerSurface = false,
+  density = 'default',
   className,
 }: {
   transactions: TransactionResponse[]
@@ -342,8 +343,12 @@ export function TransactionActivityTable({
   showAccount?: boolean
   showCategory?: boolean
   headerSurface?: boolean
+  density?: TransactionActivityDensity
   className?: string
 }) {
+  const compact = density === 'compact'
+  const rowHeightClass = compact ? 'h-9' : 'h-11'
+  const cellPadClass = compact ? 'py-1' : 'py-2'
   const accountsById = useMemo(() => {
     const map = new Map<string, AccountAssignmentLedgerAccount>()
     for (const account of accounts ?? []) map.set(account.id, account)
@@ -407,6 +412,7 @@ export function TransactionActivityTable({
           showAccount={showAccount}
           showCategory={showCategory}
           headerSurface={headerSurface}
+          density={density}
           onToggleSelectAll={onToggleSelectAll}
         />
         {loading ? (
@@ -414,6 +420,7 @@ export function TransactionActivityTable({
             showAccount={showAccount}
             showCategory={showCategory}
             headerSurface={headerSurface}
+            density={density}
           />
         ) : (
           <tbody>
@@ -447,7 +454,8 @@ export function TransactionActivityTable({
                   }}
                   tabIndex={canActivate ? 0 : undefined}
                   className={cn(
-                    'group h-11 [&>td]:transition-colors',
+                    'group [&>td]:transition-colors',
+                    rowHeightClass,
                     edgeBleed &&
                       '[&>td:first-child]:relative [&>td:first-child]:before:pointer-events-none [&>td:first-child]:before:absolute [&>td:first-child]:before:inset-y-0 [&>td:first-child]:before:right-full [&>td:first-child]:before:w-8 [&>td:first-child]:before:transition-colors [&>td:last-child]:relative [&>td:last-child]:after:pointer-events-none [&>td:last-child]:after:absolute [&>td:last-child]:after:inset-y-0 [&>td:last-child]:after:left-full [&>td:last-child]:after:w-6 [&>td:last-child]:after:transition-colors',
                     canActivate &&
@@ -481,10 +489,7 @@ export function TransactionActivityTable({
                   )}
                 >
                   <td
-                    className={cn(
-                      'relative px-2 py-2 tabular-nums text-zinc-600',
-                      headerSurface ? 'pl-3' : 'pl-0'
-                    )}
+                    className={cn('relative px-2 pl-0 tabular-nums text-zinc-600', cellPadClass)}
                   >
                     {selectionEnabled ? (
                       <CategorySelectionCheckbox
@@ -499,7 +504,7 @@ export function TransactionActivityTable({
                     ) : null}
                     {formatActivityDate(transaction.date)}
                   </td>
-                  <td className="min-w-0 px-2 py-2">
+                  <td className={cn('min-w-0 px-2', cellPadClass)}>
                     {canActivate ? (
                       <button
                         ref={(node) => {
@@ -534,20 +539,17 @@ export function TransactionActivityTable({
                     )}
                   </td>
                   {showAccount ? (
-                    <td className="min-w-0 px-2 py-2">
+                    <td className={cn('min-w-0 px-2', cellPadClass)}>
                       <ActivityAccountCell transaction={transaction} accountsById={accountsById} />
                     </td>
                   ) : null}
                   {showCategory ? (
-                    <td className="min-w-0 truncate px-2 py-2 text-zinc-900">
+                    <td className={cn('min-w-0 truncate px-2 text-zinc-900', cellPadClass)}>
                       {category ?? <span className="text-zinc-300">{EMPTY_VALUE_MARK}</span>}
                     </td>
                   ) : null}
                   <td
-                    className={cn(
-                      'min-w-0 px-2 py-2 text-right tabular-nums',
-                      headerSurface ? 'pr-3' : 'pr-0'
-                    )}
+                    className={cn('min-w-0 px-2 pr-0 text-right tabular-nums', cellPadClass)}
                   >
                     <ActivityAmountCell transaction={transaction} amountBasis={amountBasis} />
                   </td>

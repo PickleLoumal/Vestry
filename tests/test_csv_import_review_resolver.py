@@ -50,8 +50,20 @@ async def test_configured_review_resolver_honors_csv_import_model_preference(
     calls: list[dict[str, Any]] = []
 
     class RecordingClient:
-        def __init__(self, *, provider: str, timeout: int) -> None:
-            calls.append({"provider": provider, "timeout": timeout})
+        def __init__(
+            self,
+            *,
+            provider: str,
+            timeout: int,
+            provider_options: dict[str, Any] | None = None,
+        ) -> None:
+            calls.append(
+                {
+                    "provider": provider,
+                    "timeout": timeout,
+                    "provider_options": provider_options,
+                }
+            )
 
         async def chat(self, **kwargs: Any) -> str:
             calls.append(kwargs)
@@ -79,7 +91,11 @@ async def test_configured_review_resolver_honors_csv_import_model_preference(
         result = await llm.complete({"rows": []})
 
     assert result == {"decisions": []}
-    assert calls[0] == {"provider": "glm", "timeout": 600}
+    assert calls[0] == {
+        "provider": "glm",
+        "timeout": 600,
+        "provider_options": {"thinking": False},
+    }
     assert calls[1]["model"] == "glm-5.1"
 
 
