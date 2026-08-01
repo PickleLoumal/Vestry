@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import time
 from pathlib import Path
 from uuid import UUID
@@ -28,12 +30,30 @@ class LocalAvatarStorage:
         root = Path(self._upload_root).resolve()
         avatars_dir = root / "avatars"
         avatars_dir.mkdir(parents=True, exist_ok=True)
-        for existing in avatars_dir.glob(f"{user_id}.*"):
-            if existing.is_file():
-                existing.unlink()
         filename = f"{user_id}.{extension}"
         dest = avatars_dir / filename
-        dest.write_bytes(raw)
+        temp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=avatars_dir,
+                prefix=f".{user_id}.",
+                delete=False,
+            ) as temp_file:
+                temp_path = Path(temp_file.name)
+                temp_file.write(raw)
+                temp_file.flush()
+                os.fsync(temp_file.fileno())
+            os.replace(temp_path, dest)
+            temp_path = None
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+
+        # Keep the previous supported-format file as a bounded fallback. The
+        # profile URL is persisted after this method returns; deleting a prior
+        # extension here would make that still-current URL return 404 if the
+        # profile write subsequently fails. AvatarStorageService admits only
+        # jpg/png/webp, so this retains at most three files per user.
         return f"/uploads/avatars/{filename}?v={int(self._clock())}"
 
 

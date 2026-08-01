@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from typing import Any
 
 from vestry.attribution.tool_evidence import EvidenceObservation
 
 _MAX_CONTEXT_OBSERVATIONS = 120
+_CENT = Decimal("0.01")
 _CONTEXT_TEXT_FIELDS = frozenset(
     {
         "availability",
@@ -79,6 +80,50 @@ def _label(section_key: str, field: str, container: Any) -> str:
     return f"{entity} — {metric}" if entity else f"{section} — {metric}"
 
 
+def _quantize(value: Decimal, quantum: Decimal) -> Decimal | None:
+    try:
+        return value.quantize(quantum, rounding=ROUND_HALF_EVEN)
+    except InvalidOperation:
+        # A finite Decimal may still exceed the active context's quantize
+        # precision. Preserve its exact identity and let attribution abstain
+        # from recording a rounded presentation instead of dropping the rest
+        # of the snapshot.
+        return None
+
+
+def _display_currency_amount(amount: Decimal, currency: str) -> str:
+    """Prefix ISO currency with thousand separators and cent precision."""
+
+    quantized = _quantize(amount, _CENT)
+    rendered = f"{quantized:,.2f}" if quantized is not None else str(amount)
+    return f"{currency} {rendered}"
+
+
+def _display_percent(value: Decimal) -> str:
+    quantized = _quantize(value, _CENT)
+    rendered = f"{quantized:.2f}" if quantized is not None else str(value)
+    return f"{rendered}%"
+
+
+def _display_compact_decimal(value: Decimal, *, places: int = 2) -> str:
+    """Render ratios/months without float residue; drop trailing zeros."""
+
+    quantum = Decimal("1").scaleb(-places)
+    quantized = _quantize(value, quantum)
+    if quantized is None:
+        return str(value)
+    if quantized == quantized.to_integral_value():
+        return format(quantized.to_integral_value(), "f")
+    text = f"{quantized:.{places}f}"
+    return text.rstrip("0").rstrip(".")
+
+
+def _display_count(value: Decimal) -> str:
+    if value == value.to_integral_value():
+        return format(value.to_integral_value(), "f")
+    return _display_compact_decimal(value, places=2)
+
+
 def _numeric_observation(
     *,
     section_key: str,
@@ -111,23 +156,32 @@ def _numeric_observation(
     )
     if is_currency:
         unit = "currency"
-        display_value = f"{currency} {format(number, 'f')}"
+        display_value = _display_currency_amount(number, currency)
     elif "percent" in field_lower or field_lower.endswith("_pct"):
         unit = "%"
-        display_value = f"{format(number, 'f')}%"
-    elif "ratio" in field_lower or field_lower == "liquidity_coverage":
-        unit = "ratio"
-        display_value = format(number, "f")
+        display_value = _display_percent(number)
+    elif (
+        field_lower == "months"
+        or field_lower.endswith("_months")
+        or "ratio" in field_lower
+        or field_lower == "liquidity_coverage"
+    ):
+        unit = (
+            "ratio"
+            if "ratio" in field_lower or field_lower == "liquidity_coverage"
+            else "month"
+        )
+        display_value = _display_compact_decimal(number, places=2)
     elif (
         field_lower.endswith("_count")
         or field_lower
-        in {"installments_paid", "installments_total", "months", "remaining_payments"}
+        in {"installments_paid", "installments_total", "remaining_payments"}
     ):
         unit = "count"
-        display_value = format(number, "f")
+        display_value = _display_count(number)
     else:
         unit = "scalar"
-        display_value = format(number, "f")
+        display_value = _display_compact_decimal(number, places=2)
     source_record_key = (
         str(container.get("id") or "").strip()
         if isinstance(container, dict)

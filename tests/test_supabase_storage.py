@@ -43,3 +43,69 @@ async def test_supabase_storage_uploads_avatar_to_stable_user_path() -> None:
     assert public_url == (
         f"https://project-ref.supabase.co/storage/v1/object/public/avatars/{user_id}/avatar.png"
     )
+
+
+@pytest.mark.parametrize(
+    "supabase_url",
+    [
+        "http://project-ref.supabase.co",
+        "ftp://project-ref.supabase.co",
+        "project-ref.supabase.co",
+        "https://user:password@project-ref.supabase.co",
+        "https://project-ref.supabase.co/storage",
+        "https://project-ref.supabase.co//",
+        "https://project-ref.supabase.co/?token=secret",
+        "https://project-ref.supabase.co/#fragment",
+        "https://project-ref.supabase.co?",
+        "https://project-ref.supabase.co#",
+        "https://project-ref.supabase.co:not-a-port",
+        "https://project-ref.supabase.co:70000",
+        "https://[::1",
+    ],
+)
+def test_supabase_storage_rejects_urls_that_are_not_clean_safe_origins(
+    supabase_url: str,
+) -> None:
+    with pytest.raises(ValueError, match="Supabase URL"):
+        SupabaseStorageService(
+            supabase_url=supabase_url,
+            secret_key="server-secret-key",
+        )
+
+
+def test_supabase_url_validation_never_exposes_rejected_userinfo() -> None:
+    with pytest.raises(ValueError) as exc_info:
+        SupabaseStorageService(
+            supabase_url="https://alice:super-secret@project-ref.supabase.co",
+            secret_key="server-secret-key",
+        )
+
+    message = str(exc_info.value)
+    assert "alice" not in message
+    assert "super-secret" not in message
+
+
+@pytest.mark.parametrize(
+    ("supabase_url", "expected_origin"),
+    [
+        ("https://project-ref.supabase.co/", "https://project-ref.supabase.co"),
+        (
+            "https://project-ref.supabase.co:8443",
+            "https://project-ref.supabase.co:8443",
+        ),
+        ("http://localhost:54321", "http://localhost:54321"),
+        ("http://api.localhost:54321/", "http://api.localhost:54321"),
+        ("http://127.0.0.1:54321", "http://127.0.0.1:54321"),
+        ("http://[::1]:54321", "http://[::1]:54321"),
+    ],
+)
+def test_supabase_storage_accepts_https_remote_and_http_loopback_origins(
+    supabase_url: str,
+    expected_origin: str,
+) -> None:
+    service = SupabaseStorageService(
+        supabase_url=supabase_url,
+        secret_key="server-secret-key",
+    )
+
+    assert service._supabase_url == expected_origin
