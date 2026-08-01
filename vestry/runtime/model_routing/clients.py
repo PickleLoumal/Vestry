@@ -10,6 +10,41 @@ from vestry.runtime.model_routing.preferences import UserModelPreferences
 from vestry.runtime.model_routing.resolver import ResolvedModelBinding, resolve
 
 
+def provider_options_for_binding(
+    binding: ResolvedModelBinding,
+) -> dict[str, Any] | None:
+    """Translate the binding's canonical mode into provider request options."""
+
+    if binding.mode is None:
+        return None
+    from vestry.orchestrator.chat_model_modes import (
+        provider_options_for_chat_model_mode,
+    )
+
+    return provider_options_for_chat_model_mode(binding.mode)
+
+
+class _ModeBoundProviderClient:
+    """Per-resolution proxy that injects mode options without mutating a registry."""
+
+    def __init__(self, client: Any, provider_options: dict[str, Any]) -> None:
+        self._client = client
+        self._provider_options = dict(provider_options)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._client, name)
+
+    async def create(self, **kwargs: Any) -> Any:
+        extra_body = dict(kwargs.get("extra_body") or {})
+        existing = dict(extra_body.get("provider_options") or {})
+        extra_body["provider_options"] = {
+            **existing,
+            **self._provider_options,
+        }
+        kwargs["extra_body"] = extra_body
+        return await self._client.create(**kwargs)
+
+
 def resolve_binding(
     slot: ModelSlot | str,
     *,
@@ -29,13 +64,7 @@ def open_llm(
     binding = resolve(slot, prefs=prefs)
     if not binding.enabled:
         raise RuntimeError(f"Model slot {binding.slot.value} is disabled")
-    provider_options = None
-    if binding.mode is not None:
-        from vestry.orchestrator.chat_model_modes import (
-            provider_options_for_chat_model_mode,
-        )
-
-        provider_options = provider_options_for_chat_model_mode(binding.mode)
+    provider_options = provider_options_for_binding(binding)
     client_kwargs: dict[str, Any] = {
         "provider": binding.provider,
         "timeout": timeout,
@@ -64,4 +93,10 @@ def resolve_provider_client(
         provider=provider,
         provider_model=binding.model,
     )
-    return resolved.client, binding
+    provider_options = provider_options_for_binding(binding)
+    client = (
+        _ModeBoundProviderClient(resolved.client, provider_options)
+        if provider_options is not None
+        else resolved.client
+    )
+    return client, binding

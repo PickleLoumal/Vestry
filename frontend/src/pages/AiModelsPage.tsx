@@ -4,11 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { ChatModelEffortPicker } from '@/pages/ChatPage/ChatModelEffortPicker'
-import {
-  DEFAULT_CHAT_MODEL_ID,
-  SETTINGS_MODEL_PROVIDERS,
-  getModelById,
-} from '@/pages/ChatPage/chatModelSelection'
+import { SETTINGS_MODEL_PROVIDERS, getModelById } from '@/pages/ChatPage/chatModelSelection'
 import { customFetch } from '@/shared/api'
 import { AiBrowserIcon } from '@hugeicons/core-free-icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -25,6 +21,7 @@ type ModelSlotApi = {
   description: string
   group: string
   allowed_keys: string[]
+  source: 'override' | 'settings' | 'catalog'
   mode?: string | null
 }
 
@@ -48,32 +45,19 @@ type DraftSlot = {
 const QUERY_KEY = ['agents', 'model-preferences'] as const
 
 /** Map a stored provider/model (+ optional mode) onto a ChatInput mode id. */
-function modeIdForSlot(slot: Pick<ModelSlotApi, 'provider' | 'model' | 'mode'>): string {
+export function modeIdForSlot(slot: Pick<ModelSlotApi, 'provider' | 'model' | 'mode'>): string {
   if (typeof slot.mode === 'string' && slot.mode.trim()) {
-    const resolved = getModelById(slot.mode.trim())
-    if (resolved.provider === slot.provider && resolved.providerModel === slot.model) {
+    const canonicalMode = slot.mode.trim()
+    const resolved = getModelById(canonicalMode)
+    if (
+      resolved.id === canonicalMode &&
+      resolved.provider === slot.provider &&
+      resolved.providerModel === slot.model
+    ) {
       return resolved.id
     }
   }
-  if (slot.provider === 'glm' && slot.model === 'glm-5.1') return 'glm-5.1'
-  if (slot.provider === 'glm' && slot.model === 'glm-5.2') return DEFAULT_CHAT_MODEL_ID
-  if (
-    slot.provider === 'deepseek' &&
-    (slot.model === 'deepseek-v4-flash' || slot.model === 'deepseek-v4-pro')
-  ) {
-    return `${slot.model}-effort-high`
-  }
-  if (slot.provider === 'qwen' && slot.model === 'Qwen3.6-27B') {
-    return 'qwen3.6-27b-thinking'
-  }
-  if (
-    slot.provider === 'glm' &&
-    (slot.model === 'glm-4.7-flash' || slot.model === 'glm-4.7-flashx')
-  ) {
-    return slot.model
-  }
-  // Legacy bindings outside the connected picker catalog use the default.
-  return DEFAULT_CHAT_MODEL_ID
+  throw new Error(`Model slot ${slot.provider}:${slot.model} is missing a matching runtime mode`)
 }
 
 async function fetchModelPreferences(): Promise<ModelPreferencesResponse> {
@@ -93,6 +77,18 @@ async function saveModelPreferences(slots: DraftSlot[]): Promise<ModelPreference
       })),
     },
   })
+}
+
+/** Clear actor overrides so slots fall through to product catalog defaults. */
+export async function resetModelPreferences(): Promise<ModelPreferencesResponse> {
+  return customFetch<ModelPreferencesResponse>('/agents/model-preferences', {
+    method: 'PUT',
+    body: { slots: [] },
+  })
+}
+
+export function hasPersistedOverrides(slots: Pick<ModelSlotApi, 'source'>[] | undefined): boolean {
+  return (slots ?? []).some((slot) => slot.source === 'override')
 }
 
 function toDraft(slots: ModelSlotApi[]): DraftSlot[] {
@@ -158,14 +154,20 @@ export function AiModelsPage() {
   }, [draft])
 
   const changed = draftKey(draft) !== savedKey
+  const canReset =
+    Boolean(query.data) && (changed || hasPersistedOverrides(query.data?.slots)) && !query.isLoading
+
+  const applyResponse = (data: ModelPreferencesResponse) => {
+    const next = toDraft(data.slots)
+    setDraft(next)
+    setSavedKey(draftKey(next))
+    void queryClient.setQueryData(QUERY_KEY, data)
+  }
 
   const mutation = useMutation({
     mutationFn: () => saveModelPreferences(draft),
     onSuccess: (data) => {
-      const next = toDraft(data.slots)
-      setDraft(next)
-      setSavedKey(draftKey(next))
-      void queryClient.setQueryData(QUERY_KEY, data)
+      applyResponse(data)
       toast.success('AI model preferences saved')
     },
     onError: (error) => {
@@ -174,6 +176,21 @@ export function AiModelsPage() {
       })
     },
   })
+
+  const resetMutation = useMutation({
+    mutationFn: resetModelPreferences,
+    onSuccess: (data) => {
+      applyResponse(data)
+      toast.success('Reset to default AI models')
+    },
+    onError: (error) => {
+      toast.error('Could not reset AI model preferences', {
+        description: error instanceof Error ? error.message : 'Please try again.',
+      })
+    },
+  })
+
+  const busy = mutation.isPending || resetMutation.isPending || query.isLoading
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans text-zinc-900">
@@ -264,11 +281,20 @@ export function AiModelsPage() {
             </section>
           ))}
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
               type="button"
               size="sm"
-              disabled={!changed || mutation.isPending || query.isLoading}
+              variant="outline"
+              disabled={!canReset || busy}
+              onClick={() => resetMutation.mutate()}
+            >
+              {resetMutation.isPending ? 'Resetting…' : 'Reset to default'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!changed || busy}
               onClick={() => mutation.mutate()}
             >
               {mutation.isPending ? 'Saving…' : 'Save changes'}

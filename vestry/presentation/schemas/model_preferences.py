@@ -29,7 +29,7 @@ class ModelSlotStateSchema(BaseModel):
     enabled: bool
     has_enable_flag: bool
     allowed_keys: list[str] = Field(default_factory=list)
-    source: str
+    source: Literal["override", "settings", "catalog"]
     mode: str | None = None
 
 

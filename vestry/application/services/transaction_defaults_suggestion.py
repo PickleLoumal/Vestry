@@ -1,4 +1,4 @@
-"""Safe GLM-assisted defaults for the manual transaction form.
+"""Safe model-assisted defaults for the manual transaction form.
 
 The deterministic bookkeeping matcher supplies history evidence and remains the
 fallback. When that matcher already returns high-confidence account + category
@@ -231,6 +231,7 @@ class TransactionDefaultsSuggestionService:
         accounts: list[dict[str, Any]],
         categories: list[dict[str, Any]],
         allowed_tags: list[str],
+        model_label: str = "Model",
     ) -> dict[str, Any] | None:
         accounts_by_id = {str(item["id"]): item for item in accounts}
         categories_by_id = {str(item["id"]): item for item in categories}
@@ -258,7 +259,7 @@ class TransactionDefaultsSuggestionService:
         fallback_accounts = list(fallback.get("top_accounts") or [])
         fallback_categories = list(fallback.get("top_categories") or [])
 
-        # GLM may upgrade or replace a field, but a null/absent pick must not
+        # The model may upgrade or replace a field, but a null/absent pick must not
         # erase deterministic ledger-history evidence: keep the fallback
         # suggestion (and its confidence) so account/category/tag pills still
         # surface alongside a title-only rerank.
@@ -364,11 +365,13 @@ class TransactionDefaultsSuggestionService:
         result["overall_score"] = max(selected_scores) if selected_scores else None
         reason = str(raw.get("reason") or "").strip()
         result["summary"] = (
-            reason[:240] if reason else "GLM 5.2 suggested canonical ledger defaults."
+            reason[:240]
+            if reason
+            else f"{model_label} suggested canonical ledger defaults."
         )
-        result["match_basis"] = "glm_rerank"
-        result["match_strategy"] = "glm_rerank"
-        result["candidate_source"] = "glm_canonical"
+        result["match_basis"] = "llm_rerank"
+        result["match_strategy"] = "llm_rerank"
+        result["candidate_source"] = "model_canonical"
         return result
 
     async def suggest(
@@ -445,7 +448,6 @@ class TransactionDefaultsSuggestionService:
                     temperature=0.0,
                     json_mode=True,
                     model=binding.model,
-                    provider_options={"thinking": False},
                 )
             raw = _parse_json_object(content)
             if raw is None:
@@ -457,14 +459,17 @@ class TransactionDefaultsSuggestionService:
                     accounts=accounts,
                     categories=categories,
                     allowed_tags=allowed_tags,
+                    model_label=binding.label,
                 )
                 or fallback
             )
         except Exception as exc:
             logger.warning(
-                "transaction_defaults_glm_fallback",
+                "transaction_defaults_model_fallback",
                 error=str(exc),
                 transaction_type=normalized_type,
+                provider=binding.provider,
+                model=binding.model,
             )
             return fallback
         finally:

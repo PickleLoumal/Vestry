@@ -99,14 +99,12 @@ class OnboardingRuntimeFacade(Protocol):
 OnboardingFacadeFactory = Callable[[], OnboardingRuntimeFacade]
 
 
-def _onboarding_provider_options(*, provider: str, model: str) -> dict[str, Any]:
-    """Return fast-mode options supported by the resolved onboarding transport."""
+def _onboarding_provider_options(binding: Any) -> dict[str, Any]:
+    """Project the slot binding's effective mode into the turn context."""
 
-    options: dict[str, Any] = {"thinking": False}
-    if provider == "xai" and model == "grok-4.5":
-        # grok-4.5 cannot disable reasoning; xAI documents low as the minimum.
-        options["reasoning_effort"] = "low"
-    return options
+    from vestry.runtime.model_routing.clients import provider_options_for_binding
+
+    return provider_options_for_binding(binding) or {}
 
 
 def build_onboarding_runtime_facade() -> OnboardingRuntimeFacade:
@@ -1682,10 +1680,7 @@ async def prepare_onboarding_turn_context(
         turn_context,
         provider=binding.provider,
         provider_model=binding.model,
-        provider_options=_onboarding_provider_options(
-            provider=binding.provider,
-            model=binding.model,
-        ),
+        provider_options=_onboarding_provider_options(binding),
         current_route="/onboarding",
         extra_metadata=extra_metadata,
     )
@@ -1712,10 +1707,7 @@ def fail_closed_onboarding_turn_context(
         turn_context,
         provider=binding.provider,
         provider_model=binding.model,
-        provider_options=_onboarding_provider_options(
-            provider=binding.provider,
-            model=binding.model,
-        ),
+        provider_options=_onboarding_provider_options(binding),
         current_route="/onboarding",
         extra_metadata=extra_metadata,
     )

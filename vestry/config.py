@@ -334,12 +334,51 @@ class Settings(BaseSettings):
         default="grok-4.3-latest",
         description="x.ai agent model (grok-4.3-latest)",
     )
+    transaction_parse_provider: Literal["glm", "deepseek", "qwen"] = Field(
+        default="qwen",
+        validation_alias=AliasChoices(
+            "transaction_parse_provider", "TRANSACTION_PARSE_PROVIDER"
+        ),
+        description="Provider for the transaction parsing model slot.",
+    )
     transaction_parse_model: str = Field(
-        default="glm-5.2",
+        default="Qwen3.6-27B",
         validation_alias=AliasChoices(
             "transaction_parse_model", "TRANSACTION_PARSE_MODEL"
         ),
-        description="GLM model for the transaction parsing model slot.",
+        description="Model id for the transaction parsing model slot.",
+    )
+    csv_import_provider: Literal["glm", "deepseek", "qwen"] | None = Field(
+        default=None,
+        validation_alias=AliasChoices("csv_import_provider", "CSV_IMPORT_PROVIDER"),
+        description=(
+            "Dedicated provider override for CSV import AI. When unset, an "
+            "explicit legacy GLM_MODEL remains authoritative."
+        ),
+    )
+    csv_import_model: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("csv_import_model", "CSV_IMPORT_MODEL"),
+        description=(
+            "Dedicated model override for CSV import AI. When unset, an "
+            "explicit legacy GLM_MODEL remains authoritative."
+        ),
+    )
+    scout_provider: Literal["glm", "deepseek", "qwen"] | None = Field(
+        default=None,
+        validation_alias=AliasChoices("scout_provider", "SCOUT_PROVIDER"),
+        description=(
+            "Dedicated provider override for Scout synthesis. When unset, "
+            "an explicit legacy GLM_MODEL remains authoritative."
+        ),
+    )
+    scout_model: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("scout_model", "SCOUT_MODEL"),
+        description=(
+            "Dedicated model override for Scout synthesis. When unset, an "
+            "explicit legacy GLM_MODEL remains authoritative."
+        ),
     )
     xai_reasoning_model: str = Field(
         default="grok-4.3-latest",
@@ -450,7 +489,7 @@ class Settings(BaseSettings):
     # =====================================================
 
     skill_discovery_enabled: bool = Field(
-        default=False,
+        default=True,
         validation_alias=AliasChoices(
             "skill_discovery_enabled", "SKILL_DISCOVERY_ENABLED"
         ),
@@ -479,7 +518,7 @@ class Settings(BaseSettings):
         description="Model for the admission-route classifier.",
     )
     skill_discovery_provider: Literal["gemini", "glm", "deepseek", "qwen"] = Field(
-        default="glm",
+        default="qwen",
         validation_alias=AliasChoices(
             "skill_discovery_provider",
             "SKILL_DISCOVERY_PROVIDER",
@@ -487,15 +526,12 @@ class Settings(BaseSettings):
         description="Provider for the skill discovery classifier.",
     )
     skill_discovery_model: str = Field(
-        default="glm-4.7-flash",
+        default="Qwen3.6-27B",
         validation_alias=AliasChoices("skill_discovery_model", "SKILL_DISCOVERY_MODEL"),
-        description=(
-            "Model id for the skill discovery classifier. Runs on the GLM/Zhipu "
-            "provider (cheap, fast, JSON-friendly)."
-        ),
+        description="Model id for the skill discovery classifier.",
     )
     session_title_provider: Literal["gemini", "glm", "deepseek", "qwen"] = Field(
-        default="glm",
+        default="qwen",
         validation_alias=AliasChoices(
             "session_title_provider",
             "SESSION_TITLE_PROVIDER",
@@ -503,7 +539,7 @@ class Settings(BaseSettings):
         description="Provider for post-turn session title generation.",
     )
     session_title_model: str = Field(
-        default="glm-4.7-flash",
+        default="Qwen3.6-27B",
         validation_alias=AliasChoices(
             "session_title_model",
             "SESSION_TITLE_MODEL",

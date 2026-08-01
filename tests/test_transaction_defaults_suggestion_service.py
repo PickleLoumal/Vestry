@@ -137,7 +137,7 @@ class _FakeLLM:
 
 
 @pytest.mark.asyncio
-async def test_glm_selects_only_canonical_candidates_with_thinking_disabled() -> None:
+async def test_model_selects_only_canonical_candidates_with_binding_mode() -> None:
     deterministic = _DeterministicDefaults()
     llm = _FakeLLM(
         {
@@ -185,16 +185,15 @@ async def test_glm_selects_only_canonical_candidates_with_thinking_disabled() ->
     assert result["top_account_confidence"] == "medium"
     assert result["top_category_confidence"] == "medium"
     assert result["suggested_tags"] == ["Daily Expenses"]
-    assert result["match_basis"] == "glm_rerank"
-    assert result["candidate_source"] == "glm_canonical"
+    assert result["match_basis"] == "llm_rerank"
+    assert result["candidate_source"] == "model_canonical"
     assert llm.calls == [
         {
             "messages": ANY,
             "max_tokens": 1024,
             "temperature": 0.0,
             "json_mode": True,
-            "model": "glm-5.2",
-            "provider_options": {"thinking": False},
+            "model": "Qwen3.6-27B",
         }
     ]
     prompt = llm.calls[0]["messages"]

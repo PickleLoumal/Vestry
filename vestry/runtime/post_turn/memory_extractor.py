@@ -98,23 +98,12 @@ class PostTurnMemoryExtractor:
         curated: CuratedMemoryService,
         provider_registry: ProviderRegistry,
         settings: Settings,
-        model: str | None = None,
     ) -> None:
         self._curated = curated
         self._provider_registry = provider_registry
         self._settings = settings
-        # Explicit override for deterministic tests; production resolves the slot.
-        self._model_override = model
         self._states: dict[str, _PerUserState] = {}
         self._states_lock = asyncio.Lock()
-
-    @property
-    def model(self) -> str:
-        from vestry.runtime.model_routing import ModelSlot, resolve
-
-        if self._model_override:
-            return self._model_override
-        return resolve(ModelSlot.MEMORY_EXTRACTOR).model
 
     async def _state_for(self, user_id: str) -> _PerUserState:
         async with self._states_lock:
@@ -378,7 +367,7 @@ class PostTurnMemoryExtractor:
             user_id=user_id, manifest=manifest, turn_transcript=transcript
         )
         response = await client.create(
-            model=self.model,
+            model=binding.model,
             input=[
                 {"role": "system", "content": EXTRACTOR_SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt},

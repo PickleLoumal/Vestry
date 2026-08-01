@@ -133,7 +133,10 @@ async def test_prompt_encodes_fixed_stage_order_and_no_early_formal_writes() -> 
     assert prompt is not None
     assert prepared.provider == binding.provider
     assert prepared.provider_model == binding.model
-    assert prepared.provider_options == {"thinking": False}
+    assert prepared.provider_options == {
+        "thinking": True,
+        "reasoning_effort": "high",
+    }
     assert "baseline → profile → accounts → categories → budget → review" in prompt
     assert "bank-displayed total exposure" in prompt
     assert "Never ask whether it is checking, savings, cash, or an e-wallet" in prompt

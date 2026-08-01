@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+from typing import Literal
 
 from vestry.runtime.model_routing.catalog import (
     ModelSlot,
@@ -30,6 +31,8 @@ _bound_prefs: ContextVar[UserModelPreferences | None] = ContextVar(
     default=None,
 )
 
+BindingSource = Literal["override", "settings", "catalog"]
+
 
 @dataclass(frozen=True, slots=True)
 class ResolvedModelBinding:
@@ -38,8 +41,7 @@ class ResolvedModelBinding:
     model: str
     enabled: bool
     label: str
-    source: str
-    """``override`` | ``settings`` | ``catalog`` — for diagnostics only."""
+    source: BindingSource
     mode: str | None = None
     """Canonical model profile id when the actor selected an effort mode."""
 
@@ -66,6 +68,45 @@ def preferences_scope(prefs: UserModelPreferences | None) -> Iterator[None]:
         reset_preferences(token)
 
 
+def _default_mode_for_binding(provider: ProviderId, model: str) -> str | None:
+    """Choose a concrete direct/off mode for legacy bindings without a mode."""
+
+    from vestry.orchestrator.chat_model_modes import CHAT_MODEL_MODES
+    from vestry.runtime.providers.contracts import ProviderName
+
+    provider_name = ProviderName(provider)
+    matches = [
+        profile
+        for profile in CHAT_MODEL_MODES
+        if profile.provider is provider_name and profile.provider_model == model
+    ]
+    direct = next((profile for profile in matches if not profile.thinking), None)
+    selected = direct or (matches[0] if matches else None)
+    return selected.id if selected is not None else None
+
+
+def _validated_mode(
+    mode: str | None,
+    *,
+    provider: ProviderId,
+    model: str,
+) -> str | None:
+    if mode is None:
+        return _default_mode_for_binding(provider, model)
+
+    from vestry.orchestrator.chat_model_modes import (
+        chat_model_mode_ids,
+        resolve_chat_model_mode,
+    )
+
+    if mode not in chat_model_mode_ids():
+        return _default_mode_for_binding(provider, model)
+    profile = resolve_chat_model_mode(mode)
+    if profile.provider.value != provider or profile.provider_model != model:
+        return _default_mode_for_binding(provider, model)
+    return profile.id
+
+
 def resolve(
     slot: ModelSlot | str,
     *,
@@ -77,39 +118,46 @@ def resolve(
     definition = get_slot_definition(slot_id)
     effective_prefs = prefs if prefs is not None else get_bound_preferences()
     settings_defaults = defaults_from_settings()
-    default_provider, default_model, default_enabled = settings_defaults.get(
-        slot_id,
-        (
-            definition.default_provider,
-            definition.default_model,
-            definition.default_enabled,
-        ),
+    settings_default = settings_defaults.get(slot_id)
+    if settings_default is None:
+        provider = definition.default_provider
+        model = definition.default_model
+        enabled = definition.default_enabled
+        source: BindingSource = "catalog"
+    else:
+        provider = settings_default.provider
+        model = settings_default.model
+        enabled = settings_default.enabled
+        source = settings_default.source
+    if not definition.has_enable_flag:
+        enabled = True
+    mode = (
+        definition.default_mode
+        if provider == definition.default_provider
+        and model == definition.default_model
+        else _default_mode_for_binding(provider, model)
     )
-
-    source = "settings"
-    mode: str | None = None
-    provider: ProviderId = default_provider
-    model = default_model
-    enabled = default_enabled if definition.has_enable_flag else True
 
     override = effective_prefs.override_for(slot_id) if effective_prefs else None
     if override is not None:
         provider = override.provider
         model = override.model
         source = "override"
-        mode = override.mode
+        mode = override.mode or _default_mode_for_binding(provider, model)
         if definition.has_enable_flag and override.enabled is not None:
             enabled = override.enabled
 
     option = get_option(provider, model)
-    if option is None:
+    if option is None or option.key not in definition.allowed_keys:
         provider = definition.default_provider
         model = definition.default_model
         option = get_option(provider, model)
         source = "catalog"
-        mode = None
+        mode = definition.default_mode
         if definition.has_enable_flag and override is None:
             enabled = definition.default_enabled
+
+    mode = _validated_mode(mode, provider=provider, model=model)
 
     label = option.label if option is not None else model
     return ResolvedModelBinding(

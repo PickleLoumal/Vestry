@@ -12,6 +12,7 @@ from vestry.runtime.loop.engine import VestryLoop
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import TurnOutcome, TurnRequest, TurnStatus
 from vestry.runtime.model_routing import ModelSlot, resolve
+from vestry.runtime.model_routing.clients import provider_options_for_binding
 
 
 @dataclass(frozen=True)
@@ -128,12 +129,7 @@ async def test_production_chat_provider_prepares_an_active_onboarding_turn(
     assert loop.request.provider.value == onboarding_binding.provider
     assert loop.request.provider_model == onboarding_binding.model
     metadata = thaw_json_object(loop.request.metadata)
-    expected_options = {"thinking": False}
-    if (
-        onboarding_binding.provider == "xai"
-        and onboarding_binding.model == "grok-4.5"
-    ):
-        expected_options["reasoning_effort"] = "low"
+    expected_options = provider_options_for_binding(onboarding_binding) or {}
     assert metadata["provider_options"] == expected_options
     assert metadata["current_route"] == "/onboarding"
     assert metadata["onboarding_active"] is True
