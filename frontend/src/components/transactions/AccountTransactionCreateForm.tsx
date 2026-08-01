@@ -142,7 +142,7 @@ const SOURCE_LINKED_ENTRY_KINDS = new Set([
   'installment_adjustment',
 ])
 
-function sourceLinkedEntryKind(transaction: TransactionResponse): string | null {
+export function sourceLinkedEntryKind(transaction: TransactionResponse): string | null {
   const kind = (transaction.entry_kind ?? '').trim().toLowerCase()
   return SOURCE_LINKED_ENTRY_KINDS.has(kind) ? kind : null
 }

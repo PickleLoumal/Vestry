@@ -11,7 +11,10 @@ import {
   ArrowLeftRightIcon,
   ArrowUpRight01Icon,
 } from '@/components/common/sharpArrowIcons'
-import { DatePickerChip } from '@/components/transactions/AccountTransactionCreateForm'
+import {
+  DatePickerChip,
+  sourceLinkedEntryKind,
+} from '@/components/transactions/AccountTransactionCreateForm'
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
 import { useUpdateTransaction } from '@/components/transactions/api'
 import { splitCategoryPath } from '@/components/transactions/categoryUi'
@@ -467,11 +470,15 @@ export function AccountTransactionDetailSidebar({
         source_account_id: sourceId,
         amount: nextAmount,
         currency: nextCurrency,
+        entry_kind: sourceLinkedEntryKind(transaction),
         original_amount: nextAmount,
         original_currency: nextCurrency,
         settled_amount: null,
         settled_currency: null,
         executed_fx_rate: null,
+        fx_fee_amount: null,
+        fx_fee_currency: null,
+        fx_rate_source: null,
       })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not update amount.')

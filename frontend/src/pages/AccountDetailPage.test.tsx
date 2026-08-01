@@ -29,6 +29,7 @@ const accountHooks = vi.hoisted(() => {
     account,
     otherAccounts: [] as Record<string, unknown>[],
     transactions: [] as Record<string, unknown>[],
+    updateTransaction: { mutateAsync: vi.fn(), isPending: false },
     updateAccount: { mutateAsync: vi.fn() },
     deleteAccount: { mutateAsync: vi.fn(), isPending: false },
   }
@@ -49,6 +50,7 @@ vi.mock('@/components/transactions/api', () => ({
     data: { transactions: accountHooks.transactions },
     isLoading: false,
   }),
+  useUpdateTransaction: () => accountHooks.updateTransaction,
 }))
 
 vi.mock('@/hooks/useProfileTimezone', () => ({
@@ -113,6 +115,7 @@ describe('AccountDetailPage', () => {
   beforeEach(() => {
     accountHooks.updateAccount.mutateAsync.mockReset()
     accountHooks.deleteAccount.mutateAsync.mockReset()
+    accountHooks.updateTransaction.mutateAsync.mockReset()
     vi.mocked(customFetch).mockReset()
     vi.mocked(customFetch).mockResolvedValue([])
     accountHooks.otherAccounts = []
@@ -134,6 +137,50 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     expect(screen.getByLabelText('1,234.56 HKD')).toBeInTheDocument()
+  })
+
+  it('clears the full FX contract when editing a foreign purchase amount', async () => {
+    const user = userEvent.setup()
+    accountHooks.transactions = [
+      transactionFixture({
+        description: 'Foreign dinner',
+        amount: 100,
+        currency: 'USD',
+        original_amount: 100,
+        original_currency: 'USD',
+        settled_amount: 780,
+        settled_currency: 'HKD',
+        executed_fx_rate: 7.8,
+        entry_kind: 'foreign_purchase',
+      }),
+    ]
+    accountHooks.updateTransaction.mutateAsync.mockResolvedValue({ success: true })
+
+    renderAccountDetailPage()
+    await user.click(await screen.findByText('Foreign dinner'))
+    await user.click(await screen.findByRole('button', { name: 'Edit amount' }))
+    const amountInput = screen.getByRole('spinbutton', { name: 'Edit amount' })
+    await user.clear(amountInput)
+    await user.type(amountInput, '120')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(accountHooks.updateTransaction.mutateAsync).toHaveBeenCalledTimes(1))
+    expect(accountHooks.updateTransaction.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'tx-1',
+        amount: 120,
+        currency: 'USD',
+        entry_kind: null,
+        original_amount: 120,
+        original_currency: 'USD',
+        settled_amount: null,
+        settled_currency: null,
+        executed_fx_rate: null,
+        fx_fee_amount: null,
+        fx_fee_currency: null,
+        fx_rate_source: null,
+      })
+    )
   })
 
   it('deletes an account through an explicit confirmation dialog', async () => {
