@@ -10,11 +10,17 @@ from uuid import uuid4
 
 import pytest
 
+from vestry.application.services.budget_plan import (
+    AssumedBudgetPlanDefinitionError,
+    BudgetPlanService,
+    budget_plan_definition_from_read,
+)
 from vestry.attribution.scope import scope_fingerprint
 from vestry.ledger.models import BudgetModel, CategoryModel, LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.presentation.routers.budgets import (
     budget_comparison,
+    get_budget_history,
     get_budget_plan,
     upsert_budget,
 )
@@ -175,9 +181,232 @@ async def test_unavailable_budget_plan_contains_no_financial_zero_facts() -> Non
     assert payload["availability"] == "unavailable"
     assert payload["unavailable_reason"] == "no_effective_plan"
     assert payload["query_scope"]["as_of"] == "2026-07-22"
+    assert "assumed_total_amount" not in payload["query_scope"]
+    assert "total_authority" not in payload["query_scope"]
     assert "total_amount" not in payload
     assert "spent" not in payload
     assert "pace" not in payload
+    serialized_scope = BudgetPlanService.validate(payload).query_scope.model_dump(
+        mode="json"
+    )
+    assert "assumed_total_amount" not in serialized_scope
+    assert "total_authority" not in serialized_scope
+
+
+@pytest.mark.asyncio
+async def test_assume_total_backfills_budget_and_returns_real_spending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Category:
+        def __init__(self, category_id: str, name: str) -> None:
+            self.id = category_id
+            self.name = name
+            self.parent_id = None
+
+    class _Session:
+        async def execute(self, _statement):
+            class _Result:
+                def scalars(self):
+                    return self
+
+                def all(self):
+                    return []
+
+            return _Result()
+
+    repo = LedgerBudgetRepository()
+
+    async def _spent_by_root(**_kwargs):
+        return {"cat-food": Decimal("3500")}, Decimal("3500")
+
+    async def _spent_by_tag(**_kwargs):
+        return {}
+
+    async def _pace_history(**_kwargs):
+        return []
+
+    monkeypatch.setattr(repo, "_plan_spending_by_root", _spent_by_root)
+    monkeypatch.setattr(repo, "_plan_spending_by_tag", _spent_by_tag)
+    monkeypatch.setattr(repo, "_budget_pace_history", _pace_history)
+
+    payload = await repo._build_plan_payload(
+        session=_Session(),
+        ledger_id="ledger-test",
+        month="2026-05",
+        currency="HKD",
+        root_categories=[_Category("cat-food", "Food")],
+        plan_rows=[],
+        source_type="empty",
+        effective_month=None,
+        as_of_date=date(2026, 5, 31),
+        assume_total=Decimal("20000"),
+    )
+
+    assert payload["availability"] == "available"
+    assert payload["source_type"] == "assumed"
+    assert payload["total_amount"] == 20_000
+    assert payload["spent"] == 3500
+    assert payload["utilization_pct"] == 17.5
+    assert payload["categories"][0]["category_name"] == "Food"
+    assert payload["categories"][0]["spent"] == 3500
+    assert payload["categories"][0]["allocated_amount"] == 0
+    assert payload["query_scope"]["assumed_total_amount"] == "20000"
+    assert payload["query_scope"]["total_authority"] == "caller_assumption"
+    assert payload["scope_fingerprint"] == scope_fingerprint(payload["query_scope"])
+    assert payload["source_revision"].startswith("assumed:")
+
+    other_payload = await repo._build_plan_payload(
+        session=_Session(),
+        ledger_id="ledger-test",
+        month="2026-05",
+        currency="HKD",
+        root_categories=[_Category("cat-food", "Food")],
+        plan_rows=[],
+        source_type="empty",
+        effective_month=None,
+        as_of_date=date(2026, 5, 31),
+        assume_total=Decimal("20000.001"),
+    )
+    assert other_payload["scope_fingerprint"] != payload["scope_fingerprint"]
+    assert other_payload["source_revision"] != payload["source_revision"]
+
+    validated = BudgetPlanService.validate(payload)
+    with pytest.raises(AssumedBudgetPlanDefinitionError, match="execution-only"):
+        budget_plan_definition_from_read(validated)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "assume_total",
+    [Decimal("0"), Decimal("-1"), Decimal("NaN"), Decimal("Infinity")],
+)
+async def test_budget_plan_service_rejects_non_positive_or_non_finite_assumption(
+    assume_total: Decimal,
+) -> None:
+    repo = SimpleNamespace(get_plan=AsyncMock())
+
+    with pytest.raises(ValueError, match="finite and positive"):
+        await BudgetPlanService(repo).get_plan(
+            month="2026-05",
+            as_of_date=date(2026, 5, 31),
+            assume_total=assume_total,
+        )
+
+    repo.get_plan.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_budget_history_reads_lightweight_points_in_one_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger_id = uuid4()
+    january_total = BudgetModel(
+        id=uuid4(),
+        ledger_id=ledger_id,
+        period_type="month",
+        period_value="2026-01",
+        scope_type="total",
+        amount=Decimal("1000"),
+        currency="HKD",
+        budget_amount_original=Decimal("1000"),
+        budget_currency_original="HKD",
+        comparison_amount_base=Decimal("1000"),
+        comparison_currency="HKD",
+        comparison_policy="fixed_at_create",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    class _HistorySession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(
+                    id=ledger_id,
+                    name="Primary",
+                    reporting_currency="HKD",
+                )
+            return None
+
+    session_count = 0
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        nonlocal session_count
+        session_count += 1
+        yield _HistorySession()
+
+    async def _resolve_rows(*, month: str, **_kwargs):
+        if month == "2026-01":
+            return [january_total], "override", month
+        return [], "empty", None
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(repo, "_resolve_plan_rows", _resolve_rows)
+    monkeypatch.setattr(
+        repo,
+        "_build_plan_payload",
+        AsyncMock(side_effect=AssertionError("history must not build full plans")),
+    )
+    monkeypatch.setattr(
+        repo,
+        "_budget_pace_history",
+        AsyncMock(side_effect=AssertionError("history must not build pace history")),
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        AsyncMock(
+            return_value=[
+                {
+                    "transaction_date": date(2026, 1, 10),
+                    "amount_base": Decimal("400"),
+                },
+                {
+                    "transaction_date": date(2026, 2, 10),
+                    "amount_base": Decimal("500"),
+                },
+            ]
+        ),
+    )
+
+    result = await BudgetPlanService(repo).get_history(
+        start_month=date(2026, 1, 1),
+        end_month=date(2026, 2, 1),
+        as_of_date=date(2026, 2, 15),
+        assume_total=Decimal("2000"),
+    )
+
+    assert session_count == 1
+    assert result.query_scope.fallback_total_amount == "2000"
+    assert result.scope_fingerprint == scope_fingerprint(
+        result.query_scope.model_dump(mode="json")
+    )
+    assert [point.month for point in result.points] == ["2026-01", "2026-02"]
+    assert result.points[0].source_type == "override"
+    assert result.points[0].period_state == "complete"
+    assert result.points[0].utilization_pct == 40
+    assert result.points[1].source_type == "assumed"
+    assert result.points[1].period_state == "current"
+    assert result.points[1].utilization_pct == 25
+
+
+def test_budget_history_rejects_unaligned_or_oversized_ranges() -> None:
+    with pytest.raises(ValueError, match="month-aligned"):
+        LedgerBudgetRepository._validate_history_range(
+            start_month=date(2026, 1, 2),
+            end_month=date(2026, 2, 1),
+            as_of_date=date(2026, 2, 15),
+        )
+
+    with pytest.raises(ValueError, match="cannot exceed 120 months"):
+        LedgerBudgetRepository._validate_history_range(
+            start_month=date(2016, 1, 1),
+            end_month=date(2026, 1, 1),
+            as_of_date=date(2026, 1, 31),
+        )
 
 
 @pytest.mark.asyncio
@@ -731,6 +960,98 @@ async def test_budget_plan_router_forwards_user_as_of_date() -> None:
     repo.get_plan.assert_awaited_once_with(
         month="2026-07",
         as_of_date=requested_date,
+        assume_total=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_budget_plan_router_forwards_decimal_assumption() -> None:
+    requested_date = date(2026, 7, 4)
+    query_scope = {
+        "ledger_id": "ledger-test",
+        "month": "2026-07",
+        "as_of": "2026-07-04",
+        "timezone": "Asia/Hong_Kong",
+        "reporting_currency": "HKD",
+        "category_grain": "root_expense",
+        "respect_budget_exclusion": True,
+    }
+    repo = SimpleNamespace(
+        get_plan=AsyncMock(
+            return_value={
+                "availability": "unavailable",
+                "unavailable_reason": "no_effective_plan",
+                "issues": [],
+                "query_scope": query_scope,
+                "scope_fingerprint": scope_fingerprint(query_scope),
+                "source_revision": None,
+                "ledger_id": "ledger-test",
+                "timezone": "Asia/Hong_Kong",
+                "month": "2026-07",
+                "source_type": "empty",
+                "effective_month": None,
+            }
+        )
+    )
+
+    await get_budget_plan(
+        repo=repo,
+        month="2026-07",
+        as_of_date=requested_date,
+        assume_total=Decimal("20000.25"),
+    )
+
+    repo.get_plan.assert_awaited_once_with(
+        month="2026-07",
+        as_of_date=requested_date,
+        assume_total=Decimal("20000.25"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_budget_history_router_forwards_typed_range_and_assumption() -> None:
+    query_scope = {
+        "ledger_id": "ledger-test",
+        "start_month": "2026-01",
+        "end_month": "2026-02",
+        "as_of": "2026-02-15",
+        "timezone": "Asia/Hong_Kong",
+        "reporting_currency": "HKD",
+        "category_grain": "all_expense",
+        "respect_budget_exclusion": True,
+        "fallback_total_amount": "20000",
+        "fallback_total_authority": "caller_assumption",
+        "range_semantics": "complete_months_and_current_mtd",
+    }
+    repo = SimpleNamespace(
+        get_history=AsyncMock(
+            return_value={
+                "query_scope": query_scope,
+                "scope_fingerprint": scope_fingerprint(query_scope),
+                "ledger_id": "ledger-test",
+                "timezone": "Asia/Hong_Kong",
+                "start_month": "2026-01",
+                "end_month": "2026-02",
+                "as_of_date": "2026-02-15",
+                "points": [],
+            }
+        )
+    )
+
+    response = await get_budget_history(
+        repo=repo,
+        start_month=date(2026, 1, 1),
+        end_month=date(2026, 2, 1),
+        as_of_date=date(2026, 2, 15),
+        assume_total=Decimal("20000"),
+    )
+
+    assert response.points == []
+    repo.get_history.assert_awaited_once_with(
+        start_month=date(2026, 1, 1),
+        end_month=date(2026, 2, 1),
+        as_of_date=date(2026, 2, 15),
+        assume_total=Decimal("20000"),
     )
 
 
