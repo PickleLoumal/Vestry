@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -52,7 +53,10 @@ def _coerce_formula_number(value: Any) -> Any:
         return value
     if parsed == parsed.to_integral_value():
         return int(parsed)
-    return float(parsed)
+    converted = float(parsed)
+    if not math.isfinite(converted) or (converted == 0.0 and parsed != 0):
+        return value
+    return converted
 
 
 def _normalize_formula_tool_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:

@@ -80,3 +80,18 @@ def test_formula_argument_normalization_coerces_values_and_strips_misplaced_fiel
         "evidence_ref": "v140",
     }
     assert cleaned["formulas"][0]["unit"] == "currency"
+
+
+def test_formula_argument_normalization_does_not_overflow_or_underflow() -> None:
+    too_large = f"1{'0' * 1000}.5"
+    normalized = _normalize_formula_tool_arguments(
+        {
+            "extra_context": {
+                "too_large": {"value": too_large},
+                "too_small": {"value": "1.5e-1000"},
+            }
+        }
+    )
+
+    assert normalized["extra_context"]["too_large"]["value"] == too_large
+    assert normalized["extra_context"]["too_small"]["value"] == "1.5e-1000"
