@@ -1,5 +1,4 @@
 import { VestryStatusPill, type VestryStatusPillTone } from '@/components/ui/VestryStatusPill'
-import { cn } from '@/lib/utils'
 import {
   Alert02Icon,
   CheckmarkCircle02Icon,
@@ -37,10 +36,7 @@ export function StatementStatusPill({ status }: { status: StatementStatusPillSta
     <VestryStatusPill
       tone={config.tone}
       icon={<HugeiconsIcon icon={config.icon} size={11} strokeWidth={1.8} aria-hidden />}
-      className={cn(
-        'h-5 shrink-0 gap-1 px-2 py-0 text-[12px] leading-none font-normal',
-        status === 'open' && 'bg-emerald-50 text-emerald-700 hover:bg-emerald-50/90'
-      )}
+      className="h-5 shrink-0 gap-1 px-2 py-0 text-[12px] leading-none font-normal"
     >
       {config.label}
     </VestryStatusPill>
