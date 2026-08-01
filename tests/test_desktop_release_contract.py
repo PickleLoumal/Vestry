@@ -591,6 +591,9 @@ def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
         encoding="utf-8"
     )
+    linear_sync = (
+        ROOT / "desktop/scripts/sync-linear-release.sh"
+    ).read_text(encoding="utf-8")
 
     assert "version=\"$(tr -d '[:space:]' < VERSION)\"" in workflow
     assert 'sync-release-version.mjs --check "$version"' in workflow
@@ -598,13 +601,19 @@ def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
     assert "workflow_call" not in workflow
     assert "needs: prepare-release" in workflow
     assert "RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}" in workflow
+    assert "bash desktop/scripts/sync-linear-release.sh" in workflow
+    assert 'LINEAR_RELEASE_CLI_VERSION="0.15.0"' in linear_sync
     assert (
-        "https://github.com/linear/linear-release/releases/download/"
-        "v0.14.4/linear-release-darwin-arm64"
-    ) in workflow
-    assert '"$cli" sync --json' in workflow
-    assert "--release-version=${LINEAR_RELEASE_VERSION}" in workflow
-    assert "--link=GitHub Release=${LINEAR_RELEASE_URL}" in workflow
+        'LINEAR_RELEASE_CLI_SHA256="'
+        'f241e9e22df568927da3d30027d1d71c6eb6ce00829ae0a7dc644001f7b7d8d7"'
+        in linear_sync
+    )
+    assert "shasum -a 256 --check" in linear_sync
+    assert "--issue-pattern=${LINEAR_ISSUE_PATTERN}" in linear_sync
+    assert "--release-version=${LINEAR_RELEASE_VERSION}" in linear_sync
+    assert "--link=GitHub Release=${LINEAR_RELEASE_URL}" in linear_sync
+    assert '"$cli" sync --dry-run --json' in linear_sync
+    assert "refusing to sync an empty release" in linear_sync
     assert "if: ${{ always() }}" in workflow
     assert "package-macos" in workflow
     assert "verify-macos" not in workflow
@@ -626,7 +635,8 @@ def test_published_release_finalizer_is_non_publishing_and_path_safe() -> None:
     assert "runs-on: [self-hosted, macOS, ARM64, vestry-release]" in workflow
     assert """shell: 'bash --noprofile --norc -e -o pipefail "{0}"'""" in workflow
     assert "Verify immutable tag and published assets" in workflow
-    assert '"$cli" sync --json' in workflow
+    assert "bash desktop/scripts/sync-linear-release.sh" in workflow
+    assert "LINEAR_RELEASE_NAME: Release ${{ inputs.version }}" in workflow
     assert "Clean completed release recovery state" in workflow
     assert "--cleanup-state" in workflow
     assert "Build and sign" not in workflow
