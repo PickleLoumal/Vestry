@@ -613,6 +613,7 @@ def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
     assert "--release-version=${LINEAR_RELEASE_VERSION}" in linear_sync
     assert "--link=GitHub Release=${LINEAR_RELEASE_URL}" in linear_sync
     assert '"$cli" sync --dry-run --json' in linear_sync
+    assert linear_sync.count('test(": issues \\\\[[^]]+\\\\]")') == 2
     assert "refusing to sync an empty release" in linear_sync
     assert "if: ${{ always() }}" in workflow
     assert "package-macos" in workflow

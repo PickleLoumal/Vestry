@@ -46,7 +46,7 @@ jq -e \
   'select(
     .level == "info"
     and (.msg | startswith("[dry-run] Would sync release "))
-    and (.msg | contains(": issues ["))
+    and (.msg | test(": issues \\[[^]]+\\]"))
   )' \
   "$dry_run_log" >/dev/null || {
     echo "Linear release dry-run did not discover any VES issues; refusing to sync an empty release" >&2
@@ -62,7 +62,7 @@ jq -e \
   'select(
     .level == "info"
     and (.msg | startswith("Synced to release "))
-    and (.msg | contains(": issues ["))
+    and (.msg | test(": issues \\[[^]]+\\]"))
   )' \
   "$sync_log" >/dev/null || {
     echo "Linear release sync completed without reporting associated VES issues" >&2
