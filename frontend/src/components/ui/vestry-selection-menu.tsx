@@ -257,6 +257,7 @@ export function VestrySelection({
   disabled,
   triggerClassName,
   contentClassName,
+  viewportClassName,
   id,
   ariaLabel,
 }: {
@@ -267,16 +268,33 @@ export function VestrySelection({
   disabled?: boolean
   triggerClassName?: string
   contentClassName?: string
+  viewportClassName?: string
   id?: string
   ariaLabel?: string
 }) {
   const generatedId = useId()
   const contentId = `${id ?? generatedId}-menu`
   const [open, setOpen] = useState(false)
+  const viewportRef = useRef<HTMLDivElement>(null)
   const selectedOption = useMemo(
     () => options.find((option) => option.value === value),
     [options, value]
   )
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const viewport = viewportRef.current
+    const selected = viewport?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (!viewport || !selected) return
+
+    const viewportRect = viewport.getBoundingClientRect()
+    const selectedRect = selected.getBoundingClientRect()
+    const targetTop =
+      viewport.scrollTop +
+      (selectedRect.top - viewportRect.top) -
+      (viewport.clientHeight - selectedRect.height) / 2
+    viewport.scrollTo({ top: Math.max(0, targetTop), behavior: 'auto' })
+  }, [open, value])
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -302,18 +320,26 @@ export function VestrySelection({
           contentClassName
         )}
       >
-        {options.map((option) => (
-          <VestrySelectionMenuOption
-            key={option.value}
-            label={option.label}
-            selected={option.value === value}
-            disabled={option.disabled}
-            onSelect={() => {
-              onValueChange(option.value)
-              setOpen(false)
-            }}
-          />
-        ))}
+        <div
+          ref={viewportRef}
+          data-vestry-selection-viewport
+          className={viewportClassName}
+          onWheelCapture={(event) => event.stopPropagation()}
+          onTouchMoveCapture={(event) => event.stopPropagation()}
+        >
+          {options.map((option) => (
+            <VestrySelectionMenuOption
+              key={option.value}
+              label={option.label}
+              selected={option.value === value}
+              disabled={option.disabled}
+              onSelect={() => {
+                onValueChange(option.value)
+                setOpen(false)
+              }}
+            />
+          ))}
+        </div>
       </VestrySelectionMenuContent>
     </Popover>
   )

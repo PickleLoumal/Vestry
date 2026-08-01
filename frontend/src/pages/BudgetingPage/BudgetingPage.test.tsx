@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,8 +8,14 @@ import { SET_MONTHLY_BUDGET_CHAT_PREFILL } from '@/components/budgeting/MonthlyP
 
 const budgetPlanMocks = vi.hoisted(() => ({
   useBudgetPlan: vi.fn(),
+  useBudgetHistory: vi.fn(),
   useSaveBudgetPlan: vi.fn(),
-  getBudgetPlanQueryKey: vi.fn((month: string) => ['/budgets/plan', month]),
+  getBudgetPlan: vi.fn(),
+  getBudgetPlanQueryKey: vi.fn((month: string, asOfDate?: string) => [
+    '/budgets/plan',
+    month,
+    asOfDate,
+  ]),
 }))
 
 const budgetsApiMocks = vi.hoisted(() => ({
@@ -33,9 +40,23 @@ const toastMocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/shared/api/budgetPlan', () => ({
+  getBudgetPlan: budgetPlanMocks.getBudgetPlan,
   getBudgetPlanQueryKey: budgetPlanMocks.getBudgetPlanQueryKey,
+  useBudgetHistory: budgetPlanMocks.useBudgetHistory,
   useBudgetPlan: budgetPlanMocks.useBudgetPlan,
   useSaveBudgetPlan: budgetPlanMocks.useSaveBudgetPlan,
+}))
+
+vi.mock('recharts', () => ({
+  Bar: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  BarChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  CartesianGrid: () => null,
+  Cell: () => null,
+  ReferenceLine: () => null,
+  ResponsiveContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Tooltip: () => null,
+  XAxis: () => null,
+  YAxis: () => null,
 }))
 
 vi.mock('@/hooks/useProfileTimezone', () => ({
@@ -214,7 +235,8 @@ async function renderBudgetingPage() {
       </QueryClientProvider>
     </MemoryRouter>
   )
-  fireEvent.change(screen.getByLabelText('Budget month'), { target: { value: '2026-04' } })
+  fireEvent.click(screen.getByRole('combobox', { name: 'Budget month' }))
+  fireEvent.click(screen.getByRole('button', { name: 'April 2026' }))
 
   return {}
 }
@@ -236,6 +258,12 @@ describe('BudgetingPage', () => {
       isLoading: false,
       isError: false,
     })
+    budgetPlanMocks.useBudgetHistory.mockReturnValue({
+      data: { points: [] },
+      isPending: false,
+      isError: false,
+    })
+    budgetPlanMocks.getBudgetPlan.mockResolvedValue(PLAN_PAYLOAD)
     budgetPlanMocks.useSaveBudgetPlan.mockReturnValue({
       mutateAsync: savePlanMutateAsync,
       isPending: false,
@@ -276,10 +304,10 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('Daily')).toBeInTheDocument()
   })
 
-  it('links Set with AI to a new chat with the monthly budget prefill', async () => {
+  it('links Set for you to a new chat with the monthly budget prefill', async () => {
     await renderBudgetingPage()
 
-    const aiLink = screen.getByRole('link', { name: 'Set with AI' })
+    const aiLink = screen.getByRole('link', { name: 'Set for you' })
     expect(aiLink).toHaveAttribute(
       'href',
       `/chat?new=1&prefill=${encodeURIComponent(SET_MONTHLY_BUDGET_CHAT_PREFILL)}`
@@ -290,14 +318,26 @@ describe('BudgetingPage', () => {
     await renderBudgetingPage()
 
     expect(screen.getByText('Monthly pace')).toBeInTheDocument()
-    expect(screen.getByText('2,533.33 HKD deficit')).toBeInTheDocument()
+    expect(screen.getByLabelText('2,533.33 HKD')).toBeInTheDocument()
+    expect(screen.getByText('deficit')).toBeInTheDocument()
     expect(screen.getByText('12.7% over pace')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: /pace marker at 3 percent/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('figure', {
+        name: /pace marker at 3 percent.*projected over budget marker at end/i,
+      })
+    ).toBeInTheDocument()
     expect(screen.getByText('Runs out around Apr 8')).toBeInTheDocument()
-    expect(screen.getByText('Projected 22,000.00 HKD by month end')).toBeInTheDocument()
-    expect(screen.getByText('Likely range 20,500.00 HKD–24,000.00 HKD')).toBeInTheDocument()
-    expect(screen.getByText('579.31 HKD/day available · 0.89× coverage')).toBeInTheDocument()
-    expect(screen.getByText('83.3% run-out risk')).toBeInTheDocument()
+    expect(screen.getByText('Projected')).toBeInTheDocument()
+    expect(screen.getByLabelText('22,000.00 HKD')).toBeInTheDocument()
+    expect(screen.getByText('by month end')).toBeInTheDocument()
+    expect(screen.getByText('Likely range')).toBeInTheDocument()
+    expect(screen.getByLabelText('20,500.00 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('24,000.00 HKD')).toBeInTheDocument()
+    expect(screen.getByText('Daily available')).toBeInTheDocument()
+    expect(screen.getByLabelText('579.31 HKD')).toBeInTheDocument()
+    expect(screen.getByText('0.89× coverage')).toBeInTheDocument()
+    expect(screen.getByText('Run-out risk')).toBeInTheDocument()
+    expect(screen.getByText('83.3%')).toBeInTheDocument()
     expect(screen.getByText('Critical risk')).toBeInTheDocument()
   })
 
@@ -323,7 +363,8 @@ describe('BudgetingPage', () => {
 
     await renderBudgetingPage()
 
-    expect(screen.getByText('1,600.00 HKD reserve')).toBeInTheDocument()
+    expect(screen.getByLabelText('1,600.00 HKD')).toBeInTheDocument()
+    expect(screen.getByText('reserve')).toBeInTheDocument()
     expect(screen.getByText('8.0% under pace')).toBeInTheDocument()
     expect(
       screen.queryByText('Historical risk needs 3 months of spending history.')
@@ -359,7 +400,9 @@ describe('BudgetingPage', () => {
   it('blocks saving the global plan when category allocations exceed total budget', async () => {
     await renderBudgetingPage()
 
-    fireEvent.change(screen.getByLabelText('Global monthly budget'), { target: { value: '1000' } })
+    fireEvent.change(screen.getByLabelText('Global monthly budget (HKD)'), {
+      target: { value: '1000' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save budget' }))
 
     expect(toastMocks.error).toHaveBeenCalledWith(
@@ -371,7 +414,9 @@ describe('BudgetingPage', () => {
   it('blocks a zero global budget before opening the save confirmation', async () => {
     await renderBudgetingPage()
 
-    fireEvent.change(screen.getByLabelText('Global monthly budget'), { target: { value: '0' } })
+    fireEvent.change(screen.getByLabelText('Global monthly budget (HKD)'), {
+      target: { value: '0' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save budget' }))
 
     expect(toastMocks.error).toHaveBeenCalledWith('Enter a valid positive global monthly budget.')

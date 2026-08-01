@@ -56,6 +56,59 @@ describe('OverviewAutomationPreviewView budget progress', () => {
     expect(screen.getByText('23,963.62 HKD / 25,000.00 HKD')).toBeInTheDocument()
     expect(screen.queryByText('Monthly budget used')).not.toBeInTheDocument()
   })
+
+  it('exposes pace and projected ring markers with amount tooltips', () => {
+    render(
+      <OverviewAutomationPreviewView
+        automations={[]}
+        automation={null}
+        run={null}
+        preview={null}
+        budgetProgress={2.8}
+        budgetSpentAmount={710.14}
+        budgetTotalAmount={25_000}
+        budgetCurrency="HKD"
+        budgetPaceMarker={3}
+        budgetPaceAmount={750}
+        budgetProjectedAmount={24_353.61}
+        showExpertTeam={false}
+      />
+    )
+
+    expect(
+      screen.getByRole('figure', {
+        name: /pace marker at 3 percent.*projected marker at 97 percent/i,
+      })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Expected pace 750\.00 HKD/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Projected 24,353\.61 HKD/i })).toBeInTheDocument()
+  })
+
+  it('merges adjacent marker hotspots into one accessible tooltip control', () => {
+    render(
+      <OverviewAutomationPreviewView
+        automations={[]}
+        automation={null}
+        run={null}
+        preview={null}
+        budgetProgress={50}
+        budgetSpentAmount={12_500}
+        budgetTotalAmount={25_000}
+        budgetCurrency="HKD"
+        budgetPaceMarker={50}
+        budgetPaceAmount={12_500}
+        budgetProjectedAmount={13_250}
+        showExpertTeam={false}
+      />
+    )
+
+    expect(
+      screen.getByRole('button', {
+        name: /Expected pace 12,500\.00 HKD; Projected 13,250\.00 HKD/i,
+      })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /monthly budget/i })).not.toBeInTheDocument()
+  })
 })
 
 describe('sortExpertsByUpdatedAt', () => {
