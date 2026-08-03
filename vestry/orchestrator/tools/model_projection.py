@@ -1280,7 +1280,7 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
                         "category_path",
                         "tags",
                         "auto_post",
-                        "billing_anchor_date",
+                        "schedule",
                         "source_url",
                         "active",
                         "statement_id",

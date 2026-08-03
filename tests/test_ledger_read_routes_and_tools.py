@@ -145,6 +145,7 @@ class _FakeReadService:
             "subscriptions": [],
             "count": 0,
             "active_only": True,
+            "as_of": "2026-06-10",
             "duplicate_groups": [],
         }
 
@@ -236,7 +237,9 @@ def test_account_read_endpoints_require_authentication(monkeypatch) -> None:
     assert client.get("/accounts/read-summary").status_code == 401
     assert client.get("/accounts/credit-cards/statement-preview").status_code == 401
     assert (
-        client.get("/accounts/credit-cards/payment-options?as_of=2026-06-10").status_code
+        client.get(
+            "/accounts/credit-cards/payment-options?as_of=2026-06-10"
+        ).status_code
         == 401
     )
 
@@ -286,7 +289,12 @@ def test_ledger_read_endpoints_return_response_models(monkeypatch) -> None:
         client.get("/transactions/recent-spending", headers=headers).status_code == 200
     )
     assert client.get("/accounts/read-summary", headers=headers).status_code == 200
-    assert client.get("/subscriptions/read-summary", headers=headers).status_code == 200
+    assert (
+        client.get(
+            "/subscriptions/read-summary?as_of=2026-06-10", headers=headers
+        ).status_code
+        == 200
+    )
     assert (
         client.get(
             "/accounts/credit-cards/statement-preview",
@@ -776,8 +784,10 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                     {
                         "source_type": "subscription",
                         "source_id": "sub-spotify",
-                        "source_record_key": "subscription:sub-spotify:2026-06-12",
-                        "occurrence_key": "subscription:sub-spotify:2026-06-12",
+                        "source_record_key": (
+                            "subscription:sub-spotify:rev-1:2026-06-12"
+                        ),
+                        "occurrence_key": ("subscription:sub-spotify:rev-1:2026-06-12"),
                         "name": "Spotify Premium",
                         "amount": 19.41,
                         "currency": "CNY",
@@ -791,7 +801,13 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                         "detail_snapshot": {
                             "source_status": "active",
                             "frequency": "monthly",
-                            "billing_anchor_date": "2026-01-12",
+                            "schedule": {
+                                "frequency": "monthly",
+                                "effective_from": "2026-01-12",
+                                "timezone": "Asia/Hong_Kong",
+                                "day_mode": "day_of_month",
+                                "day_of_month": 12,
+                            },
                             "category_id": "category-streaming",
                             "category_name": "Media",
                             "category_path": "App subscriptions / Media",
@@ -804,7 +820,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                     {
                         "source_type": "subscription",
                         "source_id": "sub-icloud",
-                        "occurrence_key": "subscription:sub-icloud:2026-06-15",
+                        "occurrence_key": ("subscription:sub-icloud:rev-1:2026-06-15"),
                         "name": "iCloud+",
                         "amount": 28.0,
                         "currency": "CNY",
@@ -823,7 +839,13 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                             "category_path": None,
                             "tags": [],
                             "auto_post": False,
-                            "billing_anchor_date": None,
+                            "schedule": {
+                                "frequency": "monthly",
+                                "effective_from": "2026-01-15",
+                                "timezone": "Asia/Hong_Kong",
+                                "day_mode": "day_of_month",
+                                "day_of_month": 15,
+                            },
                             "source_url": None,
                             "active": True,
                         },
@@ -937,12 +959,14 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
     assert spotify.metadata["entity_type"] == "subscription"
     assert spotify.metadata["source_id"] == "sub-spotify"
     assert spotify.metadata["source_record_key"] == (
-        "subscription:sub-spotify:2026-06-12"
+        "subscription:sub-spotify:rev-1:2026-06-12"
     )
-    assert spotify.metadata["occurrence_key"] == ("subscription:sub-spotify:2026-06-12")
+    assert spotify.metadata["occurrence_key"] == (
+        "subscription:sub-spotify:rev-1:2026-06-12"
+    )
     assert spotify.metadata["account_name"] == "HSBC Pulse CNY"
     assert spotify.metadata["frequency"] == "monthly"
-    assert spotify.metadata["billing_anchor_date"] == "2026-01-12"
+    assert spotify.metadata["schedule"]["day_of_month"] == 12
     assert spotify.metadata["category"] == "App subscriptions / Media"
     assert (
         spotify.metadata["query_scope_fingerprint"]
@@ -1058,6 +1082,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                         "name": "Netflix",
                         "currency": "HKD",
                         "amount": 88.0,
+                        "schedule": {"frequency": "monthly"},
                         "account_id": "acct-1",
                         "account_name": "HSBC Pulse HKD",
                         "card_network": "visa",
@@ -1066,6 +1091,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 ],
                 "count": 1,
                 "active_only": True,
+                "as_of": "2026-06-10",
                 "duplicate_groups": [
                     {
                         "group_id": "dup_1",
@@ -1113,7 +1139,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                     {
                         "source_type": "subscription",
                         "source_id": "sub-1",
-                        "occurrence_key": "subscription:sub-1:2026-06-12",
+                        "occurrence_key": "subscription:sub-1:rev-1:2026-06-12",
                         "name": "Netflix",
                         "amount": 88.0,
                         "currency": "HKD",
@@ -1132,7 +1158,13 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                             "category_path": None,
                             "tags": [],
                             "auto_post": False,
-                            "billing_anchor_date": None,
+                            "schedule": {
+                                "frequency": "monthly",
+                                "effective_from": "2026-01-12",
+                                "timezone": "Asia/Hong_Kong",
+                                "day_mode": "day_of_month",
+                                "day_of_month": 12,
+                            },
                             "source_url": None,
                             "active": True,
                         },
@@ -1185,7 +1217,11 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
             "ledger_upcoming_payments_read",
         )
     ):
-        arguments = {"as_of": "2026-06-10"} if index == 0 else {}
+        arguments = (
+            {"as_of": "2026-06-10"}
+            if tool_name in {"ledger_transactions_query", "ledger_subscriptions_read"}
+            else {}
+        )
         output = await handlers[tool_name](arguments, call_id=f"call-{index}")
         assert output.get("evidence"), (tool_name, output)
 

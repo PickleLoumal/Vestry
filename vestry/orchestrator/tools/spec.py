@@ -505,7 +505,9 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "active_only": {"type": "boolean", "default": True},
+                "as_of": {"type": "string"},
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),

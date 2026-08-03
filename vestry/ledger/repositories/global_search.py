@@ -45,7 +45,7 @@ _LEDGER_GLOBAL_SEARCH_SQL = text(
             'subscription',
             subscription.id::text,
             subscription.name,
-            initcap(subscription.frequency),
+            initcap(schedule.frequency),
             subscription.amount,
             subscription.currency,
             concat_ws(
@@ -56,8 +56,21 @@ _LEDGER_GLOBAL_SEARCH_SQL = text(
             ),
             subscription.created_at
         FROM subscriptions AS subscription
+        JOIN subscription_schedule_revisions AS schedule
+         ON schedule.subscription_id = subscription.id
+         AND schedule.effective_from <= CURRENT_DATE
+         AND (
+             schedule.effective_until IS NULL
+             OR CURRENT_DATE < schedule.effective_until
+         )
         WHERE subscription.ledger_id = :ledger_id
-          AND subscription.active IS TRUE
+          AND NOT EXISTS (
+              SELECT 1
+              FROM subscription_pauses pause
+              WHERE pause.subscription_id = subscription.id
+                AND pause.paused_from <= CURRENT_DATE
+                AND (pause.resumed_on IS NULL OR CURRENT_DATE < pause.resumed_on)
+          )
 
         UNION ALL
 
@@ -244,9 +257,7 @@ class LedgerGlobalSearchRepository(LedgerRepositoryBase):
             entity = str(row["entity"])
             item_id = str(row["id"])
             amount = float(row["amount"]) if row["amount"] is not None else None
-            currency = (
-                str(row["currency"]) if row["currency"] is not None else None
-            )
+            currency = str(row["currency"]) if row["currency"] is not None else None
             if entity == "account":
                 amount, currency = account_balances.get(item_id, (None, None))
             items.append(

@@ -114,7 +114,8 @@ def build_ledger_read_handlers() -> dict[str, Any]:
 
     async def ledger_subscriptions_read(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().subscriptions_summary(
-            active_only=bool(arguments.get("active_only", True))
+            active_only=bool(arguments.get("active_only", True)),
+            as_of=date.fromisoformat(str(arguments["as_of"])),
         )
         result = LedgerSubscriptionsReadResponse.model_validate(result).model_dump(
             mode="json"
