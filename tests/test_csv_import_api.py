@@ -1018,6 +1018,233 @@ def test_user_mapping_correction_is_versioned_and_reanalyzed() -> None:
     assert mappings["amount"]["source_columns"] == ["C"]
 
 
+def test_reanalysis_compiles_a_user_selected_direction_column() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                (
+                    "transaction_time,transaction_type,description,direction,amount\n"
+                    "2026-07-01 21:59:19,Transfer refund,Refund,income,50.00\n"
+                    "2026-07-01 19:17:16,Merchant payment,Coffee,expense,24.90\n"
+                    "2026-07-01 19:14:53,Transfer,Deposit,income,2500.00\n"
+                ),
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    first = client.get(f"/imports/{created['id']}").json()
+
+    corrected = client.patch(
+        f"/imports/{created['id']}/mapping",
+        json={
+            "version": first["version"],
+            "mapping": {
+                "fields": [
+                    {
+                        "canonical_field": "date",
+                        "source_columns": ["transaction_time"],
+                        "confidence": 1,
+                    },
+                    {
+                        "canonical_field": "description",
+                        "source_columns": ["description"],
+                        "confidence": 1,
+                    },
+                    {
+                        "canonical_field": "amount",
+                        "source_columns": ["amount"],
+                        "transformation": "signed",
+                        "confidence": 1,
+                    },
+                    {
+                        "canonical_field": "direction",
+                        "source_columns": ["direction"],
+                        "transformation": "identity",
+                        "confidence": 1,
+                    },
+                ],
+                "amount_direction": "signed",
+                "default_currency": "HKD",
+                "default_account_id": STATEMENT_ACCOUNT_ID,
+            },
+        },
+    )
+    assert corrected.status_code == 200, corrected.text
+
+    queued = client.post(
+        f"/imports/{created['id']}/reanalyze",
+        json={"version": corrected.json()["version"]},
+    )
+    assert queued.status_code == 202, queued.text
+    queued_version = queued.json()["version"]
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=queued_version,
+        )
+    )
+
+    rows = client.get(f"/imports/{created['id']}/rows?page=1&page_size=25")
+    assert rows.status_code == 200, rows.text
+    assert [item["transaction_type"] for item in rows.json()["items"]] == [
+        "income",
+        "expense",
+        "income",
+    ]
+    assert not any(
+        issue["code"] == "unknown_transaction_direction"
+        for item in rows.json()["items"]
+        for issue in item["issue_details"]
+    )
+
+
+def test_reanalysis_completes_a_partial_persisted_direction_domain() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                (
+                    "date,description,direction,amount\n"
+                    "2026-07-01,Refund,income,50.00\n"
+                    "2026-07-02,Coffee,expense,24.90\n"
+                ),
+                "text/csv",
+            )
+        },
+    ).json()
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    first = client.get(f"/imports/{created['id']}").json()
+
+    persisted = client.patch(
+        f"/imports/{created['id']}/mapping",
+        json={
+            "version": first["version"],
+            "mapping": {
+                "direction": {
+                    "column": "direction",
+                    "source_columns": ["direction"],
+                    "values": {"income": "income"},
+                    "confirmed": True,
+                }
+            },
+        },
+    )
+    assert persisted.status_code == 200, persisted.text
+
+    queued = client.post(
+        f"/imports/{created['id']}/reanalyze",
+        json={"version": persisted.json()["version"]},
+    )
+    assert queued.status_code == 202, queued.text
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=queued.json()["version"],
+        )
+    )
+
+    rows = client.get(f"/imports/{created['id']}/rows?page=1&page_size=25")
+    assert rows.status_code == 200, rows.text
+    assert [item["transaction_type"] for item in rows.json()["items"]] == [
+        "income",
+        "expense",
+    ]
+
+
+def test_analysis_prefers_an_exact_canonical_header_over_an_alias() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                (
+                    "transaction_time,transaction_type,description,direction,amount\n"
+                    "2026-07-01 21:59:19,Transfer refund,Refund,income,50.00\n"
+                    "2026-07-01 19:17:16,Merchant payment,Coffee,expense,24.90\n"
+                ),
+                "text/csv",
+            )
+        },
+    ).json()
+
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+
+    analyzed = client.get(f"/imports/{created['id']}").json()
+    mappings = {item["canonical_field"]: item for item in analyzed["mapping"]["fields"]}
+    assert mappings["direction"]["source_columns"] == ["direction"]
+    rows = client.get(f"/imports/{created['id']}/rows?page=1&page_size=25")
+    assert [item["transaction_type"] for item in rows.json()["items"]] == [
+        "income",
+        "expense",
+    ]
+
+
+def test_analysis_prefers_an_executable_alias_over_an_invalid_exact_header() -> None:
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                (
+                    "transaction_time,transaction_type,description,direction,amount\n"
+                    "2026-07-01 21:59:19,income,Refund,BUY,50.00\n"
+                    "2026-07-01 19:17:16,expense,Coffee,SELL,24.90\n"
+                ),
+                "text/csv",
+            )
+        },
+    ).json()
+
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=UUID(created["id"]),
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+
+    analyzed = client.get(f"/imports/{created['id']}").json()
+    mappings = {item["canonical_field"]: item for item in analyzed["mapping"]["fields"]}
+    assert mappings["direction"]["source_columns"] == ["transaction_type"]
+    rows = client.get(f"/imports/{created['id']}/rows?page=1&page_size=25")
+    assert [item["transaction_type"] for item in rows.json()["items"]] == [
+        "income",
+        "expense",
+    ]
+
+
 def test_public_mapping_patch_preserves_domain_rules_and_analysis_metadata() -> None:
     app, _dispatcher, service, _store = _app()
     client = TestClient(app)
