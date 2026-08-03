@@ -63,3 +63,13 @@ def test_local_workspace_owner_schema_is_owned_by_alembic_migration() -> None:
     assert "auth_user_id" in text
     assert "ck_local_workspace_owner_singleton" in text
     assert "id = 1" in text
+
+
+def test_starter_expert_marker_preserves_existing_users_and_flags_new_users() -> None:
+    migration = ROOT / "alembic/versions/20260803_0078_starter_experts.py"
+    text = migration.read_text()
+
+    assert '"starter_experts_initialized"' in text
+    assert "server_default=sa.true()" in text
+    assert "server_default=sa.false()" in text
+    assert 'down_revision = "20260802_0077"' in text

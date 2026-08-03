@@ -25,10 +25,10 @@ import hmac
 import os
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from threading import Lock
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 from fastapi import Cookie, Header, HTTPException, Request
@@ -37,6 +37,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from vestry.application.services.profiles import (
     LocalWorkspaceUserConflictError,
     ProfileService,
+    UserProfile,
 )
 from vestry.config import get_settings
 from vestry.infrastructure.auth.supabase import SupabaseJwtError, SupabaseJwtVerifier
@@ -44,6 +45,9 @@ from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
+
+if TYPE_CHECKING:
+    from vestry.automation.service import AutomationService
 
 
 # ---------------------------------------------------------------------------
@@ -171,6 +175,7 @@ class CurrentUser:
     is_admin: bool
     timezone: str = DEFAULT_LEDGER_TIMEZONE
     via: Literal["bearer", "session", "supabase"] = "session"
+    starter_experts_initialized: bool = True
 
     @property
     def actor(self) -> str:
@@ -387,6 +392,13 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
     from vestry.ledger.repositories.ledger import LedgerRepository
 
     await LedgerRepository(owner_user_id=str(auth_user_id)).ensure_primary_ledger()
+    if not profile.starter_experts_initialized:
+        from vestry.presentation.dependencies.providers import get_automation_service
+
+        profile = await _ensure_starter_experts(
+            profile,
+            automation_service=get_automation_service(),
+        )
     set_actor_timezone(profile.timezone)
 
     return CurrentUser(
@@ -397,7 +409,45 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
         is_admin=profile.is_admin,
         timezone=profile.timezone,
         via="supabase",
+        starter_experts_initialized=profile.starter_experts_initialized,
     )
+
+
+async def _ensure_starter_experts(
+    profile: UserProfile,
+    *,
+    automation_service: AutomationService | None,
+) -> UserProfile:
+    if profile.starter_experts_initialized:
+        return profile
+    if automation_service is None:
+        logger.warning(
+            "starter_expert_provisioning_deferred",
+            user_id=str(profile.auth_user_id),
+            reason="automation_service_unavailable",
+        )
+        return profile
+
+    try:
+        await automation_service.ensure_starter_experts(
+            user_id=str(profile.auth_user_id),
+            timezone_name=profile.timezone,
+        )
+        await ProfileService().mark_starter_experts_initialized(
+            auth_user_id=profile.auth_user_id,
+        )
+    except Exception as exc:
+        # Authentication remains available when the Automation store is
+        # temporarily down. The profile flag stays false so the next Supabase
+        # authenticated request safely retries the deterministic starter ids.
+        logger.warning(
+            "starter_expert_provisioning_deferred",
+            user_id=str(profile.auth_user_id),
+            reason="provisioning_failed",
+            error=str(exc),
+        )
+        return profile
+    return replace(profile, starter_experts_initialized=True)
 
 
 async def get_supabase_current_user(
@@ -445,6 +495,7 @@ async def get_current_user(
                 is_admin=profile.is_admin,
                 timezone=profile.timezone,
                 via="session",
+                starter_experts_initialized=profile.starter_experts_initialized,
             )
 
         from vestry.application.services.users import UserService
