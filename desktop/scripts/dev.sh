@@ -93,4 +93,4 @@ cd "$DESKTOP_DIR"
 VESTRY_DESKTOP_DEV=1 \
   VESTRY_DESKTOP_API_PORT="$API_PORT" \
   VESTRY_DESKTOP_RENDERER_URL="$RENDERER_URL" \
-  npx tsup --watch --onSuccess "electron ."
+  npx tsup --watch src --onSuccess "electron ."
