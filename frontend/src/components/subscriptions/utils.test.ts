@@ -1,5 +1,5 @@
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { describe, expect, it } from 'vitest'
+import { buildSubscriptionFixture } from './testFixtures'
 import { collectUpcomingBills, formatMoney } from './utils'
 
 describe('subscription money formatting', () => {
@@ -10,26 +10,9 @@ describe('subscription money formatting', () => {
 })
 
 describe('subscription upcoming bills', () => {
-  it('uses backend-computed next due dates instead of billing anchors', () => {
+  it('uses the backend-projected next due date', () => {
     const bills = collectUpcomingBills(
-      [
-        {
-          id: 'sub_1',
-          name: 'Service',
-          amount: 10,
-          currency: 'HKD',
-          frequency: 'monthly',
-          billing_anchor_date: '2026-05-03',
-          next_due_date: '2026-06-10',
-          created_at: '2026-05-01T00:00:00Z',
-          paid_occurrence_dates: [],
-          category_id: null,
-          account_id: 'acct_1',
-          tags: [],
-          auto_post: true,
-          active: true,
-        } satisfies SubscriptionResponse,
-      ],
+      [buildSubscriptionFixture({ next_due_date: '2026-06-10' })],
       30,
       new Date('2026-06-01T00:00:00')
     )

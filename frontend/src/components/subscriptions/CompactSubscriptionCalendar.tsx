@@ -1,6 +1,9 @@
 import { moneyDisplayString } from '@/components/common/MoneyParts'
 import { cn } from '@/lib/utils'
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import type {
+  SubscriptionOccurrenceResponse,
+  SubscriptionResponse,
+} from '@/shared/api/generated/model'
 import { format } from 'date-fns'
 import { type ReactNode, useMemo } from 'react'
 
@@ -56,8 +59,14 @@ export function buildCompactCalendarMonthCells(monthDate: Date): Date[] {
   })
 }
 
-export function buildSubscriptionDueDateMap(items: SubscriptionResponse[], monthDate: Date) {
+export function buildSubscriptionDueDateMap(
+  items: SubscriptionResponse[],
+  occurrences: SubscriptionOccurrenceResponse[],
+  monthDate: Date
+) {
   const byDate = new Map<string, Map<string, SubscriptionResponse>>()
+  if (!Array.isArray(occurrences)) return byDate
+
   const addSubscriptionDate = (dateKey: string, item: SubscriptionResponse) => {
     const dueDate = parseLocalDate(dateKey)
     if (!dueDate) return
@@ -73,20 +82,16 @@ export function buildSubscriptionDueDateMap(items: SubscriptionResponse[], month
     byDate.set(dateKey, entries)
   }
 
-  for (const item of items) {
-    if (!item.active) continue
-    addSubscriptionDate(item.next_due_date.slice(0, 10), item)
-    for (const paidDate of item.paid_occurrence_dates ?? []) {
-      addSubscriptionDate(paidDate.slice(0, 10), item)
-    }
+  const subscriptionsById = new Map(items.map((item) => [item.id, item]))
+  for (const occurrence of occurrences) {
+    const item = subscriptionsById.get(occurrence.subscription_id)
+    if (item) addSubscriptionDate(occurrence.due_date, item)
   }
 
   return new Map(
     Array.from(byDate.entries()).map(([key, dueItems]) => [
       key,
-      Array.from(dueItems.values()).sort(
-        (a, b) => a.next_due_date.localeCompare(b.next_due_date) || a.name.localeCompare(b.name)
-      ),
+      Array.from(dueItems.values()).sort((a, b) => a.name.localeCompare(b.name)),
     ])
   )
 }

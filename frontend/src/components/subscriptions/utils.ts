@@ -39,7 +39,7 @@ export function formatMoney(amount: number, currency: string, decimals = 0): str
 }
 
 export function normalizeMonthlyAmount(sub: SubscriptionResponse): number {
-  switch (sub.frequency) {
+  switch (sub.schedule.frequency) {
     case 'weekly':
       return sub.amount * (52 / 12)
     case 'quarterly':
@@ -52,7 +52,7 @@ export function normalizeMonthlyAmount(sub: SubscriptionResponse): number {
 }
 
 export function normalizeYearlyAmount(sub: SubscriptionResponse): number {
-  switch (sub.frequency) {
+  switch (sub.schedule.frequency) {
     case 'weekly':
       return sub.amount * 52
     case 'quarterly':

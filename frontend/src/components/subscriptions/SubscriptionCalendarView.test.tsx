@@ -1,19 +1,50 @@
-import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import type {
+  AccountOption,
+  MarketQuote,
+  SubscriptionOccurrenceResponse,
+  SubscriptionResponse,
+} from '@/shared/api/generated/model'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SubscriptionCalendarView } from './SubscriptionCalendarView'
+import { useSubscriptionOccurrences } from './api'
+
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
+vi.mock('./api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api')>()),
+  useSubscriptionOccurrences: vi.fn(),
+}))
 
 function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): SubscriptionResponse {
+  const schedule = {
+    revision_id: 'revision_1',
+    frequency: 'monthly' as const,
+    effective_from: '2026-05-01',
+    effective_until: null,
+    timezone: 'Asia/Hong_Kong',
+    day_mode: 'day_of_month' as const,
+    day_of_month: 24,
+  }
   return {
     id: 'sub_1',
     name: 'Netflix',
     amount: 128,
     currency: 'HKD',
-    frequency: 'monthly',
-    billing_anchor_date: '2026-05-24',
+    schedule,
+    schedule_revisions: [schedule],
     next_due_date: '2026-05-24',
+    next_due_occurrence_key: 'subscription:sub_1:revision_1:2026-05-24',
+    outstanding_occurrence_keys: [],
+    posted_occurrence_keys: [],
+    occurrence_bindings: [],
+    pause_intervals: [],
+    as_of: '2026-05-24',
+    version: 1,
     created_at: '2026-05-01T00:00:00Z',
-    paid_occurrence_dates: [],
+    updated_at: '2026-05-01T00:00:00Z',
     category_id: null,
     account_id: 'acct_1',
     tags: [],
@@ -23,8 +54,50 @@ function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): Subsc
   }
 }
 
+function buildOccurrence(
+  subscription: SubscriptionResponse,
+  overrides: Partial<SubscriptionOccurrenceResponse> = {}
+): SubscriptionOccurrenceResponse {
+  const dueDate = overrides.due_date ?? '2026-05-24'
+  return {
+    subscription_id: subscription.id,
+    subscription_name: subscription.name,
+    occurrence_key: `subscription:${subscription.id}:${subscription.schedule.revision_id}:${dueDate}`,
+    schedule_revision_id: subscription.schedule.revision_id,
+    due_date: dueDate,
+    status: 'due',
+    transaction_id: null,
+    amount: subscription.amount,
+    currency: subscription.currency,
+    account_id: subscription.account_id,
+    category_id: subscription.category_id ?? null,
+    tags: subscription.tags,
+    ...overrides,
+  }
+}
+
+function setOccurrences(items: SubscriptionOccurrenceResponse[]) {
+  vi.mocked(useSubscriptionOccurrences).mockReturnValue({
+    data: items,
+  } as ReturnType<typeof useSubscriptionOccurrences>)
+}
+
 describe('SubscriptionCalendarView', () => {
-  it('shows charges on a monthly calendar and opens editing from the selected day', () => {
+  beforeEach(() => setOccurrences([]))
+
+  it('renders only canonical occurrence facts and opens the matching subscription', () => {
+    const netflix = buildSubscription()
+    const icloud = buildSubscription({
+      id: 'sub_2',
+      name: 'iCloud',
+      amount: 78,
+      auto_post: false,
+    })
+    const paused = buildSubscription({ id: 'sub_paused', name: 'Paused service', active: false })
+    setOccurrences([
+      buildOccurrence(netflix, { status: 'posted', transaction_id: 'tx_1' }),
+      buildOccurrence(icloud),
+    ])
     const onEdit = vi.fn()
     const account: AccountOption = {
       id: 'acct_1',
@@ -42,200 +115,45 @@ describe('SubscriptionCalendarView', () => {
         baseCurrency="HKD"
         accountsById={new Map([[account.id, account]])}
         onEdit={onEdit}
-        subscriptions={[
-          buildSubscription(),
-          buildSubscription({
-            id: 'sub_2',
-            name: 'iCloud',
-            amount: 78,
-            frequency: 'weekly',
-            billing_anchor_date: '2026-05-03',
-            next_due_date: '2026-05-24',
-            auto_post: false,
-          }),
-          buildSubscription({
-            id: 'sub_paused',
-            name: 'Paused service',
-            active: false,
-          }),
-        ]}
+        subscriptions={[netflix, icloud, paused]}
       />
     )
 
-    expect(screen.getByText('Billing calendar')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /24 May, 2 charges/ })).toBeInTheDocument()
-    expect(screen.getByText('Netflix')).toBeInTheDocument()
-    expect(screen.getByText('iCloud')).toBeInTheDocument()
-    expect(screen.getAllByText('Daily card').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('•••• 8899').length).toBeGreaterThan(0)
+    expect(screen.getByText('Paid')).toBeInTheDocument()
+    expect(screen.getByText('Pending')).toBeInTheDocument()
     expect(screen.queryByText('Paused service')).not.toBeInTheDocument()
-
     fireEvent.click(screen.getByRole('button', { name: 'Edit Netflix subscription' }))
-
-    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Netflix' }))
+    expect(onEdit).toHaveBeenCalledWith(netflix)
   })
 
-  it('converts selected-day totals to the reporting currency while preserving row currencies', () => {
+  it('converts occurrence totals while preserving each subscription currency', () => {
+    const codex = buildSubscription({ id: 'sub_codex', name: 'Codex', amount: 20, currency: 'USD' })
+    const google = buildSubscription({
+      id: 'sub_google',
+      name: 'Google One',
+      amount: 19.99,
+      currency: 'USD',
+    })
+    setOccurrences([buildOccurrence(codex), buildOccurrence(google)])
     const fxRates: MarketQuote[] = [
       { symbol: 'HKD=X', label: 'USD/HKD', price: 7.8, change_percent: 0, trend: 'flat' },
     ]
 
     render(
       <SubscriptionCalendarView
-        today={new Date('2026-06-03T00:00:00')}
+        today={new Date('2026-05-24T00:00:00')}
         baseCurrency="HKD"
         fxRates={fxRates}
         onEdit={vi.fn()}
-        subscriptions={[
-          buildSubscription({
-            id: 'sub_codex',
-            name: 'Codex',
-            amount: 20,
-            currency: 'USD',
-            billing_anchor_date: '2026-05-03',
-            next_due_date: '2026-06-03',
-          }),
-          buildSubscription({
-            id: 'sub_google',
-            name: 'Google One',
-            amount: 19.99,
-            currency: 'USD',
-            billing_anchor_date: '2026-05-03',
-            next_due_date: '2026-06-03',
-          }),
-        ]}
+        subscriptions={[codex, google]}
       />
     )
 
     expect(screen.getAllByLabelText('311.92 HKD').length).toBeGreaterThan(0)
-    expect(
-      screen.queryByText('2 charges clearing HK$312 converted to HKD.')
-    ).not.toBeInTheDocument()
     expect(screen.getByLabelText('20 USD')).toBeInTheDocument()
     expect(screen.getByLabelText('156 HKD')).toBeInTheDocument()
     expect(screen.getByLabelText('19.99 USD')).toBeInTheDocument()
     expect(screen.getByLabelText('155.92 HKD')).toBeInTheDocument()
-  })
-
-  it('projects calendar marks from the billing anchor instead of the computed next due date', () => {
-    render(
-      <SubscriptionCalendarView
-        today={new Date('2026-06-01T00:00:00')}
-        baseCurrency="HKD"
-        onEdit={vi.fn()}
-        subscriptions={[
-          buildSubscription({
-            id: 'sub_anchor',
-            name: 'Anchor Service',
-            billing_anchor_date: '2026-05-03',
-            next_due_date: '2026-06-10',
-          }),
-        ]}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: /3 Jun, 1 charge/ }))
-
-    expect(screen.getByText('Anchor Service')).toBeInTheDocument()
-  })
-
-  it('uses a future anchor as recurrence phase for earlier visible months', () => {
-    render(
-      <SubscriptionCalendarView
-        today={new Date('2026-05-27T00:00:00')}
-        baseCurrency="HKD"
-        onEdit={vi.fn()}
-        subscriptions={[
-          buildSubscription({
-            id: 'sub_future_anchor',
-            name: 'Future Anchor',
-            billing_anchor_date: '2026-06-03',
-            next_due_date: '2026-06-03',
-            created_at: '2026-03-20T00:00:00Z',
-          }),
-        ]}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: /3 May, 1 charge/ }))
-
-    expect(screen.getByText('Future Anchor')).toBeInTheDocument()
-  })
-
-  it('renders occurrence status from matched paid dates', () => {
-    render(
-      <SubscriptionCalendarView
-        today={new Date('2026-05-27T00:00:00')}
-        baseCurrency="HKD"
-        onEdit={vi.fn()}
-        subscriptions={[
-          buildSubscription({
-            id: 'sub_paid',
-            name: 'Paid Service',
-            billing_anchor_date: '2026-06-08',
-            next_due_date: '2026-06-08',
-            created_at: '2026-03-20T00:00:00Z',
-            paid_occurrence_dates: ['2026-05-08'],
-          }),
-          buildSubscription({
-            id: 'sub_overdue',
-            name: 'Overdue Service',
-            billing_anchor_date: '2026-06-10',
-            next_due_date: '2026-05-10',
-            created_at: '2026-03-20T00:00:00Z',
-          }),
-        ]}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: /8 May, 1 charge/ }))
-    expect(screen.getByText('Paid')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /10 May, 1 charge/ }))
-    expect(screen.getByText('Overdue')).toBeInTheDocument()
-  })
-
-  it('does not render anchor occurrences before the subscription was created', () => {
-    render(
-      <SubscriptionCalendarView
-        today={new Date('2026-06-01T00:00:00')}
-        baseCurrency="HKD"
-        onEdit={vi.fn()}
-        subscriptions={[
-          buildSubscription({
-            id: 'sub_new',
-            name: 'New Service',
-            billing_anchor_date: '2026-05-03',
-            next_due_date: '2026-07-03',
-            created_at: '2026-06-10T00:00:00Z',
-          }),
-        ]}
-      />
-    )
-
-    expect(screen.queryByRole('button', { name: /3 Jun, 1 charge/ })).not.toBeInTheDocument()
-  })
-
-  it('renders a recently backdated anchor as due even when the plan was created later', () => {
-    render(
-      <SubscriptionCalendarView
-        today={new Date('2026-07-06T00:00:00')}
-        baseCurrency="HKD"
-        onEdit={vi.fn()}
-        subscriptions={[
-          buildSubscription({
-            id: 'sub_backdated',
-            name: 'Backdated Service',
-            billing_anchor_date: '2026-07-03',
-            next_due_date: '2026-07-03',
-            created_at: '2026-07-06T00:00:00Z',
-          }),
-        ]}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: /3 Jul, 1 charge/ }))
-    expect(screen.getByText('Backdated Service')).toBeInTheDocument()
-    expect(screen.getByText('Overdue')).toBeInTheDocument()
   })
 })

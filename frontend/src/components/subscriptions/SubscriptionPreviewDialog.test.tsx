@@ -1,28 +1,8 @@
 import type { SubscriptionChargeStats } from '@/components/subscriptions/ledger'
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { SubscriptionPreviewDialog } from './SubscriptionPreviewDialog'
-
-function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): SubscriptionResponse {
-  return {
-    id: 'sub_1',
-    name: 'Anytime Fitness',
-    amount: 475,
-    currency: 'HKD',
-    frequency: 'monthly',
-    billing_anchor_date: '2026-06-01',
-    next_due_date: '2026-07-01',
-    created_at: '2026-05-01T00:00:00Z',
-    paid_occurrence_dates: ['2026-06-01'],
-    category_id: null,
-    account_id: 'acct_1',
-    tags: [],
-    auto_post: true,
-    active: true,
-    ...overrides,
-  }
-}
+import { buildSubscriptionFixture } from './testFixtures'
 
 function buildStats(): SubscriptionChargeStats {
   return {
@@ -64,7 +44,12 @@ describe('SubscriptionPreviewDialog', () => {
     render(
       <SubscriptionPreviewDialog
         open
-        subscription={buildSubscription()}
+        subscription={buildSubscriptionFixture({
+          name: 'Anytime Fitness',
+          amount: 475,
+          next_due_date: '2026-07-01',
+          as_of: '2026-06-01',
+        })}
         stats={buildStats()}
         isLoadingCharges={false}
         accountName="HSBC Visa"

@@ -1,11 +1,13 @@
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { customFetch } from '@/shared/api/fetcher'
+import { listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse } from '@/shared/api/generated/zod'
 import type {
   SubscriptionAppStoreLookupResponse,
   SubscriptionAutoPostResponse,
   SubscriptionAutoPostRunRequest,
   SubscriptionCreateRequest,
   SubscriptionListResponse,
+  SubscriptionOccurrenceResponse,
   SubscriptionResponse,
   SubscriptionUpdateRequest,
 } from '@/shared/api/generated/model'
@@ -13,26 +15,59 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export const subscriptionKeys = {
   all: ['subscriptions'] as const,
-  list: (activeOnly?: boolean) => [...subscriptionKeys.all, 'list', activeOnly] as const,
+  list: (activeOnly: boolean, asOf: string) =>
+    [...subscriptionKeys.all, 'list', activeOnly, asOf] as const,
+  occurrences: (start: string, end: string, asOf: string) =>
+    [...subscriptionKeys.all, 'occurrences', start, end, asOf] as const,
   appStoreLookup: (sourceUrl?: string | null) =>
     [...subscriptionKeys.all, 'app-store-lookup', sourceUrl] as const,
 }
 
-export function getSubscriptionsListUrl(activeOnly = false): string {
+export function getSubscriptionsListUrl(activeOnly: boolean, asOf: string): string {
   const params = new URLSearchParams()
   params.set('active_only', activeOnly ? 'true' : 'false')
+  params.set('as_of', asOf)
   return `/subscriptions?${params.toString()}`
 }
 
-export function useSubscriptions(activeOnly = false) {
-  const url = getSubscriptionsListUrl(activeOnly)
+export function useSubscriptions(activeOnly: boolean, asOf: string) {
+  const url = getSubscriptionsListUrl(activeOnly, asOf)
 
   return useQuery({
-    queryKey: subscriptionKeys.list(activeOnly),
+    queryKey: subscriptionKeys.list(activeOnly, asOf),
     queryFn: () =>
       customFetch<SubscriptionListResponse>(url, {
         method: 'GET',
       }),
+    staleTime: 60_000,
+  })
+}
+
+export function getSubscriptionOccurrencesUrl(start: string, end: string, asOf: string): string {
+  const params = new URLSearchParams()
+  params.set('start_date', start)
+  params.set('end_date', end)
+  params.set('as_of', asOf)
+  params.set('active_only', 'false')
+  return `/subscriptions/occurrences?${params.toString()}`
+}
+
+export const subscriptionOccurrenceItemsSchema =
+  listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse.transform(
+    (response) => response.items
+  )
+
+export function useSubscriptionOccurrences(start: string, end: string, asOf: string) {
+  return useQuery({
+    queryKey: subscriptionKeys.occurrences(start, end, asOf),
+    queryFn: () =>
+      customFetch<SubscriptionOccurrenceResponse[]>(
+        getSubscriptionOccurrencesUrl(start, end, asOf),
+        {
+          method: 'GET',
+          zodSchema: subscriptionOccurrenceItemsSchema,
+        }
+      ),
     staleTime: 60_000,
   })
 }
@@ -153,10 +188,13 @@ export function useDeleteSubscription() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ id }: { id: string }) =>
-      customFetch<{ success: boolean; message: string }>(`/subscriptions/${id}`, {
-        method: 'DELETE',
-      }),
+    mutationFn: ({ id, expectedVersion }: { id: string; expectedVersion: number }) =>
+      customFetch<{ success: boolean; message: string }>(
+        `/subscriptions/${id}?expected_version=${expectedVersion}`,
+        {
+          method: 'DELETE',
+        }
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
     },

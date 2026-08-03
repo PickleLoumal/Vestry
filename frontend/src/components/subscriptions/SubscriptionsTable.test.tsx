@@ -1,7 +1,8 @@
-import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import type { AccountOption, MarketQuote } from '@/shared/api/generated/model'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SubscriptionsTable } from './SubscriptionsTable'
+import { buildSubscriptionFixture } from './testFixtures'
 
 const FX_RATES: MarketQuote[] = [
   { symbol: 'USDHKD', label: 'USD/HKD', price: 7.8, change_percent: 0, trend: 'flat' },
@@ -17,22 +18,15 @@ const ACCOUNT: AccountOption = {
   card_last4: '4242',
 }
 
-const SUBSCRIPTION: SubscriptionResponse = {
+const SUBSCRIPTION = buildSubscriptionFixture({
   id: 'sub_figma',
   name: 'Figma',
   amount: 20,
   currency: 'USD',
-  frequency: 'monthly',
-  billing_anchor_date: '2026-07-20',
   next_due_date: '2026-07-20',
-  created_at: '2026-07-01T00:00:00Z',
-  paid_occurrence_dates: [],
-  category_id: null,
+  as_of: '2026-07-13',
   account_id: ACCOUNT.id,
-  tags: [],
-  auto_post: true,
-  active: true,
-}
+})
 
 describe('SubscriptionsTable', () => {
   afterEach(() => {

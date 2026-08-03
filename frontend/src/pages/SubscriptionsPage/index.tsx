@@ -22,15 +22,15 @@ import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import type { AccountOption, SubscriptionResponse } from '@/shared/api/generated/model'
 import { Calendar03Icon, FlashIcon, Loading03Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router'
-import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
-import { useProfileTimezone } from '@/hooks/useProfileTimezone'
-import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 
 function todayISO(timeZone: string): string {
   return getLocalDateKey(new Date(), timeZone)
@@ -76,17 +76,6 @@ interface GroupedSubscriptions {
   isPaused: boolean
 }
 
-function extractArray<T>(payload: unknown): T[] {
-  if (Array.isArray(payload)) return payload as T[]
-  if (!payload || typeof payload !== 'object') return []
-
-  const record = payload as Record<string, unknown>
-  if (Array.isArray(record.items)) return record.items as T[]
-  if (Array.isArray(record.data)) return record.data as T[]
-
-  return []
-}
-
 function groupSubscriptions(
   subscriptions: SubscriptionResponse[],
   filter: FilterMode,
@@ -119,7 +108,7 @@ function groupSubscriptions(
       paused.push(sub)
       continue
     }
-    const key = sub.frequency
+    const key = sub.schedule.frequency
     if (!buckets.has(key)) buckets.set(key, [])
     buckets.get(key)?.push(sub)
   }
@@ -165,7 +154,8 @@ export function SubscriptionsPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
-  const { data, isLoading, isError } = useSubscriptions(false)
+  const asOf = getLocalDateKey(today, timezone)
+  const { data, isLoading, isError } = useSubscriptions(false, asOf)
   const { data: accountsData } = useAccountsForType('expense')
   const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
     useReportingCurrency()
@@ -325,17 +315,14 @@ export function SubscriptionsPage() {
                   <span className="font-medium text-zinc-900">
                     {overdueCount} overdue {overdueCount === 1 ? 'subscription' : 'subscriptions'}.
                   </span>{' '}
-                  Run auto-post or update the billing anchor from the row.
+                  Run auto-post or update the schedule from the row.
                 </StatusNote>
               )}
             </div>
           )}
 
           {!pageLoading && !isError && isEmpty ? (
-            <div
-              className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
-              role="status"
-            >
+            <output className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
               <HugeiconsIcon
                 icon={Calendar03Icon}
                 size={20}
@@ -365,7 +352,7 @@ export function SubscriptionsPage() {
                 />
                 Add subscription
               </Button>
-            </div>
+            </output>
           ) : (
             <>
               {/* KPI band */}
@@ -451,15 +438,12 @@ export function SubscriptionsPage() {
                     ))}
                   </div>
                 ) : groups.length === 0 ? (
-                  <div
-                    className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center"
-                    role="status"
-                  >
+                  <output className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
                     <EmptyFilterIllustration />
                     <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
                       No subscriptions matching this filter
                     </p>
-                  </div>
+                  </output>
                 ) : (
                   <div className="flex flex-col">
                     {groups.map((group) => {

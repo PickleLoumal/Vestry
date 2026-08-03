@@ -33,7 +33,10 @@ import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import type {
+  SubscriptionCreateRequestSchedule,
+  SubscriptionResponse,
+} from '@/shared/api/generated/model'
 import currencyCodes from '@/shared/currency-codes.json'
 import { Link01Icon, Loading03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -60,13 +63,20 @@ type FieldErrors = {
   sourceUrl?: string
   amount?: string
   account?: string
-  billingAnchorDate?: string
+  effectiveFrom?: string
+  schedule?: string
 }
 
 function normalizeFrequency(value: string | undefined): SubscriptionFrequency {
   return FREQUENCIES.some((frequency) => frequency.value === value)
     ? (value as SubscriptionFrequency)
     : 'monthly'
+}
+
+function localDateParts(dateKey: string): { day: number; month: number; weekday: number } {
+  const [year, month, day] = dateKey.split('-').map(Number)
+  const local = new Date(year, (month ?? 1) - 1, day ?? 1)
+  return { day: day ?? 1, month: month ?? 1, weekday: (local.getDay() + 6) % 7 }
 }
 
 function normalizeOptionalUrl(value: string): string | null {
@@ -104,15 +114,27 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
   const [sourceUrl, setSourceUrl] = useState(editing?.source_url ?? '')
   const [amount, setAmount] = useState(editing?.amount ? String(editing.amount) : '')
   const [currency, setCurrency] = useState(editing?.currency ?? reportingCurrency ?? '')
+  const initialDate = todayISO(timezone)
+  const initialDateParts = localDateParts(initialDate)
   const [frequency, setFrequency] = useState<SubscriptionFrequency>(
-    normalizeFrequency(editing?.frequency)
+    normalizeFrequency(editing?.schedule.frequency)
   )
-  const [billingAnchorDate, setBillingAnchorDate] = useState(
-    editing?.billing_anchor_date ?? todayISO(timezone)
+  const [effectiveFrom, setEffectiveFrom] = useState(initialDate)
+  const [dayMode, setDayMode] = useState<'day_of_month' | 'end_of_month'>(
+    editing?.schedule.day_mode ?? 'day_of_month'
+  )
+  const [dayOfMonth, setDayOfMonth] = useState(
+    editing?.schedule.day_of_month ?? initialDateParts.day
+  )
+  const [weekday, setWeekday] = useState(editing?.schedule.weekday ?? initialDateParts.weekday)
+  const [monthOfYear, setMonthOfYear] = useState(
+    editing?.schedule.month_of_year ?? initialDateParts.month
+  )
+  const [quarterPhaseMonth, setQuarterPhaseMonth] = useState(
+    editing?.schedule.quarter_phase_month ?? ((initialDateParts.month - 1) % 3) + 1
   )
   const [accountId, setAccountId] = useState(editing?.account_id ?? '')
   const [autoPost, setAutoPost] = useState(editing?.auto_post ?? true)
-  const [active, setActive] = useState(editing?.active ?? true)
   const [serverError, setServerError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
 
@@ -143,11 +165,17 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       setSourceUrl(editing?.source_url ?? '')
       setAmount(editing?.amount ? String(editing.amount) : '')
       setCurrency(editing?.currency ?? reportingCurrency ?? '')
-      setFrequency(normalizeFrequency(editing?.frequency))
-      setBillingAnchorDate(editing?.billing_anchor_date ?? todayISO(timezone))
+      const nextDate = todayISO(timezone)
+      const nextParts = localDateParts(nextDate)
+      setFrequency(normalizeFrequency(editing?.schedule.frequency))
+      setEffectiveFrom(nextDate)
+      setDayMode(editing?.schedule.day_mode ?? 'day_of_month')
+      setDayOfMonth(editing?.schedule.day_of_month ?? nextParts.day)
+      setWeekday(editing?.schedule.weekday ?? nextParts.weekday)
+      setMonthOfYear(editing?.schedule.month_of_year ?? nextParts.month)
+      setQuarterPhaseMonth(editing?.schedule.quarter_phase_month ?? ((nextParts.month - 1) % 3) + 1)
       setAccountId(editing?.account_id ?? '')
       setAutoPost(editing?.auto_post ?? true)
-      setActive(editing?.active ?? true)
       setServerError(null)
       setFieldErrors({})
     }
@@ -167,6 +195,36 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     })
   }
 
+  const buildSchedule = (): SubscriptionCreateRequestSchedule => {
+    const base = { effective_from: effectiveFrom, timezone }
+    if (frequency === 'weekly') return { ...base, frequency, weekday }
+    const dayRule =
+      dayMode === 'end_of_month'
+        ? { day_mode: dayMode }
+        : { day_mode: dayMode, day_of_month: dayOfMonth }
+    if (frequency === 'quarterly') {
+      return { ...base, ...dayRule, frequency, quarter_phase_month: quarterPhaseMonth }
+    }
+    if (frequency === 'yearly') {
+      return { ...base, ...dayRule, frequency, month_of_year: monthOfYear }
+    }
+    return { ...base, ...dayRule, frequency }
+  }
+
+  const scheduleRuleChanged = (schedule: SubscriptionCreateRequestSchedule): boolean => {
+    if (!editing || schedule.frequency !== editing.schedule.frequency) return true
+    return (
+      ('weekday' in schedule ? schedule.weekday : undefined) !== editing.schedule.weekday ||
+      ('day_mode' in schedule ? schedule.day_mode : undefined) !== editing.schedule.day_mode ||
+      ('day_of_month' in schedule ? schedule.day_of_month : undefined) !==
+        editing.schedule.day_of_month ||
+      ('month_of_year' in schedule ? schedule.month_of_year : undefined) !==
+        editing.schedule.month_of_year ||
+      ('quarter_phase_month' in schedule ? schedule.quarter_phase_month : undefined) !==
+        editing.schedule.quarter_phase_month
+    )
+  }
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     setServerError(null)
@@ -179,7 +237,10 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     }
     if (!amount.trim()) nextErrors.amount = 'Amount is required.'
     if (!effectiveAccountId) nextErrors.account = 'Select an expense account.'
-    if (!billingAnchorDate) nextErrors.billingAnchorDate = 'Billing anchor date is required.'
+    if (!effectiveFrom) nextErrors.effectiveFrom = 'Effective date is required.'
+    if (dayMode === 'day_of_month' && (dayOfMonth < 1 || dayOfMonth > 31)) {
+      nextErrors.schedule = 'Billing day must be between 1 and 31.'
+    }
 
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors)
@@ -188,18 +249,21 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     setFieldErrors({})
 
     try {
+      const schedule = buildSchedule()
       if (isEdit && editing) {
         await updateSubscription.mutateAsync({
           id: editing.id,
-          name,
-          source_url: normalizedSourceUrl,
-          amount: Number.parseFloat(amount),
-          currency,
-          frequency,
-          billing_anchor_date: billingAnchorDate,
-          account_id: effectiveAccountId,
-          auto_post: autoPost,
-          active,
+          expected_version: editing.version,
+          as_of: todayISO(timezone),
+          patch: {
+            name,
+            source_url: normalizedSourceUrl,
+            amount: Number.parseFloat(amount),
+            currency,
+            account_id: effectiveAccountId,
+            auto_post: autoPost,
+          },
+          schedule_change: scheduleRuleChanged(schedule) ? schedule : undefined,
         })
       } else {
         await createSubscription.mutateAsync({
@@ -207,11 +271,10 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
           source_url: normalizedSourceUrl,
           amount: Number.parseFloat(amount),
           currency,
-          frequency,
-          billing_anchor_date: billingAnchorDate,
+          as_of: todayISO(timezone),
+          schedule,
           account_id: effectiveAccountId,
           auto_post: autoPost,
-          active,
         })
       }
 
@@ -430,31 +493,182 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
             </FieldContent>
           </Field>
 
-          <Field data-invalid={fieldErrors.billingAnchorDate ? 'true' : undefined}>
+          <Field data-invalid={fieldErrors.effectiveFrom ? 'true' : undefined}>
             <FieldLabel
-              htmlFor="subscription-billing-anchor-date"
+              htmlFor="subscription-effective-from"
               className={workspaceFormLabelClassName}
             >
-              Billing anchor date <span className="text-red-500">*</span>
+              Rule effective from <span className="text-red-500">*</span>
             </FieldLabel>
             <FieldContent>
               <Input
-                id="subscription-billing-anchor-date"
+                id="subscription-effective-from"
                 type="date"
-                name="billingAnchorDate"
-                value={billingAnchorDate}
+                name="effectiveFrom"
+                value={effectiveFrom}
+                min={isEdit ? todayISO(timezone) : undefined}
                 onChange={(event) => {
-                  setBillingAnchorDate(event.target.value)
-                  clearFieldError('billingAnchorDate')
+                  setEffectiveFrom(event.target.value)
+                  clearFieldError('effectiveFrom')
                 }}
                 required
                 aria-required={true}
-                aria-invalid={fieldErrors.billingAnchorDate ? true : undefined}
+                aria-invalid={fieldErrors.effectiveFrom ? true : undefined}
                 className={cn(workspaceFormControlClassName, 'tabular-nums')}
               />
-              <FieldError>{fieldErrors.billingAnchorDate}</FieldError>
+              <FieldError>{fieldErrors.effectiveFrom}</FieldError>
             </FieldContent>
           </Field>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {frequency === 'weekly' ? (
+            <Field>
+              <FieldLabel htmlFor="subscription-weekday" className={workspaceFormLabelClassName}>
+                Billing weekday
+              </FieldLabel>
+              <FieldContent>
+                <Select
+                  value={String(weekday)}
+                  onValueChange={(value) => setWeekday(Number(value))}
+                >
+                  <SelectTrigger
+                    id="subscription-weekday"
+                    className={workspaceFormControlClassName}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {[
+                      'Monday',
+                      'Tuesday',
+                      'Wednesday',
+                      'Thursday',
+                      'Friday',
+                      'Saturday',
+                      'Sunday',
+                    ].map((label, index) => (
+                      <SelectItem key={label} value={String(index)}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FieldContent>
+            </Field>
+          ) : (
+            <>
+              <Field>
+                <FieldLabel htmlFor="subscription-day-mode" className={workspaceFormLabelClassName}>
+                  Billing day rule
+                </FieldLabel>
+                <FieldContent>
+                  <Select
+                    value={dayMode}
+                    onValueChange={(value) => setDayMode(value as 'day_of_month' | 'end_of_month')}
+                  >
+                    <SelectTrigger
+                      id="subscription-day-mode"
+                      className={workspaceFormControlClassName}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="day_of_month">Specific day</SelectItem>
+                      <SelectItem value="end_of_month">End of month</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </FieldContent>
+              </Field>
+              {dayMode === 'day_of_month' ? (
+                <Field data-invalid={fieldErrors.schedule ? 'true' : undefined}>
+                  <FieldLabel
+                    htmlFor="subscription-day-of-month"
+                    className={workspaceFormLabelClassName}
+                  >
+                    Day of month
+                  </FieldLabel>
+                  <FieldContent>
+                    <Input
+                      id="subscription-day-of-month"
+                      type="number"
+                      min={1}
+                      max={31}
+                      value={dayOfMonth}
+                      onChange={(event) => {
+                        setDayOfMonth(Number(event.target.value))
+                        clearFieldError('schedule')
+                      }}
+                      className={cn(workspaceFormControlClassName, 'tabular-nums')}
+                    />
+                    <FieldError>{fieldErrors.schedule}</FieldError>
+                  </FieldContent>
+                </Field>
+              ) : null}
+            </>
+          )}
+
+          {frequency === 'quarterly' ? (
+            <Field>
+              <FieldLabel
+                htmlFor="subscription-quarter-phase"
+                className={workspaceFormLabelClassName}
+              >
+                Month in quarter
+              </FieldLabel>
+              <FieldContent>
+                <Select
+                  value={String(quarterPhaseMonth)}
+                  onValueChange={(value) => setQuarterPhaseMonth(Number(value))}
+                >
+                  <SelectTrigger
+                    id="subscription-quarter-phase"
+                    className={workspaceFormControlClassName}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1">First month</SelectItem>
+                    <SelectItem value="2">Second month</SelectItem>
+                    <SelectItem value="3">Third month</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FieldContent>
+            </Field>
+          ) : null}
+
+          {frequency === 'yearly' ? (
+            <Field>
+              <FieldLabel
+                htmlFor="subscription-month-of-year"
+                className={workspaceFormLabelClassName}
+              >
+                Billing month
+              </FieldLabel>
+              <FieldContent>
+                <Select
+                  value={String(monthOfYear)}
+                  onValueChange={(value) => setMonthOfYear(Number(value))}
+                >
+                  <SelectTrigger
+                    id="subscription-month-of-year"
+                    className={workspaceFormControlClassName}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Array.from({ length: 12 }, (_, index) => (
+                      <SelectItem key={index + 1} value={String(index + 1)}>
+                        {new Intl.DateTimeFormat('en', { month: 'long' }).format(
+                          new Date(2026, index, 1)
+                        )}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FieldContent>
+            </Field>
+          ) : null}
         </div>
 
         <Field data-invalid={fieldErrors.account ? 'true' : undefined}>
@@ -503,17 +717,6 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
                 Auto post
               </FieldLabel>
             </Field>
-            {isEdit ? (
-              <Field orientation="horizontal" className="w-fit">
-                <Switch id="subscription-active" checked={active} onCheckedChange={setActive} />
-                <FieldLabel
-                  htmlFor="subscription-active"
-                  className={cn(workspaceFormLabelClassName, 'cursor-pointer')}
-                >
-                  Active
-                </FieldLabel>
-              </Field>
-            ) : null}
           </div>
         </FieldSet>
       </FieldGroup>

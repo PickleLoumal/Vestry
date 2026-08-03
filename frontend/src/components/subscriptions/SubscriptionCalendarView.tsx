@@ -5,7 +5,12 @@ import { Button } from '@/components/ui/Button'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
-import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import type {
+  AccountOption,
+  MarketQuote,
+  SubscriptionOccurrenceResponse,
+  SubscriptionResponse,
+} from '@/shared/api/generated/model'
 import { Calendar03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
@@ -15,6 +20,7 @@ import {
 } from './CompactSubscriptionCalendar'
 import { SubscriptionAmountStack } from './SubscriptionAmountStack'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
+import { useSubscriptionOccurrences } from './api'
 import { type ConvertedMoneySummary, summarizeConvertedMoney } from './currency'
 
 interface SubscriptionCalendarViewProps {
@@ -30,7 +36,6 @@ interface CalendarBill {
   subscription: SubscriptionResponse
   dueDate: Date
   dueDateISO: string
-  daysFromToday: number
   status: 'overdue' | 'paid' | 'pending'
 }
 
@@ -50,10 +55,6 @@ function parseISODate(iso: string): Date {
   return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
-function parseISODatePrefix(iso: string): Date {
-  return parseISODate(iso.slice(0, 10))
-}
-
 function addMonthsClamped(date: Date, months: number): Date {
   const day = date.getDate()
   const next = new Date(date.getFullYear(), date.getMonth() + months, 1)
@@ -65,91 +66,6 @@ function addMonthsClamped(date: Date, months: number): Date {
 function dateInMonth(monthDate: Date, day: number): Date {
   const lastDay = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0).getDate()
   return new Date(monthDate.getFullYear(), monthDate.getMonth(), Math.min(day, lastDay))
-}
-
-function addFrequency(date: Date, frequency: string): Date {
-  if (frequency === 'weekly') {
-    const next = new Date(date)
-    next.setDate(next.getDate() + 7)
-    return next
-  }
-  if (frequency === 'quarterly') return addMonthsClamped(date, 3)
-  if (frequency === 'yearly') return addMonthsClamped(date, 12)
-  return addMonthsClamped(date, 1)
-}
-
-function addMonthsClampedToAnchor(date: Date, months: number, anchorDay: number): Date {
-  const monthIndex = date.getMonth() + months
-  const year = date.getFullYear() + Math.floor(monthIndex / 12)
-  const month = ((monthIndex % 12) + 12) % 12
-  return clampedDate(year, month, anchorDay)
-}
-
-function clampedDate(year: number, monthIndex: number, day: number): Date {
-  const lastDay = new Date(year, monthIndex + 1, 0).getDate()
-  return new Date(year, monthIndex, Math.min(day, lastDay))
-}
-
-function nextOccurrenceOnOrAfter(anchor: Date, frequency: string, start: Date): Date {
-  const normalized = frequency.toLowerCase().trim()
-
-  if (normalized === 'weekly') {
-    const daysUntilAnchor = (anchor.getDay() - start.getDay() + 7) % 7
-    const next = new Date(start)
-    next.setDate(start.getDate() + daysUntilAnchor)
-    return next
-  }
-
-  if (normalized === 'yearly') {
-    let candidate = clampedDate(start.getFullYear(), anchor.getMonth(), anchor.getDate())
-    if (candidate.getTime() < start.getTime()) {
-      candidate = clampedDate(start.getFullYear() + 1, anchor.getMonth(), anchor.getDate())
-    }
-    return candidate
-  }
-
-  const monthStep = normalized === 'quarterly' ? 3 : 1
-  for (let monthOffset = 0; monthOffset < monthStep + 12; monthOffset += 1) {
-    const monthIndex = start.getMonth() + monthOffset
-    const year = start.getFullYear() + Math.floor(monthIndex / 12)
-    const month = monthIndex % 12
-    if (normalized === 'quarterly' && (month - anchor.getMonth()) % 3 !== 0) continue
-    const candidate = clampedDate(year, month, anchor.getDate())
-    if (candidate.getTime() >= start.getTime()) return candidate
-  }
-
-  return clampedDate(start.getFullYear(), start.getMonth(), anchor.getDate())
-}
-
-function previousOccurrenceOnOrBefore(anchor: Date, frequency: string, end: Date): Date {
-  const normalized = frequency.toLowerCase().trim()
-
-  if (normalized === 'weekly') {
-    const daysSinceAnchor = (end.getDay() - anchor.getDay() + 7) % 7
-    const previous = new Date(end)
-    previous.setDate(end.getDate() - daysSinceAnchor)
-    return previous
-  }
-
-  const candidate = nextOccurrenceOnOrAfter(anchor, frequency, end)
-  if (toISODate(candidate) === toISODate(end)) return candidate
-
-  if (normalized === 'quarterly') return addMonthsClampedToAnchor(candidate, -3, anchor.getDate())
-  if (normalized === 'yearly') return addMonthsClampedToAnchor(candidate, -12, anchor.getDate())
-  return addMonthsClampedToAnchor(candidate, -1, anchor.getDate())
-}
-
-function effectiveScheduleStart(anchor: Date, frequency: string, createdAt: Date): Date {
-  const createdDay = startOfLocalDay(createdAt)
-  const anchorDay = startOfLocalDay(anchor)
-  if (anchorDay.getTime() >= createdDay.getTime()) return createdDay
-
-  const previous = previousOccurrenceOnOrBefore(anchorDay, frequency, createdDay)
-  return toISODate(previous) === toISODate(anchorDay) ? anchorDay : createdDay
-}
-
-function daysBetween(from: Date, to: Date): number {
-  return Math.round((startOfLocalDay(to).getTime() - startOfLocalDay(from).getTime()) / 86_400_000)
 }
 
 function getCalendarRange(monthDate: Date): { start: Date; end: Date } {
@@ -168,45 +84,26 @@ function getCalendarRange(monthDate: Date): { start: Date; end: Date } {
 
 function collectBillsForRange(
   subscriptions: SubscriptionResponse[],
-  rangeStart: Date,
-  rangeEnd: Date,
-  today: Date
+  occurrences: SubscriptionOccurrenceResponse[]
 ): CalendarBill[] {
-  const bills: CalendarBill[] = []
-  const startMs = startOfLocalDay(rangeStart).getTime()
-  const endMs = startOfLocalDay(rangeEnd).getTime()
-
-  for (const subscription of subscriptions) {
-    if (!subscription.active) continue
-    const anchor = parseISODate(subscription.billing_anchor_date)
-    const createdAt = parseISODatePrefix(subscription.created_at)
-    const scheduleStart = effectiveScheduleStart(anchor, subscription.frequency, createdAt)
-    const lowerBoundMs = Math.max(startMs, startOfLocalDay(scheduleStart).getTime())
-    let cursor = nextOccurrenceOnOrAfter(anchor, subscription.frequency, new Date(lowerBoundMs))
-
-    for (let guard = 0; guard < 160 && cursor.getTime() < lowerBoundMs; guard += 1) {
-      cursor = addFrequency(cursor, subscription.frequency)
-    }
-
-    const paidOccurrenceDates = new Set(subscription.paid_occurrence_dates)
-    for (let guard = 0; guard < 24 && cursor.getTime() <= endMs; guard += 1) {
-      const dueDateISO = toISODate(cursor)
-      const daysFromToday = daysBetween(today, cursor)
-      bills.push({
+  const subscriptionsById = new Map(subscriptions.map((item) => [item.id, item]))
+  const bills = occurrences.flatMap((occurrence): CalendarBill[] => {
+    const subscription = subscriptionsById.get(occurrence.subscription_id)
+    if (!subscription) return []
+    return [
+      {
         subscription,
-        dueDate: cursor,
-        dueDateISO,
-        daysFromToday,
-        status: paidOccurrenceDates.has(dueDateISO)
-          ? 'paid'
-          : daysFromToday < 0
-            ? 'overdue'
-            : 'pending',
-      })
-      cursor = addFrequency(cursor, subscription.frequency)
-    }
-  }
-
+        dueDate: parseISODate(occurrence.due_date),
+        dueDateISO: occurrence.due_date,
+        status:
+          occurrence.status === 'posted'
+            ? 'paid'
+            : occurrence.status === 'overdue'
+              ? 'overdue'
+              : 'pending',
+      },
+    ]
+  })
   return bills.sort((a, b) => {
     if (a.dueDateISO !== b.dueDateISO) return a.dueDateISO.localeCompare(b.dueDateISO)
     return b.subscription.amount - a.subscription.amount
@@ -303,9 +200,15 @@ export function SubscriptionCalendarView({
   const [selectedISO, setSelectedISO] = useState(() => toISODate(today))
 
   const range = useMemo(() => getCalendarRange(visibleMonth), [visibleMonth])
+  const asOf = getLocalDateKey(today, timezone)
+  const { data: occurrenceData } = useSubscriptionOccurrences(
+    toISODate(range.start),
+    toISODate(range.end),
+    asOf
+  )
   const bills = useMemo(
-    () => collectBillsForRange(subscriptions, range.start, range.end, today),
-    [subscriptions, range.start, range.end, today]
+    () => collectBillsForRange(subscriptions, occurrenceData ?? []),
+    [subscriptions, occurrenceData]
   )
 
   const selectedDate = parseISODate(selectedISO)
@@ -418,10 +321,7 @@ export function SubscriptionCalendarView({
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             {selectedBills.length === 0 ? (
-              <div
-                className="flex h-full min-h-[240px] flex-col items-center justify-center gap-4 px-6 text-center"
-                role="status"
-              >
+              <output className="flex h-full min-h-[240px] flex-col items-center justify-center gap-4 px-6 text-center">
                 <HugeiconsIcon
                   icon={Calendar03Icon}
                   size={20}
@@ -437,7 +337,7 @@ export function SubscriptionCalendarView({
                     Pick a marked day in the calendar to inspect upcoming charges.
                   </p>
                 </div>
-              </div>
+              </output>
             ) : (
               <ul className="divide-y divide-zinc-100">
                 {selectedBills.map((bill) => {

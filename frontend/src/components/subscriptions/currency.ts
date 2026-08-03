@@ -124,7 +124,8 @@ export function summarizeConvertedSubscriptionPeriod(
     subscriptions,
     targetCurrency,
     fxRates,
-    (subscription) => subscription.amount * getPeriodFactor(subscription.frequency, period),
+    (subscription) =>
+      subscription.amount * getPeriodFactor(subscription.schedule.frequency, period),
     (subscription) => subscription.currency
   )
 }

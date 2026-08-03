@@ -1,4 +1,5 @@
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import {
   Table,
   TableBody,
@@ -9,9 +10,6 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
-import {
-  ArrowRight01Icon,
-} from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useState } from 'react'
 import { SubscriptionAmountStack } from './SubscriptionAmountStack'
@@ -108,9 +106,11 @@ export function SubscriptionsTable({
           </TableHeader>
           <TableBody>
             {subscriptions.map((sub) => {
-              const days = daysUntil(sub.next_due_date)
+              const days = sub.next_due_date
+                ? daysUntil(sub.next_due_date)
+                : Number.POSITIVE_INFINITY
               const dueState = classifyDue(days)
-              const dueText = formatNextCharge(days)
+              const dueText = sub.next_due_date ? formatNextCharge(days) : 'No upcoming charge'
               const account = accountsById.get(sub.account_id)
 
               return (

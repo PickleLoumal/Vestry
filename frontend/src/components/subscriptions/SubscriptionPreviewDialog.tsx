@@ -1,13 +1,9 @@
+import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
-import {
-  Calendar02Icon,
-} from '@hugeicons/core-free-icons'
-import {
-  ArrowRight01Icon,
-} from '@/components/common/sharpArrowIcons'
+import { Calendar02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import type { LinkedCharge, SubscriptionChargeStats } from './ledger'
@@ -166,10 +162,18 @@ export function SubscriptionPreviewDialog({
     return <Dialog open={open} onOpenChange={onOpenChange} />
   }
 
-  const dueChip = formatDateChip(subscription.next_due_date)
-  const cadence = FREQUENCY_LABEL[subscription.frequency] ?? subscription.frequency
+  const dueChip = subscription.next_due_date
+    ? formatDateChip(subscription.next_due_date)
+    : { month: '—', day: '—', weekday: 'Paused' }
+  const cadence =
+    FREQUENCY_LABEL[subscription.schedule.frequency] ?? subscription.schedule.frequency
   const metaRows = [
-    { label: 'Next charge', value: formatPreviewDate(subscription.next_due_date) },
+    {
+      label: 'Next charge',
+      value: subscription.next_due_date
+        ? formatPreviewDate(subscription.next_due_date)
+        : 'No upcoming charge',
+    },
     { label: 'Account', value: accountName || 'Unassigned' },
     {
       label: 'Tags',
@@ -247,7 +251,7 @@ export function SubscriptionPreviewDialog({
                               {formatMoney(subscription.amount, subscription.currency)}
                             </span>
                             <span className="text-sm text-zinc-400">
-                              {subscription.frequency === 'monthly' ? '/mo' : cadence}
+                              {subscription.schedule.frequency === 'monthly' ? '/mo' : cadence}
                             </span>
                           </div>
                         </div>
