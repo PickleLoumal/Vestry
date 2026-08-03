@@ -835,11 +835,17 @@ const paymentObligationSnapshot = (item: EvidenceItem) => {
         : remainingPayments !== null
           ? `${remainingPayments} remaining`
           : null
+  const scheduleValue = metadataValue(item, 'schedule')
+  const schedule =
+    scheduleValue && typeof scheduleValue === 'object' && !Array.isArray(scheduleValue)
+      ? (scheduleValue as Record<string, unknown>)
+      : {}
 
   return {
     account: accountIdentityFromEvidence(item),
     autoPost: metadataBoolean(item, 'auto_post'),
-    billingAnchorDate: metadataString(item, 'billing_anchor_date'),
+    scheduleEffectiveFrom:
+      typeof schedule.effective_from === 'string' ? schedule.effective_from : null,
     category: metadataString(item, 'category'),
     currency,
     dueDate: metadataString(item, 'due_date'),
@@ -887,13 +893,13 @@ const PaymentScheduleRows = ({ snapshot }: { snapshot: PaymentObligationSnapshot
         {humanizeMetadataValue(snapshot.frequency)}
       </DetailPropertyRow>
     ) : null}
-    {snapshot.billingAnchorDate ? (
+    {snapshot.scheduleEffectiveFrom ? (
       <DetailPropertyRow
-        label="Billing anchor"
+        label="Rule effective"
         icon={<HugeiconsIcon icon={CalendarCheckIn01Icon} size={14} strokeWidth={1.7} />}
         className="min-h-[30px]"
       >
-        {formatTransactionEvidenceDate(snapshot.billingAnchorDate)}
+        {formatTransactionEvidenceDate(snapshot.scheduleEffectiveFrom)}
       </DetailPropertyRow>
     ) : null}
     {snapshot.progress ? (

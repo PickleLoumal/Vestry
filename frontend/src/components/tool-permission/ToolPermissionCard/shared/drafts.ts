@@ -26,13 +26,18 @@ export const initialDraftValueForField = (
     const patch = asRecord(payload.patch)
     const after = asRecord(details.after)
     const current = asRecord(details.current_subscription)
-    const value = Object.prototype.hasOwnProperty.call(patch, field.key)
-      ? patch[field.key]
-      : Object.prototype.hasOwnProperty.call(after, field.key)
-        ? after[field.key]
-        : Object.prototype.hasOwnProperty.call(current, field.key)
-          ? current[field.key]
-          : subscriptionResultingRaw(item, field.key)
+    const value = Object.prototype.hasOwnProperty.call(payload, field.key)
+      ? payload[field.key]
+      : Object.prototype.hasOwnProperty.call(patch, field.key)
+        ? patch[field.key]
+        : Object.prototype.hasOwnProperty.call(after, field.key)
+          ? after[field.key]
+          : Object.prototype.hasOwnProperty.call(current, field.key)
+            ? current[field.key]
+            : subscriptionResultingRaw(item, field.key)
+    if (field.kind === 'json') {
+      return value === null || value === undefined ? '' : JSON.stringify(value, null, 2)
+    }
     if (field.kind === 'boolean') {
       return Boolean(value)
     }
@@ -152,9 +157,7 @@ export const buildEditPatch = (
     patch[field.key] = parseDraftValue(field, draftValues[field.key])
   }
   if (item.action_type === 'update_subscription') {
-    return Object.keys(patch).length > 0
-      ? { patch: { ...asRecord(item.current_revision.payload.patch), ...patch } }
-      : null
+    return Object.keys(patch).length > 0 ? patch : null
   }
   return Object.keys(patch).length > 0 ? patch : null
 }

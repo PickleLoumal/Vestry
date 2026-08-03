@@ -274,13 +274,14 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
           : typeof patch.amount === 'number'
             ? patch.amount
             : null
+    const schedule = asRecord(payload.schedule)
     const dateLabel =
-      typeof payload.billing_anchor_date === 'string'
-        ? payload.billing_anchor_date
-        : typeof after.billing_anchor_date === 'string'
-          ? after.billing_anchor_date
-          : typeof patch.billing_anchor_date === 'string'
-            ? patch.billing_anchor_date
+      typeof details.after_next_due_date === 'string'
+        ? details.after_next_due_date
+        : typeof current.next_due_date === 'string'
+          ? current.next_due_date
+          : typeof schedule.effective_from === 'string'
+            ? schedule.effective_from
             : '—'
     return {
       description:
