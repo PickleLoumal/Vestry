@@ -58,6 +58,12 @@ tables, fonts, headings, or citation spacing differ from the final answer.
   transcripts.
 - Do not render an uncited exact amount as trustworthy merely because the
   surrounding paragraph has one narrative citation.
+- Never expose run-local model evidence references. Resolve them into canonical
+  values and citation groups; do not render a second value chip when authored
+  prose already carries the same bound value.
+- A reference-authored draft never enters legacy visible-quantity recovery.
+  Detached value-only markers are withheld unless a typed table cell supplies
+  the claim anchor.
 
 ## Working Timeline
 
@@ -81,6 +87,12 @@ Show real work early, including pre-model stages described in
   running.
 - In a parallel tool group, animate the active group heading rather than every
   child simultaneously.
+- In a serial tool group, keep the group expanded for its complete active
+  lifecycle. Preserve an explicit user override and auto-collapse only after
+  the group reaches a terminal state.
+- Timeline throttling may batch high-frequency upserts and collapse consecutive
+  Thinking items, but must preserve causal order, stable row identity, and all
+  terminal transitions.
 
 Working is an activity history, not decorative loading copy. Do not synthesize
 stages the runtime did not perform.
@@ -98,6 +110,9 @@ stages the runtime did not perform.
   loading state.
 - Long tool sequences remain compact and readable; event batching must not
   alter their causal order.
+- Keep tool permission and proposal-group approval as visibly distinct gates.
+  Granting execution permission is not approval to write financial data; Chat
+  text is not a substitute for the proposal decision surface.
 
 ## Evidence L1
 
@@ -213,7 +228,10 @@ event lifecycle
 - [ ] Headings and tables support numeric citation bindings.
 - [ ] Working stages correspond to real runtime events.
 - [ ] Tool/stage rows have stable identity and terminal lifecycle.
+- [ ] Serial groups respect active lifecycle and explicit user expansion state.
+- [ ] Batched/collapsed timeline updates preserve causal and terminal events.
 - [ ] No duplicate preparation row or stale shimmer remains.
+- [ ] Tool permission and proposal approval remain distinct surfaces.
 - [ ] L1 uses `MoneyParts`, compact identity, and no redundant controls.
 - [ ] Evidence count spacing is present.
 - [ ] L2 has no title/Properties subtitle and uses `pt-1 pb-1`.

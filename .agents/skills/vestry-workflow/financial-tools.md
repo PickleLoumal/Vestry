@@ -12,11 +12,13 @@ quantity, scope, and state semantics instead of redefining the common runtime.
 3. [Typed availability and state](#typed-availability-and-state)
 4. [Handler owns the tool boundary](#handler-owns-the-tool-boundary)
 5. [Compact model view, full evidence ledger](#compact-model-view-full-evidence-ledger)
-6. [Budget tool contract](#budget-tool-contract)
-7. [Financial formula rules](#financial-formula-rules)
-8. [Duplicate transactions and reconciliation](#duplicate-transactions-and-reconciliation)
-9. [Real runtime analysis protocol](#real-runtime-analysis-protocol)
-10. [Review checklist](#review-checklist)
+6. [Overview period contract](#overview-period-contract)
+7. [Budget tool contract](#budget-tool-contract)
+8. [Credit-card payment contract](#credit-card-payment-contract)
+9. [Financial formula rules](#financial-formula-rules)
+10. [Duplicate transactions and reconciliation](#duplicate-transactions-and-reconciliation)
+11. [Real runtime analysis protocol](#real-runtime-analysis-protocol)
+12. [Review checklist](#review-checklist)
 
 ## One Analysis Scope
 
@@ -141,6 +143,21 @@ Prompt size is not assumed to be the latency cause, but redundant evidence is
 still a correctness and attention problem. Optimize projection based on task
 relevance, not arbitrary character targets.
 
+## Overview Period Contract
+
+One inclusive Overview period read model owns every date-aware KPI, total, and
+trend for the selected range.
+
+- Stock metrics use actual ledger positions at each observation boundary.
+- Flow metrics use exact date-clipped buckets.
+- Comparison metrics use the immediately preceding equal-length range.
+- Net worth and liquid cash are never reconstructed from income minus expense.
+- Every Overview consumer uses the same resolved start/end dates and response;
+  do not mix `/quant/overview-period` values with independently scoped
+  transaction totals or deepscan windows.
+- Optional resilience/deepscan enrichment may remain current-date scoped, but
+  it cannot replace or relabel the canonical selected-period series.
+
 ## Budget Tool Contract
 
 Budget reads are first-class read tools, not proposal-factory side effects.
@@ -156,6 +173,9 @@ A budget result exposes:
 - fixed-category suggestions and distribution evidence when applicable;
 - scope fingerprint and source revision;
 - bounded model-view evidence plus full ledger evidence.
+- an explicit assumed-plan identity when `assume_total` supplies a budget for a
+  month without a stored plan;
+- history query scope/fingerprint and complete-versus-current period state.
 
 Rules:
 
@@ -167,10 +187,37 @@ Rules:
 - Validate the Chat result through the same response model/contract as REST.
 - Materialize evidence before `evidence_only` projection.
 - Do not publish a zero-valued budget fact when no plan exists.
+- `assume_total` keeps real spending under an explicitly assumed budget; never
+  disguise it as a persisted plan or convert it into writable definitions.
+- Read budget history through one batched `/budgets/plan/history` request for
+  the selected month range. Preserve its query scope/fingerprint.
+- Calculate averages and reference benchmarks from completed months only;
+  current-month pace and projection remain separately labeled.
 - Category and tag allocations are independent semantics; do not merge them.
 - Preserve untargeted allocations in relative edits.
 - Keep fixed obligations anchored to authoritative ledger/history evidence.
 - Use valid same-unit formulas for overspend, pace, and reserve calculations.
+
+## Credit-Card Payment Contract
+
+Credit-card payment tools are read-before-propose actions layered on the
+approval contract in `tool-contracts.md`.
+
+- Offer only finalized unpaid statement obligations. A manually closed or
+  otherwise settled statement follows canonical lifecycle state, not hover/UI
+  inference.
+- Read payment options before proposing and bind the proposal to exact statement
+  IDs, account/funding IDs, `as_of`, query-scope fingerprint, currency, amount,
+  and statement snapshot fingerprint.
+- Tool permission allows the proposal tool to run; proposal-group approval is
+  the separate mutation gate. Create no ledger entry before approval.
+- Re-read the statement/options at approval and fail closed when eligibility,
+  balance, funding source, or snapshot fingerprint has drifted.
+- Cross-currency funding requires exact user-supplied settlement amounts and
+  currency identities. Do not infer an FX amount or silently rewrite the
+  approved quantities.
+- Keep the dedicated payment permission surface distinct from the later
+  proposal approval surface and preserve both through history hydration.
 
 ## Financial Formula Rules
 
@@ -223,7 +270,12 @@ When asked to analyze a local account/ledger:
 - [ ] Handler attaches evidence before projection.
 - [ ] Serialization occurs at the boundary and preserves source hash identity.
 - [ ] Model view is bounded but not semantically empty.
+- [ ] Overview KPIs, totals, and trends share one canonical period response.
 - [ ] Budget includes availability, effective date, source type, and `as_of`.
+- [ ] Assumed budgets remain explicitly assumed and cannot become writes.
+- [ ] Budget history is batched, fingerprinted, and averages completed months.
+- [ ] Credit-card payments bind finalized statement/options snapshots and write
+      only after drift-safe proposal approval.
 - [ ] Formula input/output units and scopes are checked.
 - [ ] Canonical financial Decimals are not replaced by rounded display values.
 - [ ] Depleted and missing-baseline branches cannot produce false Safe/Healthy.

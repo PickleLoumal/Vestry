@@ -123,13 +123,18 @@ not each piece in isolation.
 
 ## Claim And Marker Contract
 
-- Every standalone tool-derived number in the answer, including headings,
-  tables, captions, and comparison labels, is written as the canonical display
-  value required by `fact-citation`, with identifying scope beside it. The
-  compiler may accept another producer-declared deterministic presentation,
-  but the prompt does not ask the model to improvise one.
+- Every producer-backed quantity is authored through a run-local model evidence
+  reference (`vN`). The server resolves it to the canonical display value;
+  model references are never persisted or shown to the user.
+- A prose/list reference shares one atomic claim with semantic text. Withhold a
+  detached value-only marker; a typed table cell may contain only the reference
+  because row and column headers provide its claim anchor.
 - Narrative/source citations and numeric value bindings remain distinct where
   the renderer/contract distinguishes them.
+- Do not render a second value chip when authored prose already carries the
+  same resolved quantity. Fold adjacent same-display references into one value
+  plus its citation group without lowering confidence for that presentation
+  repair.
 - Headings and Markdown table cells go through the same citation-aware renderer
   as paragraphs.
 - Claim segmentation must understand Chinese and English punctuation without
@@ -137,19 +142,32 @@ not each piece in isolation.
   then rejects for lacking visible text.
 - The compiler and prompt must agree about marker placement. Never demand a
   form that the parser deterministically splits into an invalid claim.
+- Run-local refs, canonical aliases, internal tool names, call IDs, and formula
+  variables are private authoring metadata. Prompt and model projection must
+  forbid narrating them, while the authoring resolver deterministically removes
+  any leak from both previews and final documents without discarding the
+  supported claim or its canonical formula graph.
+- Derive private identities from the attributed run and its exact calls. A
+  registry label alone does not make ordinary prose such as `Skill` or a
+  product version such as `GPT v2` private. Remove a clause only when no
+  user-facing semantics or valid evidence marker remains after exact metadata
+  is stripped; mixed clauses retain their supported content and punctuation.
 - Avoid adding regex exceptions for every observed sentence. Fix tokenization
   or the marker grammar at its owner.
 
 ## Deterministic Quantity Binding At The Existing Compiler Seam
 
-Provider marker compliance is not the evidence integrity boundary. When a
-provider copies an exact tool-backed quantity without `[value:…]`, repair it
-inside the existing `AnswerAttributor` path against the current canonical
-`AttributionRunSnapshot`; do not create a second evidence path.
+Reference resolution is the primary identity path. Provider-written visible
+quantities are a legacy compatibility path only; do not create a second
+evidence system for either path.
 
-- Keep one chain: canonical tool evidence -> current-run handle ->
+- Keep one chain: canonical tool evidence -> origin-run proof -> run-local
+  reference ->
   `AnswerAttributor` -> Guardian -> the existing claim assessment/confidence
   contract.
+- The two authoring paths are mutually exclusive. If a model draft contains any
+  value reference, unreferenced visible quantities remain claim-locally
+  unbound; only a marker-free compatibility draft may enter legacy recovery.
 - Do not add a parallel evidence ledger, recovery graph, shadow publication
   path, or duplicated alias/value catalog at the tool frontier. In particular,
   a bounded catalog that claims to be complete after truncation is invalid.
@@ -161,13 +179,13 @@ inside the existing `AnswerAttributor` path against the current canonical
 - Narrative scope comes from the atomic clause. Table scope additionally comes
   from the row header and column header, so repeated values remain
   distinguishable by entity and fact period.
-- Preserve established-value reuse: when an earlier `[value:alias]` has already
+- Preserve established-value reuse in legacy recovery: when an earlier value has already
   bound a quantity, a later raw or producer-declared presentation may reuse it
   when no conflicting known scope is stated.
 - If the later text explicitly names another known entity/category/account
   scope, do not reuse the earlier binding even when the visible number matches.
   Numeric equality never overrides a scope conflict.
-- A valid exact current-run value handle may remain an explicit
+- A valid exact value handle may remain an explicit
   disambiguation candidate, but it never overrides a value/unit/scope
   conflict. Never manufacture a new `EvidenceItem`, source snapshot, formula,
   or confidence policy merely to repair provider authoring.
@@ -175,8 +193,13 @@ inside the existing `AnswerAttributor` path against the current canonical
   unbound. Publish them through the existing claim-local
   `unsupported`/`unverifiable` confidence state and reason codes; do not hide
   the value or fail the whole answer for an authoring omission.
-- Continue to fail closed for source snapshot, graph closure, evidence hash,
-  formula identity, or other true integrity corruption.
+- Cross-turn evidence keeps its stable evidence ID and origin run/call proof.
+  A later run may expose a synthesis reference but must not mint a replacement
+  evidence record or verify it against the current interaction by convenience.
+- Source snapshot, graph closure, evidence hash, or formula corruption fails
+  the affected evidence/claim closed. Once a nonblank answer draft exists, the
+  verifier publishes unaffected prose and flags affected claims rather than
+  retracting the entire answer.
 - Historical Dream/profile quantities never gain automatic current-ledger
   authority from matching text or numbers. They require an explicit current-run
   handle and retain their historical source class.
@@ -235,7 +258,7 @@ verified claim -> normal verified presentation
 repairable marker defect -> deterministic/local marker repair
 uncertain or unverifiable claim -> preserve with lower confidence/reason
 contradicted claim -> remove or rewrite that claim only
-systemic source corruption -> block affected evidence family, not unrelated prose
+systemic verifier outage -> publish nonblank answer with explicit verification flag
 ```
 
 - Do not clear the full draft and ask the model to rewrite everything for a
@@ -247,8 +270,12 @@ systemic source corruption -> block affected evidence family, not unrelated pros
 - If a verifier/critic dependency fails, terminalize the run and deliver a
   flagged answer rather than hanging.
 - Surface confidence honestly; do not label uncertain claims “verified.”
-- Reserve whole-answer blocking for systemic corruption where delivery would
-  materially mislead the user.
+- `AnswerVerifier` performs deterministic validation on the live path before
+  canonical publication. `ShadowEvaluationRunner` is asynchronous measurement
+  only and cannot rewrite, delay, suppress, or trigger another live pass.
+- Block publication only when no answer text exists or failure occurs before a
+  draft exists. A nonblank draft survives with claim-local or system-wide
+  verification flags.
 
 ## Cache Is Not A Provenance Explanation
 
@@ -262,15 +289,18 @@ rendering before cache is suspected.
 - [ ] `fact-citation` loads deterministically and is not double-counted.
 - [ ] Tool handler actually materializes evidence before projection.
 - [ ] Availability is explicit; missing does not become numeric zero.
-- [ ] Every visible quantity has value, unit, locator, revision, and scope.
+- [ ] Every producer-backed quantity is authored through a run-local reference
+      and rendered from canonical evidence.
 - [ ] `scope_fingerprint` includes ledger/entity identity.
 - [ ] Derived output scope matches its inputs.
 - [ ] Ratio and percentage display/canonical values agree.
 - [ ] User evidence points to an immutable snapshot or is marked unverifiable.
 - [ ] Chinese punctuation and trailing citations compile into one valid claim.
 - [ ] Headings and tables render numeric bindings.
-- [ ] Bare tool quantities are repaired only through the existing compiler and
-      current canonical snapshot.
+- [ ] Reference-authored drafts never enter legacy visible-quantity recovery.
+- [ ] Detached value-only references are withheld except in structurally
+      anchored typed table cells.
+- [ ] Duplicate canonical display values collapse into one value/citation group.
 - [ ] First bindings require raw or producer-declared presentation identity,
       typed semantics, current-run authority, unit, and scope; repeated
       bindings reject explicit scope conflicts.
@@ -282,4 +312,6 @@ rendering before cache is suspected.
       of whole-answer blocking.
 - [ ] A localized failure preserves the rest of the answer.
 - [ ] Critic/verifier failure terminalizes rather than stalls.
+- [ ] Deterministic verification owns live publication; semantic evaluation is
+      shadow-only.
 - [ ] Live and hydrated citations/hovercards are identical.
