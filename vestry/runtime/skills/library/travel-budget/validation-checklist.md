@@ -6,7 +6,9 @@ Before final response, verify every applicable item.
 
 - Dedicated destination-cost tools are not required; native web-search evidence or user assumptions are acceptable.
 - Missing destination assumptions are disclosed with incomplete evidence wording.
-- Full recommendations have a user-provided budget or budget range.
+- Evaluate-my-budget recommendations have a user-provided budget or range;
+  recommend-a-budget requests treat the budget as the output and never ask the
+  user to supply it first.
 - User-provided destination assumptions include `minimum`, `economy`, and `comfortable` budget scenarios; otherwise the response stops and asks for cost assumptions.
 - At least one budget was produced by `travel_budget_builder`.
 - Multi-option advice used `travel_scenario_compare`.
@@ -45,6 +47,9 @@ Before final response, verify every applicable item.
   rendering of the same tool metric.
 - Reusing evidence from the wrong scenario or candidate amount.
 - Citing only one side of a comparison or attaching one citation to several independent claims.
+- Retrying a tool after it reports a non-retryable output/contract failure.
+- Asking the user to select model-created budget bands only because the
+  simulator failed.
 
 ## Failure response
 

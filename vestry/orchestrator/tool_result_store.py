@@ -358,6 +358,35 @@ def project_model_output(output: Any, model_view: str) -> Any:
         return projected
     if model_view != "evidence_only":
         return output
+    if output.get("error") is True:
+        summary = next(
+            (
+                value.strip()
+                for value in (
+                    output.get("summary_text"),
+                    output.get("summary"),
+                    output.get("error_message"),
+                )
+                if isinstance(value, str) and value.strip()
+            ),
+            "The tool failed without a usable result.",
+        )
+        projected_error = {
+            "status": "failed",
+            "error": True,
+            "summary_text": summary,
+            "availability": output.get("availability") or "unavailable",
+        }
+        for key in (
+            "tool_name",
+            "error_type",
+            "error_code",
+            "error_stage",
+            "retryable",
+        ):
+            if key in output:
+                projected_error[key] = output[key]
+        return projected_error
     projected: dict[str, Any] = {}
     tool_name = output.get("tool_name")
     if tool_name is not None:

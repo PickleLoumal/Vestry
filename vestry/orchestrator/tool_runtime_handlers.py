@@ -21,7 +21,11 @@ from vestry.attribution.tool_evidence import (
     source_revision_for_tool_result,
 )
 from vestry.logging import get_logger
-from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
+from vestry.orchestrator.tool_contract import (
+    ToolDef,
+    ToolHandler,
+    ToolOutputContractError,
+)
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_scheduler import get_active_tool_provider_turn
 from vestry.runtime.durable_intent import (
@@ -76,6 +80,26 @@ def _observe_flight_completion(task: asyncio.Task[dict[str, Any]]) -> None:
 
 
 def _tool_failure_output(tool_name: str, exc: Exception) -> dict[str, Any]:
+    if isinstance(exc, ToolOutputContractError):
+        logger.warning(
+            "tool_output_contract_validation_failed",
+            tool_name=tool_name,
+            error_stage=exc.stage,
+            cause_type=exc.cause_type,
+        )
+        return {
+            "error": True,
+            "error_type": "tool_output_contract_validation",
+            "error_code": "tool_output_contract_invalid",
+            "error_stage": exc.stage,
+            "error_message": "Tool output did not satisfy its contract.",
+            "retryable": False,
+            "summary": (
+                f"Tool '{tool_name}' produced invalid structured output. "
+                "Do not retry with different arguments; continue with other "
+                "available evidence and report this tool as unavailable."
+            ),
+        }
     if isinstance(exc, ValidationError):
         logger.warning(
             "tool_contract_validation_failed",
@@ -441,8 +465,80 @@ def build_runtime_tool_handlers(
                 try:
                     tool_def.results.validate_output(output)
                 except Exception as exc:
-                    output = _tool_failure_output(_name, exc)
+                    output = _tool_failure_output(
+                        _name,
+                        ToolOutputContractError(
+                            _name,
+                            stage="output_validation",
+                            cause=exc,
+                        ),
+                    )
 
+            if (
+                isinstance(output, dict)
+                and "evidence" not in output
+                and output.get("error") is not True
+                and tool_def is not None
+                and tool_def.evidence.extractors
+            ):
+                try:
+                    output = attach_tool_evidence(_name, output, tool_def.evidence)
+                except Exception as exc:
+                    output = _tool_failure_output(
+                        _name,
+                        ToolOutputContractError(
+                            _name,
+                            stage="evidence_attachment",
+                            cause=exc,
+                        ),
+                    )
+
+            if not isinstance(output, dict):
+                output = {"value": output}
+
+            if "facts" in output and output.get("error") is not True:
+                output = _tool_failure_output(
+                    _name,
+                    ToolOutputContractError(
+                        _name,
+                        stage="evidence_validation",
+                        cause=ValueError(
+                            "legacy 'facts' are not valid typed evidence"
+                        ),
+                    ),
+                )
+
+            raw_evidence = output.get("evidence")
+            drafts: tuple[EvidenceDraft, ...] = ()
+            if raw_evidence is not None and output.get("error") is not True:
+                try:
+                    if not isinstance(raw_evidence, list):
+                        raise ValueError("evidence must be a list")
+                    drafts = tuple(
+                        item
+                        if isinstance(item, EvidenceDraft)
+                        else EvidenceDraft.model_validate_json(
+                            json.dumps(
+                                item,
+                                ensure_ascii=False,
+                                separators=(",", ":"),
+                            )
+                        )
+                        for item in raw_evidence
+                    )
+                except Exception as exc:
+                    output = _tool_failure_output(
+                        _name,
+                        ToolOutputContractError(
+                            _name,
+                            stage="evidence_validation",
+                            cause=exc,
+                        ),
+                    )
+
+            # Durable completion belongs after the full output contract has
+            # validated. Persist raw evidence drafts (rather than run-local
+            # handles) so a replay can materialize them into the resumed run.
             if journal_enabled and executed_now:
                 assert intent_store is not None
                 assert attempt is not None
@@ -451,7 +547,7 @@ def build_runtime_tool_handlers(
                         tool_name=_name,
                         payload=output,
                     )
-                    if isinstance(output, dict) and output.get("error") is not True
+                    if output.get("error") is not True
                     else None
                 )
                 await intent_store.complete_tool_execution(
@@ -464,43 +560,13 @@ def build_runtime_tool_handlers(
                     output=output,
                     source_revision=source_revision,
                     outcome=(
-                        "error"
-                        if isinstance(output, dict) and output.get("error") is True
-                        else "success"
+                        "error" if output.get("error") is True else "success"
                     ),
                 )
 
-            if (
-                isinstance(output, dict)
-                and "evidence" not in output
-                and output.get("error") is not True
-                and tool_def is not None
-                and tool_def.evidence.extractors
-            ):
-                output = attach_tool_evidence(_name, output, tool_def.evidence)
-
-            if not isinstance(output, dict):
-                return {"value": output}
-
-            if "facts" in output:
-                raise ValueError(
-                    f"Tool '{_name}' returned legacy 'facts'; emit typed 'evidence'"
-                )
-
-            raw_evidence = output.get("evidence")
-            if raw_evidence is None:
+            if output.get("error") is True or raw_evidence is None:
                 return output
-            if not isinstance(raw_evidence, list):
-                raise ValueError(f"Tool '{_name}' evidence must be a list")
 
-            drafts = tuple(
-                item
-                if isinstance(item, EvidenceDraft)
-                else EvidenceDraft.model_validate_json(
-                    json.dumps(item, ensure_ascii=False, separators=(",", ":"))
-                )
-                for item in raw_evidence
-            )
             handles = attribution_run.ingest_tool_result(
                 call_id=journal_call_id,
                 tool_name=_name,

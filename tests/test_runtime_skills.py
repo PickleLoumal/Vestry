@@ -265,7 +265,7 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert "[cite:vN,vM]" in result["protocol_markdown"]
     assert result.get("skill_id") == "fact-citation"
     protocol = result["protocol_markdown"]
-    assert SkillRegistry.default().get("fact-citation").version == "19"
+    assert SkillRegistry.default().get("fact-citation").version == "20"
     assert "**Emit every producer value through a short reference.**" in protocol
     assert "The server renders the canonical display value" in " ".join(
         protocol.split()
@@ -278,6 +278,9 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert "Never put an evidence-backed value" in " ".join(protocol.split())
     assert "inside a fenced code block" in " ".join(protocol.split())
     assert "For every tool-backed amount" in " ".join(protocol.split())
+    assert "**Keep authoring plumbing private.**" in protocol
+    assert "never narrate how Vestry selected" in " ".join(protocol.split())
+    assert "Ordinary product or business text" in " ".join(protocol.split())
     assert "Do not copy the number or unit into the draft" in " ".join(
         protocol.split()
     )
@@ -323,7 +326,7 @@ async def test_skill_tool_loads_travel_budget() -> None:
     assert "allowed_tools" not in result
     assert "native web-search evidence" in result["protocol_markdown"]
     assert "travel_recovery_plan" in result["protocol_markdown"]
-    assert "user-provided travel budget" in result["protocol_markdown"]
+    assert "budget is the requested output" in result["protocol_markdown"]
     assert "Mandatory workflow" in result["protocol_markdown"]
     assert "minimum" in result["protocol_markdown"]
     assert "economy" in result["protocol_markdown"]
@@ -364,7 +367,7 @@ async def test_skill_tool_loads_travel_budget() -> None:
 def test_domain_skill_numeric_contracts_do_not_restore_alias_first_authoring(
     relative_path: str,
 ) -> None:
-    """A later-loaded domain skill must not contradict fact-citation v15."""
+    """A later-loaded domain skill must not contradict fact-citation v20."""
 
     text = (Path(__file__).parents[1] / relative_path).read_text(encoding="utf-8")
     normalized = " ".join(text.split())
@@ -379,8 +382,8 @@ def test_domain_skill_numeric_contracts_do_not_restore_alias_first_authoring(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "19"),
-        ("travel-budget", "7"),
+        ("fact-citation", "20"),
+        ("travel-budget", "8"),
         ("goal-builder", "2"),
         ("mkt-yfinance-data", "3"),
         ("chain-of-thought", "2"),
@@ -404,6 +407,9 @@ def test_reasoning_and_travel_skills_do_not_reintroduce_numeric_shortcuts() -> N
     assert "expense_amount: X" not in travel
     assert "expense_currency: ..." not in travel
     assert "above X" not in travel
+    assert "the budget is the requested output" in travel
+    assert "ordinary weekly/category spending cap" in travel
+    assert "non-retryable output/contract failure" in travel
 
 
 @pytest.mark.asyncio

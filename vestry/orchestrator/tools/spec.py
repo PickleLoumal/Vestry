@@ -1065,6 +1065,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "when this tool call returns status success/partial with an evidence ref. On "
             "status=failed, read the errors list (schema path, unknown evidence_ref, or "
             "quantity mismatch), fix arguments, and retry — never invent the sum in prose."
+            " The tool name, evidence refs, formula variables, and evaluator details are "
+            "private authoring metadata and must never appear in the final answer; explain "
+            "a useful method only in domain language."
         ),
         parameters={
             "type": "object",

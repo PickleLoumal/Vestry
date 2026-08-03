@@ -100,6 +100,83 @@ async def test_runtime_tool_hides_pydantic_validation_trace_from_model_output() 
 
 
 @pytest.mark.asyncio
+async def test_output_contract_failure_survives_evidence_only_projection() -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_contract import (
+        ToolDef,
+        ToolEvidenceSpec,
+        ToolResultSpec,
+    )
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.runtime.durable_intent import DurableToolExecutionDecision
+
+    async def _invalid_output(_arguments):
+        return {"reporting_currency": "CNY"}
+
+    def _invalid_evidence(_payload):
+        raise ValueError("currency observations require an ISO currency code")
+
+    class _RecordingStore:
+        def __init__(self) -> None:
+            self.completions = []
+
+        async def admit_tool_execution_attempt(self, **_kwargs):
+            return True
+
+        async def record_tool_execution_stage(self, **_kwargs):
+            return True
+
+        async def begin_tool_execution(self, **_kwargs):
+            return DurableToolExecutionDecision(
+                action="execute",
+                journal_call_id="journal-output-contract",
+            )
+
+        async def complete_tool_execution(self, **kwargs):
+            self.completions.append(kwargs)
+            return True
+
+    store = _RecordingStore()
+
+    tool_def = ToolDef(
+        name="quant_simulate_spending",
+        input_schema={"type": "object", "properties": {}},
+        handler=_invalid_output,
+        results=ToolResultSpec(model_view="evidence_only"),
+        evidence=ToolEvidenceSpec(extractors=(_invalid_evidence,)),
+    )
+    handler = build_runtime_tool_handlers(
+        custom_tool_handlers={"quant_simulate_spending": _invalid_output},
+        tool_defs=(tool_def,),
+        attribution_run=AttributionRun.open(
+            run_id="run-output-contract",
+            session_id="session-output-contract",
+        ),
+        intent_store=store,  # type: ignore[arg-type]
+        intent_user_id="user-output-contract",
+        intent_session_id="session-output-contract",
+        intent_run_id="run-output-contract",
+        intent_lease_id="lease-output-contract",
+    )["quant_simulate_spending"]
+
+    output = await handler({}, call_id="call-output-contract")
+    projected = project_tool_model_output(output, tool_def)
+
+    assert output["error_type"] == "tool_output_contract_validation"
+    assert output["error_stage"] == "evidence_attachment"
+    assert output["retryable"] is False
+    assert "Do not retry" in output["summary"]
+    assert projected["status"] == "failed"
+    assert projected["error_type"] == "tool_output_contract_validation"
+    assert projected["retryable"] is False
+    assert projected["summary_text"] == output["summary"]
+    assert len(store.completions) == 1
+    assert store.completions[0]["outcome"] == "error"
+    assert store.completions[0]["output"] == output
+
+
+@pytest.mark.asyncio
 async def test_runtime_tool_error_preserves_structured_validation_detail() -> None:
     from vestry.attribution.run import AttributionRun
     from vestry.onboarding.errors import InvalidStageDraftError
@@ -177,8 +254,10 @@ async def test_runtime_tool_rejects_output_that_breaks_owning_contract() -> None
     output = await handler({}, call_id="call-contract")
 
     assert output["error"] is True
-    assert output["error_type"] == "ValueError"
-    assert output["error_message"] == "query_scope is required"
+    assert output["error_type"] == "tool_output_contract_validation"
+    assert output["error_stage"] == "output_validation"
+    assert output["retryable"] is False
+    assert output["error_message"] == "Tool output did not satisfy its contract."
 
 
 @pytest.mark.asyncio

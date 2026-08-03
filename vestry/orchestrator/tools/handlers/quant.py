@@ -258,6 +258,7 @@ async def _contractualize_quant_result(
         summary_text = "Financial data is currently unavailable for this analysis."
     enriched = {
         **result,
+        "reporting_currency": reporting_currency,
         "availability": availability,
         "query_scope": query_scope,
         "scope_fingerprint": query_scope["scope_fingerprint"],

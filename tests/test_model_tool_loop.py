@@ -595,6 +595,70 @@ def _tool_schema(name: str) -> dict[str, object]:
 
 
 @pytest.mark.asyncio
+async def test_nonretryable_tool_failure_forces_supported_closeout() -> None:
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call-sim-failed",
+                    tool_name="quant_simulate_spending",
+                    arguments='{"expense_amount":1000}',
+                ),
+                ResponseCompleted(
+                    response_id="resp-sim-failed",
+                    usage={},
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(
+                    text="模拟服务暂不可用, 我先给出已有证据支持的结论。"
+                ),
+                ResponseCompleted(
+                    response_id="resp-sim-closeout",
+                    usage={},
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+
+    @_runtime_tool_handler
+    async def _simulate(_arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "error": True,
+            "error_type": "tool_output_contract_validation",
+            "retryable": False,
+            "summary": (
+                "Simulation output is unavailable. Do not retry with different "
+                "arguments."
+            ),
+        }
+
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            custom_tool_handlers={"quant_simulate_spending": _simulate},
+        ).run(
+            model="qwen-test",
+            input=[{"role": "user", "content": "给我一个安全预算"}],
+            tools=[_tool_schema("quant_simulate_spending")],
+            metadata={"run_id": "run-sim-closeout", "provider": "qwen"},
+        )
+    ]
+
+    assert len(client.create_calls) == 2
+    assert client.create_calls[1]["tools"] is None
+    assert "non-retryable" in client.create_calls[1]["input"][-1]["content"]
+    assert [
+        event.text for event in events if isinstance(event, RuntimeTextDelta)
+    ] == ["模拟服务暂不可用, 我先给出已有证据支持的结论。"]
+
+
+@pytest.mark.asyncio
 async def test_evidence_run_publishes_nonblank_draft_without_terminal_retry() -> None:
     from decimal import Decimal
 

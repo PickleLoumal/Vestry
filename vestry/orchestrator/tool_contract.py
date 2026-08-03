@@ -37,6 +37,22 @@ ToolReadiness: TypeAlias = Literal["ready", "partial", "unavailable"]
 ResourceAccess: TypeAlias = Literal["read", "write"]
 
 
+class ToolOutputContractError(ValueError):
+    """A tool executed, but its result failed the owned output/evidence contract."""
+
+    def __init__(
+        self,
+        tool_name: str,
+        *,
+        stage: str,
+        cause: Exception,
+    ) -> None:
+        super().__init__(f"{tool_name} output failed during {stage}")
+        self.tool_name = tool_name
+        self.stage = stage
+        self.cause_type = cause.__class__.__name__
+
+
 @dataclass(frozen=True, slots=True)
 class ResourceClaim:
     resource_type: str

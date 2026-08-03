@@ -1078,6 +1078,12 @@ async def quant_simulate_spending_impl(
     simulation = (
         report_payload.get("simulation") if isinstance(report_payload, dict) else None
     )
+    reporting_currency = _required_currency(
+        simulation.get("reporting_currency")
+        if isinstance(simulation, dict)
+        else None,
+        context="spending simulation",
+    )
     failed = (isinstance(metrics, dict) and bool(metrics.get("error"))) or (
         isinstance(simulation, dict)
         and str(simulation.get("status") or "").strip().casefold() == "error"
@@ -1092,6 +1098,7 @@ async def quant_simulate_spending_impl(
             if failed
             else DataHealthReport.healthy()
         ),
+        "reporting_currency": reporting_currency,
         "summary_text": _qualitative_summary_text("simulation"),
     }
 

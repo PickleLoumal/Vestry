@@ -9,6 +9,8 @@ from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.attribution.contracts import (
     AttributionIssue,
     CanonicalQuantity,
+    EvidenceDerivationDraft,
+    EvidenceDerivationInput,
     EvidenceDraft,
 )
 from vestry.attribution.validation import AttributionValidationReport
@@ -20,6 +22,7 @@ from vestry.runtime.loop.execution import (
 )
 from vestry.runtime.loop.models import (
     AgentOutcome,
+    ToolCallRecord,
     TurnExecutionContext,
     TurnRequest,
 )
@@ -243,6 +246,161 @@ async def test_answer_verifier_resolves_short_model_value_references() -> None:
         if inline.type == "evidence_value"
     } == {handle.evidence_id}
     assert not result.answer.attribution.issues
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_removes_internal_formula_metadata_from_user_text() -> (
+    None
+):
+    context = _context("run-internal-formula-metadata")
+    run = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    )
+    run.ingest_tool_result(
+        call_id="call-formula",
+        tool_name="quant_eval_formula",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Gym monthly fee",
+                display_value="HKD 100.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="charges.gym",
+            ),
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="App subscription one",
+                display_value="HKD 32.64",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("32.64"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="charges.app_one",
+            ),
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="App subscription two",
+                display_value="HKD 20.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("20.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="charges.app_two",
+            ),
+            EvidenceDraft(
+                source="calc",
+                kind="calculation",
+                label="Fixed monthly charges",
+                display_value="HKD 152.64",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("152.64"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="calc-v1",
+                locator="charges.total",
+                derivation=EvidenceDerivationDraft(
+                    expression="x0 + x1 + x2",
+                    inputs=(
+                        EvidenceDerivationInput(locator="charges.gym"),
+                        EvidenceDerivationInput(locator="charges.app_one"),
+                        EvidenceDerivationInput(locator="charges.app_two"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    agent = AgentOutcome(
+        draft_markdown=(
+            "其中健身房月费与 App 订阅等固定月初扣款合计 [value:v4]"
+            "（其中健身房月费 [value:v1]，"  # noqa: RUF001
+            "通过 `quant_eval_formula` 叠加 v1+v2+v3），叠加机场交通。"  # noqa: RUF001
+        ),
+        draft_visibility="user",
+        attribution_snapshot=run.freeze(),
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    assert result.record.status == "passed"
+    assert result.answer.document.plain_text == (
+        "其中健身房月费与 App 订阅等固定月初扣款合计 HKD 152.64"
+        "（其中健身房月费 HKD 100.00），"  # noqa: RUF001
+        "叠加机场交通。"
+    )
+    assert all(
+        token not in result.answer.document.plain_text
+        for token in ("quant_eval_formula", "v1", "v2", "v3")
+    )
+    assert result.answer.attribution.formulas
+    assert {issue.code for issue in result.answer.attribution.issues} == {
+        "INTERNAL_EVIDENCE_REFERENCE_REMOVED",
+        "INTERNAL_TOOL_NAME_REMOVED",
+    }
+
+    reference_result = await AnswerVerifier(guardian_agent=GuardianAgent())(
+        context,
+        AgentOutcome(
+            draft_markdown="The inputs v1+v2 support the conclusion.",
+            draft_visibility="user",
+            attribution_snapshot=run.freeze(),
+        ),
+    )
+    assert reference_result.answer.document.plain_text == (
+        "The inputs support the conclusion."
+    )
+    assert reference_result.record.status == "passed"
+    assert reference_result.record.checked_citation_group_count == 1
+    assert len(reference_result.answer.attribution.edges) == 1
+    assert len(reference_result.answer.attribution.edges[0].bindings) == 2
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_removes_failed_tool_name_without_evidence() -> None:
+    context = _context("run-failed-tool-name")
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown=(
+            "The result remains available "
+            "(computed by `quant_eval_formula`)."
+        ),
+        draft_visibility="user",
+        attribution_snapshot=snapshot,
+        tool_calls=(
+            ToolCallRecord(
+                call_id="call-failed-formula",
+                tool_name="quant_eval_formula",
+            ),
+        ),
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    assert result.record.status == "passed"
+    assert result.answer.document.plain_text == "The result remains available."
+    assert {issue.code for issue in result.answer.attribution.issues} == {
+        "INTERNAL_TOOL_NAME_REMOVED"
+    }
 
 
 @pytest.mark.asyncio

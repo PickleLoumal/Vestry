@@ -47,7 +47,11 @@ For a safe budget or cap, include:
 - **Cheaper version:** usually the `minimum` scenario when it preserves the trip's core purpose.
 - **Do-not-book-above line:** the tested amount above which runway, debt, or recovery becomes unacceptable.
 
-If the tool calls do not bracket a tolerable cap, say that clearly and either run another candidate or ask which risk band the user accepts.
+If a successful simulation does not establish a tolerable boundary, run at most
+one additional candidate. On a non-retryable output/contract failure, do not
+retry or ask the user to choose unsupported candidate bands. Use an exact
+authoritative budget/scenario output as a clearly labeled planning cap when one
+exists; otherwise state that a precise safe ceiling is unavailable.
 
 ## Destination assumptions
 
