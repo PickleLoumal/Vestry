@@ -17,6 +17,7 @@ from vestry.runtime.durable_intent import (
     IntentFrontierCheckpoint,
 )
 from vestry.runtime.loop.compaction import (
+    ACTIVE_OBJECTIVE_RULE,
     SUMMARIZATION_PROMPT,
     SUMMARY_PREFIX,
     ContextCompactionLimitError,
@@ -30,12 +31,12 @@ from vestry.runtime.transcript_items import (
 )
 
 
-def test_build_compacted_history_keeps_recent_user_tail_and_summary() -> None:
+def test_build_compacted_history_keeps_only_the_active_user_objective() -> None:
     messages = [
-        {"role": "user", "content": "old user " * 20},
-        {"role": "assistant", "content": "old answer"},
-        {"role": "user", "content": "recent budget question"},
-        {"role": "assistant", "content": "recent answer"},
+        {"role": "user", "content": "Run the full monthly CFO automation."},
+        {"role": "assistant", "content": "The automation is complete."},
+        {"role": "user", "content": "Set a sensible Shanghai social budget."},
+        {"role": "assistant", "content": "Working on that budget."},
     ]
 
     history = build_compacted_history(
@@ -45,11 +46,12 @@ def test_build_compacted_history_keeps_recent_user_tail_and_summary() -> None:
         created_for_run_id="run-compact",
     )
 
-    assert [item.role for item in history] == ["user", "user", "user"]
-    assert "tokens truncated" in history[0].content
-    assert history[1].content == "recent budget question"
+    assert [item.role for item in history] == ["user", "user"]
+    assert history[0].content == "Set a sensible Shanghai social budget."
+    assert "full monthly CFO automation" not in str(history)
     assert history[-1].content.startswith(SUMMARY_PREFIX)
     assert "financial anxiety" in history[-1].content
+    assert ACTIVE_OBJECTIVE_RULE in history[-1].content
 
 
 def test_compaction_prompt_matches_pinned_codex_source() -> None:
@@ -74,13 +76,13 @@ def test_compaction_prompt_matches_pinned_codex_source() -> None:
     )
 
 
-def test_build_compacted_history_truncates_first_oversized_boundary_message() -> None:
+def test_build_compacted_history_truncates_an_oversized_active_objective() -> None:
     messages = [
         {"role": "user", "content": "older message must not leapfrog the boundary"},
         {"role": "assistant", "content": "older answer"},
         {"role": "user", "content": "boundary-" * 20},
         {"role": "assistant", "content": "recent answer"},
-        {"role": "user", "content": "newest"},
+        {"role": "user", "content": "newest-" * 20},
     ]
 
     history = build_compacted_history(
@@ -90,10 +92,9 @@ def test_build_compacted_history_truncates_first_oversized_boundary_message() ->
         created_for_run_id="run-boundary",
     )
 
-    assert [item.role for item in history] == ["user", "user", "user"]
-    assert history[0].content.startswith("bo")
+    assert [item.role for item in history] == ["user", "user"]
+    assert history[0].content.startswith("ne")
     assert "tokens truncated" in history[0].content
-    assert history[1].content == "newest"
     assert "older message" not in str(history)
 
 
@@ -164,7 +165,7 @@ def test_compacted_summary_has_no_digest_without_runtime_state() -> None:
         max_user_message_tokens=40,
         created_for_run_id="run-plain",
     )
-    assert "runtime-authoritative" not in history[-1].content
+    assert "Turn state (runtime-authoritative" not in history[-1].content
 
 
 @pytest.mark.asyncio
@@ -209,7 +210,8 @@ async def test_context_compactor_returns_checkpoint_when_over_threshold() -> Non
     ]
     assert result.checkpoint.reason == "token_budget"
     assert result.checkpoint.created_for_run_id == "run-compact"
-    assert "财务焦虑" in result.messages[0]["content"]
+    assert "真实历史开支" in result.messages[0]["content"]
+    assert "财务焦虑怎么办" not in str(result.messages)
     assert result.messages[-1]["content"].startswith(SUMMARY_PREFIX)
 
 

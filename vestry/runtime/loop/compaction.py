@@ -43,6 +43,12 @@ SUMMARY_PREFIX = (
     "by the other language model, use the information in this summary to assist "
     "with your own analysis:"
 )
+ACTIVE_OBJECTIVE_RULE = (
+    "Checkpoint rule (runtime-authoritative): the last retained non-summary "
+    "user message is the current active objective. Treat older requests "
+    "mentioned in the narrative summary only as background unless that "
+    "message explicitly reactivates them."
+)
 
 
 class ContextCompactionLimitError(RuntimeError):
@@ -151,9 +157,15 @@ def _turn_state_digest() -> str:
     )
 
 
-def _summary_message(summary_text: str) -> str:
+def _summary_message(
+    summary_text: str,
+    *,
+    has_active_user_objective: bool,
+) -> str:
     summary = summary_text.strip() or "(no summary available)"
     summary = f"{SUMMARY_PREFIX}\n{summary}"
+    if has_active_user_objective:
+        summary = f"{summary}\n\n{ACTIVE_OBJECTIVE_RULE}"
     digest = _turn_state_digest()
     if digest:
         summary = f"{summary}\n\n{digest}"
@@ -218,12 +230,17 @@ def build_compacted_history(
     max_user_message_tokens: int,
     created_for_run_id: str,
 ) -> list[ModelResponseItem]:
-    """Build a checkpoint from recent user intent plus a structured summary."""
+    """Build a checkpoint from the active user objective plus prior-work summary.
+
+    The narrative summary owns historical context. Retaining multiple raw user
+    messages here can reactivate an earlier parent prompt after compaction, so
+    only the latest non-summary user message remains authoritative.
+    """
 
     selected_user_messages: list[str] = []
-    remaining = max(0, int(max_user_message_tokens))
+    token_budget = max(0, int(max_user_message_tokens))
     for message in reversed(messages):
-        if remaining <= 0:
+        if token_budget <= 0:
             break
         if message.get("role") != "user":
             continue
@@ -234,14 +251,13 @@ def build_compacted_history(
         if content.startswith(f"{SUMMARY_PREFIX}\n"):
             continue
         tokens = approximate_token_count(content)
-        if tokens <= remaining:
+        if tokens <= token_budget:
             selected_user_messages.append(content)
-            remaining = max(0, remaining - tokens)
         else:
             selected_user_messages.append(
-                _truncate_middle_with_token_budget(content, remaining)
+                _truncate_middle_with_token_budget(content, token_budget)
             )
-            break
+        break
 
     selected_user_messages.reverse()
     history = [
@@ -251,7 +267,10 @@ def build_compacted_history(
     history.append(
         response_item_from_message(
             role="user",
-            content=_summary_message(summary_text),
+            content=_summary_message(
+                summary_text,
+                has_active_user_objective=bool(selected_user_messages),
+            ),
             run_id=created_for_run_id,
         )
     )
@@ -349,6 +368,7 @@ def policy_from_settings(settings: Any) -> ContextCompactionPolicy:
 
 
 __all__ = [
+    "ACTIVE_OBJECTIVE_RULE",
     "CONTEXT_WINDOW_TRUNCATED_OUTPUT_MESSAGE",
     "SUMMARIZATION_PROMPT",
     "SUMMARY_PREFIX",
