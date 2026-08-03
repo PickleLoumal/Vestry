@@ -28,6 +28,9 @@ from vestry.application.services.installment_policy import (
     scheduled_due_date,
     validate_installment_tenor,
 )
+from vestry.application.services.subscription_schedule_contract import (
+    SubscriptionScheduleInput,
+)
 from vestry.onboarding.errors import InvalidStageDraftError
 from vestry.onboarding.models import OnboardingStep
 from vestry.presentation.schemas.accounts import (
@@ -90,29 +93,38 @@ class ProfileDraft(_DraftModel):
     risk_posture: Literal["conservative", "balanced", "growth"]
     primary_financial_goal: str = Field(min_length=1, max_length=2000)
     recommendation_inputs_version: Literal[1] | None = None
-    household_responsibilities: list[
-        Literal[
-            "dependent_children",
-            "adult_dependents",
-            "recurring_family_support",
-            "pets",
+    household_responsibilities: (
+        list[
+            Literal[
+                "dependent_children",
+                "adult_dependents",
+                "recurring_family_support",
+                "pets",
+            ]
         ]
-    ] | None = None
-    housing_status: Literal[
-        "no_direct_cost",
-        "rent",
-        "own_with_mortgage",
-        "own_outright",
-        "other_shared",
-    ] | None = None
-    off_ledger_assets: list[
+        | None
+    ) = None
+    housing_status: (
         Literal[
-            "investment_portfolio",
-            "income_property",
-            "business_ownership",
-            "retirement_pension",
+            "no_direct_cost",
+            "rent",
+            "own_with_mortgage",
+            "own_outright",
+            "other_shared",
         ]
-    ] | None = None
+        | None
+    ) = None
+    off_ledger_assets: (
+        list[
+            Literal[
+                "investment_portfolio",
+                "income_property",
+                "business_ownership",
+                "retirement_pension",
+            ]
+        ]
+        | None
+    ) = None
 
     @model_validator(mode="after")
     def validate_recommendation_inputs(self) -> ProfileDraft:
@@ -259,6 +271,7 @@ class CreditCardDraft(_DraftModel):
         max_length=128,
     )
 
+
 class InstallmentDraft(_DraftModel):
     draft_id: str = Field(min_length=1, max_length=128)
     credit_card_draft_id: str = Field(min_length=1, max_length=128)
@@ -299,11 +312,14 @@ class InstallmentDraft(_DraftModel):
             frequency="monthly",
             installments_paid=self.installments_paid,
         )
-        if scheduled_due_date(
-            anchor_date=anchor,
-            frequency="monthly",
-            payment_number=self.installments_paid + 1,
-        ) != self.next_due_date:
+        if (
+            scheduled_due_date(
+                anchor_date=anchor,
+                frequency="monthly",
+                payment_number=self.installments_paid + 1,
+            )
+            != self.next_due_date
+        ):
             raise ValueError(
                 "next_due_date must follow start_date and installments_paid"
             )
@@ -316,16 +332,12 @@ class InstallmentDraft(_DraftModel):
             amount=Decimal(str(self.amount)),
             fee_basis=InstallmentFeeBasis(self.fee_basis),
             fee_amount=(
-                Decimal(str(self.fee_amount))
-                if self.fee_amount is not None
-                else None
+                Decimal(str(self.fee_amount)) if self.fee_amount is not None else None
             ),
             currency=currency,
             installments_total=self.installments_total,
         )
-        paid_amount = (
-            contract.installment_amount * Decimal(self.installments_paid)
-        )
+        paid_amount = contract.installment_amount * Decimal(self.installments_paid)
         return {
             **self.model_dump(mode="json"),
             "repayment_total": float(contract.total_amount),
@@ -342,8 +354,7 @@ class SubscriptionDraft(_DraftModel):
     name: str = Field(min_length=1, max_length=255)
     amount: float = Field(gt=0)
     currency: str = Field(min_length=3, max_length=3)
-    frequency: Literal["weekly", "monthly", "quarterly", "yearly"] = "monthly"
-    billing_anchor_date: date
+    schedule: SubscriptionScheduleInput
     account_draft_id: str = Field(min_length=1, max_length=128)
     source_url: str | None = Field(default=None, max_length=2000)
     auto_post: bool = False

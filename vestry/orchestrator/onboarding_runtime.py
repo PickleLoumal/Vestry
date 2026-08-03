@@ -13,6 +13,9 @@ from copy import deepcopy
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Protocol
 
+from vestry.application.services.subscription_schedule_contract import (
+    subscription_schedule_tool_schema,
+)
 from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, long_business_tag_label
 from vestry.onboarding.errors import InvalidStageDraftError
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
@@ -735,14 +738,7 @@ _DRAFT_SCHEMA_BY_STEP = {
                             "type": "string",
                             "pattern": r"^[A-Za-z]{3}$",
                         },
-                        "frequency": {
-                            "type": "string",
-                            "enum": ["weekly", "monthly", "quarterly", "yearly"],
-                        },
-                        "billing_anchor_date": {
-                            "type": "string",
-                            "pattern": r"^\d{4}-\d{2}-\d{2}$",
-                        },
+                        "schedule": subscription_schedule_tool_schema(),
                         "account_draft_id": {"type": "string", "minLength": 1},
                         "source_url": {"type": "string", "maxLength": 2000},
                         "auto_post": {"type": "boolean"},
@@ -752,8 +748,7 @@ _DRAFT_SCHEMA_BY_STEP = {
                         "name",
                         "amount",
                         "currency",
-                        "frequency",
-                        "billing_anchor_date",
+                        "schedule",
                         "account_draft_id",
                     ),
                 ),
@@ -1053,7 +1048,6 @@ def _normalize_account_rows(draft: Mapping[str, Any]) -> dict[str, Any]:
                 {
                     "price": "amount",
                     "currency_code": "currency",
-                    "billing_date": "billing_anchor_date",
                     "account_id": "account_draft_id",
                 },
             )
@@ -1802,8 +1796,9 @@ def render_onboarding_system_prompt(
             "date. Total repayment must equal principal plus fees. After cards and "
             "installments, explicitly ask whether the user has recurring "
             "subscriptions. "
-            "For each subscription collect name, amount, currency, frequency, billing "
-            "anchor date, and the onboarding account it charges. After each one ask "
+            "For each subscription collect name, amount, currency, a recurring "
+            "schedule rule, the date that rule takes effect, and the onboarding "
+            "account it charges. After each one ask "
             "whether to add another or continue; only continue after an explicit "
             "choice."
         ),

@@ -616,12 +616,8 @@ async def test_intelligence_resolve_accepts_recurring_detector_prefill() -> None
     assert items[0].field == "recurring_review"
     assert items[0].source == "deterministic"
     assert items[0].proposed_value["classification"] == "subscription"
-    assert items[0].proposed_value["confirmed_fields"] == [
-        "billing_anchor_date",
-        "frequency",
-        "recurring_type",
-    ]
-    assert statuses[str(row.id)] == "ready"
+    assert items[0].proposed_value["confirmed_fields"] == ["recurring_type"]
+    assert statuses[str(row.id)] == "needs_user"
 
     await store.complete_review_resolution_run(
         run_id=run.id,
@@ -643,9 +639,7 @@ async def test_intelligence_resolve_accepts_recurring_detector_prefill() -> None
     assert review["classification"] == "subscription"
     assert set(review["confirmed_fields"]) == {
         "recurring_type",
-        "frequency",
-        "billing_anchor_date",
     }
-    assert accepted_session.counts["to_review"] == 0
+    assert accepted_session.counts["to_review"] == 1
     assert accepted_session.version == 5
     assert accepted_run.items[0].status is CsvReviewResolutionItemStatus.ACCEPTED

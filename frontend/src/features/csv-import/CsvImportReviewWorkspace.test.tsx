@@ -47,6 +47,10 @@ const accountsQueryMocks = vi.hoisted(() => ({
 
 vi.mock('sonner', () => ({ toast }))
 
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
 vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
   getListAccountsAccountsGetQueryKey: () => ['/accounts'],
   useListAccountsAccountsGet: accountsQueryMocks.useListAccountsAccountsGet,
@@ -996,8 +1000,13 @@ describe('CsvImportReviewWorkspace', () => {
         name: 'Coffee plan',
         amount: '42',
         currency: 'HKD',
-        frequency: 'monthly' as const,
-        billing_anchor_date: '2026-06-03',
+        schedule: {
+          frequency: 'monthly' as const,
+          effective_from: '2026-06-03',
+          timezone: 'Asia/Hong_Kong',
+          day_mode: 'day_of_month' as const,
+          day_of_month: 3,
+        },
       },
     }
     const session = makeSession({ recurring_candidates: [candidate] })
@@ -1091,11 +1100,16 @@ describe('CsvImportReviewWorkspace', () => {
         name: `Recurring item ${index + 1}`,
         amount: String(20 + index),
         currency: 'HKD',
-        frequency: 'monthly' as const,
-        billing_anchor_date: '2026-06-03',
+        schedule: {
+          frequency: 'monthly' as const,
+          effective_from: '2026-06-03',
+          timezone: 'Asia/Hong_Kong',
+          day_mode: 'day_of_month' as const,
+          day_of_month: 3,
+        },
       },
       confirmed_fields: [],
-      required_fields: ['recurring_type', 'frequency', 'billing_anchor_date'] as const,
+      required_fields: ['recurring_type', 'schedule'] as const,
     }))
     const rows = candidates.map((candidate, index) =>
       makeRow({
@@ -1103,11 +1117,7 @@ describe('CsvImportReviewWorkspace', () => {
         row_number: index + 1,
         description: candidate.merchant,
         recurring: candidate,
-        issues: [
-          'Confirm recurring type.',
-          'Confirm how often this recurring series is charged.',
-          'Confirm the billing date used for this recurring series.',
-        ],
+        issues: ['Confirm recurring type.', 'Confirm the effective recurring schedule.'],
         issue_details: [
           {
             code: 'recurring_recurring_type',
@@ -1115,14 +1125,9 @@ describe('CsvImportReviewWorkspace', () => {
             message: 'Confirm recurring type.',
           },
           {
-            code: 'recurring_frequency',
-            field: 'frequency',
-            message: 'Confirm how often this recurring series is charged.',
-          },
-          {
-            code: 'recurring_billing_anchor_date',
-            field: 'billing_anchor_date',
-            message: 'Confirm the billing date used for this recurring series.',
+            code: 'recurring_schedule',
+            field: 'schedule',
+            message: 'Confirm the effective recurring schedule.',
           },
         ],
       })
@@ -1155,7 +1160,6 @@ describe('CsvImportReviewWorkspace', () => {
       required_fields: [
         'recurring_type',
         'frequency',
-        'billing_anchor_date',
         'installment_amount',
         'installments_total',
         'installments_paid',
@@ -1218,12 +1222,7 @@ describe('CsvImportReviewWorkspace', () => {
     expect(screen.getByRole('heading', { name: 'Properties' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Review' })).toBeInTheDocument()
     expect(screen.getByText('Confirm recurring type.')).toBeInTheDocument()
-    expect(
-      screen.getByText('Confirm how often this recurring series is charged.')
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('Confirm the billing date used for this recurring series.')
-    ).toBeInTheDocument()
+    expect(screen.getByText('Confirm the effective recurring schedule.')).toBeInTheDocument()
     expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Confirm & import' })).toBeDisabled()
 

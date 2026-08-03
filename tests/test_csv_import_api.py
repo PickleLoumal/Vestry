@@ -414,15 +414,19 @@ def test_user_can_filter_detected_recurring_rows() -> None:
     assert candidate["confirmed_fields"] == []
     assert candidate["required_fields"] == [
         "recurring_type",
-        "frequency",
-        "billing_anchor_date",
+        "schedule",
     ]
     assert candidate["details"] == {
         "name": "Netflix Premium",
         "currency": "HKD",
-        "frequency": "monthly",
         "amount": "88.0",
-        "billing_anchor_date": "2026-03-12",
+        "schedule": {
+            "frequency": "monthly",
+            "effective_from": "2026-01-12",
+            "timezone": "Asia/Hong_Kong",
+            "day_mode": "day_of_month",
+            "day_of_month": 12,
+        },
     }
     assert candidate["confidence"] >= 0.9
     assert recurring.status_code == 200, recurring.text
@@ -445,8 +449,7 @@ def test_user_can_filter_detected_recurring_rows() -> None:
     }.issuperset(
         {
             "recurring_recurring_type",
-            "recurring_frequency",
-            "recurring_billing_anchor_date",
+            "recurring_schedule",
         }
     )
     assert {
@@ -454,8 +457,7 @@ def test_user_can_filter_detected_recurring_rows() -> None:
     }.issuperset(
         {
             "recurring_recurring_type",
-            "recurring_frequency",
-            "recurring_billing_anchor_date",
+            "recurring_schedule",
         }
     )
     assert any(
@@ -525,10 +527,11 @@ def test_user_confirms_recurring_candidate_as_installment_before_import() -> Non
     partial_candidate = partial.json()["recurring_candidates"][0]
     assert partial_candidate["review_status"] == "pending"
     assert partial_candidate["confirmed_fields"] == ["recurring_type"]
-    assert partial_candidate["details"]["installment_amount"] == "432.31"
+    assert partial_candidate["details"]["amount_basis"] == "repayment_per_period"
+    assert partial_candidate["details"]["amount"] == "432.31"
     assert partial_candidate["details"]["installments_total"] == 12
     assert partial_candidate["details"]["installments_paid"] == 3
-    assert not partial_candidate["details"].get("total_amount")
+    assert partial_candidate["details"]["fee_basis"] == "none"
     assert partial.json()["counts"]["to_review"] == 1
 
     response = client.patch(
@@ -542,21 +545,21 @@ def test_user_confirms_recurring_candidate_as_installment_before_import() -> Non
                 "frequency": "monthly",
                 "installments_total": 12,
                 "installments_paid": 3,
-                "installment_amount": "432.31",
-                "total_amount": "5187.72",
-                "original_amount": "4999.00",
-                "fee_total": "188.72",
-                "fee_per_period": "15.73",
+                "amount_basis": "repayment_total",
+                "amount": "5187.72",
+                "fee_basis": "total",
+                "fee_amount": "188.72",
                 "start_date": "2026-01-12",
             },
             "confirmed_fields": [
                 "recurring_type",
                 "frequency",
-                "billing_anchor_date",
-                "installment_amount",
+                "amount_basis",
+                "amount",
+                "fee_basis",
+                "fee_amount",
                 "installments_total",
                 "installments_paid",
-                "total_amount",
             ],
         },
     )
@@ -567,7 +570,7 @@ def test_user_confirms_recurring_candidate_as_installment_before_import() -> Non
     assert reviewed["classification"] == "installment"
     assert reviewed["details"]["installments_total"] == 12
     assert reviewed["details"]["installments_paid"] == 3
-    assert reviewed["details"]["fee_total"] == "188.72"
+    assert reviewed["details"]["fee_amount"] == "188.72"
     assert response.json()["counts"]["to_review"] == 0
     assert response.json()["status"] == "ready"
 

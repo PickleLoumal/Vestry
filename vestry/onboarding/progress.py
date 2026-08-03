@@ -205,20 +205,12 @@ def _accounts_fields(draft: dict[str, Any]) -> list[_FieldSnapshot]:
                     _field(
                         f"{prefix}.currency",
                         step,
-                        has_subscription_answer
-                        and _present(subscription, "currency"),
+                        has_subscription_answer and _present(subscription, "currency"),
                     ),
                     _field(
-                        f"{prefix}.frequency",
+                        f"{prefix}.schedule",
                         step,
-                        has_subscription_answer
-                        and _present(subscription, "frequency"),
-                    ),
-                    _field(
-                        f"{prefix}.billing_anchor_date",
-                        step,
-                        has_subscription_answer
-                        and _present(subscription, "billing_anchor_date"),
+                        has_subscription_answer and _present(subscription, "schedule"),
                     ),
                     _field(
                         f"{prefix}.account",

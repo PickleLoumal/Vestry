@@ -36,13 +36,13 @@ import { Switch } from '@/components/ui/switch'
 import {
   VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
-  VestrySelectionMenuLabel,
   VestrySelectionMenuNavRow,
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
 import { defaultColorForName } from '@/features/categories/categoryTree'
 import { useCategories } from '@/features/categories/hooks'
 import type { CategoryRecord } from '@/features/categories/types'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { ApiError } from '@/shared/api'
 import {
@@ -1077,6 +1077,7 @@ function RecurringReviewProperties({
     confirmedFields: CsvImportRecurringReviewField[]
   ) => void
 }) {
+  const profileTimezone = useProfileTimezone()
   const initialClassification = candidate.classification ?? candidate.detected_kind
   const [classification, setClassification] =
     useState<CsvImportRecurringClassification>(initialClassification)
@@ -1103,10 +1104,7 @@ function RecurringReviewProperties({
   ) => {
     let nextConfirmed = [...new Set([...confirmedFields, field])]
     if (nextClassification !== classification) {
-      nextConfirmed = nextConfirmed.filter(
-        (value) =>
-          value === 'recurring_type' || value === 'frequency' || value === 'billing_anchor_date'
-      )
+      nextConfirmed = nextConfirmed.filter((value) => value === 'recurring_type')
     }
     setClassification(nextClassification)
     setDetails(nextDetails)
@@ -1124,6 +1122,38 @@ function RecurringReviewProperties({
   ) => {
     persist(classification, { ...details, [field]: value, currency }, field)
   }
+  const subscriptionSchedule = (
+    frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly',
+    effectiveFrom: string
+  ): NonNullable<CsvImportRecurringDetails['schedule']> => {
+    const parsed = new Date(`${effectiveFrom}T00:00:00`)
+    const dayOfMonth = parsed.getUTCDate()
+    const month = parsed.getUTCMonth() + 1
+    const base = {
+      frequency,
+      effective_from: effectiveFrom,
+      timezone: details.schedule?.timezone ?? profileTimezone,
+    }
+    if (frequency === 'weekly') {
+      return { ...base, weekday: (parsed.getUTCDay() + 6) % 7 }
+    }
+    const calendar = { ...base, day_mode: 'day_of_month' as const, day_of_month: dayOfMonth }
+    if (frequency === 'quarterly') {
+      return { ...calendar, quarter_phase_month: ((month - 1) % 3) + 1 }
+    }
+    if (frequency === 'yearly') return { ...calendar, month_of_year: month }
+    return calendar
+  }
+  const updateSubscriptionSchedule = (
+    frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly',
+    effectiveFrom: string
+  ) => {
+    persist(
+      classification,
+      { ...details, schedule: subscriptionSchedule(frequency, effectiveFrom) },
+      'schedule'
+    )
+  }
   const changeType = (nextClassification: CsvImportRecurringClassification) => {
     const installmentTotal = details.installments_total ?? 12
     const nextDetails =
@@ -1131,7 +1161,6 @@ function RecurringReviewProperties({
         ? {
             ...details,
             frequency: details.frequency ?? 'monthly',
-            billing_anchor_date: details.billing_anchor_date ?? fallbackDate ?? undefined,
             installment_amount:
               details.installment_amount ??
               (candidate.amount !== null && candidate.amount !== undefined
@@ -1147,7 +1176,10 @@ function RecurringReviewProperties({
     setTypeEditing(false)
     persist(nextClassification, nextDetails, 'recurring_type')
   }
-  const cadence = details.frequency ?? 'monthly'
+  const cadence =
+    classification === 'subscription'
+      ? (details.schedule?.frequency ?? 'monthly')
+      : (details.frequency ?? 'monthly')
   const typeLabel =
     RECURRING_TYPE_OPTIONS.find((option) => option.value === classification)?.label ??
     classification
@@ -1193,12 +1225,20 @@ function RecurringReviewProperties({
             icon={<HugeiconsIcon icon={RepeatIcon} size={14} strokeWidth={1.7} />}
           >
             <span className="flex w-full min-w-0 items-center gap-2">
-              {!isConfirmed('frequency') && !cadenceEditing ? (
+              {!isConfirmed(classification === 'subscription' ? 'schedule' : 'frequency') &&
+              !cadenceEditing ? (
                 <PrefillPill
                   confirmLabel={`Confirm cadence ${cadenceLabel}`}
                   dismissLabel="Choose a different cadence"
                   disabled={pending}
-                  onConfirm={() => updateField('frequency', cadence)}
+                  onConfirm={() =>
+                    classification === 'subscription'
+                      ? updateSubscriptionSchedule(
+                          cadence,
+                          details.schedule?.effective_from ?? fallbackDate ?? ''
+                        )
+                      : updateField('frequency', cadence)
+                  }
                   onDismiss={() => setCadenceEditing(true)}
                 >
                   <span>{cadenceLabel}</span>
@@ -1209,36 +1249,49 @@ function RecurringReviewProperties({
                   options={CADENCE_OPTIONS}
                   ariaLabel="Recurring cadence"
                   disabled={pending}
-                  dashed={!isConfirmed('frequency')}
+                  dashed={
+                    !isConfirmed(classification === 'subscription' ? 'schedule' : 'frequency')
+                  }
                   onChange={(value) => {
                     setCadenceEditing(false)
-                    updateField('frequency', value)
+                    if (classification === 'subscription') {
+                      updateSubscriptionSchedule(
+                        value as 'weekly' | 'monthly' | 'quarterly' | 'yearly',
+                        details.schedule?.effective_from ?? fallbackDate ?? ''
+                      )
+                    } else {
+                      updateField('frequency', value)
+                    }
                   }}
                 />
               )}
-              {!isConfirmed('frequency') ? (
+              {!isConfirmed(classification === 'subscription' ? 'schedule' : 'frequency') ? (
                 <FieldIssueIcon message="Confirm the recurring cadence." />
               ) : null}
             </span>
           </DetailPropertyRow>
-          <DetailPropertyRow
-            label="Billing anchor"
-            icon={<HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} />}
-          >
-            <span className="flex w-full min-w-0 items-center gap-2">
-              <RecurringValuePill
-                value={details.billing_anchor_date ?? fallbackDate ?? ''}
-                fieldLabel="Billing anchor"
-                inputType="date"
-                disabled={pending}
-                confirmed={isConfirmed('billing_anchor_date')}
-                onConfirm={(value) => updateField('billing_anchor_date', value)}
-              />
-              {!isConfirmed('billing_anchor_date') ? (
-                <FieldIssueIcon message="Confirm the billing anchor date." />
-              ) : null}
-            </span>
-          </DetailPropertyRow>
+          {classification === 'subscription' ? (
+            <DetailPropertyRow
+              label="Rule effective"
+              icon={<HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} />}
+            >
+              <span className="flex w-full min-w-0 items-center gap-2">
+                <RecurringValuePill
+                  value={details.schedule?.effective_from ?? fallbackDate ?? ''}
+                  fieldLabel="Rule effective date"
+                  inputType="date"
+                  disabled={pending}
+                  confirmed={isConfirmed('schedule')}
+                  onConfirm={(value) =>
+                    updateSubscriptionSchedule(details.schedule?.frequency ?? 'monthly', value)
+                  }
+                />
+                {!isConfirmed('schedule') ? (
+                  <FieldIssueIcon message="Confirm the recurring schedule." />
+                ) : null}
+              </span>
+            </DetailPropertyRow>
+          ) : null}
         </>
       ) : null}
 
@@ -2707,10 +2760,7 @@ function FileSetup({
                     </div>
                     {previewRows.length === 0 ? (
                       <div className="mt-3 flex justify-center">
-                        <p
-                          role="status"
-                          className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-black/[0.08] bg-transparent px-2.5 py-1 text-xs text-zinc-500"
-                        >
+                        <output className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-black/[0.08] bg-transparent px-2.5 py-1 text-xs text-zinc-500">
                           <HugeiconsIcon
                             icon={AlertCircleIcon}
                             size={13}
@@ -2719,7 +2769,7 @@ function FileSetup({
                             aria-hidden
                           />
                           File preview is unavailable until the first analysis finishes.
-                        </p>
+                        </output>
                       </div>
                     ) : null}
                   </div>
@@ -3028,6 +3078,7 @@ function CommittingSurface({
         <div
           className="mx-auto mt-5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100"
           role="progressbar"
+          tabIndex={0}
           aria-label="Background import progress"
           aria-valuemin={0}
           aria-valuemax={100}
