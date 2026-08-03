@@ -108,6 +108,101 @@ test('macOS signing runs independent leaf binaries concurrently before bundles',
   assert.equal(completed.at(-1), bundle)
 })
 
+test('macOS signing retries only transient timestamp service failures', async () => {
+  const {
+    createConcurrentCodesignExecutor,
+    isTimestampServiceUnavailable,
+  } = require('../scripts/sign-macos.cjs')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-sign-timestamp-'))
+  const leaf = path.join(directory, 'native.dylib')
+  const bundle = path.join(directory, 'Runtime.framework')
+  fs.writeFileSync(leaf, 'native')
+  fs.mkdirSync(bundle)
+  const attempts = new Map()
+  const waits = []
+  const fakeExec = async (_command, args) => {
+    const target = args.at(-1)
+    const attempt = (attempts.get(target) ?? 0) + 1
+    attempts.set(target, attempt)
+    assert.equal(args.includes('--timestamp'), true)
+    if (target === leaf && attempt < 3) {
+      throw new Error(`${leaf}: The timestamp service is not available.`)
+    }
+    return ''
+  }
+  const execute = createConcurrentCodesignExecutor(fakeExec, {
+    concurrency: 1,
+    sleep: async (duration) => waits.push(duration),
+    timestampRetryDelaysMs: [10, 20, 30],
+  })
+
+  await execute('codesign', [
+    '--sign',
+    'identity',
+    '--timestamp',
+    '--force',
+    leaf,
+  ])
+  await execute('codesign', [
+    '--sign',
+    'identity',
+    '--timestamp',
+    '--force',
+    bundle,
+  ])
+
+  assert.equal(attempts.get(leaf), 3)
+  assert.equal(attempts.get(bundle), 1)
+  assert.deepEqual(waits, [10, 20])
+  assert.equal(
+    isTimestampServiceUnavailable(
+      new Error('The timestamp service is not available.')
+    ),
+    true
+  )
+  assert.equal(isTimestampServiceUnavailable(new Error('bad entitlement')), false)
+})
+
+test('macOS signing does not retry non-transient signature failures', async () => {
+  const { createConcurrentCodesignExecutor } = require('../scripts/sign-macos.cjs')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-sign-permanent-'))
+  const leaf = path.join(directory, 'native.dylib')
+  const bundle = path.join(directory, 'Runtime.framework')
+  fs.writeFileSync(leaf, 'native')
+  fs.mkdirSync(bundle)
+  let attempts = 0
+  const execute = createConcurrentCodesignExecutor(
+    async () => {
+      attempts += 1
+      throw new Error('bad entitlement')
+    },
+    {
+      concurrency: 1,
+      sleep: async () => assert.fail('permanent failures must not sleep'),
+      timestampRetryDelaysMs: [10, 20, 30],
+    }
+  )
+
+  await execute('codesign', [
+    '--sign',
+    'identity',
+    '--timestamp',
+    '--force',
+    leaf,
+  ])
+  await assert.rejects(
+    execute('codesign', [
+      '--sign',
+      'identity',
+      '--timestamp',
+      '--force',
+      bundle,
+    ]),
+    /bad entitlement/
+  )
+  assert.equal(attempts, 1)
+})
+
 test('macOS signing never seals a bundle after a leaf signature fails', async () => {
   const { createConcurrentCodesignExecutor } = require('../scripts/sign-macos.cjs')
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-sign-failure-'))
