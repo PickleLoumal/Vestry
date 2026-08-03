@@ -1049,10 +1049,6 @@ class SubscriptionModel(Base):
     icon_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
-    frequency: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="monthly"
-    )
-    billing_anchor_date: Mapped[date] = mapped_column(Date, nullable=False)
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("categories.id", ondelete="RESTRICT"),
@@ -1065,11 +1061,140 @@ class SubscriptionModel(Base):
     )
     tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     auto_post: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class SubscriptionScheduleRevisionModel(Base):
+    __tablename__ = "subscription_schedule_revisions"
+    __table_args__ = (
+        CheckConstraint(
+            "effective_until IS NULL OR effective_until > effective_from",
+            name="ck_subscription_schedule_revision_window",
+        ),
+        CheckConstraint(
+            "(frequency = 'weekly' AND weekday BETWEEN 0 AND 6 "
+            "AND day_mode IS NULL AND day_of_month IS NULL "
+            "AND month_of_year IS NULL AND quarter_phase_month IS NULL) OR "
+            "(frequency = 'monthly' AND weekday IS NULL "
+            "AND day_mode IN ('day_of_month', 'end_of_month') "
+            "AND month_of_year IS NULL AND quarter_phase_month IS NULL) OR "
+            "(frequency = 'quarterly' AND weekday IS NULL "
+            "AND day_mode IN ('day_of_month', 'end_of_month') "
+            "AND month_of_year IS NULL AND quarter_phase_month BETWEEN 1 AND 3) OR "
+            "(frequency = 'yearly' AND weekday IS NULL "
+            "AND day_mode IN ('day_of_month', 'end_of_month') "
+            "AND month_of_year BETWEEN 1 AND 12 AND quarter_phase_month IS NULL)",
+            name="ck_subscription_schedule_revision_rule_shape",
+        ),
+        CheckConstraint(
+            "(day_mode = 'day_of_month' AND day_of_month BETWEEN 1 AND 31) OR "
+            "(day_mode = 'end_of_month' AND day_of_month IS NULL) OR "
+            "(frequency = 'weekly' AND day_mode IS NULL AND day_of_month IS NULL)",
+            name="ck_subscription_schedule_revision_day_shape",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    subscription_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("subscriptions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    frequency: Mapped[str] = mapped_column(String(16), nullable=False)
+    weekday: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    day_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    day_of_month: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    month_of_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quarter_phase_month: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    effective_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class SubscriptionOccurrenceBindingModel(Base):
+    __tablename__ = "subscription_occurrence_bindings"
+    __table_args__ = (
+        UniqueConstraint(
+            "schedule_revision_id",
+            "due_date",
+            name="uq_subscription_occurrence_revision_due",
+        ),
+        UniqueConstraint(
+            "transaction_id",
+            name="uq_subscription_occurrence_transaction",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    subscription_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("subscriptions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    schedule_revision_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("subscription_schedule_revisions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    occurrence_key: Mapped[str] = mapped_column(
+        String(255), nullable=False, unique=True
+    )
+    due_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    transaction_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class SubscriptionPauseModel(Base):
+    __tablename__ = "subscription_pauses"
+    __table_args__ = (
+        CheckConstraint(
+            "resumed_on IS NULL OR resumed_on >= paused_from",
+            name="ck_subscription_pause_window",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    subscription_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("subscriptions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    paused_from: Mapped[date] = mapped_column(Date, nullable=False)
+    resumed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 

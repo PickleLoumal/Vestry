@@ -1,274 +1,319 @@
-"""
-Recurrence helpers for subscription billing anchors.
-"""
+"""Canonical recurrence and occurrence identity for subscriptions."""
 
 from __future__ import annotations
 
 import calendar
-from collections.abc import Iterable
-from datetime import date, datetime, timedelta
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Any, Literal
+
+ScheduleFrequency = Literal["weekly", "monthly", "quarterly", "yearly"]
+DayMode = Literal["day_of_month", "end_of_month"]
 
 
-def due_unposted_occurrences(
-    *,
-    subscription_id: str,
-    billing_anchor_date: date,
-    frequency: str,
-    created_at: datetime | date,
-    existing_external_refs: Iterable[str],
-    as_of: date,
-) -> list[date]:
-    """Return due occurrences through as_of that have not already been posted."""
-    posted_refs = set(existing_external_refs)
-    return [
-        occurrence
-        for occurrence in occurrences_through(
-            billing_anchor_date=billing_anchor_date,
-            frequency=frequency,
-            created_at=created_at,
-            as_of=as_of,
+@dataclass(frozen=True, slots=True)
+class SubscriptionScheduleRule:
+    frequency: ScheduleFrequency
+    weekday: int | None = None
+    day_mode: DayMode | None = None
+    day_of_month: int | None = None
+    month_of_year: int | None = None
+    quarter_phase_month: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.frequency == "weekly":
+            if self.weekday is None or not 0 <= self.weekday <= 6:
+                raise ValueError("weekly schedule requires weekday from 0 to 6")
+            if any(
+                value is not None
+                for value in (
+                    self.day_mode,
+                    self.day_of_month,
+                    self.month_of_year,
+                    self.quarter_phase_month,
+                )
+            ):
+                raise ValueError("weekly schedule cannot contain month/day fields")
+            return
+
+        if self.day_mode not in {"day_of_month", "end_of_month"}:
+            raise ValueError("calendar schedule requires a day_mode")
+        if self.day_mode == "day_of_month":
+            if self.day_of_month is None or not 1 <= self.day_of_month <= 31:
+                raise ValueError("day_of_month schedule requires a day from 1 to 31")
+        elif self.day_of_month is not None:
+            raise ValueError("end_of_month schedule cannot contain day_of_month")
+
+        if self.frequency == "monthly":
+            if self.month_of_year is not None or self.quarter_phase_month is not None:
+                raise ValueError("monthly schedule cannot contain a month phase")
+        elif self.frequency == "quarterly":
+            if (
+                self.quarter_phase_month is None
+                or not 1 <= self.quarter_phase_month <= 3
+            ):
+                raise ValueError("quarterly schedule requires phase month from 1 to 3")
+            if self.month_of_year is not None:
+                raise ValueError("quarterly schedule cannot contain month_of_year")
+        elif self.frequency == "yearly":
+            if self.month_of_year is None or not 1 <= self.month_of_year <= 12:
+                raise ValueError("yearly schedule requires month_of_year from 1 to 12")
+            if self.quarter_phase_month is not None:
+                raise ValueError("yearly schedule cannot contain quarter_phase_month")
+
+    @classmethod
+    def from_mapping(cls, value: Mapping[str, Any]) -> SubscriptionScheduleRule:
+        frequency = str(value.get("frequency") or "").strip().lower()
+        if frequency not in {"weekly", "monthly", "quarterly", "yearly"}:
+            raise ValueError("frequency must be weekly, monthly, quarterly, or yearly")
+        return cls(
+            frequency=frequency,  # type: ignore[arg-type]
+            weekday=_optional_int(value.get("weekday")),
+            day_mode=_optional_str(value.get("day_mode")),  # type: ignore[arg-type]
+            day_of_month=_optional_int(value.get("day_of_month")),
+            month_of_year=_optional_int(value.get("month_of_year")),
+            quarter_phase_month=_optional_int(value.get("quarter_phase_month")),
         )
-        if _external_ref(subscription_id, occurrence) not in posted_refs
-    ]
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {"frequency": self.frequency}
+        if self.weekday is not None:
+            payload["weekday"] = self.weekday
+        if self.day_mode is not None:
+            payload["day_mode"] = self.day_mode
+        if self.day_of_month is not None:
+            payload["day_of_month"] = self.day_of_month
+        if self.month_of_year is not None:
+            payload["month_of_year"] = self.month_of_year
+        if self.quarter_phase_month is not None:
+            payload["quarter_phase_month"] = self.quarter_phase_month
+        return payload
 
 
-def compute_next_due_date(
+@dataclass(frozen=True, slots=True)
+class SubscriptionScheduleRevision:
+    revision_id: str
+    effective_from: date
+    effective_until: date | None
+    timezone: str
+    rule: SubscriptionScheduleRule
+
+
+@dataclass(frozen=True, slots=True)
+class SubscriptionPauseInterval:
+    paused_from: date
+    resumed_on: date | None
+
+
+@dataclass(frozen=True, slots=True)
+class SubscriptionOccurrence:
+    occurrence_key: str
+    schedule_revision_id: str
+    due_date: date
+
+
+@dataclass(frozen=True, slots=True)
+class SubscriptionScheduleProjection:
+    as_of: date
+    next_due: SubscriptionOccurrence | None
+    outstanding: tuple[SubscriptionOccurrence, ...]
+
+
+def occurrence_key(
+    subscription_id: str,
+    schedule_revision_id: str,
+    due_date: date,
+) -> str:
+    return (
+        f"subscription:{subscription_id}:{schedule_revision_id}:{due_date.isoformat()}"
+    )
+
+
+def project_occurrences(
     *,
     subscription_id: str,
-    billing_anchor_date: date,
-    frequency: str,
-    created_at: datetime | date,
-    existing_external_refs: Iterable[str],
-    as_of: date,
-) -> date:
-    due = due_unposted_occurrences(
-        subscription_id=subscription_id,
-        billing_anchor_date=billing_anchor_date,
-        frequency=frequency,
-        created_at=created_at,
-        existing_external_refs=existing_external_refs,
-        as_of=as_of,
-    )
-    if due:
-        return due[0]
-
-    candidate = next_occurrence_on_or_after(
-        billing_anchor_date=billing_anchor_date,
-        frequency=frequency,
-        start=as_of + timedelta(days=1),
-    )
-    posted_refs = set(existing_external_refs)
-    while _external_ref(subscription_id, candidate) in posted_refs:
-        candidate = _advance(candidate, billing_anchor_date, frequency)
-    return candidate
-
-
-def occurrences_through(
-    *,
-    billing_anchor_date: date,
-    frequency: str,
-    created_at: datetime | date,
-    as_of: date,
-) -> list[date]:
-    start = effective_schedule_start_date(
-        billing_anchor_date=billing_anchor_date,
-        frequency=frequency,
-        created_at=created_at,
-    )
-    first = next_occurrence_on_or_after(
-        billing_anchor_date=billing_anchor_date,
-        frequency=frequency,
-        start=start,
-    )
-    occurrences: list[date] = []
-    current = first
-    while current <= as_of:
-        occurrences.append(current)
-        current = _advance(current, billing_anchor_date, frequency)
-    return occurrences
-
-
-def occurrences_between(
-    *,
-    billing_anchor_date: date,
-    frequency: str,
+    revisions: Sequence[SubscriptionScheduleRevision],
     start: date,
     end: date,
-) -> list[date]:
-    """Return canonical schedule slots inside an inclusive date window."""
-
+    pauses: Sequence[SubscriptionPauseInterval] = (),
+) -> tuple[SubscriptionOccurrence, ...]:
     if end < start:
-        return []
-    current = next_occurrence_on_or_after(
-        billing_anchor_date=billing_anchor_date,
-        frequency=frequency,
+        return ()
+    ordered = _validated_revisions(revisions)
+    occurrences: list[SubscriptionOccurrence] = []
+    for revision in ordered:
+        revision_start = max(start, revision.effective_from)
+        revision_end = min(
+            end,
+            (revision.effective_until - timedelta(days=1))
+            if revision.effective_until is not None
+            else end,
+        )
+        if revision_end < revision_start:
+            continue
+        current = next_occurrence_on_or_after(revision.rule, revision_start)
+        while current <= revision_end:
+            if not _is_paused(current, pauses):
+                occurrences.append(
+                    SubscriptionOccurrence(
+                        occurrence_key=occurrence_key(
+                            subscription_id,
+                            revision.revision_id,
+                            current,
+                        ),
+                        schedule_revision_id=revision.revision_id,
+                        due_date=current,
+                    )
+                )
+            current = advance_occurrence(revision.rule, current)
+    return tuple(sorted(occurrences, key=lambda item: item.due_date))
+
+
+def project_schedule(
+    *,
+    subscription_id: str,
+    revisions: Sequence[SubscriptionScheduleRevision],
+    posted_occurrence_keys: set[str],
+    as_of: date,
+    pauses: Sequence[SubscriptionPauseInterval] = (),
+) -> SubscriptionScheduleProjection:
+    ordered = _validated_revisions(revisions)
+    start = ordered[0].effective_from
+    through_today = project_occurrences(
+        subscription_id=subscription_id,
+        revisions=ordered,
         start=start,
+        end=as_of,
+        pauses=pauses,
     )
-    occurrences: list[date] = []
-    while current <= end:
-        occurrences.append(current)
-        current = _advance(current, billing_anchor_date, frequency)
-    return occurrences
-
-
-def paid_occurrence_slots(
-    *,
-    paid_dates: Iterable[date],
-    billing_anchor_date: date,
-    frequency: str,
-    schedule_start: date,
-    schedule_end: date,
-) -> set[date]:
-    """Map recorded payment dates onto canonical recurrence slots."""
-
-    recorded = set(paid_dates)
-    if not recorded:
-        return set()
-    schedule = occurrences_between(
-        billing_anchor_date=billing_anchor_date,
-        frequency=frequency,
-        start=schedule_start,
-        end=max(schedule_end, max(recorded)),
+    outstanding = tuple(
+        occurrence
+        for occurrence in through_today
+        if occurrence.occurrence_key not in posted_occurrence_keys
     )
-    if not schedule:
-        return set()
-    tolerance_days = 3 if _normalize_frequency(frequency) == "weekly" else 7
-    matched: set[date] = set()
-    for paid_date in recorded:
-        slot = min(schedule, key=lambda item: (abs((item - paid_date).days), item))
-        if abs((slot - paid_date).days) <= tolerance_days:
-            matched.add(slot)
-    return matched
+    if outstanding:
+        return SubscriptionScheduleProjection(
+            as_of=as_of,
+            next_due=outstanding[0],
+            outstanding=outstanding,
+        )
 
-
-def effective_schedule_start_date(
-    *,
-    billing_anchor_date: date,
-    frequency: str,
-    created_at: datetime | date,
-) -> date:
-    """Return the first date that can generate subscription occurrences."""
-    created_date = _created_date(created_at)
-    if billing_anchor_date >= created_date:
-        return created_date
-
-    # A freshly recorded subscription may use the most recent billing date as
-    # its anchor. Older anchors remain phase markers and must not backfill.
-    previous_occurrence = previous_occurrence_on_or_before(
-        billing_anchor_date=billing_anchor_date,
-        frequency=frequency,
-        end=created_date,
+    cursor = as_of + timedelta(days=1)
+    horizon = date(as_of.year + 8, 12, 31)
+    future = project_occurrences(
+        subscription_id=subscription_id,
+        revisions=ordered,
+        start=cursor,
+        end=horizon,
+        pauses=pauses,
     )
-    if previous_occurrence == billing_anchor_date:
-        return billing_anchor_date
-    return created_date
+    for occurrence in future:
+        if occurrence.occurrence_key not in posted_occurrence_keys:
+            return SubscriptionScheduleProjection(
+                as_of=as_of,
+                next_due=occurrence,
+                outstanding=(),
+            )
+    return SubscriptionScheduleProjection(as_of=as_of, next_due=None, outstanding=())
 
 
 def next_occurrence_on_or_after(
-    *,
-    billing_anchor_date: date,
-    frequency: str,
+    rule: SubscriptionScheduleRule,
     start: date,
 ) -> date:
-    normalized = _normalize_frequency(frequency)
-    if normalized == "weekly":
-        days_until_anchor = (billing_anchor_date.weekday() - start.weekday()) % 7
-        return start + timedelta(days=days_until_anchor)
+    if rule.frequency == "weekly":
+        assert rule.weekday is not None
+        return start + timedelta(days=(rule.weekday - start.weekday()) % 7)
 
-    if normalized == "yearly":
-        candidate = _clamped_date(
-            start.year,
-            billing_anchor_date.month,
-            billing_anchor_date.day,
+    if rule.frequency == "yearly":
+        assert rule.month_of_year is not None
+        candidate = _calendar_date(rule, start.year, rule.month_of_year)
+        return (
+            candidate
+            if candidate >= start
+            else _calendar_date(rule, start.year + 1, rule.month_of_year)
         )
-        if candidate < start:
-            candidate = _clamped_date(
-                start.year + 1,
-                billing_anchor_date.month,
-                billing_anchor_date.day,
-            )
-        return candidate
 
-    month_step = 3 if normalized == "quarterly" else 1
-    for month_offset in range(0, month_step + 12):
-        month_index = start.month - 1 + month_offset
-        year = start.year + month_index // 12
-        month = month_index % 12 + 1
-        if normalized == "quarterly" and (month - billing_anchor_date.month) % 3 != 0:
-            continue
-        candidate = _clamped_date(year, month, billing_anchor_date.day)
+    step = 3 if rule.frequency == "quarterly" else 1
+    for offset in range(15):
+        month_index = start.year * 12 + start.month - 1 + offset
+        year, zero_month = divmod(month_index, 12)
+        month = zero_month + 1
+        if rule.frequency == "quarterly":
+            assert rule.quarter_phase_month is not None
+            if (month - rule.quarter_phase_month) % step != 0:
+                continue
+        candidate = _calendar_date(rule, year, month)
         if candidate >= start:
             return candidate
+    raise RuntimeError("unable to compute subscription occurrence")
 
-    raise RuntimeError("Unable to compute next subscription occurrence")
 
-
-def previous_occurrence_on_or_before(
-    *,
-    billing_anchor_date: date,
-    frequency: str,
-    end: date,
+def advance_occurrence(
+    rule: SubscriptionScheduleRule,
+    current: date,
 ) -> date:
-    normalized = _normalize_frequency(frequency)
-    if normalized == "weekly":
-        days_since_anchor = (end.weekday() - billing_anchor_date.weekday()) % 7
-        return end - timedelta(days=days_since_anchor)
-
-    candidate = next_occurrence_on_or_after(
-        billing_anchor_date=billing_anchor_date,
-        frequency=frequency,
-        start=end,
-    )
-    if candidate == end:
-        return candidate
-    return _retreat(candidate, billing_anchor_date, frequency)
-
-
-def _advance(current: date, billing_anchor_date: date, frequency: str) -> date:
-    normalized = _normalize_frequency(frequency)
-    if normalized == "weekly":
+    if rule.frequency == "weekly":
         return current + timedelta(days=7)
-    if normalized == "quarterly":
-        return _add_months(current, 3, billing_anchor_date.day)
-    if normalized == "yearly":
-        return _add_months(current, 12, billing_anchor_date.day)
-    return _add_months(current, 1, billing_anchor_date.day)
+    months = (
+        1 if rule.frequency == "monthly" else 3 if rule.frequency == "quarterly" else 12
+    )
+    month_index = current.year * 12 + current.month - 1 + months
+    year, zero_month = divmod(month_index, 12)
+    return _calendar_date(rule, year, zero_month + 1)
 
 
-def _retreat(current: date, billing_anchor_date: date, frequency: str) -> date:
-    normalized = _normalize_frequency(frequency)
-    if normalized == "weekly":
-        return current - timedelta(days=7)
-    if normalized == "quarterly":
-        return _add_months(current, -3, billing_anchor_date.day)
-    if normalized == "yearly":
-        return _add_months(current, -12, billing_anchor_date.day)
-    return _add_months(current, -1, billing_anchor_date.day)
+def _calendar_date(rule: SubscriptionScheduleRule, year: int, month: int) -> date:
+    last_day = calendar.monthrange(year, month)[1]
+    day = (
+        last_day
+        if rule.day_mode == "end_of_month"
+        else min(int(rule.day_of_month or 1), last_day)
+    )
+    return date(year, month, day)
 
 
-def _add_months(current: date, months: int, anchor_day: int) -> date:
-    month_index = current.month - 1 + months
-    year = current.year + month_index // 12
-    month = month_index % 12 + 1
-    return _clamped_date(year, month, anchor_day)
+def _validated_revisions(
+    revisions: Sequence[SubscriptionScheduleRevision],
+) -> tuple[SubscriptionScheduleRevision, ...]:
+    if not revisions:
+        raise ValueError("subscription requires at least one schedule revision")
+    ordered = tuple(sorted(revisions, key=lambda item: item.effective_from))
+    open_revisions = 0
+    for index, revision in enumerate(ordered):
+        if revision.effective_until is None:
+            open_revisions += 1
+            if index != len(ordered) - 1:
+                raise ValueError("only the latest schedule revision may be open")
+        elif revision.effective_until <= revision.effective_from:
+            raise ValueError("schedule revision effective window is empty")
+        if index > 0 and ordered[index - 1].effective_until != revision.effective_from:
+            raise ValueError("schedule revisions must form one continuous timeline")
+    if open_revisions != 1:
+        raise ValueError("subscription requires exactly one open schedule revision")
+    return ordered
 
 
-def _clamped_date(year: int, month: int, day: int) -> date:
-    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
+def _is_paused(
+    occurrence_date: date,
+    pauses: Sequence[SubscriptionPauseInterval],
+) -> bool:
+    return any(
+        interval.paused_from <= occurrence_date
+        and (interval.resumed_on is None or occurrence_date < interval.resumed_on)
+        for interval in pauses
+    )
 
 
-def _created_date(value: datetime | date) -> date:
-    if isinstance(value, datetime):
-        return value.date()
-    return value
+def _optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    return int(value)
 
 
-def _external_ref(subscription_id: str, occurrence: date) -> str:
-    return f"subscription:{subscription_id}:{occurrence.isoformat()}"
-
-
-def _normalize_frequency(frequency: str) -> str:
-    normalized = (frequency or "monthly").lower().strip()
-    if normalized in {"weekly", "monthly", "quarterly", "yearly"}:
-        return normalized
-    return "monthly"
+def _optional_str(value: Any) -> str | None:
+    if value is None:
+        return None
+    normalized = str(value).strip()
+    return normalized or None

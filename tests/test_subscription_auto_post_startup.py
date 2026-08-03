@@ -14,7 +14,9 @@ async def test_subscription_auto_post_skips_supabase_without_owner_ids(
         def __init__(self, **_kwargs) -> None:
             raise AssertionError("repository should not be constructed")
 
-    monkeypatch.setattr(app_module.settings, "supabase_url", "https://project.supabase.co")
+    monkeypatch.setattr(
+        app_module.settings, "supabase_url", "https://project.supabase.co"
+    )
     monkeypatch.setattr(
         app_module.settings,
         "subscription_auto_post_owner_user_ids",
@@ -31,6 +33,8 @@ async def test_subscription_auto_post_skips_supabase_without_owner_ids(
 async def test_subscription_auto_post_runs_each_configured_owner_in_rls_scope(
     monkeypatch,
 ) -> None:
+    owner_1 = "00000000-0000-0000-0000-000000000001"
+    owner_2 = "00000000-0000-0000-0000-000000000002"
     seen: list[tuple[str | None, str | None]] = []
 
     class CapturingRepository:
@@ -42,17 +46,19 @@ async def test_subscription_auto_post_runs_each_configured_owner_in_rls_scope(
             return {"posted_count": 1}
 
     set_ledger_owner_user_id(None)
-    monkeypatch.setattr(app_module.settings, "supabase_url", "https://project.supabase.co")
+    monkeypatch.setattr(
+        app_module.settings, "supabase_url", "https://project.supabase.co"
+    )
     monkeypatch.setattr(
         app_module.settings,
         "subscription_auto_post_owner_user_ids",
-        ["owner-1", "owner-2"],
+        [owner_1, owner_2],
     )
     monkeypatch.setattr(app_module, "LedgerSubscriptionRepository", CapturingRepository)
 
     result = await app_module._run_subscription_auto_post_once()
 
-    assert seen == [("owner-1", "owner-1"), ("owner-2", "owner-2")]
+    assert seen == [(owner_1, owner_1), (owner_2, owner_2)]
     assert result["posted_count"] == 2
     assert result["owners_processed"] == 2
     assert get_ledger_owner_user_id() is None

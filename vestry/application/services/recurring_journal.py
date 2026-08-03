@@ -11,6 +11,7 @@ from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 def build_subscription_charge_payload(
     *,
     subscription_id: str,
+    occurrence_key: str,
     name: str,
     amount: Decimal,
     billing_currency: str,
@@ -32,7 +33,7 @@ def build_subscription_charge_payload(
         source_id=subscription_id,
         entry_kind="subscription_charge",
         description=name,
-        external_ref=f"subscription:{subscription_id}:{posted_date.isoformat()}",
+        external_ref=occurrence_key,
         amount=amount,
         original_currency=billing_currency,
         settlement_account_id=settlement_account_id,

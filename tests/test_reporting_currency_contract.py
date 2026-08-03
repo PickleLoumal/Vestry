@@ -55,7 +55,14 @@ def test_money_request_schemas_reject_unknown_iso_codes() -> None:
             name="Service",
             amount=10,
             currency="ZZZ",
-            billing_anchor_date="2026-05-14",
+            as_of="2026-05-14",
+            schedule={
+                "frequency": "monthly",
+                "effective_from": "2026-05-14",
+                "timezone": "Asia/Hong_Kong",
+                "day_mode": "day_of_month",
+                "day_of_month": 14,
+            },
             account_id=str(uuid4()),
         )
 
