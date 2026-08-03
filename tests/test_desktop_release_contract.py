@@ -141,6 +141,9 @@ def test_all_desktop_packaging_uses_precise_bounded_macho_discovery() -> None:
     assert "osxSign.signAsync(configuration)" in signer
     assert "macOS sign scan:" in signer
     assert "macOS signing complete:" in signer
+    assert "timestamp service is not available" in signer
+    assert "macOS timestamp retry:" in signer
+    assert "args.includes('--timestamp')" in signer
     assert "prune-runtime-bytecode.sh" in prepare
     assert "-name '*.pyc'" in bytecode_pruner
     assert "-name '*.pyo'" in bytecode_pruner

@@ -5,6 +5,7 @@ const path = require('node:path')
 
 const DEFAULT_INSPECTION_CONCURRENCY = 64
 const DEFAULT_SIGNING_CONCURRENCY = 4
+const DEFAULT_TIMESTAMP_RETRY_DELAYS_MS = Object.freeze([1_000, 3_000, 7_000])
 const MACH_O_MAGICS = new Set([
   'cafebabe', // universal (big endian)
   'bebafeca', // universal (little endian)
@@ -52,6 +53,13 @@ function requireSigningConcurrency(rawValue) {
 
 function isMachOMagic(buffer) {
   return buffer.length >= 4 && MACH_O_MAGICS.has(buffer.subarray(0, 4).toString('hex'))
+}
+
+function isTimestampServiceUnavailable(error) {
+  const detail = [error?.message, error?.stderr, error?.stdout]
+    .filter((value) => typeof value === 'string')
+    .join('\n')
+  return /timestamp service is not available/i.test(detail)
 }
 
 async function mapWithConcurrency(items, concurrency, task) {
@@ -142,9 +150,44 @@ function createConcurrentCodesignExecutor(
   execute,
   {
     concurrency = requireSigningConcurrency(process.env.VESTRY_CODESIGN_CONCURRENCY),
+    sleep = (duration) => new Promise((resolve) => setTimeout(resolve, duration)),
+    timestampRetryDelaysMs = DEFAULT_TIMESTAMP_RETRY_DELAYS_MS,
   } = {}
 ) {
   let pendingLeaves = []
+
+  async function executeWithTimestampRetry(file, args, options) {
+    const usesTimestampService =
+      file === 'codesign' &&
+      Array.isArray(args) &&
+      args.includes('--sign') &&
+      args.includes('--timestamp')
+    let attempt = 0
+
+    while (true) {
+      try {
+        return await execute(file, args, options)
+      } catch (error) {
+        const retryDelay = timestampRetryDelaysMs[attempt]
+        if (
+          !usesTimestampService ||
+          !isTimestampServiceUnavailable(error) ||
+          retryDelay === undefined
+        ) {
+          throw error
+        }
+        attempt += 1
+        console.warn(
+          [
+            'macOS timestamp retry:',
+            `attempt=${attempt + 1}/${timestampRetryDelaysMs.length + 1}`,
+            `delay=${retryDelay}ms`,
+          ].join(' ')
+        )
+        await sleep(retryDelay)
+      }
+    }
+  }
 
   async function flushLeaves() {
     if (pendingLeaves.length === 0) return
@@ -154,7 +197,7 @@ function createConcurrentCodesignExecutor(
     let firstError = null
     await mapWithConcurrency(batch, concurrency, async ({ file, args, options }) => {
       try {
-        await execute(file, args, options)
+        await executeWithTimestampRetry(file, args, options)
       } catch (error) {
         firstError ??= error
       }
@@ -191,7 +234,7 @@ function createConcurrentCodesignExecutor(
     // depends on every enclosed leaf signature, so finish the parallel leaf
     // layer before preserving osx-sign's original inside-out bundle order.
     await flushLeaves()
-    return execute(file, args, options)
+    return executeWithTimestampRetry(file, args, options)
   }
 }
 
@@ -243,6 +286,7 @@ module.exports = {
   createConcurrentCodesignExecutor,
   discoverSignTargets,
   isMachOMagic,
+  isTimestampServiceUnavailable,
   mapWithConcurrency,
   requireInspectionConcurrency,
   requireSigningConcurrency,
