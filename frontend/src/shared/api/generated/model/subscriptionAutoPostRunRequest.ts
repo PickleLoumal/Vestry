@@ -5,12 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { SubscriptionAutoPostRunRequestAsOf } from './subscriptionAutoPostRunRequestAsOf'
 
-/**
- * Request payload to trigger subscription auto-posting.
- */
 export interface SubscriptionAutoPostRunRequest {
-  /** Process due subscriptions up to this date */
-  as_of?: SubscriptionAutoPostRunRequestAsOf
+  as_of: string
 }

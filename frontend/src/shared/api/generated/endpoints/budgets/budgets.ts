@@ -25,11 +25,13 @@ import type {
   BudgetComparisonBudgetsComparisonGetParams,
   BudgetComparisonResponse,
   BudgetDeleteResponse,
+  BudgetHistoryReadResult,
   BudgetListResponse,
   BudgetPlanAvailable,
   BudgetPlanSaveRequest,
   BudgetResponse,
   BudgetUpsertRequest,
+  GetBudgetHistoryBudgetsPlanHistoryGetParams,
   GetBudgetPlanBudgetsPlanGet200,
   GetBudgetPlanBudgetsPlanGetParams,
   HTTPValidationError,
@@ -575,6 +577,200 @@ export const useSaveBudgetPlanBudgetsPlanPut = <TError = HTTPValidationError, TC
 
   return useMutation(mutationOptions, queryClient)
 }
+/**
+ * @summary Get Budget History
+ */
+export type getBudgetHistoryBudgetsPlanHistoryGetResponse200 = {
+  data: BudgetHistoryReadResult
+  status: 200
+}
+
+export type getBudgetHistoryBudgetsPlanHistoryGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getBudgetHistoryBudgetsPlanHistoryGetResponseSuccess =
+  getBudgetHistoryBudgetsPlanHistoryGetResponse200 & {
+    headers: Headers
+  }
+export type getBudgetHistoryBudgetsPlanHistoryGetResponseError =
+  getBudgetHistoryBudgetsPlanHistoryGetResponse422 & {
+    headers: Headers
+  }
+
+export type getBudgetHistoryBudgetsPlanHistoryGetResponse =
+  | getBudgetHistoryBudgetsPlanHistoryGetResponseSuccess
+  | getBudgetHistoryBudgetsPlanHistoryGetResponseError
+
+export const getGetBudgetHistoryBudgetsPlanHistoryGetUrl = (
+  params: GetBudgetHistoryBudgetsPlanHistoryGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/budgets/plan/history?${stringifiedParams}`
+    : `/budgets/plan/history`
+}
+
+export const getBudgetHistoryBudgetsPlanHistoryGet = async (
+  params: GetBudgetHistoryBudgetsPlanHistoryGetParams,
+  options?: RequestInit
+): Promise<getBudgetHistoryBudgetsPlanHistoryGetResponse> => {
+  return customFetch<getBudgetHistoryBudgetsPlanHistoryGetResponse>(
+    getGetBudgetHistoryBudgetsPlanHistoryGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetBudgetHistoryBudgetsPlanHistoryGetQueryKey = (
+  params?: GetBudgetHistoryBudgetsPlanHistoryGetParams
+) => {
+  return [`/budgets/plan/history`, ...(params ? [params] : [])] as const
+}
+
+export const getGetBudgetHistoryBudgetsPlanHistoryGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetBudgetHistoryBudgetsPlanHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetBudgetHistoryBudgetsPlanHistoryGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>
+  > = ({ signal }) => getBudgetHistoryBudgetsPlanHistoryGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetBudgetHistoryBudgetsPlanHistoryGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>
+>
+export type GetBudgetHistoryBudgetsPlanHistoryGetQueryError = HTTPValidationError
+
+export function useGetBudgetHistoryBudgetsPlanHistoryGet<
+  TData = Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetBudgetHistoryBudgetsPlanHistoryGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+          TError,
+          Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetBudgetHistoryBudgetsPlanHistoryGet<
+  TData = Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetBudgetHistoryBudgetsPlanHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+          TError,
+          Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetBudgetHistoryBudgetsPlanHistoryGet<
+  TData = Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetBudgetHistoryBudgetsPlanHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Budget History
+ */
+
+export function useGetBudgetHistoryBudgetsPlanHistoryGet<
+  TData = Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetBudgetHistoryBudgetsPlanHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetBudgetHistoryBudgetsPlanHistoryGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
 /**
  * @summary Budget Comparison
  */

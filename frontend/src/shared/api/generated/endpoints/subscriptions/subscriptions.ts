@@ -22,8 +22,10 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
+  DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams,
   HTTPValidationError,
   LedgerSubscriptionsReadResponse,
+  ListSubscriptionOccurrencesSubscriptionsOccurrencesGetParams,
   ListSubscriptionsSubscriptionsGetParams,
   LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams,
   ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
@@ -33,6 +35,8 @@ import type {
   SubscriptionCreateRequest,
   SubscriptionDeleteResponse,
   SubscriptionListResponse,
+  SubscriptionOccurrenceListResponse,
+  SubscriptionPauseRequest,
   SubscriptionResponse,
   SubscriptionUpdateRequest,
 } from '../../model'
@@ -66,7 +70,7 @@ export type listSubscriptionsSubscriptionsGetResponse =
   | listSubscriptionsSubscriptionsGetResponseError
 
 export const getListSubscriptionsSubscriptionsGetUrl = (
-  params?: ListSubscriptionsSubscriptionsGetParams
+  params: ListSubscriptionsSubscriptionsGetParams
 ) => {
   const normalizedParams = new URLSearchParams()
 
@@ -82,7 +86,7 @@ export const getListSubscriptionsSubscriptionsGetUrl = (
 }
 
 export const listSubscriptionsSubscriptionsGet = async (
-  params?: ListSubscriptionsSubscriptionsGetParams,
+  params: ListSubscriptionsSubscriptionsGetParams,
   options?: RequestInit
 ): Promise<listSubscriptionsSubscriptionsGetResponse> => {
   return customFetch<listSubscriptionsSubscriptionsGetResponse>(
@@ -104,7 +108,7 @@ export const getListSubscriptionsSubscriptionsGetQueryOptions = <
   TData = Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListSubscriptionsSubscriptionsGetParams,
+  params: ListSubscriptionsSubscriptionsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>, TError, TData>
@@ -135,7 +139,7 @@ export function useListSubscriptionsSubscriptionsGet<
   TData = Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
   TError = HTTPValidationError,
 >(
-  params: undefined | ListSubscriptionsSubscriptionsGetParams,
+  params: ListSubscriptionsSubscriptionsGetParams,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>, TError, TData>
@@ -155,7 +159,7 @@ export function useListSubscriptionsSubscriptionsGet<
   TData = Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListSubscriptionsSubscriptionsGetParams,
+  params: ListSubscriptionsSubscriptionsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>, TError, TData>
@@ -175,7 +179,7 @@ export function useListSubscriptionsSubscriptionsGet<
   TData = Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListSubscriptionsSubscriptionsGetParams,
+  params: ListSubscriptionsSubscriptionsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>, TError, TData>
@@ -191,7 +195,7 @@ export function useListSubscriptionsSubscriptionsGet<
   TData = Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListSubscriptionsSubscriptionsGetParams,
+  params: ListSubscriptionsSubscriptionsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>, TError, TData>
@@ -323,6 +327,204 @@ export const useCreateSubscriptionSubscriptionsPost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
+ * @summary List Subscription Occurrences
+ */
+export type listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse200 = {
+  data: SubscriptionOccurrenceListResponse
+  status: 200
+}
+
+export type listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponseSuccess =
+  listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse200 & {
+    headers: Headers
+  }
+export type listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponseError =
+  listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse422 & {
+    headers: Headers
+  }
+
+export type listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse =
+  | listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponseSuccess
+  | listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponseError
+
+export const getListSubscriptionOccurrencesSubscriptionsOccurrencesGetUrl = (
+  params: ListSubscriptionOccurrencesSubscriptionsOccurrencesGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/subscriptions/occurrences?${stringifiedParams}`
+    : `/subscriptions/occurrences`
+}
+
+export const listSubscriptionOccurrencesSubscriptionsOccurrencesGet = async (
+  params: ListSubscriptionOccurrencesSubscriptionsOccurrencesGetParams,
+  options?: RequestInit
+): Promise<listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse> => {
+  return customFetch<listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse>(
+    getListSubscriptionOccurrencesSubscriptionsOccurrencesGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getListSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryKey = (
+  params?: ListSubscriptionOccurrencesSubscriptionsOccurrencesGetParams
+) => {
+  return [`/subscriptions/occurrences`, ...(params ? [params] : [])] as const
+}
+
+export const getListSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+  TError = HTTPValidationError,
+>(
+  params: ListSubscriptionOccurrencesSubscriptionsOccurrencesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>
+  > = ({ signal }) => listSubscriptionOccurrencesSubscriptionsOccurrencesGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ListSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>
+>
+export type ListSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryError = HTTPValidationError
+
+export function useListSubscriptionOccurrencesSubscriptionsOccurrencesGet<
+  TData = Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+  TError = HTTPValidationError,
+>(
+  params: ListSubscriptionOccurrencesSubscriptionsOccurrencesGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+          TError,
+          Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListSubscriptionOccurrencesSubscriptionsOccurrencesGet<
+  TData = Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+  TError = HTTPValidationError,
+>(
+  params: ListSubscriptionOccurrencesSubscriptionsOccurrencesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+          TError,
+          Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListSubscriptionOccurrencesSubscriptionsOccurrencesGet<
+  TData = Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+  TError = HTTPValidationError,
+>(
+  params: ListSubscriptionOccurrencesSubscriptionsOccurrencesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary List Subscription Occurrences
+ */
+
+export function useListSubscriptionOccurrencesSubscriptionsOccurrencesGet<
+  TData = Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+  TError = HTTPValidationError,
+>(
+  params: ListSubscriptionOccurrencesSubscriptionsOccurrencesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getListSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryOptions(
+    params,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
  * @summary Read Subscriptions Summary
  */
 export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponse200 = {
@@ -349,7 +551,7 @@ export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponse =
   | readSubscriptionsSummarySubscriptionsReadSummaryGetResponseError
 
 export const getReadSubscriptionsSummarySubscriptionsReadSummaryGetUrl = (
-  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams
+  params: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams
 ) => {
   const normalizedParams = new URLSearchParams()
 
@@ -367,7 +569,7 @@ export const getReadSubscriptionsSummarySubscriptionsReadSummaryGetUrl = (
 }
 
 export const readSubscriptionsSummarySubscriptionsReadSummaryGet = async (
-  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  params: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
   options?: RequestInit
 ): Promise<readSubscriptionsSummarySubscriptionsReadSummaryGetResponse> => {
   return customFetch<readSubscriptionsSummarySubscriptionsReadSummaryGetResponse>(
@@ -389,7 +591,7 @@ export const getReadSubscriptionsSummarySubscriptionsReadSummaryGetQueryOptions 
   TData = Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  params: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -425,7 +627,7 @@ export function useReadSubscriptionsSummarySubscriptionsReadSummaryGet<
   TData = Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
   TError = HTTPValidationError,
 >(
-  params: undefined | ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  params: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -449,7 +651,7 @@ export function useReadSubscriptionsSummarySubscriptionsReadSummaryGet<
   TData = Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  params: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -473,7 +675,7 @@ export function useReadSubscriptionsSummarySubscriptionsReadSummaryGet<
   TData = Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  params: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -493,7 +695,7 @@ export function useReadSubscriptionsSummarySubscriptionsReadSummaryGet<
   TData = Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
+  params: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -862,17 +1064,31 @@ export type deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse =
   | deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponseError
 
 export const getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteUrl = (
-  subscriptionId: string
+  subscriptionId: string,
+  params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams
 ) => {
-  return `/subscriptions/${subscriptionId}`
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/subscriptions/${subscriptionId}?${stringifiedParams}`
+    : `/subscriptions/${subscriptionId}`
 }
 
 export const deleteSubscriptionSubscriptionsSubscriptionIdDelete = async (
   subscriptionId: string,
+  params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams,
   options?: RequestInit
 ): Promise<deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse> => {
   return customFetch<deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse>(
-    getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteUrl(subscriptionId),
+    getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteUrl(subscriptionId, params),
     {
       ...options,
       method: 'DELETE',
@@ -887,13 +1103,13 @@ export const getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteMutationOptio
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof deleteSubscriptionSubscriptionsSubscriptionIdDelete>>,
     TError,
-    { subscriptionId: string },
+    { subscriptionId: string; params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteSubscriptionSubscriptionsSubscriptionIdDelete>>,
   TError,
-  { subscriptionId: string },
+  { subscriptionId: string; params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams },
   TContext
 > => {
   const mutationKey = ['deleteSubscriptionSubscriptionsSubscriptionIdDelete']
@@ -905,11 +1121,11 @@ export const getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteMutationOptio
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteSubscriptionSubscriptionsSubscriptionIdDelete>>,
-    { subscriptionId: string }
+    { subscriptionId: string; params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams }
   > = (props) => {
-    const { subscriptionId } = props ?? {}
+    const { subscriptionId, params } = props ?? {}
 
-    return deleteSubscriptionSubscriptionsSubscriptionIdDelete(subscriptionId)
+    return deleteSubscriptionSubscriptionsSubscriptionIdDelete(subscriptionId, params)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -932,7 +1148,7 @@ export const useDeleteSubscriptionSubscriptionsSubscriptionIdDelete = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof deleteSubscriptionSubscriptionsSubscriptionIdDelete>>,
       TError,
-      { subscriptionId: string },
+      { subscriptionId: string; params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams },
       TContext
     >
   },
@@ -940,11 +1156,246 @@ export const useDeleteSubscriptionSubscriptionsSubscriptionIdDelete = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof deleteSubscriptionSubscriptionsSubscriptionIdDelete>>,
   TError,
-  { subscriptionId: string },
+  { subscriptionId: string; params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams },
   TContext
 > => {
   const mutationOptions =
     getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Pause Subscription
+ */
+export type pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse200 = {
+  data: SubscriptionResponse
+  status: 200
+}
+
+export type pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponseSuccess =
+  pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse200 & {
+    headers: Headers
+  }
+export type pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponseError =
+  pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse422 & {
+    headers: Headers
+  }
+
+export type pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse =
+  | pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponseSuccess
+  | pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponseError
+
+export const getPauseSubscriptionSubscriptionsSubscriptionIdPausePostUrl = (
+  subscriptionId: string
+) => {
+  return `/subscriptions/${subscriptionId}/pause`
+}
+
+export const pauseSubscriptionSubscriptionsSubscriptionIdPausePost = async (
+  subscriptionId: string,
+  subscriptionPauseRequest: SubscriptionPauseRequest,
+  options?: RequestInit
+): Promise<pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse> => {
+  return customFetch<pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse>(
+    getPauseSubscriptionSubscriptionsSubscriptionIdPausePostUrl(subscriptionId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(subscriptionPauseRequest),
+    }
+  )
+}
+
+export const getPauseSubscriptionSubscriptionsSubscriptionIdPausePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pauseSubscriptionSubscriptionsSubscriptionIdPausePost>>,
+    TError,
+    { subscriptionId: string; data: SubscriptionPauseRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pauseSubscriptionSubscriptionsSubscriptionIdPausePost>>,
+  TError,
+  { subscriptionId: string; data: SubscriptionPauseRequest },
+  TContext
+> => {
+  const mutationKey = ['pauseSubscriptionSubscriptionsSubscriptionIdPausePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pauseSubscriptionSubscriptionsSubscriptionIdPausePost>>,
+    { subscriptionId: string; data: SubscriptionPauseRequest }
+  > = (props) => {
+    const { subscriptionId, data } = props ?? {}
+
+    return pauseSubscriptionSubscriptionsSubscriptionIdPausePost(subscriptionId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PauseSubscriptionSubscriptionsSubscriptionIdPausePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pauseSubscriptionSubscriptionsSubscriptionIdPausePost>>
+>
+export type PauseSubscriptionSubscriptionsSubscriptionIdPausePostMutationBody =
+  SubscriptionPauseRequest
+export type PauseSubscriptionSubscriptionsSubscriptionIdPausePostMutationError = HTTPValidationError
+
+/**
+ * @summary Pause Subscription
+ */
+export const usePauseSubscriptionSubscriptionsSubscriptionIdPausePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pauseSubscriptionSubscriptionsSubscriptionIdPausePost>>,
+      TError,
+      { subscriptionId: string; data: SubscriptionPauseRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof pauseSubscriptionSubscriptionsSubscriptionIdPausePost>>,
+  TError,
+  { subscriptionId: string; data: SubscriptionPauseRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getPauseSubscriptionSubscriptionsSubscriptionIdPausePostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Resume Subscription
+ */
+export type resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse200 = {
+  data: SubscriptionResponse
+  status: 200
+}
+
+export type resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponseSuccess =
+  resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse200 & {
+    headers: Headers
+  }
+export type resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponseError =
+  resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse422 & {
+    headers: Headers
+  }
+
+export type resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse =
+  | resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponseSuccess
+  | resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponseError
+
+export const getResumeSubscriptionSubscriptionsSubscriptionIdResumePostUrl = (
+  subscriptionId: string
+) => {
+  return `/subscriptions/${subscriptionId}/resume`
+}
+
+export const resumeSubscriptionSubscriptionsSubscriptionIdResumePost = async (
+  subscriptionId: string,
+  subscriptionPauseRequest: SubscriptionPauseRequest,
+  options?: RequestInit
+): Promise<resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse> => {
+  return customFetch<resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse>(
+    getResumeSubscriptionSubscriptionsSubscriptionIdResumePostUrl(subscriptionId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(subscriptionPauseRequest),
+    }
+  )
+}
+
+export const getResumeSubscriptionSubscriptionsSubscriptionIdResumePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resumeSubscriptionSubscriptionsSubscriptionIdResumePost>>,
+    TError,
+    { subscriptionId: string; data: SubscriptionPauseRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resumeSubscriptionSubscriptionsSubscriptionIdResumePost>>,
+  TError,
+  { subscriptionId: string; data: SubscriptionPauseRequest },
+  TContext
+> => {
+  const mutationKey = ['resumeSubscriptionSubscriptionsSubscriptionIdResumePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resumeSubscriptionSubscriptionsSubscriptionIdResumePost>>,
+    { subscriptionId: string; data: SubscriptionPauseRequest }
+  > = (props) => {
+    const { subscriptionId, data } = props ?? {}
+
+    return resumeSubscriptionSubscriptionsSubscriptionIdResumePost(subscriptionId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ResumeSubscriptionSubscriptionsSubscriptionIdResumePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resumeSubscriptionSubscriptionsSubscriptionIdResumePost>>
+>
+export type ResumeSubscriptionSubscriptionsSubscriptionIdResumePostMutationBody =
+  SubscriptionPauseRequest
+export type ResumeSubscriptionSubscriptionsSubscriptionIdResumePostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Resume Subscription
+ */
+export const useResumeSubscriptionSubscriptionsSubscriptionIdResumePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof resumeSubscriptionSubscriptionsSubscriptionIdResumePost>>,
+      TError,
+      { subscriptionId: string; data: SubscriptionPauseRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof resumeSubscriptionSubscriptionsSubscriptionIdResumePost>>,
+  TError,
+  { subscriptionId: string; data: SubscriptionPauseRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getResumeSubscriptionSubscriptionsSubscriptionIdResumePostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

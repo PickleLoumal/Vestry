@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { ModelSlotStateSchemaProvider } from './modelSlotStateSchemaProvider'
+import type { ModelSlotStateSchemaSource } from './modelSlotStateSchemaSource'
 import type { ModelSlotStateSchemaMode } from './modelSlotStateSchemaMode'
 
 export interface ModelSlotStateSchema {
@@ -19,6 +20,6 @@ export interface ModelSlotStateSchema {
   enabled: boolean
   has_enable_flag: boolean
   allowed_keys?: string[]
-  source: string
+  source: ModelSlotStateSchemaSource
   mode?: ModelSlotStateSchemaMode
 }

@@ -6539,7 +6539,7 @@ export const readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
           category_path: zod.union([zod.string(), zod.null()]).optional(),
           tags: zod.array(zod.string()).optional(),
           auto_post: zod.boolean(),
-          billing_anchor_date: zod.union([zod.string(), zod.null()]).optional(),
+          schedule: zod.record(zod.string(), zod.unknown()),
           source_url: zod.union([zod.string(), zod.null()]).optional(),
           active: zod.boolean(),
         }),
@@ -6981,9 +6981,23 @@ export const upsertBudgetBudgetsPutResponse = zod
 /**
  * @summary Get Budget Plan
  */
+export const getBudgetPlanBudgetsPlanGetQueryAssumeTotalRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+
 export const getBudgetPlanBudgetsPlanGetQueryParams = zod.object({
   month: zod.string().describe('Budget month in YYYY-MM format'),
   as_of_date: zod.string().date().describe('User-local date used for pacing and spend cut-off'),
+  assume_total: zod
+    .union([
+      zod.number(),
+      zod.string().regex(getBudgetPlanBudgetsPlanGetQueryAssumeTotalRegExpTwo),
+      zod.null(),
+    ])
+    .optional()
+    .describe(
+      'When no saved plan exists, backfill this total budget so real spending can still be returned.'
+    ),
 })
 
 export const getBudgetPlanBudgetsPlanGetHeader = zod.object({
@@ -7043,6 +7057,8 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod.union([
             .regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeReportingCurrencyRegExp),
           category_grain: zod.literal('root_expense'),
           respect_budget_exclusion: zod.boolean(),
+          assumed_total_amount: zod.union([zod.string(), zod.null()]).optional(),
+          total_authority: zod.union([zod.literal('caller_assumption'), zod.null()]).optional(),
         })
         .describe('Canonical identity of one budget-plan read.'),
       scope_fingerprint: zod
@@ -7054,7 +7070,7 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod.union([
       availability: zod.literal('available'),
       unavailable_reason: zod.null().optional(),
       source_revision: zod.string().min(1),
-      source_type: zod.enum(['override', 'template']),
+      source_type: zod.enum(['override', 'template', 'assumed']),
       effective_month: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseEffectiveMonthRegExp),
       total_amount: zod.number(),
       currency: zod.string(),
@@ -7156,6 +7172,8 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod.union([
             .regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeReportingCurrencyRegExpOne),
           category_grain: zod.literal('root_expense'),
           respect_budget_exclusion: zod.boolean(),
+          assumed_total_amount: zod.union([zod.string(), zod.null()]).optional(),
+          total_authority: zod.union([zod.literal('caller_assumption'), zod.null()]).optional(),
         })
         .describe('Canonical identity of one budget-plan read.'),
       scope_fingerprint: zod
@@ -7256,6 +7274,8 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
           .regex(saveBudgetPlanBudgetsPlanPutResponseQueryScopeReportingCurrencyRegExp),
         category_grain: zod.literal('root_expense'),
         respect_budget_exclusion: zod.boolean(),
+        assumed_total_amount: zod.union([zod.string(), zod.null()]).optional(),
+        total_authority: zod.union([zod.literal('caller_assumption'), zod.null()]).optional(),
       })
       .describe('Canonical identity of one budget-plan read.'),
     scope_fingerprint: zod
@@ -7267,7 +7287,7 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
     availability: zod.literal('available'),
     unavailable_reason: zod.null().optional(),
     source_revision: zod.string().min(1),
-    source_type: zod.enum(['override', 'template']),
+    source_type: zod.enum(['override', 'template', 'assumed']),
     effective_month: zod.string().regex(saveBudgetPlanBudgetsPlanPutResponseEffectiveMonthRegExp),
     total_amount: zod.number(),
     currency: zod.string(),
@@ -7355,6 +7375,115 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
     ),
   })
   .describe('A real effective plan whose financial facts may be consumed.')
+
+/**
+ * @summary Get Budget History
+ */
+export const getBudgetHistoryBudgetsPlanHistoryGetQueryAssumeTotalRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+
+export const getBudgetHistoryBudgetsPlanHistoryGetQueryParams = zod.object({
+  assume_total: zod
+    .union([
+      zod.number(),
+      zod.string().regex(getBudgetHistoryBudgetsPlanHistoryGetQueryAssumeTotalRegExpTwo),
+    ])
+    .describe('Fallback monthly total when no saved plan exists'),
+  start_month: zod.string().date().describe('Inclusive first month, aligned to YYYY-MM-01'),
+  end_month: zod.string().date().describe('Inclusive last month, aligned to YYYY-MM-01'),
+  as_of_date: zod.string().date().describe('User-local cut-off date for the current month'),
+})
+
+export const getBudgetHistoryBudgetsPlanHistoryGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getBudgetHistoryBudgetsPlanHistoryGetResponseQueryScopeStartMonthRegExp = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+export const getBudgetHistoryBudgetsPlanHistoryGetResponseQueryScopeEndMonthRegExp = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+export const getBudgetHistoryBudgetsPlanHistoryGetResponseQueryScopeAsOfRegExp = new RegExp(
+  '^\\d{4}-\\d{2}-\\d{2}$'
+)
+
+export const getBudgetHistoryBudgetsPlanHistoryGetResponseQueryScopeReportingCurrencyRegExp =
+  new RegExp('^[A-Z]{3}$')
+export const getBudgetHistoryBudgetsPlanHistoryGetResponseScopeFingerprintRegExp = new RegExp(
+  '^[a-f0-9]{64}$'
+)
+
+export const getBudgetHistoryBudgetsPlanHistoryGetResponseStartMonthRegExp = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+export const getBudgetHistoryBudgetsPlanHistoryGetResponseEndMonthRegExp = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+export const getBudgetHistoryBudgetsPlanHistoryGetResponseAsOfDateRegExp = new RegExp(
+  '^\\d{4}-\\d{2}-\\d{2}$'
+)
+export const getBudgetHistoryBudgetsPlanHistoryGetResponsePointsItemMonthRegExp = new RegExp(
+  '^\\d{4}-(0[1-9]|1[0-2])$'
+)
+export const getBudgetHistoryBudgetsPlanHistoryGetResponsePointsItemCurrencyRegExp = new RegExp(
+  '^[A-Z]{3}$'
+)
+
+export const getBudgetHistoryBudgetsPlanHistoryGetResponse = zod
+  .object({
+    query_scope: zod
+      .object({
+        ledger_id: zod.string().min(1),
+        start_month: zod
+          .string()
+          .regex(getBudgetHistoryBudgetsPlanHistoryGetResponseQueryScopeStartMonthRegExp),
+        end_month: zod
+          .string()
+          .regex(getBudgetHistoryBudgetsPlanHistoryGetResponseQueryScopeEndMonthRegExp),
+        as_of: zod
+          .string()
+          .regex(getBudgetHistoryBudgetsPlanHistoryGetResponseQueryScopeAsOfRegExp),
+        timezone: zod.string().min(1),
+        reporting_currency: zod
+          .string()
+          .regex(getBudgetHistoryBudgetsPlanHistoryGetResponseQueryScopeReportingCurrencyRegExp),
+        category_grain: zod.literal('all_expense'),
+        respect_budget_exclusion: zod.boolean(),
+        fallback_total_amount: zod.string(),
+        fallback_total_authority: zod.literal('caller_assumption'),
+        range_semantics: zod.literal('complete_months_and_current_mtd'),
+      })
+      .describe('Canonical identity of one batch monthly budget-history read.'),
+    scope_fingerprint: zod
+      .string()
+      .regex(getBudgetHistoryBudgetsPlanHistoryGetResponseScopeFingerprintRegExp),
+    ledger_id: zod.string().min(1),
+    timezone: zod.string().min(1),
+    start_month: zod.string().regex(getBudgetHistoryBudgetsPlanHistoryGetResponseStartMonthRegExp),
+    end_month: zod.string().regex(getBudgetHistoryBudgetsPlanHistoryGetResponseEndMonthRegExp),
+    as_of_date: zod.string().regex(getBudgetHistoryBudgetsPlanHistoryGetResponseAsOfDateRegExp),
+    points: zod.array(
+      zod
+        .object({
+          month: zod
+            .string()
+            .regex(getBudgetHistoryBudgetsPlanHistoryGetResponsePointsItemMonthRegExp),
+          spent: zod.number(),
+          total_amount: zod.number(),
+          utilization_pct: zod.number(),
+          currency: zod
+            .string()
+            .regex(getBudgetHistoryBudgetsPlanHistoryGetResponsePointsItemCurrencyRegExp),
+          source_type: zod.enum(['override', 'template', 'assumed']),
+          source_revision: zod.string().min(1),
+          period_state: zod.enum(['current', 'complete']),
+        })
+        .describe('Lightweight monthly spend and budget identity.')
+    ),
+  })
+  .describe('Typed response for a bounded batch of monthly history points.')
 
 /**
  * @summary Budget Comparison
@@ -9100,6 +9229,7 @@ export const evaluateGoalsGoalsEvaluatePostResponse = zod.object({
 export const listSubscriptionsSubscriptionsGetQueryActiveOnlyDefault = true
 
 export const listSubscriptionsSubscriptionsGetQueryParams = zod.object({
+  as_of: zod.string().date(),
   active_only: zod.boolean().default(listSubscriptionsSubscriptionsGetQueryActiveOnlyDefault),
 })
 
@@ -9107,35 +9237,73 @@ export const listSubscriptionsSubscriptionsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const listSubscriptionsSubscriptionsGetResponse = zod
-  .object({
-    items: zod.array(
-      zod
-        .object({
-          id: zod.string(),
-          name: zod.string(),
-          source_url: zod.union([zod.string(), zod.null()]).optional(),
-          icon_source: zod.union([zod.string(), zod.null()]).optional(),
-          icon_key: zod.union([zod.string(), zod.null()]).optional(),
-          icon_url: zod.union([zod.string(), zod.null()]).optional(),
-          amount: zod.number(),
-          currency: zod.string(),
-          frequency: zod.string(),
-          billing_anchor_date: zod.string(),
-          next_due_date: zod.string(),
-          created_at: zod.string(),
-          paid_occurrence_dates: zod.array(zod.string()),
-          category_id: zod.union([zod.string(), zod.null()]).optional(),
-          account_id: zod.string(),
-          tags: zod.array(zod.string()),
-          auto_post: zod.boolean(),
-          active: zod.boolean(),
+export const listSubscriptionsSubscriptionsGetResponse = zod.object({
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      source_url: zod.union([zod.string(), zod.null()]).optional(),
+      icon_source: zod.union([zod.string(), zod.null()]).optional(),
+      icon_key: zod.union([zod.string(), zod.null()]).optional(),
+      icon_url: zod.union([zod.string(), zod.null()]).optional(),
+      amount: zod.number(),
+      currency: zod.string(),
+      schedule: zod.object({
+        revision_id: zod.string(),
+        frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+        effective_from: zod.string(),
+        effective_until: zod.union([zod.string(), zod.null()]),
+        timezone: zod.string(),
+        weekday: zod.union([zod.number(), zod.null()]).optional(),
+        day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
+        day_of_month: zod.union([zod.number(), zod.null()]).optional(),
+        month_of_year: zod.union([zod.number(), zod.null()]).optional(),
+        quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+      }),
+      schedule_revisions: zod.array(
+        zod.object({
+          revision_id: zod.string(),
+          frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+          effective_from: zod.string(),
+          effective_until: zod.union([zod.string(), zod.null()]),
+          timezone: zod.string(),
+          weekday: zod.union([zod.number(), zod.null()]).optional(),
+          day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
+          day_of_month: zod.union([zod.number(), zod.null()]).optional(),
+          month_of_year: zod.union([zod.number(), zod.null()]).optional(),
+          quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
         })
-        .describe('Subscription response payload.')
-    ),
-    total: zod.number(),
-  })
-  .describe('List response for subscriptions.')
+      ),
+      next_due_date: zod.union([zod.string(), zod.null()]),
+      next_due_occurrence_key: zod.union([zod.string(), zod.null()]),
+      outstanding_occurrence_keys: zod.array(zod.string()),
+      posted_occurrence_keys: zod.array(zod.string()),
+      occurrence_bindings: zod.array(
+        zod.object({
+          occurrence_key: zod.string(),
+          transaction_id: zod.string(),
+        })
+      ),
+      pause_intervals: zod.array(
+        zod.object({
+          paused_from: zod.string(),
+          resumed_on: zod.union([zod.string(), zod.null()]),
+        })
+      ),
+      as_of: zod.string(),
+      version: zod.number(),
+      created_at: zod.string(),
+      updated_at: zod.string(),
+      category_id: zod.union([zod.string(), zod.null()]).optional(),
+      account_id: zod.string(),
+      tags: zod.array(zod.string()),
+      auto_post: zod.boolean(),
+      active: zod.boolean(),
+    })
+  ),
+  total: zod.number(),
+  as_of: zod.string(),
+})
 
 /**
  * @summary Create Subscription
@@ -9151,55 +9319,212 @@ export const createSubscriptionSubscriptionsPostBodySourceUrlMaxOne = 2000
 export const createSubscriptionSubscriptionsPostBodyCurrencyMin = 3
 export const createSubscriptionSubscriptionsPostBodyCurrencyMax = 3
 
-export const createSubscriptionSubscriptionsPostBodyFrequencyDefault = 'monthly'
+export const createSubscriptionSubscriptionsPostBodyScheduleTimezoneMax = 64
+
+export const createSubscriptionSubscriptionsPostBodyScheduleWeekdayMin = 0
+export const createSubscriptionSubscriptionsPostBodyScheduleWeekdayMax = 6
+
+export const createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxOne = 64
+
+export const createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxOne = 31
+
+export const createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxTwo = 64
+
+export const createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxFour = 31
+
+export const createSubscriptionSubscriptionsPostBodyScheduleQuarterPhaseMonthMax = 3
+
+export const createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxThree = 64
+
+export const createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxSeven = 31
+
+export const createSubscriptionSubscriptionsPostBodyScheduleMonthOfYearMax = 12
+
 export const createSubscriptionSubscriptionsPostBodyAutoPostDefault = false
-export const createSubscriptionSubscriptionsPostBodyActiveDefault = true
 
-export const createSubscriptionSubscriptionsPostBody = zod
-  .object({
-    name: zod.string().min(1).max(createSubscriptionSubscriptionsPostBodyNameMax),
-    source_url: zod
-      .union([zod.string().max(createSubscriptionSubscriptionsPostBodySourceUrlMaxOne), zod.null()])
-      .optional(),
-    amount: zod.number(),
-    currency: zod
-      .string()
-      .min(createSubscriptionSubscriptionsPostBodyCurrencyMin)
-      .max(createSubscriptionSubscriptionsPostBodyCurrencyMax),
-    frequency: zod
-      .enum(['weekly', 'monthly', 'quarterly', 'yearly'])
-      .default(createSubscriptionSubscriptionsPostBodyFrequencyDefault),
-    billing_anchor_date: zod.string().date(),
-    category_id: zod.union([zod.string(), zod.null()]).optional(),
-    account_id: zod.string(),
-    tags: zod.array(zod.string()).optional(),
-    auto_post: zod.boolean().optional(),
-    active: zod.boolean().default(createSubscriptionSubscriptionsPostBodyActiveDefault),
-  })
-  .describe('Request payload for creating a subscription.')
+export const createSubscriptionSubscriptionsPostBody = zod.object({
+  name: zod.string().min(1).max(createSubscriptionSubscriptionsPostBodyNameMax),
+  source_url: zod
+    .union([zod.string().max(createSubscriptionSubscriptionsPostBodySourceUrlMaxOne), zod.null()])
+    .optional(),
+  amount: zod.number(),
+  currency: zod
+    .string()
+    .min(createSubscriptionSubscriptionsPostBodyCurrencyMin)
+    .max(createSubscriptionSubscriptionsPostBodyCurrencyMax),
+  as_of: zod.string().date(),
+  schedule: zod.union([
+    zod.object({
+      effective_from: zod.string().date(),
+      timezone: zod.string().min(1).max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMax),
+      frequency: zod.literal('weekly'),
+      weekday: zod
+        .number()
+        .min(createSubscriptionSubscriptionsPostBodyScheduleWeekdayMin)
+        .max(createSubscriptionSubscriptionsPostBodyScheduleWeekdayMax),
+    }),
+    zod.object({
+      effective_from: zod.string().date(),
+      timezone: zod
+        .string()
+        .min(1)
+        .max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxOne),
+      day_mode: zod.enum(['day_of_month', 'end_of_month']),
+      day_of_month: zod
+        .union([
+          zod.number().min(1).max(createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxOne),
+          zod.null(),
+        ])
+        .optional(),
+      frequency: zod.literal('monthly'),
+    }),
+    zod.object({
+      effective_from: zod.string().date(),
+      timezone: zod
+        .string()
+        .min(1)
+        .max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxTwo),
+      day_mode: zod.enum(['day_of_month', 'end_of_month']),
+      day_of_month: zod
+        .union([
+          zod.number().min(1).max(createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxFour),
+          zod.null(),
+        ])
+        .optional(),
+      frequency: zod.literal('quarterly'),
+      quarter_phase_month: zod
+        .number()
+        .min(1)
+        .max(createSubscriptionSubscriptionsPostBodyScheduleQuarterPhaseMonthMax),
+    }),
+    zod.object({
+      effective_from: zod.string().date(),
+      timezone: zod
+        .string()
+        .min(1)
+        .max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxThree),
+      day_mode: zod.enum(['day_of_month', 'end_of_month']),
+      day_of_month: zod
+        .union([
+          zod
+            .number()
+            .min(1)
+            .max(createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxSeven),
+          zod.null(),
+        ])
+        .optional(),
+      frequency: zod.literal('yearly'),
+      month_of_year: zod
+        .number()
+        .min(1)
+        .max(createSubscriptionSubscriptionsPostBodyScheduleMonthOfYearMax),
+    }),
+  ]),
+  category_id: zod.union([zod.string(), zod.null()]).optional(),
+  account_id: zod.string(),
+  tags: zod.array(zod.string()).optional(),
+  auto_post: zod.boolean().optional(),
+})
 
-export const createSubscriptionSubscriptionsPostResponse = zod
-  .object({
-    id: zod.string(),
-    name: zod.string(),
-    source_url: zod.union([zod.string(), zod.null()]).optional(),
-    icon_source: zod.union([zod.string(), zod.null()]).optional(),
-    icon_key: zod.union([zod.string(), zod.null()]).optional(),
-    icon_url: zod.union([zod.string(), zod.null()]).optional(),
-    amount: zod.number(),
-    currency: zod.string(),
-    frequency: zod.string(),
-    billing_anchor_date: zod.string(),
-    next_due_date: zod.string(),
-    created_at: zod.string(),
-    paid_occurrence_dates: zod.array(zod.string()),
-    category_id: zod.union([zod.string(), zod.null()]).optional(),
-    account_id: zod.string(),
-    tags: zod.array(zod.string()),
-    auto_post: zod.boolean(),
-    active: zod.boolean(),
-  })
-  .describe('Subscription response payload.')
+export const createSubscriptionSubscriptionsPostResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  source_url: zod.union([zod.string(), zod.null()]).optional(),
+  icon_source: zod.union([zod.string(), zod.null()]).optional(),
+  icon_key: zod.union([zod.string(), zod.null()]).optional(),
+  icon_url: zod.union([zod.string(), zod.null()]).optional(),
+  amount: zod.number(),
+  currency: zod.string(),
+  schedule: zod.object({
+    revision_id: zod.string(),
+    frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+    effective_from: zod.string(),
+    effective_until: zod.union([zod.string(), zod.null()]),
+    timezone: zod.string(),
+    weekday: zod.union([zod.number(), zod.null()]).optional(),
+    day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
+    day_of_month: zod.union([zod.number(), zod.null()]).optional(),
+    month_of_year: zod.union([zod.number(), zod.null()]).optional(),
+    quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+  }),
+  schedule_revisions: zod.array(
+    zod.object({
+      revision_id: zod.string(),
+      frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+      effective_from: zod.string(),
+      effective_until: zod.union([zod.string(), zod.null()]),
+      timezone: zod.string(),
+      weekday: zod.union([zod.number(), zod.null()]).optional(),
+      day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
+      day_of_month: zod.union([zod.number(), zod.null()]).optional(),
+      month_of_year: zod.union([zod.number(), zod.null()]).optional(),
+      quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  next_due_date: zod.union([zod.string(), zod.null()]),
+  next_due_occurrence_key: zod.union([zod.string(), zod.null()]),
+  outstanding_occurrence_keys: zod.array(zod.string()),
+  posted_occurrence_keys: zod.array(zod.string()),
+  occurrence_bindings: zod.array(
+    zod.object({
+      occurrence_key: zod.string(),
+      transaction_id: zod.string(),
+    })
+  ),
+  pause_intervals: zod.array(
+    zod.object({
+      paused_from: zod.string(),
+      resumed_on: zod.union([zod.string(), zod.null()]),
+    })
+  ),
+  as_of: zod.string(),
+  version: zod.number(),
+  created_at: zod.string(),
+  updated_at: zod.string(),
+  category_id: zod.union([zod.string(), zod.null()]).optional(),
+  account_id: zod.string(),
+  tags: zod.array(zod.string()),
+  auto_post: zod.boolean(),
+  active: zod.boolean(),
+})
+
+/**
+ * @summary List Subscription Occurrences
+ */
+export const listSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryActiveOnlyDefault = false
+
+export const listSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryParams = zod.object({
+  start_date: zod.string().date(),
+  end_date: zod.string().date(),
+  as_of: zod.string().date(),
+  active_only: zod.boolean().optional(),
+})
+
+export const listSubscriptionOccurrencesSubscriptionsOccurrencesGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse = zod.object({
+  items: zod.array(
+    zod.object({
+      subscription_id: zod.string(),
+      subscription_name: zod.string(),
+      occurrence_key: zod.string(),
+      schedule_revision_id: zod.string(),
+      due_date: zod.string(),
+      status: zod.enum(['posted', 'overdue', 'due', 'upcoming']),
+      transaction_id: zod.union([zod.string(), zod.null()]),
+      amount: zod.number(),
+      currency: zod.string(),
+      account_id: zod.string(),
+      category_id: zod.union([zod.string(), zod.null()]),
+      tags: zod.array(zod.string()),
+    })
+  ),
+  start_date: zod.string(),
+  end_date: zod.string(),
+  as_of: zod.string(),
+})
 
 /**
  * @summary Read Subscriptions Summary
@@ -9210,6 +9535,7 @@ export const readSubscriptionsSummarySubscriptionsReadSummaryGetQueryParams = zo
   active_only: zod
     .boolean()
     .default(readSubscriptionsSummarySubscriptionsReadSummaryGetQueryActiveOnlyDefault),
+  as_of: zod.string().date(),
 })
 
 export const readSubscriptionsSummarySubscriptionsReadSummaryGetHeader = zod.object({
@@ -9231,6 +9557,7 @@ export const readSubscriptionsSummarySubscriptionsReadSummaryGetResponse = zod.o
   ),
   count: zod.number(),
   active_only: zod.boolean(),
+  as_of: zod.string(),
   duplicate_groups: zod.array(
     zod.object({
       group_id: zod.string(),
@@ -9286,15 +9613,13 @@ export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetHeader =
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse = zod
-  .object({
-    app_id: zod.string(),
-    name: zod.string(),
-    artwork_url: zod.union([zod.string(), zod.null()]).optional(),
-    bundle_id: zod.union([zod.string(), zod.null()]).optional(),
-    source_url: zod.string(),
-  })
-  .describe('Resolved App Store metadata for a subscription source URL.')
+export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse = zod.object({
+  app_id: zod.string(),
+  name: zod.string(),
+  artwork_url: zod.union([zod.string(), zod.null()]).optional(),
+  bundle_id: zod.union([zod.string(), zod.null()]).optional(),
+  source_url: zod.string(),
+})
 
 /**
  * @summary Update Subscription
@@ -9307,71 +9632,227 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchHeader = zod.obje
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyNameMaxOne = 255
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchNameMax = 255
 
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodySourceUrlMaxOne = 2000
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchSourceUrlMaxOne = 2000
 
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyCurrencyMinOne = 3
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyCurrencyMaxOne = 3
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchCurrencyMin = 3
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchCurrencyMax = 3
 
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod
-  .object({
-    name: zod
-      .union([
-        zod.string().min(1).max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyNameMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    source_url: zod
-      .union([
-        zod.string().max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodySourceUrlMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    amount: zod.union([zod.number(), zod.null()]).optional(),
-    currency: zod
-      .union([
-        zod
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMax = 64
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeWeekdayMin = 0
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeWeekdayMax = 6
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxOne = 64
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxOne = 31
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxTwo = 64
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxFour = 31
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeQuarterPhaseMonthMax = 3
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxThree = 64
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxSeven = 31
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeMonthOfYearMax = 12
+
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod.object({
+  expected_version: zod.number().min(1),
+  as_of: zod.string().date(),
+  patch: zod
+    .union([
+      zod.object({
+        name: zod
           .string()
-          .min(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyCurrencyMinOne)
-          .max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyCurrencyMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    frequency: zod
-      .union([zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']), zod.null()])
-      .optional(),
-    billing_anchor_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    category_id: zod.union([zod.string(), zod.null()]).optional(),
-    account_id: zod.union([zod.string(), zod.null()]).optional(),
-    tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-    auto_post: zod.union([zod.boolean(), zod.null()]).optional(),
-    active: zod.union([zod.boolean(), zod.null()]).optional(),
-  })
-  .describe('Request payload for updating a subscription.')
+          .min(1)
+          .max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchNameMax)
+          .optional(),
+        source_url: zod
+          .union([
+            zod
+              .string()
+              .max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchSourceUrlMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        amount: zod.number().optional(),
+        currency: zod
+          .string()
+          .min(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchCurrencyMin)
+          .max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchCurrencyMax)
+          .optional(),
+        category_id: zod.union([zod.string(), zod.null()]).optional(),
+        account_id: zod.string().optional(),
+        tags: zod.array(zod.string()).optional(),
+        auto_post: zod.boolean().optional(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  schedule_change: zod
+    .union([
+      zod.union([
+        zod.object({
+          effective_from: zod.string().date(),
+          timezone: zod
+            .string()
+            .min(1)
+            .max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMax),
+          frequency: zod.literal('weekly'),
+          weekday: zod
+            .number()
+            .min(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeWeekdayMin)
+            .max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeWeekdayMax),
+        }),
+        zod.object({
+          effective_from: zod.string().date(),
+          timezone: zod
+            .string()
+            .min(1)
+            .max(
+              updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxOne
+            ),
+          day_mode: zod.enum(['day_of_month', 'end_of_month']),
+          day_of_month: zod
+            .union([
+              zod
+                .number()
+                .min(1)
+                .max(
+                  updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.literal('monthly'),
+        }),
+        zod.object({
+          effective_from: zod.string().date(),
+          timezone: zod
+            .string()
+            .min(1)
+            .max(
+              updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxTwo
+            ),
+          day_mode: zod.enum(['day_of_month', 'end_of_month']),
+          day_of_month: zod
+            .union([
+              zod
+                .number()
+                .min(1)
+                .max(
+                  updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.literal('quarterly'),
+          quarter_phase_month: zod
+            .number()
+            .min(1)
+            .max(
+              updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeQuarterPhaseMonthMax
+            ),
+        }),
+        zod.object({
+          effective_from: zod.string().date(),
+          timezone: zod
+            .string()
+            .min(1)
+            .max(
+              updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxThree
+            ),
+          day_mode: zod.enum(['day_of_month', 'end_of_month']),
+          day_of_month: zod
+            .union([
+              zod
+                .number()
+                .min(1)
+                .max(
+                  updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxSeven
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.literal('yearly'),
+          month_of_year: zod
+            .number()
+            .min(1)
+            .max(
+              updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeMonthOfYearMax
+            ),
+        }),
+      ]),
+      zod.null(),
+    ])
+    .optional(),
+})
 
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod
-  .object({
-    id: zod.string(),
-    name: zod.string(),
-    source_url: zod.union([zod.string(), zod.null()]).optional(),
-    icon_source: zod.union([zod.string(), zod.null()]).optional(),
-    icon_key: zod.union([zod.string(), zod.null()]).optional(),
-    icon_url: zod.union([zod.string(), zod.null()]).optional(),
-    amount: zod.number(),
-    currency: zod.string(),
-    frequency: zod.string(),
-    billing_anchor_date: zod.string(),
-    next_due_date: zod.string(),
-    created_at: zod.string(),
-    paid_occurrence_dates: zod.array(zod.string()),
-    category_id: zod.union([zod.string(), zod.null()]).optional(),
-    account_id: zod.string(),
-    tags: zod.array(zod.string()),
-    auto_post: zod.boolean(),
-    active: zod.boolean(),
-  })
-  .describe('Subscription response payload.')
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  source_url: zod.union([zod.string(), zod.null()]).optional(),
+  icon_source: zod.union([zod.string(), zod.null()]).optional(),
+  icon_key: zod.union([zod.string(), zod.null()]).optional(),
+  icon_url: zod.union([zod.string(), zod.null()]).optional(),
+  amount: zod.number(),
+  currency: zod.string(),
+  schedule: zod.object({
+    revision_id: zod.string(),
+    frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+    effective_from: zod.string(),
+    effective_until: zod.union([zod.string(), zod.null()]),
+    timezone: zod.string(),
+    weekday: zod.union([zod.number(), zod.null()]).optional(),
+    day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
+    day_of_month: zod.union([zod.number(), zod.null()]).optional(),
+    month_of_year: zod.union([zod.number(), zod.null()]).optional(),
+    quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+  }),
+  schedule_revisions: zod.array(
+    zod.object({
+      revision_id: zod.string(),
+      frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+      effective_from: zod.string(),
+      effective_until: zod.union([zod.string(), zod.null()]),
+      timezone: zod.string(),
+      weekday: zod.union([zod.number(), zod.null()]).optional(),
+      day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
+      day_of_month: zod.union([zod.number(), zod.null()]).optional(),
+      month_of_year: zod.union([zod.number(), zod.null()]).optional(),
+      quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  next_due_date: zod.union([zod.string(), zod.null()]),
+  next_due_occurrence_key: zod.union([zod.string(), zod.null()]),
+  outstanding_occurrence_keys: zod.array(zod.string()),
+  posted_occurrence_keys: zod.array(zod.string()),
+  occurrence_bindings: zod.array(
+    zod.object({
+      occurrence_key: zod.string(),
+      transaction_id: zod.string(),
+    })
+  ),
+  pause_intervals: zod.array(
+    zod.object({
+      paused_from: zod.string(),
+      resumed_on: zod.union([zod.string(), zod.null()]),
+    })
+  ),
+  as_of: zod.string(),
+  version: zod.number(),
+  created_at: zod.string(),
+  updated_at: zod.string(),
+  category_id: zod.union([zod.string(), zod.null()]).optional(),
+  account_id: zod.string(),
+  tags: zod.array(zod.string()),
+  auto_post: zod.boolean(),
+  active: zod.boolean(),
+})
 
 /**
  * @summary Delete Subscription
@@ -9380,16 +9861,174 @@ export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteParams = zod.obj
   subscription_id: zod.string().describe('Subscription ID'),
 })
 
+export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteQueryParams = zod.object({
+  expected_version: zod.number().min(1),
+})
+
 export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse = zod
-  .object({
-    success: zod.boolean(),
-    message: zod.string(),
-  })
-  .describe('Deletion response for subscriptions.')
+export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse = zod.object({
+  success: zod.boolean(),
+  message: zod.string(),
+})
+
+/**
+ * @summary Pause Subscription
+ */
+export const pauseSubscriptionSubscriptionsSubscriptionIdPausePostParams = zod.object({
+  subscription_id: zod.string(),
+})
+
+export const pauseSubscriptionSubscriptionsSubscriptionIdPausePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const pauseSubscriptionSubscriptionsSubscriptionIdPausePostBody = zod.object({
+  expected_version: zod.number().min(1),
+  effective_on: zod.string().date(),
+})
+
+export const pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  source_url: zod.union([zod.string(), zod.null()]).optional(),
+  icon_source: zod.union([zod.string(), zod.null()]).optional(),
+  icon_key: zod.union([zod.string(), zod.null()]).optional(),
+  icon_url: zod.union([zod.string(), zod.null()]).optional(),
+  amount: zod.number(),
+  currency: zod.string(),
+  schedule: zod.object({
+    revision_id: zod.string(),
+    frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+    effective_from: zod.string(),
+    effective_until: zod.union([zod.string(), zod.null()]),
+    timezone: zod.string(),
+    weekday: zod.union([zod.number(), zod.null()]).optional(),
+    day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
+    day_of_month: zod.union([zod.number(), zod.null()]).optional(),
+    month_of_year: zod.union([zod.number(), zod.null()]).optional(),
+    quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+  }),
+  schedule_revisions: zod.array(
+    zod.object({
+      revision_id: zod.string(),
+      frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+      effective_from: zod.string(),
+      effective_until: zod.union([zod.string(), zod.null()]),
+      timezone: zod.string(),
+      weekday: zod.union([zod.number(), zod.null()]).optional(),
+      day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
+      day_of_month: zod.union([zod.number(), zod.null()]).optional(),
+      month_of_year: zod.union([zod.number(), zod.null()]).optional(),
+      quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  next_due_date: zod.union([zod.string(), zod.null()]),
+  next_due_occurrence_key: zod.union([zod.string(), zod.null()]),
+  outstanding_occurrence_keys: zod.array(zod.string()),
+  posted_occurrence_keys: zod.array(zod.string()),
+  occurrence_bindings: zod.array(
+    zod.object({
+      occurrence_key: zod.string(),
+      transaction_id: zod.string(),
+    })
+  ),
+  pause_intervals: zod.array(
+    zod.object({
+      paused_from: zod.string(),
+      resumed_on: zod.union([zod.string(), zod.null()]),
+    })
+  ),
+  as_of: zod.string(),
+  version: zod.number(),
+  created_at: zod.string(),
+  updated_at: zod.string(),
+  category_id: zod.union([zod.string(), zod.null()]).optional(),
+  account_id: zod.string(),
+  tags: zod.array(zod.string()),
+  auto_post: zod.boolean(),
+  active: zod.boolean(),
+})
+
+/**
+ * @summary Resume Subscription
+ */
+export const resumeSubscriptionSubscriptionsSubscriptionIdResumePostParams = zod.object({
+  subscription_id: zod.string(),
+})
+
+export const resumeSubscriptionSubscriptionsSubscriptionIdResumePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const resumeSubscriptionSubscriptionsSubscriptionIdResumePostBody = zod.object({
+  expected_version: zod.number().min(1),
+  effective_on: zod.string().date(),
+})
+
+export const resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  source_url: zod.union([zod.string(), zod.null()]).optional(),
+  icon_source: zod.union([zod.string(), zod.null()]).optional(),
+  icon_key: zod.union([zod.string(), zod.null()]).optional(),
+  icon_url: zod.union([zod.string(), zod.null()]).optional(),
+  amount: zod.number(),
+  currency: zod.string(),
+  schedule: zod.object({
+    revision_id: zod.string(),
+    frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+    effective_from: zod.string(),
+    effective_until: zod.union([zod.string(), zod.null()]),
+    timezone: zod.string(),
+    weekday: zod.union([zod.number(), zod.null()]).optional(),
+    day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
+    day_of_month: zod.union([zod.number(), zod.null()]).optional(),
+    month_of_year: zod.union([zod.number(), zod.null()]).optional(),
+    quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+  }),
+  schedule_revisions: zod.array(
+    zod.object({
+      revision_id: zod.string(),
+      frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+      effective_from: zod.string(),
+      effective_until: zod.union([zod.string(), zod.null()]),
+      timezone: zod.string(),
+      weekday: zod.union([zod.number(), zod.null()]).optional(),
+      day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
+      day_of_month: zod.union([zod.number(), zod.null()]).optional(),
+      month_of_year: zod.union([zod.number(), zod.null()]).optional(),
+      quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+    })
+  ),
+  next_due_date: zod.union([zod.string(), zod.null()]),
+  next_due_occurrence_key: zod.union([zod.string(), zod.null()]),
+  outstanding_occurrence_keys: zod.array(zod.string()),
+  posted_occurrence_keys: zod.array(zod.string()),
+  occurrence_bindings: zod.array(
+    zod.object({
+      occurrence_key: zod.string(),
+      transaction_id: zod.string(),
+    })
+  ),
+  pause_intervals: zod.array(
+    zod.object({
+      paused_from: zod.string(),
+      resumed_on: zod.union([zod.string(), zod.null()]),
+    })
+  ),
+  as_of: zod.string(),
+  version: zod.number(),
+  created_at: zod.string(),
+  updated_at: zod.string(),
+  category_id: zod.union([zod.string(), zod.null()]).optional(),
+  account_id: zod.string(),
+  tags: zod.array(zod.string()),
+  auto_post: zod.boolean(),
+  active: zod.boolean(),
+})
 
 /**
  * @summary Run Subscription Auto Post
@@ -9398,34 +10037,26 @@ export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostHeader = zod.obj
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostBody = zod
-  .object({
-    as_of: zod
-      .union([zod.string().date(), zod.null()])
-      .optional()
-      .describe('Process due subscriptions up to this date'),
-  })
-  .describe('Request payload to trigger subscription auto-posting.')
+export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostBody = zod.object({
+  as_of: zod.string().date(),
+})
 
-export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse = zod
-  .object({
-    as_of: zod.string(),
-    posted_count: zod.number(),
-    posted: zod.array(
-      zod
-        .object({
-          subscription_id: zod.string(),
-          transaction_id: zod.string(),
-          name: zod.string(),
-          amount: zod.number(),
-          currency: zod.string(),
-          posted_date: zod.string(),
-          next_due_date: zod.string(),
-        })
-        .describe('Single posted subscription event.')
-    ),
-  })
-  .describe('Result of subscription auto-post run.')
+export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse = zod.object({
+  as_of: zod.string(),
+  posted_count: zod.number(),
+  posted: zod.array(
+    zod.object({
+      subscription_id: zod.string(),
+      transaction_id: zod.string(),
+      occurrence_key: zod.string(),
+      name: zod.string(),
+      amount: zod.number(),
+      currency: zod.string(),
+      posted_date: zod.string(),
+      next_due_date: zod.union([zod.string(), zod.null()]),
+    })
+  ),
+})
 
 /**
  * @summary List Installments
@@ -12463,7 +13094,7 @@ export const getModelPreferencesAgentsModelPreferencesGetResponse = zod.object({
         enabled: zod.boolean(),
         has_enable_flag: zod.boolean(),
         allowed_keys: zod.array(zod.string()).optional(),
-        source: zod.string(),
+        source: zod.enum(['override', 'settings', 'catalog']),
         mode: zod.union([zod.string(), zod.null()]).optional(),
       })
     )
@@ -12518,7 +13149,7 @@ export const putModelPreferencesAgentsModelPreferencesPutResponse = zod.object({
         enabled: zod.boolean(),
         has_enable_flag: zod.boolean(),
         allowed_keys: zod.array(zod.string()).optional(),
-        source: zod.string(),
+        source: zod.enum(['override', 'settings', 'catalog']),
         mode: zod.union([zod.string(), zod.null()]).optional(),
       })
     )

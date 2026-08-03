@@ -15,4 +15,8 @@ export type GetBudgetPlanBudgetsPlanGetParams = {
    * User-local date used for pacing and spend cut-off
    */
   as_of_date: string
+  /**
+   * When no saved plan exists, backfill this total budget so real spending can still be returned.
+   */
+  assume_total?: number | string | null
 }

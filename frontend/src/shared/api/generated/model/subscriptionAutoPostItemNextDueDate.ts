@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type SubscriptionUpdateRequestCurrency = string | null
+export type SubscriptionAutoPostItemNextDueDate = string | null

@@ -13,4 +13,5 @@ export type BudgetPlanAvailableSourceType =
 export const BudgetPlanAvailableSourceType = {
   override: 'override',
   template: 'template',
+  assumed: 'assumed',
 } as const

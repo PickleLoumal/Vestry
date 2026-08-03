@@ -7608,6 +7608,29 @@
             "description": "User-local date used for pacing and spend cut-off"
           },
           {
+            "name": "assume_total",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "string",
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "When no saved plan exists, backfill this total budget so real spending can still be returned.",
+              "title": "Assume Total"
+            },
+            "description": "When no saved plan exists, backfill this total budget so real spending can still be returned."
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -7735,6 +7758,127 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BudgetPlanAvailable"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/budgets/plan/history": {
+      "get": {
+        "tags": [
+          "Budgets"
+        ],
+        "summary": "Get Budget History",
+        "operationId": "get_budget_history_budgets_plan_history_get",
+        "parameters": [
+          {
+            "name": "assume_total",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "string",
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                }
+              ],
+              "description": "Fallback monthly total when no saved plan exists",
+              "title": "Assume Total"
+            },
+            "description": "Fallback monthly total when no saved plan exists"
+          },
+          {
+            "name": "start_month",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Inclusive first month, aligned to YYYY-MM-01",
+              "title": "Start Month"
+            },
+            "description": "Inclusive first month, aligned to YYYY-MM-01"
+          },
+          {
+            "name": "end_month",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Inclusive last month, aligned to YYYY-MM-01",
+              "title": "End Month"
+            },
+            "description": "Inclusive last month, aligned to YYYY-MM-01"
+          },
+          {
+            "name": "as_of_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "User-local cut-off date for the current month",
+              "title": "As Of Date"
+            },
+            "description": "User-local cut-off date for the current month"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetHistoryReadResult"
                 }
               }
             }
@@ -8842,6 +8986,16 @@
         "operationId": "list_subscriptions_subscriptions_get",
         "parameters": [
           {
+            "name": "as_of",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of"
+            }
+          },
+          {
             "name": "active_only",
             "in": "query",
             "required": false,
@@ -8981,6 +9135,111 @@
         }
       }
     },
+    "/subscriptions/occurrences": {
+      "get": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "summary": "List Subscription Occurrences",
+        "operationId": "list_subscription_occurrences_subscriptions_occurrences_get",
+        "parameters": [
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Start Date"
+            }
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "End Date"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of"
+            }
+          },
+          {
+            "name": "active_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Active Only"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionOccurrenceListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/subscriptions/read-summary": {
       "get": {
         "tags": [
@@ -8997,6 +9256,16 @@
               "type": "boolean",
               "default": true,
               "title": "Active Only"
+            }
+          },
+          {
+            "name": "as_of",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "As Of"
             }
           },
           {
@@ -9248,6 +9517,16 @@
             "description": "Subscription ID"
           },
           {
+            "name": "expected_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Expected Version"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -9287,6 +9566,174 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SubscriptionDeleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/subscriptions/{subscription_id}/pause": {
+      "post": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "summary": "Pause Subscription",
+        "operationId": "pause_subscription_subscriptions__subscription_id__pause_post",
+        "parameters": [
+          {
+            "name": "subscription_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Subscription Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriptionPauseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/subscriptions/{subscription_id}/resume": {
+      "post": {
+        "tags": [
+          "Subscriptions"
+        ],
+        "summary": "Resume Subscription",
+        "operationId": "resume_subscription_subscriptions__subscription_id__resume_post",
+        "parameters": [
+          {
+            "name": "subscription_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Subscription Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriptionPauseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionResponse"
                 }
               }
             }
@@ -20210,6 +20657,200 @@
         "title": "BudgetDeleteResponse",
         "description": "Deletion response for budgets."
       },
+      "BudgetHistoryPoint": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Month"
+          },
+          "spent": {
+            "type": "number",
+            "title": "Spent"
+          },
+          "total_amount": {
+            "type": "number",
+            "title": "Total Amount"
+          },
+          "utilization_pct": {
+            "type": "number",
+            "title": "Utilization Pct"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "override",
+              "template",
+              "assumed"
+            ],
+            "title": "Source Type"
+          },
+          "source_revision": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Source Revision"
+          },
+          "period_state": {
+            "type": "string",
+            "enum": [
+              "current",
+              "complete"
+            ],
+            "title": "Period State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "month",
+          "spent",
+          "total_amount",
+          "utilization_pct",
+          "currency",
+          "source_type",
+          "source_revision",
+          "period_state"
+        ],
+        "title": "BudgetHistoryPoint",
+        "description": "Lightweight monthly spend and budget identity."
+      },
+      "BudgetHistoryQueryScope": {
+        "properties": {
+          "ledger_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Ledger Id"
+          },
+          "start_month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Start Month"
+          },
+          "end_month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "End Month"
+          },
+          "as_of": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "As Of"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Timezone"
+          },
+          "reporting_currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Reporting Currency"
+          },
+          "category_grain": {
+            "type": "string",
+            "const": "all_expense",
+            "title": "Category Grain"
+          },
+          "respect_budget_exclusion": {
+            "type": "boolean",
+            "title": "Respect Budget Exclusion"
+          },
+          "fallback_total_amount": {
+            "type": "string",
+            "title": "Fallback Total Amount"
+          },
+          "fallback_total_authority": {
+            "type": "string",
+            "const": "caller_assumption",
+            "title": "Fallback Total Authority"
+          },
+          "range_semantics": {
+            "type": "string",
+            "const": "complete_months_and_current_mtd",
+            "title": "Range Semantics"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ledger_id",
+          "start_month",
+          "end_month",
+          "as_of",
+          "timezone",
+          "reporting_currency",
+          "category_grain",
+          "respect_budget_exclusion",
+          "fallback_total_amount",
+          "fallback_total_authority",
+          "range_semantics"
+        ],
+        "title": "BudgetHistoryQueryScope",
+        "description": "Canonical identity of one batch monthly budget-history read."
+      },
+      "BudgetHistoryReadResult": {
+        "properties": {
+          "query_scope": {
+            "$ref": "#/components/schemas/BudgetHistoryQueryScope"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Scope Fingerprint"
+          },
+          "ledger_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Ledger Id"
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Timezone"
+          },
+          "start_month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Start Month"
+          },
+          "end_month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "End Month"
+          },
+          "as_of_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "As Of Date"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetHistoryPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query_scope",
+          "scope_fingerprint",
+          "ledger_id",
+          "timezone",
+          "start_month",
+          "end_month",
+          "as_of_date",
+          "points"
+        ],
+        "title": "BudgetHistoryReadResult",
+        "description": "Typed response for a bounded batch of monthly history points."
+      },
       "BudgetListResponse": {
         "properties": {
           "items": {
@@ -20282,7 +20923,8 @@
             "type": "string",
             "enum": [
               "override",
-              "template"
+              "template",
+              "assumed"
             ],
             "title": "Source Type"
           },
@@ -20795,6 +21437,29 @@
           "respect_budget_exclusion": {
             "type": "boolean",
             "title": "Respect Budget Exclusion"
+          },
+          "assumed_total_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assumed Total Amount"
+          },
+          "total_authority": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "caller_assumption"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Authority"
           }
         },
         "additionalProperties": false,
@@ -33196,16 +33861,10 @@
             "type": "boolean",
             "title": "Auto Post"
           },
-          "billing_anchor_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Billing Anchor Date"
+          "schedule": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Schedule"
           },
           "source_url": {
             "anyOf": [
@@ -33228,6 +33887,7 @@
           "frequency",
           "source_status",
           "auto_post",
+          "schedule",
           "active"
         ],
         "title": "LedgerSubscriptionObligationDetail"
@@ -33409,6 +34069,10 @@
             "type": "boolean",
             "title": "Active Only"
           },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
           "duplicate_groups": {
             "items": {
               "$ref": "#/components/schemas/LedgerSubscriptionDuplicateGroup"
@@ -33429,6 +34093,7 @@
           "subscriptions",
           "count",
           "active_only",
+          "as_of",
           "duplicate_groups"
         ],
         "title": "LedgerSubscriptionsReadResponse"
@@ -33957,6 +34622,11 @@
           },
           "source": {
             "type": "string",
+            "enum": [
+              "override",
+              "settings",
+              "catalog"
+            ],
             "title": "Source"
           },
           "mode": {
@@ -34073,6 +34743,56 @@
         ],
         "title": "MonteCarloResult",
         "description": "Monte Carlo simulation results with numpy-safe serialization."
+      },
+      "MonthlyScheduleInput": {
+        "properties": {
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Timezone"
+          },
+          "day_mode": {
+            "type": "string",
+            "enum": [
+              "day_of_month",
+              "end_of_month"
+            ],
+            "title": "Day Mode"
+          },
+          "day_of_month": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Of Month"
+          },
+          "frequency": {
+            "type": "string",
+            "const": "monthly",
+            "title": "Frequency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "effective_from",
+          "timezone",
+          "day_mode",
+          "frequency"
+        ],
+        "title": "MonthlyScheduleInput"
       },
       "MonthlySnapshot": {
         "properties": {
@@ -36569,6 +37289,63 @@
         "title": "QuantitySemanticKey",
         "description": "Producer-owned semantic identity, independent from source provenance."
       },
+      "QuarterlyScheduleInput": {
+        "properties": {
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Timezone"
+          },
+          "day_mode": {
+            "type": "string",
+            "enum": [
+              "day_of_month",
+              "end_of_month"
+            ],
+            "title": "Day Mode"
+          },
+          "day_of_month": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Of Month"
+          },
+          "frequency": {
+            "type": "string",
+            "const": "quarterly",
+            "title": "Frequency"
+          },
+          "quarter_phase_month": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Quarter Phase Month"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "effective_from",
+          "timezone",
+          "day_mode",
+          "frequency",
+          "quarter_phase_month"
+        ],
+        "title": "QuarterlyScheduleInput"
+      },
       "RebalancingResult": {
         "properties": {
           "targets": {
@@ -38147,8 +38924,7 @@
           "name",
           "source_url"
         ],
-        "title": "SubscriptionAppStoreLookupResponse",
-        "description": "Resolved App Store metadata for a subscription source URL."
+        "title": "SubscriptionAppStoreLookupResponse"
       },
       "SubscriptionAutoPostItem": {
         "properties": {
@@ -38159,6 +38935,10 @@
           "transaction_id": {
             "type": "string",
             "title": "Transaction Id"
+          },
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
           },
           "name": {
             "type": "string",
@@ -38177,7 +38957,14 @@
             "title": "Posted Date"
           },
           "next_due_date": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Next Due Date"
           }
         },
@@ -38185,14 +38972,14 @@
         "required": [
           "subscription_id",
           "transaction_id",
+          "occurrence_key",
           "name",
           "amount",
           "currency",
           "posted_date",
           "next_due_date"
         ],
-        "title": "SubscriptionAutoPostItem",
-        "description": "Single posted subscription event."
+        "title": "SubscriptionAutoPostItem"
       },
       "SubscriptionAutoPostResponse": {
         "properties": {
@@ -38218,28 +39005,22 @@
           "posted_count",
           "posted"
         ],
-        "title": "SubscriptionAutoPostResponse",
-        "description": "Result of subscription auto-post run."
+        "title": "SubscriptionAutoPostResponse"
       },
       "SubscriptionAutoPostRunRequest": {
         "properties": {
           "as_of": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "As Of",
-            "description": "Process due subscriptions up to this date"
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
           }
         },
+        "additionalProperties": false,
         "type": "object",
-        "title": "SubscriptionAutoPostRunRequest",
-        "description": "Request payload to trigger subscription auto-posting."
+        "required": [
+          "as_of"
+        ],
+        "title": "SubscriptionAutoPostRunRequest"
       },
       "SubscriptionCreateRequest": {
         "properties": {
@@ -38272,21 +39053,36 @@
             "minLength": 3,
             "title": "Currency"
           },
-          "frequency": {
-            "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "quarterly",
-              "yearly"
-            ],
-            "title": "Frequency",
-            "default": "monthly"
-          },
-          "billing_anchor_date": {
+          "as_of": {
             "type": "string",
             "format": "date",
-            "title": "Billing Anchor Date"
+            "title": "As Of"
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WeeklyScheduleInput"
+              },
+              {
+                "$ref": "#/components/schemas/MonthlyScheduleInput"
+              },
+              {
+                "$ref": "#/components/schemas/QuarterlyScheduleInput"
+              },
+              {
+                "$ref": "#/components/schemas/YearlyScheduleInput"
+              }
+            ],
+            "title": "Schedule",
+            "discriminator": {
+              "propertyName": "frequency",
+              "mapping": {
+                "monthly": "#/components/schemas/MonthlyScheduleInput",
+                "quarterly": "#/components/schemas/QuarterlyScheduleInput",
+                "weekly": "#/components/schemas/WeeklyScheduleInput",
+                "yearly": "#/components/schemas/YearlyScheduleInput"
+              }
+            }
           },
           "category_id": {
             "anyOf": [
@@ -38314,23 +39110,19 @@
             "type": "boolean",
             "title": "Auto Post",
             "default": false
-          },
-          "active": {
-            "type": "boolean",
-            "title": "Active",
-            "default": true
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name",
           "amount",
           "currency",
-          "billing_anchor_date",
+          "as_of",
+          "schedule",
           "account_id"
         ],
-        "title": "SubscriptionCreateRequest",
-        "description": "Request payload for creating a subscription."
+        "title": "SubscriptionCreateRequest"
       },
       "SubscriptionDeleteResponse": {
         "properties": {
@@ -38348,8 +39140,7 @@
           "success",
           "message"
         ],
-        "title": "SubscriptionDeleteResponse",
-        "description": "Deletion response for subscriptions."
+        "title": "SubscriptionDeleteResponse"
       },
       "SubscriptionListResponse": {
         "properties": {
@@ -38363,15 +39154,267 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
           }
         },
         "type": "object",
         "required": [
           "items",
-          "total"
+          "total",
+          "as_of"
         ],
-        "title": "SubscriptionListResponse",
-        "description": "List response for subscriptions."
+        "title": "SubscriptionListResponse"
+      },
+      "SubscriptionMetadataPatch": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SubscriptionMetadataPatch"
+      },
+      "SubscriptionOccurrenceBindingResponse": {
+        "properties": {
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
+          },
+          "transaction_id": {
+            "type": "string",
+            "title": "Transaction Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "occurrence_key",
+          "transaction_id"
+        ],
+        "title": "SubscriptionOccurrenceBindingResponse"
+      },
+      "SubscriptionOccurrenceListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionOccurrenceResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "start_date": {
+            "type": "string",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "title": "End Date"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "start_date",
+          "end_date",
+          "as_of"
+        ],
+        "title": "SubscriptionOccurrenceListResponse"
+      },
+      "SubscriptionOccurrenceResponse": {
+        "properties": {
+          "subscription_id": {
+            "type": "string",
+            "title": "Subscription Id"
+          },
+          "subscription_name": {
+            "type": "string",
+            "title": "Subscription Name"
+          },
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
+          },
+          "schedule_revision_id": {
+            "type": "string",
+            "title": "Schedule Revision Id"
+          },
+          "due_date": {
+            "type": "string",
+            "title": "Due Date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "posted",
+              "overdue",
+              "due",
+              "upcoming"
+            ],
+            "title": "Status"
+          },
+          "transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Id"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subscription_id",
+          "subscription_name",
+          "occurrence_key",
+          "schedule_revision_id",
+          "due_date",
+          "status",
+          "transaction_id",
+          "amount",
+          "currency",
+          "account_id",
+          "category_id",
+          "tags"
+        ],
+        "title": "SubscriptionOccurrenceResponse"
+      },
+      "SubscriptionPauseIntervalResponse": {
+        "properties": {
+          "paused_from": {
+            "type": "string",
+            "title": "Paused From"
+          },
+          "resumed_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumed On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paused_from",
+          "resumed_on"
+        ],
+        "title": "SubscriptionPauseIntervalResponse"
+      },
+      "SubscriptionPauseRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective On"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "effective_on"
+        ],
+        "title": "SubscriptionPauseRequest"
       },
       "SubscriptionResponse": {
         "properties": {
@@ -38435,28 +39478,81 @@
             "type": "string",
             "title": "Currency"
           },
-          "frequency": {
-            "type": "string",
-            "title": "Frequency"
+          "schedule": {
+            "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
           },
-          "billing_anchor_date": {
-            "type": "string",
-            "title": "Billing Anchor Date"
+          "schedule_revisions": {
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
+            },
+            "type": "array",
+            "title": "Schedule Revisions"
           },
           "next_due_date": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Next Due Date"
+          },
+          "next_due_occurrence_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Occurrence Key"
+          },
+          "outstanding_occurrence_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Outstanding Occurrence Keys"
+          },
+          "posted_occurrence_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Posted Occurrence Keys"
+          },
+          "occurrence_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionOccurrenceBindingResponse"
+            },
+            "type": "array",
+            "title": "Occurrence Bindings"
+          },
+          "pause_intervals": {
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionPauseIntervalResponse"
+            },
+            "type": "array",
+            "title": "Pause Intervals"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
           },
           "created_at": {
             "type": "string",
             "title": "Created At"
           },
-          "paid_occurrence_dates": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Paid Occurrence Dates"
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
           },
           "category_id": {
             "anyOf": [
@@ -38495,162 +39591,193 @@
           "name",
           "amount",
           "currency",
-          "frequency",
-          "billing_anchor_date",
+          "schedule",
+          "schedule_revisions",
           "next_due_date",
+          "next_due_occurrence_key",
+          "outstanding_occurrence_keys",
+          "posted_occurrence_keys",
+          "occurrence_bindings",
+          "pause_intervals",
+          "as_of",
+          "version",
           "created_at",
-          "paid_occurrence_dates",
+          "updated_at",
           "account_id",
           "tags",
           "auto_post",
           "active"
         ],
-        "title": "SubscriptionResponse",
-        "description": "Subscription response payload."
+        "title": "SubscriptionResponse"
       },
-      "SubscriptionUpdateRequest": {
+      "SubscriptionScheduleRevisionResponse": {
         "properties": {
-          "name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "source_url": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 2000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Url"
-          },
-          "amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Amount"
-          },
-          "currency": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 3,
-                "minLength": 3
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Currency"
+          "revision_id": {
+            "type": "string",
+            "title": "Revision Id"
           },
           "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "quarterly",
+              "yearly"
+            ],
+            "title": "Frequency"
+          },
+          "effective_from": {
+            "type": "string",
+            "title": "Effective From"
+          },
+          "effective_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Until"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday"
+          },
+          "day_mode": {
             "anyOf": [
               {
                 "type": "string",
                 "enum": [
-                  "weekly",
-                  "monthly",
-                  "quarterly",
-                  "yearly"
+                  "day_of_month",
+                  "end_of_month"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Frequency"
+            "title": "Day Mode"
           },
-          "billing_anchor_date": {
+          "day_of_month": {
             "anyOf": [
               {
-                "type": "string",
-                "format": "date"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Billing Anchor Date"
+            "title": "Day Of Month"
           },
-          "category_id": {
+          "month_of_year": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Category Id"
+            "title": "Month Of Year"
           },
-          "account_id": {
+          "quarter_phase_month": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Account Id"
-          },
-          "tags": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tags"
-          },
-          "auto_post": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Auto Post"
-          },
-          "active": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Active"
+            "title": "Quarter Phase Month"
           }
         },
         "type": "object",
-        "title": "SubscriptionUpdateRequest",
-        "description": "Request payload for updating a subscription."
+        "required": [
+          "revision_id",
+          "frequency",
+          "effective_from",
+          "effective_until",
+          "timezone"
+        ],
+        "title": "SubscriptionScheduleRevisionResponse"
+      },
+      "SubscriptionUpdateRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Version"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "patch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubscriptionMetadataPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schedule_change": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WeeklyScheduleInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MonthlyScheduleInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/QuarterlyScheduleInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/YearlyScheduleInput"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "frequency",
+                  "mapping": {
+                    "monthly": "#/components/schemas/MonthlyScheduleInput",
+                    "quarterly": "#/components/schemas/QuarterlyScheduleInput",
+                    "weekly": "#/components/schemas/WeeklyScheduleInput",
+                    "yearly": "#/components/schemas/YearlyScheduleInput"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Change"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "as_of"
+        ],
+        "title": "SubscriptionUpdateRequest"
       },
       "SupersedeChainResponse": {
         "properties": {
@@ -41204,6 +42331,98 @@
         ],
         "title": "VerifiableDerivationObservation",
         "description": "Machine-readable derivation emitted only when every input is localizable.\n\nA prose calculation description is deliberately not a derivation contract.\nThe runtime may promote an observation to ``EvidenceDraft.kind='calculation'``\nonly when this record is complete and can later be bound to concrete input\nevidence IDs."
+      },
+      "WeeklyScheduleInput": {
+        "properties": {
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Timezone"
+          },
+          "frequency": {
+            "type": "string",
+            "const": "weekly",
+            "title": "Frequency"
+          },
+          "weekday": {
+            "type": "integer",
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Weekday"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "effective_from",
+          "timezone",
+          "frequency",
+          "weekday"
+        ],
+        "title": "WeeklyScheduleInput"
+      },
+      "YearlyScheduleInput": {
+        "properties": {
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Timezone"
+          },
+          "day_mode": {
+            "type": "string",
+            "enum": [
+              "day_of_month",
+              "end_of_month"
+            ],
+            "title": "Day Mode"
+          },
+          "day_of_month": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Of Month"
+          },
+          "frequency": {
+            "type": "string",
+            "const": "yearly",
+            "title": "Frequency"
+          },
+          "month_of_year": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Month Of Year"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "effective_from",
+          "timezone",
+          "day_mode",
+          "frequency",
+          "month_of_year"
+        ],
+        "title": "YearlyScheduleInput"
       }
     }
   }

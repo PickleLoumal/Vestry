@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type LedgerSubscriptionObligationDetailBillingAnchorDate = string | null
+export type BudgetPlanQueryScopeTotalAuthority = 'caller_assumption' | null

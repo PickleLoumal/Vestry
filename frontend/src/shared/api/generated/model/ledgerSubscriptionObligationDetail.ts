@@ -8,7 +8,7 @@
 import type { LedgerSubscriptionObligationDetailCategoryId } from './ledgerSubscriptionObligationDetailCategoryId'
 import type { LedgerSubscriptionObligationDetailCategoryName } from './ledgerSubscriptionObligationDetailCategoryName'
 import type { LedgerSubscriptionObligationDetailCategoryPath } from './ledgerSubscriptionObligationDetailCategoryPath'
-import type { LedgerSubscriptionObligationDetailBillingAnchorDate } from './ledgerSubscriptionObligationDetailBillingAnchorDate'
+import type { LedgerSubscriptionObligationDetailSchedule } from './ledgerSubscriptionObligationDetailSchedule'
 import type { LedgerSubscriptionObligationDetailSourceUrl } from './ledgerSubscriptionObligationDetailSourceUrl'
 
 export interface LedgerSubscriptionObligationDetail {
@@ -19,7 +19,7 @@ export interface LedgerSubscriptionObligationDetail {
   category_path?: LedgerSubscriptionObligationDetailCategoryPath
   tags?: string[]
   auto_post: boolean
-  billing_anchor_date?: LedgerSubscriptionObligationDetailBillingAnchorDate
+  schedule: LedgerSubscriptionObligationDetailSchedule
   source_url?: LedgerSubscriptionObligationDetailSourceUrl
   active: boolean
 }

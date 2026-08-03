@@ -13,6 +13,7 @@ export interface LedgerSubscriptionsReadResponse {
   subscriptions: LedgerSubscriptionReadItem[]
   count: number
   active_only: boolean
+  as_of: string
   duplicate_groups: LedgerSubscriptionDuplicateGroup[]
   frequency_currency_totals?: LedgerSubscriptionFrequencyTotal[]
 }

@@ -1436,6 +1436,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/budgets/plan/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Budget History */
+        get: operations["get_budget_history_budgets_plan_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/budgets/comparison": {
         parameters: {
             query?: never;
@@ -1643,6 +1660,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/subscriptions/occurrences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Subscription Occurrences */
+        get: operations["list_subscription_occurrences_subscriptions_occurrences_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/subscriptions/read-summary": {
         parameters: {
             query?: never;
@@ -1693,6 +1727,40 @@ export interface paths {
         head?: never;
         /** Update Subscription */
         patch: operations["update_subscription_subscriptions__subscription_id__patch"];
+        trace?: never;
+    };
+    "/subscriptions/{subscription_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause Subscription */
+        post: operations["pause_subscription_subscriptions__subscription_id__pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/subscriptions/{subscription_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume Subscription */
+        post: operations["resume_subscription_subscriptions__subscription_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/subscriptions/auto-post/run": {
@@ -4588,6 +4656,92 @@ export interface components {
             message: string;
         };
         /**
+         * BudgetHistoryPoint
+         * @description Lightweight monthly spend and budget identity.
+         */
+        BudgetHistoryPoint: {
+            /** Month */
+            month: string;
+            /** Spent */
+            spent: number;
+            /** Total Amount */
+            total_amount: number;
+            /** Utilization Pct */
+            utilization_pct: number;
+            /** Currency */
+            currency: string;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "override" | "template" | "assumed";
+            /** Source Revision */
+            source_revision: string;
+            /**
+             * Period State
+             * @enum {string}
+             */
+            period_state: "current" | "complete";
+        };
+        /**
+         * BudgetHistoryQueryScope
+         * @description Canonical identity of one batch monthly budget-history read.
+         */
+        BudgetHistoryQueryScope: {
+            /** Ledger Id */
+            ledger_id: string;
+            /** Start Month */
+            start_month: string;
+            /** End Month */
+            end_month: string;
+            /** As Of */
+            as_of: string;
+            /** Timezone */
+            timezone: string;
+            /** Reporting Currency */
+            reporting_currency: string;
+            /**
+             * Category Grain
+             * @constant
+             */
+            category_grain: "all_expense";
+            /** Respect Budget Exclusion */
+            respect_budget_exclusion: boolean;
+            /** Fallback Total Amount */
+            fallback_total_amount: string;
+            /**
+             * Fallback Total Authority
+             * @constant
+             */
+            fallback_total_authority: "caller_assumption";
+            /**
+             * Range Semantics
+             * @constant
+             */
+            range_semantics: "complete_months_and_current_mtd";
+        };
+        /**
+         * BudgetHistoryReadResult
+         * @description Typed response for a bounded batch of monthly history points.
+         */
+        BudgetHistoryReadResult: {
+            query_scope: components["schemas"]["BudgetHistoryQueryScope"];
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /** Ledger Id */
+            ledger_id: string;
+            /** Timezone */
+            timezone: string;
+            /** Start Month */
+            start_month: string;
+            /** End Month */
+            end_month: string;
+            /** As Of Date */
+            as_of_date: string;
+            /** Points */
+            points: components["schemas"]["BudgetHistoryPoint"][];
+        };
+        /**
          * BudgetListResponse
          * @description List response for budgets.
          */
@@ -4626,7 +4780,7 @@ export interface components {
              * Source Type
              * @enum {string}
              */
-            source_type: "override" | "template";
+            source_type: "override" | "template" | "assumed";
             /** Effective Month */
             effective_month: string;
             /** Total Amount */
@@ -4806,6 +4960,10 @@ export interface components {
             category_grain: "root_expense";
             /** Respect Budget Exclusion */
             respect_budget_exclusion: boolean;
+            /** Assumed Total Amount */
+            assumed_total_amount?: string | null;
+            /** Total Authority */
+            total_authority?: "caller_assumption" | null;
         };
         /**
          * BudgetPlanSaveRequest
@@ -9226,8 +9384,10 @@ export interface components {
             tags?: string[];
             /** Auto Post */
             auto_post: boolean;
-            /** Billing Anchor Date */
-            billing_anchor_date?: string | null;
+            /** Schedule */
+            schedule: {
+                [key: string]: unknown;
+            };
             /** Source Url */
             source_url?: string | null;
             /** Active */
@@ -9304,6 +9464,8 @@ export interface components {
             count: number;
             /** Active Only */
             active_only: boolean;
+            /** As Of */
+            as_of: string;
             /** Duplicate Groups */
             duplicate_groups: components["schemas"]["LedgerSubscriptionDuplicateGroup"][];
             /** Frequency Currency Totals */
@@ -9499,8 +9661,11 @@ export interface components {
             has_enable_flag: boolean;
             /** Allowed Keys */
             allowed_keys?: string[];
-            /** Source */
-            source: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "override" | "settings" | "catalog";
             /** Mode */
             mode?: string | null;
         };
@@ -9535,6 +9700,28 @@ export interface components {
             success_rate: number;
             /** Simulated Paths */
             simulated_paths: unknown[];
+        };
+        /** MonthlyScheduleInput */
+        MonthlyScheduleInput: {
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Day Mode
+             * @enum {string}
+             */
+            day_mode: "day_of_month" | "end_of_month";
+            /** Day Of Month */
+            day_of_month?: number | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            frequency: "monthly";
         };
         /**
          * MonthlySnapshot
@@ -10497,6 +10684,30 @@ export interface components {
             /** Canonical Unit */
             canonical_unit: string;
         };
+        /** QuarterlyScheduleInput */
+        QuarterlyScheduleInput: {
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Day Mode
+             * @enum {string}
+             */
+            day_mode: "day_of_month" | "end_of_month";
+            /** Day Of Month */
+            day_of_month?: number | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            frequency: "quarterly";
+            /** Quarter Phase Month */
+            quarter_phase_month: number;
+        };
         /** RebalancingResult */
         RebalancingResult: {
             /** Targets */
@@ -11152,10 +11363,7 @@ export interface components {
             /** Apikey */
             apiKey: string;
         };
-        /**
-         * SubscriptionAppStoreLookupResponse
-         * @description Resolved App Store metadata for a subscription source URL.
-         */
+        /** SubscriptionAppStoreLookupResponse */
         SubscriptionAppStoreLookupResponse: {
             /** App Id */
             app_id: string;
@@ -11168,15 +11376,14 @@ export interface components {
             /** Source Url */
             source_url: string;
         };
-        /**
-         * SubscriptionAutoPostItem
-         * @description Single posted subscription event.
-         */
+        /** SubscriptionAutoPostItem */
         SubscriptionAutoPostItem: {
             /** Subscription Id */
             subscription_id: string;
             /** Transaction Id */
             transaction_id: string;
+            /** Occurrence Key */
+            occurrence_key: string;
             /** Name */
             name: string;
             /** Amount */
@@ -11186,12 +11393,9 @@ export interface components {
             /** Posted Date */
             posted_date: string;
             /** Next Due Date */
-            next_due_date: string;
+            next_due_date: string | null;
         };
-        /**
-         * SubscriptionAutoPostResponse
-         * @description Result of subscription auto-post run.
-         */
+        /** SubscriptionAutoPostResponse */
         SubscriptionAutoPostResponse: {
             /** As Of */
             as_of: string;
@@ -11200,21 +11404,15 @@ export interface components {
             /** Posted */
             posted: components["schemas"]["SubscriptionAutoPostItem"][];
         };
-        /**
-         * SubscriptionAutoPostRunRequest
-         * @description Request payload to trigger subscription auto-posting.
-         */
+        /** SubscriptionAutoPostRunRequest */
         SubscriptionAutoPostRunRequest: {
             /**
              * As Of
-             * @description Process due subscriptions up to this date
+             * Format: date
              */
-            as_of?: string | null;
+            as_of: string;
         };
-        /**
-         * SubscriptionCreateRequest
-         * @description Request payload for creating a subscription.
-         */
+        /** SubscriptionCreateRequest */
         SubscriptionCreateRequest: {
             /** Name */
             name: string;
@@ -11225,16 +11423,12 @@ export interface components {
             /** Currency */
             currency: string;
             /**
-             * Frequency
-             * @default monthly
-             * @enum {string}
-             */
-            frequency: "weekly" | "monthly" | "quarterly" | "yearly";
-            /**
-             * Billing Anchor Date
+             * As Of
              * Format: date
              */
-            billing_anchor_date: string;
+            as_of: string;
+            /** Schedule */
+            schedule: components["schemas"]["WeeklyScheduleInput"] | components["schemas"]["MonthlyScheduleInput"] | components["schemas"]["QuarterlyScheduleInput"] | components["schemas"]["YearlyScheduleInput"];
             /** Category Id */
             category_id?: string | null;
             /** Account Id */
@@ -11246,36 +11440,108 @@ export interface components {
              * @default false
              */
             auto_post: boolean;
-            /**
-             * Active
-             * @default true
-             */
-            active: boolean;
         };
-        /**
-         * SubscriptionDeleteResponse
-         * @description Deletion response for subscriptions.
-         */
+        /** SubscriptionDeleteResponse */
         SubscriptionDeleteResponse: {
             /** Success */
             success: boolean;
             /** Message */
             message: string;
         };
-        /**
-         * SubscriptionListResponse
-         * @description List response for subscriptions.
-         */
+        /** SubscriptionListResponse */
         SubscriptionListResponse: {
             /** Items */
             items: components["schemas"]["SubscriptionResponse"][];
             /** Total */
             total: number;
+            /** As Of */
+            as_of: string;
         };
-        /**
-         * SubscriptionResponse
-         * @description Subscription response payload.
-         */
+        /** SubscriptionMetadataPatch */
+        SubscriptionMetadataPatch: {
+            /** Name */
+            name?: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Amount */
+            amount?: number;
+            /** Currency */
+            currency?: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Account Id */
+            account_id?: string;
+            /** Tags */
+            tags?: string[];
+            /** Auto Post */
+            auto_post?: boolean;
+        };
+        /** SubscriptionOccurrenceBindingResponse */
+        SubscriptionOccurrenceBindingResponse: {
+            /** Occurrence Key */
+            occurrence_key: string;
+            /** Transaction Id */
+            transaction_id: string;
+        };
+        /** SubscriptionOccurrenceListResponse */
+        SubscriptionOccurrenceListResponse: {
+            /** Items */
+            items: components["schemas"]["SubscriptionOccurrenceResponse"][];
+            /** Start Date */
+            start_date: string;
+            /** End Date */
+            end_date: string;
+            /** As Of */
+            as_of: string;
+        };
+        /** SubscriptionOccurrenceResponse */
+        SubscriptionOccurrenceResponse: {
+            /** Subscription Id */
+            subscription_id: string;
+            /** Subscription Name */
+            subscription_name: string;
+            /** Occurrence Key */
+            occurrence_key: string;
+            /** Schedule Revision Id */
+            schedule_revision_id: string;
+            /** Due Date */
+            due_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "posted" | "overdue" | "due" | "upcoming";
+            /** Transaction Id */
+            transaction_id: string | null;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id: string | null;
+            /** Tags */
+            tags: string[];
+        };
+        /** SubscriptionPauseIntervalResponse */
+        SubscriptionPauseIntervalResponse: {
+            /** Paused From */
+            paused_from: string;
+            /** Resumed On */
+            resumed_on: string | null;
+        };
+        /** SubscriptionPauseRequest */
+        SubscriptionPauseRequest: {
+            /** Expected Version */
+            expected_version: number;
+            /**
+             * Effective On
+             * Format: date
+             */
+            effective_on: string;
+        };
+        /** SubscriptionResponse */
         SubscriptionResponse: {
             /** Id */
             id: string;
@@ -11293,16 +11559,29 @@ export interface components {
             amount: number;
             /** Currency */
             currency: string;
-            /** Frequency */
-            frequency: string;
-            /** Billing Anchor Date */
-            billing_anchor_date: string;
+            schedule: components["schemas"]["SubscriptionScheduleRevisionResponse"];
+            /** Schedule Revisions */
+            schedule_revisions: components["schemas"]["SubscriptionScheduleRevisionResponse"][];
             /** Next Due Date */
-            next_due_date: string;
+            next_due_date: string | null;
+            /** Next Due Occurrence Key */
+            next_due_occurrence_key: string | null;
+            /** Outstanding Occurrence Keys */
+            outstanding_occurrence_keys: string[];
+            /** Posted Occurrence Keys */
+            posted_occurrence_keys: string[];
+            /** Occurrence Bindings */
+            occurrence_bindings: components["schemas"]["SubscriptionOccurrenceBindingResponse"][];
+            /** Pause Intervals */
+            pause_intervals: components["schemas"]["SubscriptionPauseIntervalResponse"][];
+            /** As Of */
+            as_of: string;
+            /** Version */
+            version: number;
             /** Created At */
             created_at: string;
-            /** Paid Occurrence Dates */
-            paid_occurrence_dates: string[];
+            /** Updated At */
+            updated_at: string;
             /** Category Id */
             category_id?: string | null;
             /** Account Id */
@@ -11314,33 +11593,44 @@ export interface components {
             /** Active */
             active: boolean;
         };
-        /**
-         * SubscriptionUpdateRequest
-         * @description Request payload for updating a subscription.
-         */
+        /** SubscriptionScheduleRevisionResponse */
+        SubscriptionScheduleRevisionResponse: {
+            /** Revision Id */
+            revision_id: string;
+            /**
+             * Frequency
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "quarterly" | "yearly";
+            /** Effective From */
+            effective_from: string;
+            /** Effective Until */
+            effective_until: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Weekday */
+            weekday?: number | null;
+            /** Day Mode */
+            day_mode?: ("day_of_month" | "end_of_month") | null;
+            /** Day Of Month */
+            day_of_month?: number | null;
+            /** Month Of Year */
+            month_of_year?: number | null;
+            /** Quarter Phase Month */
+            quarter_phase_month?: number | null;
+        };
+        /** SubscriptionUpdateRequest */
         SubscriptionUpdateRequest: {
-            /** Name */
-            name?: string | null;
-            /** Source Url */
-            source_url?: string | null;
-            /** Amount */
-            amount?: number | null;
-            /** Currency */
-            currency?: string | null;
-            /** Frequency */
-            frequency?: ("weekly" | "monthly" | "quarterly" | "yearly") | null;
-            /** Billing Anchor Date */
-            billing_anchor_date?: string | null;
-            /** Category Id */
-            category_id?: string | null;
-            /** Account Id */
-            account_id?: string | null;
-            /** Tags */
-            tags?: string[] | null;
-            /** Auto Post */
-            auto_post?: boolean | null;
-            /** Active */
-            active?: boolean | null;
+            /** Expected Version */
+            expected_version: number;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            patch?: components["schemas"]["SubscriptionMetadataPatch"] | null;
+            /** Schedule Change */
+            schedule_change?: (components["schemas"]["WeeklyScheduleInput"] | components["schemas"]["MonthlyScheduleInput"] | components["schemas"]["QuarterlyScheduleInput"] | components["schemas"]["YearlyScheduleInput"]) | null;
         };
         /**
          * SupersedeChainResponse
@@ -12229,6 +12519,47 @@ export interface components {
             evaluator_version: string;
             /** Inputs */
             inputs: components["schemas"]["DerivationInputObservation"][];
+        };
+        /** WeeklyScheduleInput */
+        WeeklyScheduleInput: {
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Timezone */
+            timezone: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            frequency: "weekly";
+            /** Weekday */
+            weekday: number;
+        };
+        /** YearlyScheduleInput */
+        YearlyScheduleInput: {
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Day Mode
+             * @enum {string}
+             */
+            day_mode: "day_of_month" | "end_of_month";
+            /** Day Of Month */
+            day_of_month?: number | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            frequency: "yearly";
+            /** Month Of Year */
+            month_of_year: number;
         };
     };
     responses: never;
@@ -15431,6 +15762,8 @@ export interface operations {
                 month: string;
                 /** @description User-local date used for pacing and spend cut-off */
                 as_of_date: string;
+                /** @description When no saved plan exists, backfill this total budget so real spending can still be returned. */
+                assume_total?: number | string | null;
             };
             header?: {
                 authorization?: string | null;
@@ -15486,6 +15819,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BudgetPlanAvailable"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_budget_history_budgets_plan_history_get: {
+        parameters: {
+            query: {
+                /** @description Fallback monthly total when no saved plan exists */
+                assume_total: number | string;
+                /** @description Inclusive first month, aligned to YYYY-MM-01 */
+                start_month: string;
+                /** @description Inclusive last month, aligned to YYYY-MM-01 */
+                end_month: string;
+                /** @description User-local cut-off date for the current month */
+                as_of_date: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetHistoryReadResult"];
                 };
             };
             /** @description Validation Error */
@@ -15997,7 +16372,8 @@ export interface operations {
     };
     list_subscriptions_subscriptions_get: {
         parameters: {
-            query?: {
+            query: {
+                as_of: string;
                 active_only?: boolean;
             };
             header?: {
@@ -16067,10 +16443,49 @@ export interface operations {
             };
         };
     };
+    list_subscription_occurrences_subscriptions_occurrences_get: {
+        parameters: {
+            query: {
+                start_date: string;
+                end_date: string;
+                as_of: string;
+                active_only?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionOccurrenceListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_subscriptions_summary_subscriptions_read_summary_get: {
         parameters: {
-            query?: {
+            query: {
                 active_only?: boolean;
+                as_of: string;
             };
             header?: {
                 authorization?: string | null;
@@ -16140,7 +16555,9 @@ export interface operations {
     };
     delete_subscription_subscriptions__subscription_id__delete: {
         parameters: {
-            query?: never;
+            query: {
+                expected_version: number;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -16191,6 +16608,84 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SubscriptionUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_subscription_subscriptions__subscription_id__pause_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                subscription_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscriptionPauseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_subscription_subscriptions__subscription_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                subscription_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscriptionPauseRequest"];
             };
         };
         responses: {
