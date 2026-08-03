@@ -362,6 +362,71 @@ describe('CsvImportReviewWorkspace', () => {
     accountsQueryMocks.useListAccountsAccountsGet.mockReturnValue({ data: [] })
   })
 
+  it('groups review filters into labeled rows', async () => {
+    vi.mocked(getCsvImportRows).mockResolvedValueOnce(page([makeRow()]))
+
+    render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
+
+    const rows = await screen.findByRole('group', { name: 'Row filter' })
+    const decisions = screen.getByRole('group', { name: 'Decision filter' })
+    const types = screen.getByRole('group', { name: 'Transaction type filter' })
+    const intelligence = screen.getByRole('group', { name: 'Intelligence filter' })
+
+    expect(rows.parentElement).toHaveTextContent('Rows')
+    expect(within(rows).getByRole('button', { name: /To review/ })).toBeInTheDocument()
+    expect(within(rows).getByRole('button', { name: /All rows/ })).toBeInTheDocument()
+    expect(decisions.parentElement).toHaveTextContent('Decision')
+    expect(within(decisions).getByRole('button', { name: /Included/ })).toBeInTheDocument()
+    expect(within(decisions).getByRole('button', { name: /Excluded/ })).toBeInTheDocument()
+    expect(types.parentElement).toHaveTextContent('Type')
+    expect(within(types).getByRole('button', { name: /Expense/ })).toBeInTheDocument()
+    expect(within(types).getByRole('button', { name: /Income/ })).toBeInTheDocument()
+    expect(intelligence.parentElement).toHaveTextContent('Intelligence')
+    expect(within(intelligence).getByRole('button', { name: /Unprocessed/ })).toBeInTheDocument()
+    expect(within(intelligence).getByRole('button', { name: /Recurring/ })).toBeInTheDocument()
+  })
+
+  it('renders mapping and detail-column controls in the workspace header action target', async () => {
+    vi.mocked(getCsvImportRows).mockResolvedValueOnce(page([makeRow()]))
+    const session = makeSession({
+      mapping: {
+        fields: [{ canonical_field: 'date', source_columns: ['Date'], confidence: 1 }],
+      },
+    })
+
+    function HeaderHarness() {
+      const [headerActionsContainer, setHeaderActionsContainer] = useState<HTMLDivElement | null>(
+        null
+      )
+      return (
+        <>
+          <header data-testid="csv-workspace-header">
+            <div ref={setHeaderActionsContainer} />
+          </header>
+          <CsvImportReviewWorkspace
+            session={session}
+            headerActionsContainer={headerActionsContainer}
+            onSessionChange={vi.fn()}
+          />
+        </>
+      )
+    }
+
+    render(<HeaderHarness />)
+
+    await screen.findByRole('button', { name: 'Review row 1: Coffee' })
+    const header = screen.getByTestId('csv-workspace-header')
+    expect(within(header).getByRole('button', { name: 'Mapping' })).toBeInTheDocument()
+    expect(
+      within(header).getByRole('button', { name: /(?:Show|Hide) row details/ })
+    ).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: 'CSV review workspace' })).queryByRole('button', {
+        name: 'Mapping',
+      })
+    ).not.toBeInTheDocument()
+  })
+
   it('defaults needs-input imports to the to-review queue and keeps the sidebar on the edited row', async () => {
     const rows = [
       makeRow({ decision: 'exclude' }),

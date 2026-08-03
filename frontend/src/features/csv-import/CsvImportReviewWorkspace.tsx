@@ -79,6 +79,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { motion, useReducedMotion } from 'framer-motion'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { CsvImportAccountsConfirm } from './CsvImportAccountsConfirm'
 import { CsvImportCategoriesConfirm } from './CsvImportCategoriesConfirm'
@@ -246,6 +247,7 @@ export interface CsvImportReviewWorkspaceProps {
   pageSize?: number
   setupOpen?: boolean
   onSetupOpenChange?: (open: boolean) => void
+  headerActionsContainer?: HTMLElement | null
 }
 
 function transactionLabel(count: number): string {
@@ -671,6 +673,26 @@ function InitialRowsSkeleton() {
         </div>
       ))}
     </div>
+  )
+}
+
+function ReviewFilterGroup({
+  label,
+  ariaLabel,
+  children,
+}: {
+  label: string
+  ariaLabel: string
+  children: ReactNode
+}) {
+  return (
+    <fieldset className="grid min-h-7 grid-cols-[76px_minmax(0,1fr)] items-start gap-3">
+      <legend className="sr-only">{ariaLabel}</legend>
+      <span aria-hidden className="pt-[6px] text-[10px] font-normal tracking-normal text-zinc-400">
+        {label}
+      </span>
+      <div className="flex min-w-0 flex-wrap gap-2">{children}</div>
+    </fieldset>
   )
 }
 
@@ -3258,6 +3280,7 @@ export function CsvImportReviewWorkspace({
   pageSize = DEFAULT_PAGE_SIZE,
   setupOpen,
   onSetupOpenChange,
+  headerActionsContainer,
 }: CsvImportReviewWorkspaceProps) {
   const reduceMotion = Boolean(useReducedMotion())
   const queryClient = useQueryClient()
@@ -4887,6 +4910,39 @@ export function CsvImportReviewWorkspace({
 
   const displayedFailure = requestError || session.error
   const commitFailure = isCommitFailure(session, displayedFailure)
+  const reviewViewControls = (
+    <div className="electron-no-drag flex items-center gap-2">
+      {refreshing ? <output className="text-[10px] text-zinc-400">Updating rows…</output> : null}
+      {session.mapping?.fields.length ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setShowSetup(true)}
+          className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none hover:bg-zinc-50"
+        >
+          Mapping
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-pressed={detailSidebarOpen}
+        aria-label={detailSidebarOpen ? 'Hide row details' : 'Show row details'}
+        title={detailSidebarOpen ? 'Hide row details' : 'Show row details'}
+        onClick={() => setDetailSidebarOpen((open) => !open)}
+        className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-white p-0 text-zinc-500 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
+      >
+        <HugeiconsIcon
+          icon={detailSidebarOpen ? LayoutAlignRightIcon : LayoutAlignLeftIcon}
+          size={16}
+          strokeWidth={1.6}
+          aria-hidden
+        />
+      </Button>
+    </div>
+  )
 
   return (
     <section
@@ -4970,9 +5026,9 @@ export function CsvImportReviewWorkspace({
         />
       ) : REVIEW_STATUSES.has(session.status) ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-6 pb-2.5 pt-5 lg:px-8">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Row filter">
+          <div className="shrink-0 px-6 pb-3 pt-3 lg:px-8">
+            <div className="space-y-1.5">
+              <ReviewFilterGroup label="Rows" ariaLabel="Row filter">
                 {(
                   [
                     {
@@ -4989,55 +5045,74 @@ export function CsvImportReviewWorkspace({
                       icon: null,
                       iconClassName: null,
                     },
+                  ] as const
+                ).map((option) => (
+                  <VestryFilterPill
+                    key={option.value}
+                    label={option.label}
+                    count={option.count}
+                    selected={rowFilter === option.value}
+                    onClick={() => {
+                      setRowFilter(option.value)
+                      setResolutionFilter(null)
+                      setPage(1)
+                    }}
+                    icon={
+                      option.icon ? (
+                        <HugeiconsIcon
+                          icon={option.icon}
+                          size={13}
+                          strokeWidth={1.8}
+                          className={cn('shrink-0', option.iconClassName)}
+                          aria-hidden
+                        />
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </ReviewFilterGroup>
+
+              <ReviewFilterGroup label="Decision" ariaLabel="Decision filter">
+                {(
+                  [
                     {
                       value: 'include' as const,
                       label: 'Included',
                       count: session.counts.included,
                       icon: Tick02Icon,
-                      iconClassName: 'text-zinc-500',
                     },
                     {
                       value: 'exclude' as const,
                       label: 'Excluded',
                       count: session.counts.excluded,
                       icon: MinusSignIcon,
-                      iconClassName: 'text-zinc-500',
                     },
                   ] as const
-                ).map((option) => {
-                  const selected = rowFilter === option.value
-                  return (
-                    <VestryFilterPill
-                      key={option.value}
-                      label={option.label}
-                      count={option.count}
-                      selected={selected}
-                      onClick={() => {
-                        setRowFilter(option.value)
-                        setResolutionFilter(null)
-                        setPage(1)
-                      }}
-                      icon={
-                        option.icon ? (
-                          <HugeiconsIcon
-                            icon={option.icon}
-                            size={13}
-                            strokeWidth={1.8}
-                            className={cn('shrink-0', option.iconClassName)}
-                            aria-hidden
-                          />
-                        ) : undefined
-                      }
-                    />
-                  )
-                })}
-              </div>
-              <span aria-hidden className="mx-1 h-4 w-px bg-zinc-200" />
-              <div
-                className="flex flex-wrap gap-2"
-                role="group"
-                aria-label="Transaction type filter"
-              >
+                ).map((option) => (
+                  <VestryFilterPill
+                    key={option.value}
+                    label={option.label}
+                    count={option.count}
+                    selected={rowFilter === option.value}
+                    onClick={() => {
+                      setRowFilter(option.value)
+                      setResolutionFilter(null)
+                      setPage(1)
+                    }}
+                    icon={
+                      <HugeiconsIcon
+                        icon={option.icon}
+                        size={13}
+                        strokeWidth={1.8}
+                        className="shrink-0 text-zinc-500"
+                        aria-hidden
+                      />
+                    }
+                  />
+                ))}
+              </ReviewFilterGroup>
+
+              <ReviewFilterGroup label="Type" ariaLabel="Transaction type filter">
                 {(
                   [
                     {
@@ -5078,9 +5153,9 @@ export function CsvImportReviewWorkspace({
                     />
                   )
                 })}
-              </div>
-              <span aria-hidden className="mx-1 h-4 w-px bg-zinc-200" />
-              <div className="flex flex-wrap gap-2" role="group" aria-label="AI resolution filter">
+              </ReviewFilterGroup>
+
+              <ReviewFilterGroup label="Intelligence" ariaLabel="Intelligence filter">
                 {(
                   [
                     {
@@ -5153,9 +5228,7 @@ export function CsvImportReviewWorkspace({
                     />
                   )
                 })}
-              </div>
-              <span aria-hidden className="mx-1 h-4 w-px bg-zinc-200" />
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Detection filter">
+                <span aria-hidden className="mx-0.5 h-4 w-px self-center bg-zinc-200" />
                 <VestryFilterPill
                   label="Recurring"
                   count={recurringCandidateCount}
@@ -5177,41 +5250,13 @@ export function CsvImportReviewWorkspace({
                     />
                   }
                 />
-              </div>
+              </ReviewFilterGroup>
             </div>
-            <div className="flex items-center gap-2">
-              {refreshing ? (
-                <output className="text-[10px] text-zinc-400">Updating rows…</output>
-              ) : null}
-              {session.mapping?.fields.length ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowSetup(true)}
-                  className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none hover:bg-zinc-50"
-                >
-                  Mapping
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-pressed={detailSidebarOpen}
-                aria-label={detailSidebarOpen ? 'Hide row details' : 'Show row details'}
-                title={detailSidebarOpen ? 'Hide row details' : 'Show row details'}
-                onClick={() => setDetailSidebarOpen((open) => !open)}
-                className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-white p-0 text-zinc-500 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
-              >
-                <HugeiconsIcon
-                  icon={detailSidebarOpen ? LayoutAlignRightIcon : LayoutAlignLeftIcon}
-                  size={16}
-                  strokeWidth={1.6}
-                  aria-hidden
-                />
-              </Button>
-            </div>
+            {headerActionsContainer ? (
+              createPortal(reviewViewControls, headerActionsContainer)
+            ) : (
+              <div className="mt-2 flex justify-end">{reviewViewControls}</div>
+            )}
           </div>
 
           {requestNotice ? (
