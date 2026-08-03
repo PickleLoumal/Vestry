@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type SubscriptionUpdateRequestSourceUrl = string | null
+export interface SubscriptionOccurrenceBindingResponse {
+  occurrence_key: string
+  transaction_id: string
+}

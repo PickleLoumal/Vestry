@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from copy import deepcopy
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 from uuid import UUID
@@ -569,12 +569,9 @@ class CsvImportRowPageResponse(BaseModel):
                             }
                         )
             recurring = recurring_by_row_number.get(row.row_number)
-            readiness = compute_row_readiness(
-                row, account_matches=account_matches
-            )
+            readiness = compute_row_readiness(row, account_matches=account_matches)
             is_recurring_representative = bool(
-                recurring
-                and recurring.get("row_numbers", [None])[0] == row.row_number
+                recurring and recurring.get("row_numbers", [None])[0] == row.row_number
             )
             recurring_issues: list[dict[str, Any]] = []
             if is_recurring_representative and recurring:
@@ -828,8 +825,7 @@ class CsvImportMappingUpdateRequest(BaseModel):
             )
             if target == "direction" and isinstance(existing_rule, dict):
                 previous_sources = [
-                    str(value)
-                    for value in existing_rule.get("source_columns", [])
+                    str(value) for value in existing_rule.get("source_columns", [])
                 ]
                 if not previous_sources and existing_rule.get("column"):
                     previous_sources = [str(existing_rule["column"])]
@@ -1195,18 +1191,27 @@ def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]
         default_details: dict[str, Any] = {
             "name": merchant,
             "currency": str(value.get("currency") or "").strip().upper(),
-            "frequency": cadence,
-            "billing_anchor_date": (
-                str(evidence.get("latest_date") or "")
-                if isinstance(evidence, Mapping)
-                else ""
-            ),
         }
         if kind == "subscription":
             default_details["amount"] = str(value.get("amount") or "")
-            if isinstance(evidence, Mapping) and evidence.get("latest_date"):
-                default_details["billing_anchor_date"] = str(evidence["latest_date"])
+            if isinstance(evidence, Mapping) and evidence.get("first_import_date"):
+                from vestry.application.services.subscription_schedule_contract import (
+                    schedule_from_occurrence_date,
+                )
+                from vestry.ledger.business_date import (
+                    get_actor_timezone,
+                    normalize_timezone_name,
+                )
+
+                default_details["schedule"] = schedule_from_occurrence_date(
+                    frequency=cadence,
+                    effective_from=date.fromisoformat(
+                        str(evidence["first_import_date"])
+                    ),
+                    timezone=normalize_timezone_name(get_actor_timezone()),
+                )
         else:
+            default_details["frequency"] = cadence
             raw_total = value.get("installment_count")
             try:
                 installments_total = max(2, int(raw_total))
@@ -1284,7 +1289,7 @@ def _with_recurring_readiness(
     labels = {
         "recurring_type": "Recurring type",
         "frequency": "Cadence",
-        "billing_anchor_date": "Billing anchor",
+        "schedule": "Schedule",
         "amount_basis": "Amount basis",
         "amount": "Installment amount",
         "fee_basis": "Fee basis",
@@ -1327,17 +1332,13 @@ def _recurring_review_issue_details(
     messages = {
         "recurring_type": "Confirm recurring type.",
         "frequency": "Confirm how often this recurring series is charged.",
-        "billing_anchor_date": (
-            "Confirm the billing date used for this recurring series."
-        ),
+        "schedule": "Confirm the effective recurring schedule.",
         "amount_basis": "Confirm whether the amount is repayment or principal, total or per period.",
         "amount": "Confirm the installment amount.",
         "fee_basis": "Confirm whether the fee is absent, total, or per period.",
         "fee_amount": "Confirm the fee amount.",
         "installments_total": "Confirm the total number of installments.",
-        "installments_paid": (
-            "Confirm how many installments have already been paid."
-        ),
+        "installments_paid": ("Confirm how many installments have already been paid."),
     }
     confirmed = {str(value) for value in candidate.get("confirmed_fields", [])}
     return [

@@ -213,8 +213,6 @@ async def test_map_one_exposes_subscription_source_icon_metadata():
         icon_url="https://cdn.example.test/claude.png",
         amount=Decimal("20.00"),
         currency="USD",
-        frequency="monthly",
-        billing_anchor_date=date(2026, 6, 20),
         account_id=account_id,
     )
     session = _SourceSession(
@@ -275,8 +273,6 @@ async def test_map_one_hydrates_legacy_subscription_source_from_external_ref():
         icon_url=None,
         amount=Decimal("98.00"),
         currency="HKD",
-        frequency="monthly",
-        billing_anchor_date=date(2026, 6, 2),
         account_id=account_id,
     )
     session = _SourceSession(

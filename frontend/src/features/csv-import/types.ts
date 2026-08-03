@@ -134,7 +134,7 @@ export type CsvImportRecurringClassification = 'subscription' | 'installment' | 
 export type CsvImportRecurringReviewField =
   | 'recurring_type'
   | 'frequency'
-  | 'billing_anchor_date'
+  | 'schedule'
   | 'installment_amount'
   | 'installments_total'
   | 'installments_paid'
@@ -145,7 +145,16 @@ export interface CsvImportRecurringDetails {
   currency?: string
   frequency?: 'weekly' | 'monthly' | 'quarterly' | 'yearly'
   amount?: string
-  billing_anchor_date?: string
+  schedule?: {
+    frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly'
+    effective_from: string
+    timezone: string
+    weekday?: number
+    day_mode?: 'day_of_month' | 'end_of_month'
+    day_of_month?: number
+    month_of_year?: number
+    quarter_phase_month?: number
+  }
   installments_total?: number | null
   installments_paid?: number | null
   installment_amount?: string

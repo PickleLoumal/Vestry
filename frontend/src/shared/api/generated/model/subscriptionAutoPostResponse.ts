@@ -7,9 +7,6 @@
  */
 import type { SubscriptionAutoPostItem } from './subscriptionAutoPostItem'
 
-/**
- * Result of subscription auto-post run.
- */
 export interface SubscriptionAutoPostResponse {
   as_of: string
   posted_count: number

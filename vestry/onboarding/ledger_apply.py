@@ -16,6 +16,7 @@ from vestry.application.services.installments import (
     InstallmentCommand,
     InstallmentLifecycle,
 )
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.db import session_scope
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
@@ -335,7 +336,28 @@ class LedgerOnboardingCompletionApplier:
         if not subscriptions:
             return []
         repo = self._subscription_repository_factory(owner_user_id=owner_user_id)
-        existing_rows = await repo.list(active_only=False)
+        as_of = ledger_business_date()
+        existing_rows = await repo.list(as_of=as_of, active_only=False)
+
+        def schedule_identity(value: Any) -> str:
+            schedule = value if isinstance(value, dict) else {}
+            return json.dumps(
+                {
+                    key: schedule[key]
+                    for key in (
+                        "frequency",
+                        "effective_from",
+                        "timezone",
+                        "weekday",
+                        "day_mode",
+                        "day_of_month",
+                        "month_of_year",
+                        "quarter_phase_month",
+                    )
+                    if schedule.get(key) is not None
+                },
+                sort_keys=True,
+            )
 
         def identity(row: dict[str, Any]) -> tuple[Any, ...]:
             return (
@@ -343,8 +365,7 @@ class LedgerOnboardingCompletionApplier:
                 str(row.get("account_id") or ""),
                 str(row.get("amount") or ""),
                 str(row.get("currency") or "").upper(),
-                str(row.get("frequency") or "monthly"),
-                str(row.get("billing_anchor_date") or ""),
+                schedule_identity(row.get("schedule")),
             )
 
         existing_by_identity = {identity(row): row for row in existing_rows}
@@ -355,15 +376,12 @@ class LedgerOnboardingCompletionApplier:
                 "name": subscription["name"],
                 "amount": Decimal(str(subscription["amount"])),
                 "currency": subscription["currency"],
-                "frequency": subscription["frequency"],
-                "billing_anchor_date": date.fromisoformat(
-                    str(subscription["billing_anchor_date"])
-                ),
+                "schedule": dict(subscription["schedule"]),
                 "category_id": None,
                 "account_id": account_id,
                 "tags": [],
                 "auto_post": bool(subscription.get("auto_post", False)),
-                "active": True,
+                "as_of": as_of,
                 "source_url": subscription.get("source_url"),
             }
             existing = existing_by_identity.get(
@@ -371,7 +389,7 @@ class LedgerOnboardingCompletionApplier:
                     {
                         **payload,
                         "amount": subscription["amount"],
-                        "billing_anchor_date": subscription["billing_anchor_date"],
+                        "schedule": subscription["schedule"],
                     }
                 )
             )
@@ -725,9 +743,7 @@ class LedgerOnboardingStageApplier:
             if existing is not None:
                 self._assert_account_matches(existing, account_payload)
             else:
-                if (
-                    account_payload.get("account_type") in {"liability", "credit_card"}
-                ):
+                if account_payload.get("account_type") in {"liability", "credit_card"}:
                     account_payload["opening_balance"] = -abs(
                         float(account_payload.get("opening_balance") or 0)
                     )

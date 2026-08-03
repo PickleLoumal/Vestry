@@ -1,23 +1,24 @@
 # Vestry Model Provider Adapters
 
-Use this module when adding or changing an LLM provider, especially an
-OpenAI-compatible private deployment. It records the complete provider
-standard established during the Qwen3.6-27B and DeepSeek V4 integrations on
-July 25, 2026.
+Use this module when adding or changing an LLM provider, provider-aware product
+default, model preference, or OpenAI-compatible private deployment. It records
+the complete provider standard established during the Qwen3.6-27B and DeepSeek
+V4 integrations and later model-routing ownership fixes.
 
 ## Contents
 
 1. [Complete adaptation means full chain parity](#complete-adaptation-means-full-chain-parity)
 2. [Provider isolation is a hard boundary](#provider-isolation-is-a-hard-boundary)
-3. [Research and live-probe order](#research-and-live-probe-order)
-4. [Chat Completions bridge contract](#chat-completions-bridge-contract)
-5. [Reasoning and tool continuation](#reasoning-and-tool-continuation)
-6. [Defensive compatibility](#defensive-compatibility)
-7. [DeepSeek V4 production contract](#deepseek-v4-production-contract)
-8. [Platform Credit accounting](#platform-credit-accounting)
-9. [Qwen3.6 baseline](#qwen36-baseline)
-10. [Private endpoint TLS](#private-endpoint-tls)
-11. [Proportional validation](#proportional-validation)
+3. [Model routing and preference ownership](#model-routing-and-preference-ownership)
+4. [Research and live-probe order](#research-and-live-probe-order)
+5. [Chat Completions bridge contract](#chat-completions-bridge-contract)
+6. [Reasoning and tool continuation](#reasoning-and-tool-continuation)
+7. [Defensive compatibility](#defensive-compatibility)
+8. [DeepSeek V4 production contract](#deepseek-v4-production-contract)
+9. [BYOK usage accounting](#byok-usage-accounting)
+10. [Qwen3.6 baseline](#qwen36-baseline)
+11. [Private endpoint TLS](#private-endpoint-tls)
+12. [Proportional validation](#proportional-validation)
 
 ## Complete Adaptation Means Full Chain Parity
 
@@ -83,6 +84,34 @@ Frontend brand artwork is part of the model-picker integration only. Add or
 change a provider SVG when the picker needs the official brand mark; do not
 generate unrelated provider illustrations or treat visual assets as part of
 the protocol adapter.
+
+## Model Routing And Preference Ownership
+
+Resolve one canonical model binding across product defaults, environment
+overrides, stored preferences, onboarding, background workers, and UI.
+
+```text
+scoped environment override -> stored setting -> provider-aware catalog default
+  -> canonical binding {provider, model, mode, provenance}
+```
+
+- Preserve supported legacy overrides only in their documented scope, including
+  GLM-specific variables and `TRANSACTION_PARSE_MODEL`. Do not let one legacy
+  value silently become the default for unrelated providers or surfaces.
+- Propagate canonical `binding.mode` through the resolver, preferences API,
+  onboarding, CSV review, transaction parsing defaults, and memory extraction.
+  Do not reconstruct effort/reasoning mode independently in each consumer.
+- Reset means remove the user override and resolve back to the current catalog
+  default. Return accurate provenance such as `override`, `settings`, or
+  `catalog`; do not present reset as a hard-coded model choice.
+- Long-lived/background components resolve their model at invocation time.
+  Construction must not capture a removed/static model property that makes
+  preference changes invisible until process restart.
+- Keep provider-specific protocol quirks inside adapters while central routing
+  owns precedence and provenance. Do not duplicate routing branches in Chat,
+  Automations, CSV, transaction parsing, and memory extraction.
+- Refresh API/generated contracts and test both backend resolution and each
+  user-visible consumer when the binding shape or provenance changes.
 
 ## Research And Live-Probe Order
 
@@ -520,6 +549,8 @@ protocol seams, not every helper branch:
 - platform Credit migration constraints and one real finalized receipt;
 - one reasoning-only/empty terminal result rejected as retryable;
 - provider registry/routing/mode resolution;
+- environment/settings/catalog precedence, reset provenance, and invocation-time
+  background model resolution;
 - model-picker and credential-setting integration.
 
 Then run one authorized live probe through direct response, streaming tool

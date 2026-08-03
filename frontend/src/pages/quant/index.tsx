@@ -56,7 +56,7 @@ export function QuantPage() {
 
       <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto">
         <main
-          className="vestry-page-container mx-auto flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none lg:w-[70%] [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container mx-auto flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none 2xl:w-[70%] [&_input]:select-text [&_textarea]:select-text"
           aria-label="Overview"
         >
           <OverviewAutomationPreview

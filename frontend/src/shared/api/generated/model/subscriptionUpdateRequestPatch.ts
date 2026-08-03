@@ -5,5 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { SubscriptionMetadataPatch } from './subscriptionMetadataPatch'
 
-export type SubscriptionUpdateRequestCategoryId = string | null
+export type SubscriptionUpdateRequestPatch = SubscriptionMetadataPatch | null

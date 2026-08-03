@@ -133,8 +133,13 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
                         "name": "Netflix Family",
                         "amount": "88",
                         "currency": "HKD",
-                        "frequency": "monthly",
-                        "billing_anchor_date": "2026-07-01",
+                        "schedule": {
+                            "frequency": "monthly",
+                            "effective_from": "2026-07-01",
+                            "timezone": "Asia/Hong_Kong",
+                            "day_mode": "day_of_month",
+                            "day_of_month": 1,
+                        },
                     },
                 },
                 recurring_candidate_id("installment", installment_candidate): {
@@ -223,8 +228,13 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
                         "name": "Netflix",
                         "amount": "88",
                         "currency": "HKD",
-                        "frequency": "monthly",
-                        "billing_anchor_date": "2026-07-01",
+                        "schedule": {
+                            "frequency": "monthly",
+                            "effective_from": "2026-07-01",
+                            "timezone": "Asia/Hong_Kong",
+                            "day_mode": "day_of_month",
+                            "day_of_month": 1,
+                        },
                     },
                 }
             },
@@ -275,8 +285,13 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
                         "name": candidate["merchant"],
                         "amount": "88",
                         "currency": "HKD",
-                        "frequency": "monthly",
-                        "billing_anchor_date": "2026-07-01",
+                        "schedule": {
+                            "frequency": "monthly",
+                            "effective_from": "2026-07-01",
+                            "timezone": "Asia/Hong_Kong",
+                            "day_mode": "day_of_month",
+                            "day_of_month": 1,
+                        },
                     },
                 }
                 for candidate in (first_candidate, second_candidate)
@@ -296,38 +311,15 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
             raise ValueError("bad candidate")
         return {"subscription": {"id": "sub-healthy"}, "created": True}
 
-    async def repair_handler(
-        arguments: dict,
-        *,
-        session_id: str,
-        actor: str,
-    ) -> dict:
-        del arguments, session_id, actor
-        return {
-            "proposal_group": {
-                "group_id": "grp_broken_repair",
-                "kind": "subscription_change",
-                "title": "Fix Broken subscription",
-                "status": "pending",
-                "items": [{}],
-            }
-        }
-
     isolated_result = await create_csv_recurring_proposals(
         session=isolated_session,
         rows_by_number={1: row},
-        handlers={
-            "create_subscription": isolated_subscription_handler,
-            "prepare_subscription_repair": repair_handler,
-        },
+        handlers={"create_subscription": isolated_subscription_handler},
     )
 
-    assert [group["group_id"] for group in isolated_result.proposal_groups] == [
-        "grp_broken_repair"
-    ]
+    assert isolated_result.proposal_groups == ()
     assert isolated_result.warnings == (
-        "Broken subscription could not be imported automatically. "
-        "Edit its review card and retry.",
+        "Broken subscription could not be imported as a subscription: bad candidate",
     )
 
 

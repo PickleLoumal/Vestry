@@ -2,14 +2,14 @@
 
 ## Intake checklist
 
-Before concluding, make implicit items explicit. Use `ask_user_question` for finite choices and a short prose follow-up for specific dates or numbers. If the user has not supplied an intended travel budget or budget range, ask for it before calling ledger, FX, budget, scenario, or recovery tools.
+Before concluding, make implicit items explicit. Use `ask_user_question` for finite choices and a short prose follow-up for specific dates or numbers. Distinguish **evaluate-my-budget** from **recommend-a-budget**: only the former requires the user to supply an intended budget. In the latter, never ask the user for the number they asked the advisor to recommend.
 
 - **Horizon:** trip dates or month, duration, party size, adults/children.
 - **Destination and origin:** city/country, origin airport or city when transport pricing matters.
 - **Travel style:** lean, base, comfort, splurge; lodging standard; cabin class.
 - **Cash vs. booked:** prepaid flights/hotels versus variable destination spend.
 - **Currency:** trip currency versus ledger currency; use `market_fx_rates` when different.
-- **User budget anchor:** intended total spend or budget range. This is required for full recommendation.
+- **User budget anchor:** intended total spend or budget range for evaluate-my-budget requests; for recommend-a-budget requests, derive the initial candidate from destination or authoritative budget evidence.
 - **Income path:** explicit future income/expense schedule; use deterministic cashflow tools.
 - **Risk tolerance:** cash-only, paid-in-full card, willing to carry debt, target recovery time.
 - **Priority:** maximize affordability, minimize recovery time, preserve comfort, or compare destinations.
@@ -36,7 +36,7 @@ Use `travel_budget_builder` to turn user-provided assumptions into scenarios. Se
 - **Hidden costs:** baggage, foreign transaction fees, ATM fees, tips, city taxes, airport transfers, change/cancellation fees.
 - **Contingency:** normal buffer plus uncertainty buffer for weak data, peak season, or spontaneous spending.
 
-Produce the user's budget scenario plus the destination `minimum`, `economy`, and `comfortable` scenarios. Do not force fine-grained lodging/food/transport/activity breakdowns in v1; rough total budgets are enough for financial impact simulation.
+For evaluate-my-budget requests, produce the user's budget scenario plus the destination `minimum`, `economy`, and `comfortable` scenarios. For recommend-a-budget requests, begin with one destination-realistic scenario and add alternatives only when needed to locate a boundary or when the user asks for comparison. Do not force fine-grained lodging/food/transport/activity breakdowns in v1; rough total budgets are enough for financial impact simulation.
 
 ## Scenario comparison
 

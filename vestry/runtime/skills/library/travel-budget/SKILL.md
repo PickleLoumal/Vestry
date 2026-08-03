@@ -1,7 +1,7 @@
 ---
 name: travel-budget
 display_name: Travel budget & affordability
-version: "7"
+version: "8"
 priority: 80
 enabled_by_default: true
 description: "Provides travel financial advice using user-supplied destination cost assumptions, trip budget scenarios, affordability checks, FX, runway impact, recovery planning, and inline evidence attribution. Use when the user asks about travel planning, vacation affordability, destination budgets, safe trip budgets, travel debt, post-trip recovery, or trip-related income/cashflow assumptions."
@@ -30,6 +30,12 @@ Travel financial advisor protocol for rough destination budgets, user-budget fit
 ## When to use this skill
 
 Apply when the user discusses **travel spending**, **whether a trip fits their finances**, **a destination budget**, **runway after travel**, **recovery after travel**, **FX across currencies**, **vacation scenario planning**, or supplies **explicit future income/expense assumptions** for a trip window.
+
+Do **not** apply this skill to an ordinary weekly/category spending cap merely
+because the user is temporarily in another city. If the user identifies the
+place as home / visiting family and the question is only about normal categories
+such as social spending or local transport, exit this protocol and use the
+ordinary budget plan/execution tools.
 
 You may answer in the user’s language (e.g. Chinese); **tool-backed claims**
 still follow the always-loaded Evidence authoring contract: write exact
@@ -62,11 +68,11 @@ For a full travel-finance recommendation, read `workflow.md`, `output-contract.m
 
 For user-facing travel financial advice, follow this chain unless the user explicitly limits scope:
 
-0. **Intake gate (hard stop):** after loading `travel-budget`, inspect the user's request before any ledger, market, FX, budget, scenario, or recovery tool. A full recommendation requires a **user-provided travel budget or budget range** plus destination, rough duration, currency, party/payer scope, and prepaid/remaining-to-pay status. If the user did not give a budget, the **first non-`Skill` tool call must be `ask_user_question`** asking for it. Do not call `quant_get_balance`, `quant_get_cashflow`, `market_fx_rates`, `travel_budget_builder`, `travel_scenario_compare`, or `travel_recovery_plan` until the budget anchor and other blocking assumptions are resolved.
+0. **Intake gate (hard stop):** first classify the request. For **evaluate-my-budget** requests, a user-provided budget/range is required. For **recommend-a-budget** requests, the budget is the requested output—never ask the user to supply the answer. Instead require destination, rough duration, currency, party/payer scope, and prepaid/remaining-to-pay status, then derive one evidence-grounded candidate from destination assumptions or authoritative budget evidence. Ask only for genuinely missing blocking assumptions, before other domain tools.
 1. **Clarify** blocking assumptions with `ask_user_question` or a short prose question. Do not ask what is already stated.
 2. **Establish rough destination budget bands** from user-provided booking prices, intended budget, rough `minimum`, `economy`, and `comfortable` assumptions, or available native web-search evidence when current destination prices are needed.
 3. **Stop on missing bands:** if no user-provided budget bands or booking assumptions exist, do not complete the recommendation. Ask the user to provide destination cost assumptions or a rough minimum/economy/comfortable budget.
-4. **Build candidate budgets** with searchable `travel_budget_builder` (`tool_search` exact name → `use_tool` with the returned versioned `tool_ref`): always include the user's original budget as one scenario, plus the destination `minimum`, `economy`, and `comfortable` scenarios.
+4. **Build candidate budgets** with searchable `travel_budget_builder` (`tool_search` exact name → `use_tool` with the returned versioned `tool_ref`). In evaluate-my-budget mode include the user's original budget plus destination scenarios. In recommend-a-budget mode start with one destination-realistic candidate and expand only when comparison is requested or the first result does not establish a boundary.
 5. **Check posture** with direct `quant_get_balance` / `quant_get_cashflow`, or searchable `quant_deep_scan` via `tool_search` → `use_tool`, when affordability is being judged.
 6. **Simulate impact** with searchable `quant_simulate_spending` (`tool_search` exact name → `use_tool` with e.g. `quant_simulate_spending@1`; never pass the bare name as `tool_ref`) for the user budget and each destination scenario that will be recommended or compared.
 7. **Build the inline comparison table** with searchable `travel_budget_affordability_table` after you have the user budget, destination minimum/economy/comfortable totals, liquid assets, and recovery capacity. Pass only the fixed four scenario totals and a short per-row verdict; the backend fills all numeric impact columns and returns an `answer_token` such as `[artifact:...]`. Put that token exactly once in the final answer where the GenUI table belongs, on its own line as a standalone paragraph. Do not write a Markdown comparison table yourself.
@@ -155,11 +161,11 @@ When the user asks for a **single recommended budget figure** (e.g. "给我一�
 **Required iterative protocol:**
 
 1. **Posture first.** Ensure you have current `Liquid Assets`, `Runway`, `avg_monthly_expense`, `avg_monthly_income` from `quant_get_balance` / `quant_get_cashflow` / `quant_deep_scan` (whichever already ran in this turn — do not re-call needlessly).
-2. **Pick a starting candidate** from posture, in the trip's currency. Reasonable seeds for a 7–14 day trip:
-   - Aggressive: `0.5 × avg_monthly_expense`
-   - Moderate: `1.0 × avg_monthly_expense`
-   - Generous: `1.5 × avg_monthly_expense`
-   Convert to the trip currency via `market_fx_rates` if needed.
+2. **Pick one starting candidate** in the trip's currency from destination bands,
+   booking assumptions, the user's requested travel style, or authoritative
+   budget/category headroom. Do not scale total monthly expenses into a short
+   trip or category cap when fixed and unrelated expenses are outside scope.
+   Convert with `market_fx_rates` only when currencies differ.
 3. **Invoke searchable `quant_simulate_spending`** — first `tool_search` with `exact: "quant_simulate_spending"`, then `use_tool` with the returned versioned `tool_ref`. Its `arguments` must supply the candidate's exact numeric amount as `expense_amount` and exact currency code as `expense_currency` — for the user's original budget and each destination `minimum` / `economy` / `comfortable` candidate that will be compared. Each invocation yields distinct evidence for `Proposed Spend` (the candidate itself), `Emergency Coverage (Post-Spend)`, `Net-Burn Runway (Post-Spend)`, `Recovery Months To Restore Spend`, `Concentration Ratio`, and its risk assessment. **Each candidate produces its own evidence items and current-turn refs.** Never reuse a ref from another candidate merely because the displayed value looks similar. Never pass bare `quant_simulate_spending` as `use_tool.tool_ref`.
 4. **Pick the recommended number** as the smallest destination-realistic scenario that also fits the user's tolerated financial band. Default: `Emergency Coverage (Post-Spend) ≥ 3 months`, `Net-Burn Runway (Post-Spend)` is not rapidly depleting, and `recommendation` is not "紧急" / "高风险". If the user's stated budget is below the destination `minimum`, say it is not enough before discussing affordability. If all realistic candidates land in `High risk`, recommend delay or a cheaper destination.
 5. **Render the recommendation** with the exact `Proposed Spend` canonical
@@ -177,9 +183,12 @@ When the user asks for a **single recommended budget figure** (e.g. "给我一�
 **Honesty rule:** A "safe budget ceiling" is **only** valid if it is the
 canonical `Proposed Spend` evidence value from a `quant_simulate_spending` call
 you actually ran in this synthesis turn. Never invent, round, or recompute a
-ceiling. If the tool calls you ran do not bracket a tolerable answer, say so
-plainly and either (a) run one more candidate, or (b) report the tested
-candidates as scenarios and ask the user which band they accept.
+ceiling. If a successful result does not establish the boundary, run at most one
+more candidate. If the tool returns a non-retryable output/contract failure, do
+not retry it or ask the user to select among unsupported model-created bands.
+Use successful budget/scenario evidence for a clearly labeled planning cap when
+available; otherwise say that a precise safe ceiling could not be validated and
+answer qualitatively from the remaining evidence.
 
 ---
 

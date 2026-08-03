@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type SubscriptionUpdateRequestAutoPost = boolean | null
+export type SubscriptionOccurrenceResponseTransactionId = string | null

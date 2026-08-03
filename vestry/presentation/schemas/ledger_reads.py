@@ -159,6 +159,7 @@ class LedgerSubscriptionsReadResponse(BaseModel):
     subscriptions: list[LedgerSubscriptionReadItem]
     count: int
     active_only: bool
+    as_of: str
     duplicate_groups: list[LedgerSubscriptionDuplicateGroup]
     frequency_currency_totals: list[LedgerSubscriptionFrequencyTotal] = Field(
         default_factory=list
@@ -303,7 +304,7 @@ class LedgerSubscriptionObligationDetail(BaseModel):
     category_path: str | None = None
     tags: list[str] = Field(default_factory=list)
     auto_post: bool
-    billing_anchor_date: str | None = None
+    schedule: dict[str, object]
     source_url: str | None = None
     active: bool
 

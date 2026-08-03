@@ -8,6 +8,7 @@ import {
   buildSubscriptionDueDateMap,
   summarizeConvertedMoney,
   useSubscriptionChargeStats,
+  useSubscriptionOccurrences,
 } from '@/components/subscriptions'
 import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
 import { useSubscriptions } from '@/components/subscriptions/api'
@@ -16,7 +17,12 @@ import { MetricCard } from '@/components/ui/MetricCard'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
-import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import type {
+  AccountOption,
+  MarketQuote,
+  SubscriptionOccurrenceResponse,
+  SubscriptionResponse,
+} from '@/shared/api/generated/model'
 import { RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { format, parseISO } from 'date-fns'
@@ -30,22 +36,21 @@ export { resolveSubscriptionAmountDisplay } from '@/components/subscriptions'
 
 function upcomingSubscriptions(items: SubscriptionResponse[]) {
   return [...items]
-    .filter((s) => s.active)
-    .sort((a, b) => a.next_due_date.localeCompare(b.next_due_date))
+    .filter((s) => s.active && s.next_due_date)
+    .sort((a, b) => (a.next_due_date ?? '').localeCompare(b.next_due_date ?? ''))
     .slice(0, 6)
 }
 
-export function subscriptionsForDate(items: SubscriptionResponse[], dateKey: string | null) {
+export function subscriptionsForDate(
+  items: SubscriptionResponse[],
+  occurrences: SubscriptionOccurrenceResponse[],
+  dateKey: string | null
+) {
   if (!dateKey) return []
-
-  return [...items]
-    .filter(
-      (s) =>
-        s.active &&
-        (s.next_due_date.slice(0, 10) === dateKey ||
-          (s.paid_occurrence_dates ?? []).some((paidDate) => paidDate.slice(0, 10) === dateKey))
-    )
-    .sort((a, b) => a.next_due_date.localeCompare(b.next_due_date) || a.name.localeCompare(b.name))
+  const ids = new Set(
+    occurrences.filter((item) => item.due_date === dateKey).map((item) => item.subscription_id)
+  )
+  return items.filter((item) => ids.has(item.id)).sort((a, b) => a.name.localeCompare(b.name))
 }
 
 function formatSubscriptionDueDate(date: string): string {
@@ -62,6 +67,7 @@ function accountById(accounts: AccountOption[], accountId: string): AccountOptio
 
 interface UpcomingPaymentsCalendarProps {
   items: SubscriptionResponse[]
+  occurrences: SubscriptionOccurrenceResponse[]
   selectedDateKey: string | null
   onSelectDate: (dateKey: string) => void
   baseCurrency: string
@@ -70,6 +76,7 @@ interface UpcomingPaymentsCalendarProps {
 
 function UpcomingPaymentsCalendar({
   items,
+  occurrences,
   selectedDateKey,
   onSelectDate,
   baseCurrency,
@@ -82,8 +89,8 @@ function UpcomingPaymentsCalendar({
   )
   const monthDate = useMemo(() => new Date(today.getFullYear(), today.getMonth(), 1), [today])
   const dueDateMap = useMemo(
-    () => buildSubscriptionDueDateMap(items, monthDate),
-    [items, monthDate]
+    () => buildSubscriptionDueDateMap(items, occurrences, monthDate),
+    [items, occurrences, monthDate]
   )
   const monthPayments = useMemo(() => Array.from(dueDateMap.values()).flat(), [dueDateMap])
   const monthTotal = useMemo(
@@ -191,7 +198,19 @@ export interface OverviewSidebarProps {
 }
 
 export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProps) {
-  const { data: subData, isLoading: subLoading } = useSubscriptions(true)
+  const timezone = useProfileTimezone()
+  const asOf = getLocalDateKey(new Date(), timezone)
+  const { data: subData, isLoading: subLoading } = useSubscriptions(true, asOf)
+  const monthDate = dateFromLocalDateKey(asOf)
+  const monthStart = getLocalDateKey(
+    new Date(monthDate.getFullYear(), monthDate.getMonth(), 1),
+    timezone
+  )
+  const monthEnd = getLocalDateKey(
+    new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0),
+    timezone
+  )
+  const { data: occurrenceData } = useSubscriptionOccurrences(monthStart, monthEnd, asOf)
   const { data: accountsData } = useAccountsForType('expense')
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const fxRates = layoutContext?.marketData?.fx_rates
@@ -203,8 +222,9 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
   const [previewing, setPreviewing] = useState<SubscriptionResponse | null>(null)
   const upcoming = useMemo(() => upcomingSubscriptions(subscriptionItems), [subscriptionItems])
   const selectedPayments = useMemo(
-    () => subscriptionsForDate(subscriptionItems, selectedPaymentDateKey),
-    [subscriptionItems, selectedPaymentDateKey]
+    () =>
+      subscriptionsForDate(subscriptionItems, occurrenceData ?? [], selectedPaymentDateKey),
+    [subscriptionItems, occurrenceData, selectedPaymentDateKey]
   )
   const visiblePayments = selectedPaymentDateKey ? selectedPayments : upcoming
   const { stats: previewStats, isLoading: isPreviewStatsLoading } =
@@ -255,6 +275,7 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
               <div ref={calendarRootRef} className="w-full max-w-[22rem] shrink-0 sm:w-[22rem]">
                 <UpcomingPaymentsCalendar
                   items={subscriptionItems}
+                  occurrences={occurrenceData ?? []}
                   selectedDateKey={selectedPaymentDateKey}
                   onSelectDate={setSelectedPaymentDateKey}
                   baseCurrency={baseCurrency}
@@ -267,7 +288,7 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
                 ) : (
                   visiblePayments.map((s) => {
                     const account = accountById(accounts, s.account_id)
-                    const paymentDate = selectedPaymentDateKey ?? s.next_due_date.slice(0, 10)
+                    const paymentDate = selectedPaymentDateKey ?? s.next_due_date ?? asOf
 
                     return (
                       <li
@@ -303,7 +324,7 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
                                 />
                                 <span>{formatSubscriptionDueDate(paymentDate)}</span>
                                 <span aria-hidden>·</span>
-                                <span className="capitalize">{s.frequency}</span>
+                                <span className="capitalize">{s.schedule.frequency}</span>
                               </span>
                             </div>
                             <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-muted-foreground">

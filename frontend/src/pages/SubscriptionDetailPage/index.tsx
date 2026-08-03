@@ -26,21 +26,20 @@ import {
   AlertDialogDescription,
 } from '@/components/ui/alert-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import type { CategoryResponse, SubscriptionResponse } from '@/shared/api/generated/model'
 import { CircleSlash, Loader2, Pencil, Trash2, TrendingUp, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { getLocalDateKey } from '@/hooks/useLocalDateKey'
-import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 
 function todayISO(timeZone: string): string {
   return getLocalDateKey(new Date(), timeZone)
 }
 
 /* ────────────────────────── helpers ────────────────────────── */
-
 
 function formatAbsoluteDate(iso: string): string {
   const parsed = new Date(`${iso}T00:00:00`)
@@ -68,13 +67,14 @@ export function SubscriptionDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const timezone = useProfileTimezone()
+  const asOf = getLocalDateKey(new Date(), timezone)
 
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
-  const { data, isLoading, isError } = useSubscriptions(false)
+  const { data, isLoading, isError } = useSubscriptions(false, asOf)
   const { data: accountsData } = useAccountsForType('expense')
   const { data: categoriesData } = useListCategoriesCategoriesGet()
   const deleteSubscription = useDeleteSubscription()
@@ -109,7 +109,10 @@ export function SubscriptionDetailPage() {
   const handleDelete = async () => {
     if (!subscription) return
     try {
-      await deleteSubscription.mutateAsync({ id: subscription.id })
+      await deleteSubscription.mutateAsync({
+        id: subscription.id,
+        expectedVersion: subscription.version,
+      })
       setSuccessMessage(null)
       setDeleteOpen(false)
       navigate('/subscriptions')
@@ -210,13 +213,23 @@ export function SubscriptionDetailPage() {
   const symbol = getCurrencySymbol(subscription.currency)
   const monthly = normalizeMonthlyAmount(subscription)
   const yearly = normalizeYearlyAmount(subscription)
-  const days = daysUntil(subscription.next_due_date)
+  const days = subscription.next_due_date
+    ? daysUntil(subscription.next_due_date)
+    : Number.POSITIVE_INFINITY
   const dueState = classifyDue(days)
   const isOverdue = dueState === 'overdue'
-  const cadenceLabel = FREQUENCY_LABEL[subscription.frequency] ?? subscription.frequency
-  const dueChip = formatDateChip(subscription.next_due_date)
+  const cadenceLabel =
+    FREQUENCY_LABEL[subscription.schedule.frequency] ?? subscription.schedule.frequency
+  const dueChip = subscription.next_due_date
+    ? formatDateChip(subscription.next_due_date)
+    : { month: '—', day: '—', weekday: 'Paused' }
   const detailMetaRows = [
-    { label: 'Next charge', value: formatAbsoluteDate(subscription.next_due_date) },
+    {
+      label: 'Next charge',
+      value: subscription.next_due_date
+        ? formatAbsoluteDate(subscription.next_due_date)
+        : 'No upcoming charge',
+    },
     { label: 'Account', value: account?.name ?? 'Unassigned' },
     { label: 'Category', value: category?.full_path ?? category?.name ?? 'Uncategorized' },
     { label: 'Tags', value: subscription.tags.length > 0 ? subscription.tags.join(', ') : '—' },
@@ -350,7 +363,7 @@ export function SubscriptionDetailPage() {
                             {formatMoney(subscription.amount, subscription.currency)}
                           </span>
                           <span className="text-sm text-zinc-400">
-                            {subscription.frequency === 'monthly' ? '/mo' : cadenceLabel}
+                            {subscription.schedule.frequency === 'monthly' ? '/mo' : cadenceLabel}
                           </span>
                         </div>
                       </div>
@@ -462,7 +475,7 @@ export function SubscriptionDetailPage() {
           </section>
 
           {/* ───────── Overdue / drift banners ───────── */}
-          {isOverdue && subscription.active && (
+          {isOverdue && subscription.active && subscription.next_due_date && (
             <Alert className="border-rose-200 bg-rose-50/70 text-rose-900">
               <AlertTitle className="flex items-center gap-2 text-sm">
                 <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500" />
@@ -470,7 +483,7 @@ export function SubscriptionDetailPage() {
               </AlertTitle>
               <AlertDescription className="text-xs text-rose-800/80">
                 Next charge was due {formatAbsoluteDate(subscription.next_due_date)}. Run auto-post
-                or edit the billing anchor to bring this current.
+                or edit the schedule to bring this current.
               </AlertDescription>
             </Alert>
           )}

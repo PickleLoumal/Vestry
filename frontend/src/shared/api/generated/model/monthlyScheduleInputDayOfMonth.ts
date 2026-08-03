@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type SubscriptionUpdateRequestActive = boolean | null
+export type MonthlyScheduleInputDayOfMonth = number | null

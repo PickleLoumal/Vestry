@@ -19,11 +19,6 @@ from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
 )
-from vestry.ledger.subscription_recurrence import (
-    next_occurrence_on_or_after,
-    occurrences_between,
-    paid_occurrence_slots,
-)
 from vestry.ledger.tag_query import normalize_tags_for_api
 
 
@@ -104,9 +99,8 @@ class ObligationQueryScope:
 
     def contains(self, due_date: date) -> bool:
         return (
-            (self.include_overdue or due_date >= self.horizon_start)
-            and due_date <= self.horizon_date
-        )
+            self.include_overdue or due_date >= self.horizon_start
+        ) and due_date <= self.horizon_date
 
     def metadata(self, *, include_fingerprint: bool = True) -> dict[str, Any]:
         metadata: dict[str, Any] = {
@@ -199,80 +193,59 @@ class ObligationProjectionIssue:
 def project_subscription_obligations(
     row: dict[str, Any],
     *,
+    occurrences: list[dict[str, Any]],
     scope: ObligationQueryScope,
     account_name: str,
     category: dict[str, Any] | None,
 ) -> tuple[PaymentObligation, ...]:
     source_id = _required_identity(row.get("id"), source="subscription")
     amount, currency = _money(row.get("amount"), row.get("currency"), "subscription")
-    anchor = _required_date(
-        row.get("billing_anchor_date"), source="subscription anchor"
-    )
-    next_due = _required_date(row.get("next_due_date"), source="subscription next due")
-    frequency = str(row.get("frequency") or "monthly")
-    if (
-        next_occurrence_on_or_after(
-            billing_anchor_date=anchor,
-            frequency=frequency,
-            start=next_due,
-        )
-        != next_due
-    ):
-        raise RuntimeError("subscription next due is not on its canonical schedule")
-    paid_dates = {
-        paid_date
-        for value in row.get("paid_occurrence_dates") or []
-        if (paid_date := _optional_date(value)) is not None
-    }
-    schedule_start = (
-        next_due
-        if scope.include_overdue
-        else max(next_due, scope.horizon_start)
-    )
-    paid_slots = paid_occurrence_slots(
-        paid_dates=paid_dates,
-        billing_anchor_date=anchor,
-        frequency=frequency,
-        schedule_start=schedule_start,
-        schedule_end=scope.horizon_date,
-    )
-    dates = occurrences_between(
-        billing_anchor_date=anchor,
-        frequency=frequency,
-        start=schedule_start,
-        end=scope.horizon_date,
-    )
+    schedule = row.get("schedule")
+    if not isinstance(schedule, dict):
+        raise RuntimeError("subscription schedule is required")
+    frequency = str(schedule.get("frequency") or "")
     common_detail = {
         "source_status": "active" if row.get("active", True) else "inactive",
         "frequency": frequency,
         **_category_snapshot(row.get("category_id"), category),
         "tags": normalize_tags_for_api(row.get("tags")),
         "auto_post": bool(row.get("auto_post", False)),
-        "billing_anchor_date": anchor,
+        "schedule": dict(schedule),
         "source_url": _optional_str(row.get("source_url")),
         "active": bool(row.get("active", True)),
     }
-    return tuple(
-        PaymentObligation(
-            source_type=ObligationSourceType.SUBSCRIPTION,
-            source_id=source_id,
-            occurrence_key=f"subscription:{source_id}:{due_date.isoformat()}",
-            name=str(row.get("name") or "Subscription"),
-            amount=amount,
-            currency=currency,
-            due_date=due_date,
-            account_id=_required_identity(
-                row.get("account_id"), source="subscription account"
-            ),
-            account_name=_required_identity(
-                account_name, source="subscription account name"
-            ),
-            status=_occurrence_status(due_date, scope.as_of),
-            detail_snapshot=dict(common_detail),
+    obligations: list[PaymentObligation] = []
+    for occurrence in occurrences:
+        if occurrence.get("status") == "posted":
+            continue
+        due_date = _required_date(
+            occurrence.get("due_date"), source="subscription occurrence due date"
         )
-        for due_date in dates
-        if due_date not in paid_slots and scope.contains(due_date)
-    )
+        if not scope.contains(due_date):
+            continue
+        obligations.append(
+            PaymentObligation(
+                source_type=ObligationSourceType.SUBSCRIPTION,
+                source_id=source_id,
+                occurrence_key=_required_identity(
+                    occurrence.get("occurrence_key"),
+                    source="subscription occurrence",
+                ),
+                name=str(row.get("name") or "Subscription"),
+                amount=amount,
+                currency=currency,
+                due_date=due_date,
+                account_id=_required_identity(
+                    row.get("account_id"), source="subscription account"
+                ),
+                account_name=_required_identity(
+                    account_name, source="subscription account name"
+                ),
+                status=_occurrence_status(due_date, scope.as_of),
+                detail_snapshot=dict(common_detail),
+            )
+        )
+    return tuple(obligations)
 
 
 def project_installment_obligations(
@@ -403,9 +376,7 @@ def project_card_statement_obligation(
             "settlement_remaining_due": amount,
             "remaining_due": amount,
             "statement_balance": _optional_decimal(row.get("statement_balance")),
-            "minimum_payment_due": _optional_decimal(
-                row.get("minimum_payment_due")
-            ),
+            "minimum_payment_due": _optional_decimal(row.get("minimum_payment_due")),
             "paid_amount": _optional_decimal(row.get("paid_amount")),
             "closing_date": _optional_date(row.get("closing_date")),
             "is_confirmed": bool(row.get("is_confirmed", False)),

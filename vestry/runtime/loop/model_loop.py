@@ -995,6 +995,26 @@ def _ordered_tool_outputs(
     ]
 
 
+def _has_nonretryable_tool_failure(outputs: list[dict[str, Any]]) -> bool:
+    """Recognize model-visible terminal tool failures across scheduler envelopes."""
+
+    for item in outputs:
+        raw_output = item.get("output")
+        if not isinstance(raw_output, str) or not raw_output.strip():
+            continue
+        try:
+            payload = json.loads(raw_output)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if (
+            isinstance(payload, dict)
+            and payload.get("error") is True
+            and payload.get("retryable") is False
+        ):
+            return True
+    return False
+
+
 def _tool_output_response_items(
     outputs: list[dict[str, Any]],
     *,
@@ -3170,7 +3190,10 @@ class ModelToolLoop:
                 if completed_turn_results
                 else None
             )
-            force_progress_closeout = False
+            terminal_tool_failure = _has_nonretryable_tool_failure(
+                pending_tool_outputs
+            )
+            force_progress_closeout = terminal_tool_failure
             if buffered_tool_calls and pending_tool_outputs:
                 frontier_fingerprint = hashlib.sha256(
                     json.dumps(
@@ -3196,7 +3219,8 @@ class ModelToolLoop:
                     last_frontier_fingerprint = frontier_fingerprint
                     repeated_frontier_count = 1
                 force_progress_closeout = (
-                    repeated_frontier_count
+                    force_progress_closeout
+                    or repeated_frontier_count
                     >= self._progress_policy.max_repeated_frontiers
                 )
             if (
@@ -3254,10 +3278,21 @@ class ModelToolLoop:
                         {
                             "role": "user",
                             "content": (
-                                "The last tool frontier repeated without new "
-                                "state. Stop calling tools and deliver the best "
-                                "supported answer now. Mark unresolved points "
-                                "with confidence."
+                                (
+                                    "A tool reported a non-retryable server-side "
+                                    "output failure. Do not call that tool again "
+                                    "or change its arguments. Deliver the best "
+                                    "supported answer now from successful evidence, "
+                                    "and state the unavailable capability when "
+                                    "relevant."
+                                )
+                                if terminal_tool_failure
+                                else (
+                                    "The last tool frontier repeated without new "
+                                    "state. Stop calling tools and deliver the best "
+                                    "supported answer now. Mark unresolved points "
+                                    "with confidence."
+                                )
                             ),
                         }
                     )

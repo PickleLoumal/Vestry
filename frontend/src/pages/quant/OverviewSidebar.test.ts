@@ -1,4 +1,5 @@
-import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import { buildSubscriptionFixture } from '@/components/subscriptions/testFixtures'
+import type { MarketQuote, SubscriptionOccurrenceResponse } from '@/shared/api/generated/model'
 import { describe, expect, it } from 'vitest'
 import {
   buildDueDateMap,
@@ -18,26 +19,6 @@ const FX_RATES: MarketQuote[] = [
     price: 1.08,
   },
 ]
-
-function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): SubscriptionResponse {
-  return {
-    id: 'sub_readwise',
-    name: 'Readwise',
-    amount: 6.5,
-    currency: 'USD',
-    frequency: 'monthly',
-    billing_anchor_date: '2026-07-08',
-    next_due_date: '2026-08-08',
-    created_at: '2026-07-01T00:00:00Z',
-    paid_occurrence_dates: [],
-    category_id: null,
-    account_id: 'acct_1',
-    tags: [],
-    auto_post: true,
-    active: true,
-    ...overrides,
-  }
-}
 
 describe('resolveSubscriptionAmountDisplay', () => {
   it('uses the reporting currency as the main amount and keeps foreign source amount as secondary', () => {
@@ -79,25 +60,72 @@ describe('resolveSubscriptionAmountDisplay', () => {
 })
 
 describe('overview subscription payment dates', () => {
-  it('includes paid occurrence dates in calendar buckets and selected-day rows', () => {
-    const paidSubscription = buildSubscription({
-      paid_occurrence_dates: ['2026-07-08'],
+  it('fails closed when the runtime occurrence payload is not an array', () => {
+    const subscription = buildSubscriptionFixture({ id: 'sub_runtime_shape' })
+
+    expect(() =>
+      buildDueDateMap(
+        [subscription],
+        { items: [] } as unknown as SubscriptionOccurrenceResponse[],
+        new Date(2026, 7, 1)
+      )
+    ).not.toThrow()
+  })
+
+  it('uses canonical occurrence facts for calendar buckets and selected-day rows', () => {
+    const paidSubscription = buildSubscriptionFixture({
+      id: 'sub_readwise',
+      name: 'Readwise',
+      amount: 6.5,
+      currency: 'USD',
+      next_due_date: '2026-08-08',
     })
-    const futureSubscription = buildSubscription({
+    const futureSubscription = buildSubscriptionFixture({
       id: 'sub_youtube',
       name: 'YouTube',
       next_due_date: '2026-07-12',
     })
+    const occurrences: SubscriptionOccurrenceResponse[] = [
+      {
+        subscription_id: paidSubscription.id,
+        subscription_name: paidSubscription.name,
+        occurrence_key: 'subscription:sub_readwise:revision_1:2026-07-08',
+        schedule_revision_id: 'revision_1',
+        due_date: '2026-07-08',
+        status: 'posted',
+        transaction_id: 'tx_readwise',
+        amount: paidSubscription.amount,
+        currency: paidSubscription.currency,
+        account_id: paidSubscription.account_id,
+        category_id: null,
+        tags: [],
+      },
+      {
+        subscription_id: futureSubscription.id,
+        subscription_name: futureSubscription.name,
+        occurrence_key: 'subscription:sub_youtube:revision_1:2026-07-12',
+        schedule_revision_id: 'revision_1',
+        due_date: '2026-07-12',
+        status: 'upcoming',
+        transaction_id: null,
+        amount: futureSubscription.amount,
+        currency: futureSubscription.currency,
+        account_id: futureSubscription.account_id,
+        category_id: null,
+        tags: [],
+      },
+    ]
 
     const dueDateMap = buildDueDateMap(
       [paidSubscription, futureSubscription],
+      occurrences,
       new Date(2026, 6, 1)
     )
 
     expect(dueDateMap.get('2026-07-08')?.map((item) => item.name)).toEqual(['Readwise'])
     expect(dueDateMap.get('2026-07-12')?.map((item) => item.name)).toEqual(['YouTube'])
     expect(
-      subscriptionsForDate([paidSubscription, futureSubscription], '2026-07-08').map(
+      subscriptionsForDate([paidSubscription, futureSubscription], occurrences, '2026-07-08').map(
         (item) => item.name
       )
     ).toEqual(['Readwise'])

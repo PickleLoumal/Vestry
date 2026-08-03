@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type SubscriptionUpdateRequestTags = string[] | null
+export type SubscriptionResponseNextDueOccurrenceKey = string | null

@@ -14,21 +14,35 @@ from itertools import pairwise
 from statistics import median
 from typing import Any
 
+from pydantic import TypeAdapter
+
 from vestry.application.services.installment_policy import validate_installment_tenor
+from vestry.application.services.subscription_schedule_contract import (
+    SubscriptionScheduleInput,
+    schedule_from_occurrence_date,
+)
 from vestry.imports.contracts import CsvImportRow, CsvImportSession
 from vestry.imports.matching import ExistingTransaction
+from vestry.ledger.business_date import (
+    get_actor_timezone,
+    ledger_business_date,
+    normalize_timezone_name,
+)
+from vestry.ledger.subscription_recurrence import (
+    SubscriptionScheduleRule,
+    advance_occurrence,
+    next_occurrence_on_or_after,
+)
 from vestry.logging import get_logger
 
 ProposalHandler = Callable[..., Awaitable[dict[str, Any]]]
 logger = get_logger(__name__)
 
 _RECURRING_CLASSIFICATIONS = frozenset({"subscription", "installment", "not_recurring"})
-_RECURRING_COMMON_REVIEW_FIELDS = (
-    "recurring_type",
-    "frequency",
-    "billing_anchor_date",
-)
+_RECURRING_COMMON_REVIEW_FIELDS = ("recurring_type",)
+_RECURRING_SUBSCRIPTION_REVIEW_FIELDS = ("schedule",)
 _RECURRING_INSTALLMENT_REVIEW_FIELDS = (
+    "frequency",
     "amount_basis",
     "amount",
     "fee_basis",
@@ -36,6 +50,7 @@ _RECURRING_INSTALLMENT_REVIEW_FIELDS = (
     "installments_total",
     "installments_paid",
 )
+_SCHEDULE_ADAPTER = TypeAdapter(SubscriptionScheduleInput)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,7 +144,7 @@ def recurring_review_required_fields(
             *_RECURRING_COMMON_REVIEW_FIELDS,
             *_RECURRING_INSTALLMENT_REVIEW_FIELDS,
         )
-    return _RECURRING_COMMON_REVIEW_FIELDS
+    return (*_RECURRING_COMMON_REVIEW_FIELDS, *_RECURRING_SUBSCRIPTION_REVIEW_FIELDS)
 
 
 def recurring_review_confirmed_fields(
@@ -144,6 +159,7 @@ def recurring_review_confirmed_fields(
         return recurring_review_required_fields(str(review.get("classification") or ""))
     allowed = {
         *_RECURRING_COMMON_REVIEW_FIELDS,
+        *_RECURRING_SUBSCRIPTION_REVIEW_FIELDS,
         *_RECURRING_INSTALLMENT_REVIEW_FIELDS,
     }
     return tuple(
@@ -239,12 +255,18 @@ def _candidate_review_defaults(
         # recurring editor. They remain available for proposal generation.
         "name": str(candidate.get("merchant") or "").strip(),
         "currency": currency,
-        "frequency": cadence,
-        "billing_anchor_date": str(evidence.get("latest_date") or "").strip(),
     }
     if kind == "subscription":
         defaults["amount"] = str(amount or "")
+        first_import_date = str(evidence.get("first_import_date") or "").strip()
+        if first_import_date:
+            defaults["schedule"] = schedule_from_occurrence_date(
+                frequency=cadence,  # type: ignore[arg-type]
+                effective_from=date.fromisoformat(first_import_date),
+                timezone=normalize_timezone_name(get_actor_timezone()),
+            )
         return defaults
+    defaults["frequency"] = cadence
 
     raw_total = candidate.get("installment_count")
     try:
@@ -364,13 +386,13 @@ def normalize_recurring_review(
 
     if normalized_classification == "subscription":
         normalized["amount"] = str(_positive_decimal(normalized, "amount"))
-        anchor = str(normalized.get("billing_anchor_date") or "").strip()
-        if anchor or "billing_anchor_date" in confirmed:
-            try:
-                date.fromisoformat(anchor)
-            except ValueError as exc:
-                raise ValueError("billing_anchor_date must be a valid date") from exc
-            normalized["billing_anchor_date"] = anchor
+        schedule = normalized.get("schedule")
+        if schedule is not None:
+            normalized["schedule"] = _SCHEDULE_ADAPTER.validate_python(
+                schedule
+            ).model_dump(mode="json")
+        elif "schedule" in confirmed:
+            raise ValueError("schedule is required")
         return {
             "classification": normalized_classification,
             "details": normalized,
@@ -439,11 +461,9 @@ def normalize_recurring_review(
         "fee_per_period",
     ):
         normalized.pop(legacy_field, None)
-    for field in ("start_date", "billing_anchor_date"):
+    for field in ("start_date",):
         raw_date = str(normalized.get(field) or "").strip()
         if not raw_date:
-            if field == "billing_anchor_date" and field in confirmed:
-                raise ValueError("billing_anchor_date is required")
             normalized.pop(field, None)
             continue
         try:
@@ -744,6 +764,9 @@ def detect_deterministic_subscription_candidates(
                     "deterministic": True,
                     "occurrences": len(ordered),
                     "first_date": ordered[0].booked_on.isoformat(),
+                    "first_import_date": min(
+                        item.booked_on for item in import_rows
+                    ).isoformat(),
                     "latest_date": ordered[-1].booked_on.isoformat(),
                     "interval_days": intervals,
                     "amount_variation": round(float(amount_variation), 4),
@@ -811,13 +834,12 @@ def recurring_candidate_row_numbers(session: CsvImportSession) -> set[int]:
 
 
 def create_default_recurring_proposal_handlers() -> dict[str, ProposalHandler]:
-    """Create confirmed subscriptions directly; keep editable cards as fallback."""
+    """Create reviewed recurring records through their canonical write paths."""
 
     from vestry.agents.ledger.tools import (
         create_default_proposal_service,
         create_ledger_proposal_tools,
     )
-    from vestry.application.services.proposal_models import grouped_tool_result
     from vestry.application.services.subscription_icons import (
         resolve_subscription_icon,
     )
@@ -836,26 +858,15 @@ def create_default_recurring_proposal_handlers() -> dict[str, ProposalHandler]:
         payload = dict(arguments)
         repo = LedgerSubscriptionRepository(owner_user_id=actor)
         amount = Decimal(str(payload["amount"]))
-        anchor = date.fromisoformat(str(payload["billing_anchor_date"]))
-
-        # Commit recovery may rerun after the subscription was created but before
-        # the CSV completion marker was saved. Reuse the exact imported item.
-        for existing in await repo.list(active_only=False):
-            if (
-                str(existing.get("name") or "").strip().casefold()
-                == str(payload.get("name") or "").strip().casefold()
-                and Decimal(str(existing.get("amount"))) == amount
-                and str(existing.get("currency") or "").upper()
-                == str(payload.get("currency") or "").upper()
-                and str(existing.get("frequency") or "")
-                == str(payload.get("frequency") or "")
-                and str(existing.get("billing_anchor_date") or "") == anchor.isoformat()
-                and str(existing.get("account_id") or "")
-                == str(payload.get("account_id") or "")
-                and str(existing.get("category_id") or "")
-                == str(payload.get("category_id") or "")
-            ):
-                return {"subscription": existing, "created": False}
+        as_of = date.fromisoformat(str(payload["as_of"]))
+        schedule = dict(payload["schedule"])
+        occurrence_bindings = tuple(payload.get("occurrence_bindings") or ())
+        existing = await repo.get_by_occurrence_transactions(
+            [str(item["transaction_id"]) for item in occurrence_bindings],
+            as_of=as_of,
+        )
+        if existing is not None:
+            return {"subscription": existing, "created": False}
 
         source_url = (
             str(payload["source_url"])
@@ -871,61 +882,18 @@ def create_default_recurring_proposal_handlers() -> dict[str, ProposalHandler]:
             icon_url=icon.icon_url,
             amount=amount,
             currency=str(payload["currency"]),
-            frequency=str(payload["frequency"]),
-            billing_anchor_date=anchor,
+            schedule=schedule,
             category_id=str(payload["category_id"]),
             account_id=str(payload["account_id"]),
             tags=list(payload.get("tags") or []),
             auto_post=bool(payload.get("auto_post", False)),
-            active=bool(payload.get("active", True)),
+            as_of=as_of,
+            occurrence_bindings=occurrence_bindings,
         )
         return {"subscription": subscription, "created": True}
 
-    async def prepare_subscription_repair(
-        arguments: dict[str, Any],
-        *,
-        session_id: str,
-        actor: str,
-    ) -> dict[str, Any]:
-        """Persist the failed payload without pre-validating away its edit surface."""
-
-        payload = {
-            key: value for key, value in dict(arguments).items() if key != "action"
-        }
-        name = str(payload.get("name") or "Subscription").strip() or "Subscription"
-        document = await proposal_service.create_group(
-            session_id=session_id,
-            actor=actor,
-            kind="subscription_change",
-            title=f"Fix {name}",
-            summary=(
-                "Edit the failed subscription fields, then approve to retry creation."
-            ),
-            entries=[
-                {
-                    "action_type": "create_subscription",
-                    "payload": payload,
-                    "impact_snapshot": {"monthly_commitment": payload.get("amount")},
-                    "summary": name,
-                    "details": {
-                        "name": name,
-                        "currency": payload.get("currency"),
-                        "frequency": payload.get("frequency"),
-                        "billing_anchor_date": payload.get("billing_anchor_date"),
-                        "account_id": payload.get("account_id"),
-                        "category_id": payload.get("category_id"),
-                    },
-                }
-            ],
-        )
-        return grouped_tool_result(
-            document=document,
-            summary=f"Fix {name} before creating the subscription",
-        )
-
     return {
         "create_subscription": create_subscription,
-        "prepare_subscription_repair": prepare_subscription_repair,
         "propose_installment": handlers["propose_installment"],
     }
 
@@ -951,6 +919,47 @@ def _candidate_row(
         ):
             return row
     return None
+
+
+def _candidate_occurrence_bindings(
+    candidate: Mapping[str, Any],
+    rows_by_number: Mapping[int, CsvImportRow],
+    schedule: Mapping[str, Any],
+) -> list[dict[str, str]]:
+    raw_effective_from = schedule.get("effective_from")
+    if raw_effective_from is None:
+        raise ValueError("subscription schedule requires effective_from")
+    effective_from = date.fromisoformat(str(raw_effective_from))
+    rule = SubscriptionScheduleRule.from_mapping(schedule)
+    imported: list[tuple[date, str]] = []
+    for raw_index in candidate.get("row_indexes") or ():
+        try:
+            row = rows_by_number.get(int(raw_index) + 1)
+        except (TypeError, ValueError):
+            continue
+        if (
+            row is None
+            or row.decision != "include"
+            or row.transaction_id is None
+            or str(row.normalized_data.get("transaction_type") or "expense")
+            != "expense"
+        ):
+            continue
+        booked_on = date.fromisoformat(str(row.normalized_data.get("date") or ""))
+        if booked_on >= effective_from:
+            imported.append((booked_on, str(row.transaction_id)))
+    imported.sort()
+    if not imported:
+        return []
+
+    due_date = next_occurrence_on_or_after(rule, effective_from)
+    bindings: list[dict[str, str]] = []
+    for _booked_on, transaction_id in imported:
+        bindings.append(
+            {"due_date": due_date.isoformat(), "transaction_id": transaction_id}
+        )
+        due_date = advance_occurrence(rule, due_date)
+    return bindings
 
 
 def _entity_id(row: CsvImportRow, key: str) -> str | None:
@@ -1026,7 +1035,7 @@ async def create_csv_recurring_proposals(
         if isinstance(details, Mapping):
             effective.update(details)
         row = _candidate_row(candidate, rows_by_number)
-        frequency = _frequency(effective.get("frequency") or effective.get("cadence"))
+        schedule = effective.get("schedule")
         account_id = _entity_id(row, "account") if row else None
         category_id = _entity_id(row, "category") if row else None
         amount = effective.get("amount") or (
@@ -1035,12 +1044,7 @@ async def create_csv_recurring_proposals(
         currency = effective.get("currency") or (
             row.normalized_data.get("currency") if row else None
         )
-        anchor_date = effective.get("billing_anchor_date") or (
-            row.normalized_data.get("date") if row else None
-        )
-        if not all(
-            (row, frequency, account_id, category_id, amount, currency, anchor_date)
-        ):
+        if not all((row, schedule, account_id, category_id, amount, currency)):
             warnings.append(
                 "Subscription candidate "
                 f"{candidate.get('merchant') or 'Unknown'} needs more details."
@@ -1059,21 +1063,22 @@ async def create_csv_recurring_proposals(
                     "name": name,
                     "amount": float(amount),
                     "currency": str(currency),
-                    "frequency": frequency,
-                    "billing_anchor_date": str(anchor_date),
+                    "schedule": dict(schedule),
+                    "occurrence_bindings": _candidate_occurrence_bindings(
+                        candidate, rows_by_number, schedule
+                    ),
+                    "as_of": ledger_business_date(tz=get_actor_timezone()).isoformat(),
                     "account_id": account_id,
                     "category_id": category_id,
                     "tags": ["Fixed Expenses"],
                     # Confirmed imported subscriptions should start posting on their
                     # detected cadence without requiring a second settings edit.
                     "auto_post": True,
-                    "active": True,
                 },
             )
         )
 
     create_subscription_handler = handlers.get("create_subscription")
-    repair_handler = handlers.get("prepare_subscription_repair")
     if create_subscription_handler is not None:
         # The CSV review is the approval surface. Once confirmed, subscriptions
         # are ledger data and should not be routed through a second approval.
@@ -1091,35 +1096,9 @@ async def create_csv_recurring_proposals(
                     subscription=name,
                     error=str(exc),
                 )
-                if repair_handler is None:
-                    warnings.append(
-                        f"{name} could not be imported as a subscription: {exc}"
-                    )
-                    continue
-                try:
-                    result = await repair_handler(
-                        change,
-                        session_id=runtime_session_id,
-                        actor=session.owner_user_id,
-                    )
-                except Exception as repair_exc:
-                    logger.warning(
-                        "csv_import_subscription_repair_card_failed",
-                        session_id=str(session.id),
-                        subscription=name,
-                        error=str(repair_exc),
-                    )
-                    warnings.append(
-                        f"{name} could not be imported as a subscription: {exc}"
-                    )
-                else:
-                    reference = _group_reference(result, kind="subscription_change")
-                    if reference:
-                        groups.append(reference)
-                        warnings.append(
-                            f"{name} could not be imported automatically. "
-                            "Edit its review card and retry."
-                        )
+                warnings.append(
+                    f"{name} could not be imported as a subscription: {exc}"
+                )
 
     installment_handler = handlers.get("propose_installment")
     for _candidate_id, detected_kind, candidate, review in entries:

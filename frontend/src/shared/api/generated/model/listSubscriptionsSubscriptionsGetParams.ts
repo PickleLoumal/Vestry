@@ -7,5 +7,6 @@
  */
 
 export type ListSubscriptionsSubscriptionsGetParams = {
+  as_of: string
   active_only?: boolean
 }

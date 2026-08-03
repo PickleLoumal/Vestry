@@ -316,7 +316,10 @@ def project_formula_for_model(output: Any) -> Any:
         "errors": errors,
         "usage": (
             "Each successful value includes its run-local evidence ref; select "
-            "that ref directly. Treat every listed error as a failed "
+            "that ref directly. The ref, this tool's internal name, formula "
+            "variables, and evaluator details are private authoring metadata: "
+            "never repeat or explain them in the final answer. Describe a useful "
+            "method only in domain language. Treat every listed error as a failed "
             "calculation and never claim it succeeded. On status=failed, read "
             "errors before retrying: fix schema/path issues, unknown evidence "
             "refs, or missing unit/currency, then call again — do not invent "
@@ -1280,7 +1283,7 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
                         "category_path",
                         "tags",
                         "auto_post",
-                        "billing_anchor_date",
+                        "schedule",
                         "source_url",
                         "active",
                         "statement_id",

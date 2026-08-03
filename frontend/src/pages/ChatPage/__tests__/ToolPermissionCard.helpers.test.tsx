@@ -39,16 +39,24 @@ const subscriptionUpdateItem = (): ProposalItemView => ({
         name: 'Netflix',
         amount: 18,
         currency: 'HKD',
-        frequency: 'monthly',
-        billing_anchor_date: '2026-04-15',
+        schedule: {
+          revision_id: 'revision_1',
+          frequency: 'monthly',
+          effective_from: '2026-04-01',
+          effective_until: null,
+          timezone: 'Asia/Hong_Kong',
+          day_mode: 'day_of_month',
+          day_of_month: 15,
+        },
+        next_due_date: '2026-05-15',
       },
-      before: { amount: 18, billing_anchor_date: '2026-04-15' },
-      after: { amount: 25, billing_anchor_date: '2026-05-15' },
+      before: { amount: 18 },
+      after: { amount: 25 },
     },
     impact_snapshot: {},
     payload: {
       subscription_id: 'sub_netflix',
-      patch: { amount: 25, billing_anchor_date: '2026-05-15' },
+      patch: { amount: 25 },
     },
     status: 'pending',
     created_at: '2026-05-01T00:00:00Z',
@@ -58,16 +66,16 @@ const subscriptionUpdateItem = (): ProposalItemView => ({
 describe('ToolPermissionCard.helpers', () => {
   it('builds nested subscription edit patches without dropping untouched patch fields', () => {
     const item = subscriptionUpdateItem()
-    const amountField: ProposalFieldConfig = { key: 'amount', label: 'Amount', kind: 'number' }
+    const patchField: ProposalFieldConfig = {
+      key: 'patch',
+      label: 'Metadata changes',
+      kind: 'json',
+    }
 
-    expect(initialDraftValueForField(item, amountField)).toBe('25')
-    expect(
-      buildEditPatch(
-        item,
-        { amount: '30', billing_anchor_date: '2026-05-15' },
-        { amount: '25', billing_anchor_date: '2026-05-15' }
-      )
-    ).toEqual({ patch: { amount: 30, billing_anchor_date: '2026-05-15' } })
+    expect(initialDraftValueForField(item, patchField)).toContain('"amount": 25')
+    expect(buildEditPatch(item, { patch: '{"amount":30}' }, { patch: '{"amount":25}' })).toEqual({
+      patch: { amount: 30 },
+    })
   })
 
   it('parses JSON proposal draft fields for goal metric edits', () => {
@@ -185,9 +193,7 @@ describe('ToolPermissionCard.helpers', () => {
   })
 
   it('strips a trailing hero amount from budget plan scenario titles', () => {
-    expect(budgetPlanScenarioDisplayTitle('平衡方案 — 25,000 HKD', 25000, 'HKD')).toBe(
-      '平衡方案'
-    )
+    expect(budgetPlanScenarioDisplayTitle('平衡方案 — 25,000 HKD', 25000, 'HKD')).toBe('平衡方案')
     expect(budgetPlanScenarioDisplayTitle('Raise global budget - 40,000 HKD', 40000, 'HKD')).toBe(
       'Raise global budget'
     )

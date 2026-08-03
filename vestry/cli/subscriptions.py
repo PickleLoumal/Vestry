@@ -1,14 +1,17 @@
-"""
-Subscription CLI commands.
-"""
+"""Subscription CLI commands for versioned recurring schedules."""
 
 from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 import typer
+from pydantic import TypeAdapter
 
+from vestry.application.services.subscription_schedule_contract import (
+    SubscriptionScheduleInput,
+)
 from vestry.cli._runner import (
     DATE_TYPE,
     echo_json,
@@ -20,95 +23,101 @@ from vestry.cli._runner import (
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 
 app = typer.Typer(help="Manage recurring subscriptions.")
-
-_VALID_FREQUENCIES = {"weekly", "monthly", "quarterly", "yearly"}
+_SCHEDULE_ADAPTER = TypeAdapter(SubscriptionScheduleInput)
 
 
 def _repo(ledger_id: str | None) -> LedgerSubscriptionRepository:
     return LedgerSubscriptionRepository(ledger_id=ledger_id)
 
 
-def _normalize_frequency(frequency: str) -> str:
-    normalized = frequency.lower().strip()
-    if normalized not in _VALID_FREQUENCIES:
-        fail("Frequency must be one of: weekly, monthly, quarterly, yearly.")
-    return normalized
+def _schedule(
+    *,
+    frequency: str,
+    effective_from: date,
+    timezone: str,
+    weekday: int | None,
+    day_mode: str | None,
+    day_of_month: int | None,
+    month_of_year: int | None,
+    quarter_phase_month: int | None,
+) -> dict[str, Any]:
+    payload = {
+        key: value
+        for key, value in {
+            "frequency": frequency,
+            "effective_from": effective_from,
+            "timezone": timezone,
+            "weekday": weekday,
+            "day_mode": day_mode,
+            "day_of_month": day_of_month,
+            "month_of_year": month_of_year,
+            "quarter_phase_month": quarter_phase_month,
+        }.items()
+        if value is not None
+    }
+    return _SCHEDULE_ADAPTER.validate_python(payload).model_dump(mode="python")
 
 
 @app.command("list")
 def list_subscriptions(
-    ledger_id: str | None = typer.Option(
-        None,
-        "--ledger-id",
-        help="Optional ledger ID.",
-    ),
-    active_only: bool = typer.Option(
-        True,
-        "--active-only/--all",
-        help="List only active subscriptions by default.",
-    ),
+    as_of: date = typer.Option(..., "--as-of", click_type=DATE_TYPE),
+    ledger_id: str | None = typer.Option(None, "--ledger-id"),
+    active_only: bool = typer.Option(True, "--active-only/--all"),
 ) -> None:
-    """List subscriptions."""
+    """List subscriptions at an explicit business date."""
     try:
-        echo_json(run(_repo(ledger_id).list(active_only=active_only)))
+        echo_json(run(_repo(ledger_id).list(as_of=as_of, active_only=active_only)))
     except Exception as exc:
         fail("Failed to list subscriptions.", details=str(exc))
 
 
 @app.command("create")
 def create_subscription(
-    name: str = typer.Option(..., "--name", help="Subscription name."),
-    amount: str = typer.Option(..., "--amount", help="Recurring amount."),
-    account_id: str = typer.Option(..., "--account-id", help="Posting account ID."),
-    billing_anchor_date: date = typer.Option(
-        ...,
-        "--billing-anchor-date",
-        click_type=DATE_TYPE,
-        help="Billing anchor date (YYYY-MM-DD).",
-    ),
-    ledger_id: str | None = typer.Option(
-        None,
-        "--ledger-id",
-        help="Optional ledger ID.",
-    ),
-    currency: str = typer.Option(..., "--currency", help="Currency code."),
-    frequency: str = typer.Option(
-        "monthly", "--frequency", help="weekly|monthly|quarterly|yearly."
-    ),
-    category_id: str | None = typer.Option(
-        None, "--category-id", help="Optional category ID."
-    ),
-    auto_post: bool = typer.Option(
-        False,
-        "--auto-post/--no-auto-post",
-        help="Enable or disable auto-posting.",
-    ),
-    active: bool = typer.Option(
-        True,
-        "--active/--inactive",
-        help="Mark subscription as active or inactive.",
-    ),
+    name: str = typer.Option(..., "--name"),
+    amount: str = typer.Option(..., "--amount"),
+    currency: str = typer.Option(..., "--currency"),
+    account_id: str = typer.Option(..., "--account-id"),
+    as_of: date = typer.Option(..., "--as-of", click_type=DATE_TYPE),
+    frequency: str = typer.Option(..., "--frequency"),
+    effective_from: date = typer.Option(..., "--effective-from", click_type=DATE_TYPE),
+    timezone: str = typer.Option(..., "--timezone"),
+    weekday: int | None = typer.Option(None, "--weekday"),
+    day_mode: str | None = typer.Option(None, "--day-mode"),
+    day_of_month: int | None = typer.Option(None, "--day-of-month"),
+    month_of_year: int | None = typer.Option(None, "--month-of-year"),
+    quarter_phase_month: int | None = typer.Option(None, "--quarter-phase-month"),
+    ledger_id: str | None = typer.Option(None, "--ledger-id"),
+    category_id: str | None = typer.Option(None, "--category-id"),
+    auto_post: bool = typer.Option(False, "--auto-post/--no-auto-post"),
 ) -> None:
-    """Create a subscription."""
+    """Create a subscription with one typed schedule revision."""
     amount_decimal = parse_decimal(amount, field_name="amount") or Decimal("0")
     if amount_decimal <= 0:
         fail("Amount must be greater than 0.")
-
     try:
-        created = run(
-            _repo(ledger_id).create(
-                name=name,
-                amount=amount_decimal,
-                currency=currency,
-                frequency=_normalize_frequency(frequency),
-                billing_anchor_date=billing_anchor_date,
-                category_id=category_id,
-                account_id=account_id,
-                auto_post=auto_post,
-                active=active,
+        echo_json(
+            run(
+                _repo(ledger_id).create(
+                    name=name,
+                    amount=amount_decimal,
+                    currency=currency,
+                    schedule=_schedule(
+                        frequency=frequency,
+                        effective_from=effective_from,
+                        timezone=timezone,
+                        weekday=weekday,
+                        day_mode=day_mode,
+                        day_of_month=day_of_month,
+                        month_of_year=month_of_year,
+                        quarter_phase_month=quarter_phase_month,
+                    ),
+                    category_id=category_id,
+                    account_id=account_id,
+                    as_of=as_of,
+                    auto_post=auto_post,
+                )
             )
         )
-        echo_json(created)
     except typer.Exit:
         raise
     except Exception as exc:
@@ -117,76 +126,65 @@ def create_subscription(
 
 @app.command("update")
 def update_subscription(
-    subscription_id: str = typer.Argument(..., help="Subscription ID."),
-    ledger_id: str | None = typer.Option(
-        None,
-        "--ledger-id",
-        help="Optional ledger ID.",
+    subscription_id: str = typer.Argument(...),
+    expected_version: int = typer.Option(..., "--expected-version"),
+    as_of: date = typer.Option(..., "--as-of", click_type=DATE_TYPE),
+    ledger_id: str | None = typer.Option(None, "--ledger-id"),
+    name: str | None = typer.Option(None, "--name"),
+    amount: str | None = typer.Option(None, "--amount"),
+    currency: str | None = typer.Option(None, "--currency"),
+    category_id: str | None = typer.Option(None, "--category-id"),
+    account_id: str | None = typer.Option(None, "--account-id"),
+    auto_post: bool | None = typer.Option(None, "--auto-post/--no-auto-post"),
+    schedule_frequency: str | None = typer.Option(None, "--schedule-frequency"),
+    effective_from: date | None = typer.Option(
+        None, "--effective-from", click_type=DATE_TYPE
     ),
-    name: str | None = typer.Option(None, "--name", help="Updated name."),
-    amount: str | None = typer.Option(None, "--amount", help="Updated amount."),
-    currency: str | None = typer.Option(None, "--currency", help="Updated currency."),
-    frequency: str | None = typer.Option(
-        None, "--frequency", help="Updated frequency: weekly|monthly|quarterly|yearly."
-    ),
-    billing_anchor_date: date | None = typer.Option(
-        None,
-        "--billing-anchor-date",
-        click_type=DATE_TYPE,
-        help="Updated billing anchor date.",
-    ),
-    category_id: str | None = typer.Option(
-        None, "--category-id", help="Updated category ID."
-    ),
-    account_id: str | None = typer.Option(
-        None, "--account-id", help="Updated account ID."
-    ),
-    auto_post: bool | None = typer.Option(
-        None,
-        "--auto-post/--no-auto-post",
-        help="Enable/disable auto-posting.",
-    ),
-    active: bool | None = typer.Option(
-        None,
-        "--active/--inactive",
-        help="Enable/disable subscription.",
-    ),
+    timezone: str | None = typer.Option(None, "--timezone"),
+    weekday: int | None = typer.Option(None, "--weekday"),
+    day_mode: str | None = typer.Option(None, "--day-mode"),
+    day_of_month: int | None = typer.Option(None, "--day-of-month"),
+    month_of_year: int | None = typer.Option(None, "--month-of-year"),
+    quarter_phase_month: int | None = typer.Option(None, "--quarter-phase-month"),
 ) -> None:
-    """Update subscription fields."""
+    """Update metadata and/or replace the schedule from an effective date."""
     amount_decimal = parse_decimal(amount, field_name="amount")
-    if amount_decimal is not None and amount_decimal <= 0:
-        fail("Amount must be greater than 0.")
-
-    normalized_frequency: str | None = None
-    if frequency is not None:
-        normalized_frequency = _normalize_frequency(frequency)
-
-    if (
-        name is None
-        and amount_decimal is None
-        and currency is None
-        and normalized_frequency is None
-        and billing_anchor_date is None
-        and category_id is None
-        and account_id is None
-        and auto_post is None
-        and active is None
-    ):
+    patch = {
+        key: value
+        for key, value in {
+            "name": name,
+            "amount": amount_decimal,
+            "currency": currency,
+            "category_id": category_id,
+            "account_id": account_id,
+            "auto_post": auto_post,
+        }.items()
+        if value is not None
+    }
+    schedule_change = None
+    if schedule_frequency is not None:
+        if effective_from is None or timezone is None:
+            fail("--effective-from and --timezone are required for a schedule change.")
+        schedule_change = _schedule(
+            frequency=schedule_frequency,
+            effective_from=effective_from,
+            timezone=timezone,
+            weekday=weekday,
+            day_mode=day_mode,
+            day_of_month=day_of_month,
+            month_of_year=month_of_year,
+            quarter_phase_month=quarter_phase_month,
+        )
+    if not patch and schedule_change is None:
         fail("No update fields provided.")
-
     try:
         updated = run(
             _repo(ledger_id).update(
                 subscription_id,
-                name=name,
-                amount=amount_decimal,
-                currency=currency,
-                frequency=normalized_frequency,
-                billing_anchor_date=billing_anchor_date,
-                category_id=category_id,
-                account_id=account_id,
-                auto_post=auto_post,
-                active=active,
+                expected_version=expected_version,
+                as_of=as_of,
+                patch=patch,
+                schedule_change=schedule_change,
             )
         )
         if updated is None:
@@ -198,47 +196,60 @@ def update_subscription(
         fail("Failed to update subscription.", details=str(exc))
 
 
+@app.command("pause")
+def pause_subscription(
+    subscription_id: str = typer.Argument(...),
+    expected_version: int = typer.Option(..., "--expected-version"),
+    as_of: date = typer.Option(..., "--as-of", click_type=DATE_TYPE),
+    ledger_id: str | None = typer.Option(None, "--ledger-id"),
+) -> None:
+    echo_json(
+        run(
+            _repo(ledger_id).pause(
+                subscription_id, expected_version=expected_version, as_of=as_of
+            )
+        )
+    )
+
+
+@app.command("resume")
+def resume_subscription(
+    subscription_id: str = typer.Argument(...),
+    expected_version: int = typer.Option(..., "--expected-version"),
+    as_of: date = typer.Option(..., "--as-of", click_type=DATE_TYPE),
+    ledger_id: str | None = typer.Option(None, "--ledger-id"),
+) -> None:
+    echo_json(
+        run(
+            _repo(ledger_id).resume(
+                subscription_id, expected_version=expected_version, as_of=as_of
+            )
+        )
+    )
+
+
 @app.command("delete")
 def delete_subscription(
-    subscription_id: str = typer.Argument(..., help="Subscription ID."),
-    ledger_id: str | None = typer.Option(
-        None,
-        "--ledger-id",
-        help="Optional ledger ID.",
-    ),
-    yes: bool = typer.Option(
-        False, "--yes", help="Skip confirmation prompt for delete."
-    ),
+    subscription_id: str = typer.Argument(...),
+    expected_version: int = typer.Option(..., "--expected-version"),
+    ledger_id: str | None = typer.Option(None, "--ledger-id"),
+    yes: bool = typer.Option(False, "--yes"),
 ) -> None:
-    """Delete a subscription."""
     require_confirmation(yes=yes, action=f"Delete subscription {subscription_id}")
-
-    try:
-        deleted = run(_repo(ledger_id).delete(subscription_id))
-        if not deleted:
-            fail("Subscription not found.")
-        echo_json({"success": True, "message": "Subscription deleted."})
-    except typer.Exit:
-        raise
-    except Exception as exc:
-        fail("Failed to delete subscription.", details=str(exc))
+    deleted = run(
+        _repo(ledger_id).delete(subscription_id, expected_version=expected_version)
+    )
+    if not deleted:
+        fail("Subscription not found.")
+    echo_json({"success": True, "message": "Subscription deleted."})
 
 
 @app.command("auto-post")
 def auto_post_subscriptions(
-    ledger_id: str | None = typer.Option(
-        None,
-        "--ledger-id",
-        help="Optional ledger ID.",
-    ),
-    as_of: date | None = typer.Option(
-        None,
-        "--as-of",
-        click_type=DATE_TYPE,
-        help="Post due subscriptions up to this date.",
-    ),
+    as_of: date = typer.Option(..., "--as-of", click_type=DATE_TYPE),
+    ledger_id: str | None = typer.Option(None, "--ledger-id"),
 ) -> None:
-    """Run subscription auto-posting."""
+    """Run subscription auto-posting through an explicit business date."""
     try:
         echo_json(run(_repo(ledger_id).run_auto_post(as_of=as_of)))
     except Exception as exc:

@@ -29,7 +29,7 @@ describe('ToolPermissionCard.subscription', () => {
     expect(screen.queryByText('Update subscription sub_netflix')).not.toBeInTheDocument()
   })
 
-  it('shows the executed next due date instead of the historical billing anchor', () => {
+  it('shows the executed canonical next due date', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-07-21T04:00:00Z'))
     try {
@@ -37,18 +37,12 @@ describe('ToolPermissionCard.subscription', () => {
       const item = group.items[1]
       group.status = 'approved'
       item.status = 'approved'
-      const currentSubscription = {
-        ...(item.current_revision.details.current_subscription as Record<string, unknown>),
-      }
-      currentSubscription.billing_anchor_date = '2026-06-03'
       item.current_revision.details = {
         ...item.current_revision.details,
         after: { amount: 200 },
       }
-      item.current_revision.details.current_subscription = currentSubscription
       const executionResult: Record<string, unknown> = {}
       executionResult.next_due_date = '2026-08-03'
-      executionResult.billing_anchor_date = '2026-06-03'
       item.execution_result = executionResult
       group.items = [item]
 
@@ -64,7 +58,6 @@ describe('ToolPermissionCard.subscription', () => {
       )
 
       expect(screen.getByText('In 13 days')).toBeInTheDocument()
-      expect(screen.queryByText('7 weeks ago')).not.toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }
@@ -85,41 +78,6 @@ describe('ToolPermissionCard.subscription', () => {
     expect(actionRegion).not.toBeNull()
     expect(actionRegion?.previousElementSibling).not.toBeNull()
     expect(actionRegion?.previousElementSibling).not.toContainElement(statusPill)
-  })
-
-  it('does not label a legacy billing anchor as the next due date', () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-07-21T04:00:00Z'))
-    try {
-      const group = buildSubscriptionChangeProposalGroup()
-      const item = group.items[1]
-      const currentSubscription = {
-        ...(item.current_revision.details.current_subscription as Record<string, unknown>),
-      }
-      currentSubscription.billing_anchor_date = '2026-06-03'
-      item.current_revision.details = {
-        ...item.current_revision.details,
-        after: { amount: 200 },
-      }
-      item.current_revision.details.current_subscription = currentSubscription
-      group.items = [item]
-
-      render(
-        <ToolPermissionCard
-          proposalGroup={group}
-          messageId={42}
-          canAct
-          onApproveProposalGroup={vi.fn()}
-          onRejectProposalGroup={vi.fn()}
-          onEditProposalGroupItem={vi.fn()}
-        />
-      )
-
-      expect(screen.queryByText('Next due')).not.toBeInTheDocument()
-      expect(screen.queryByText('7 weeks ago')).not.toBeInTheDocument()
-    } finally {
-      vi.useRealTimers()
-    }
   })
 
   it('offers edit controls only for create and update subscription changes', () => {
@@ -177,7 +135,7 @@ describe('ToolPermissionCard.subscription', () => {
     )
   })
 
-  it('sends update subscription edits as a nested backend patch', () => {
+  it('sends update subscription metadata edits as the canonical nested patch', () => {
     const onEditProposalGroupItem = vi.fn()
     render(
       <ToolPermissionCard
@@ -191,8 +149,8 @@ describe('ToolPermissionCard.subscription', () => {
     )
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit subscription' })[1])
-    fireEvent.change(screen.getByDisplayValue('25'), {
-      target: { value: '30' },
+    fireEvent.change(screen.getByDisplayValue(/"amount": 25/), {
+      target: { value: '{"amount":30}' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
@@ -204,24 +162,14 @@ describe('ToolPermissionCard.subscription', () => {
       {
         patch: {
           amount: 30,
-          billing_anchor_date: '2026-05-15',
         },
       }
     )
   })
 
-  it('does not offer an Active editable field on update subscription edits', () => {
-    // Even when an `active` change is present in the revision (legacy payloads),
-    // the update card must not surface an Active editing control — pause/resume
-    // own the active toggle (VES-171).
+  it('keeps lifecycle changes out of subscription metadata editing', () => {
     const group = buildSubscriptionChangeProposalGroup()
     const updateItem = group.items[1]
-    const updatePayload = updateItem.current_revision.payload as Record<string, unknown>
-    const updateDetails = updateItem.current_revision.details as Record<string, unknown>
-    updatePayload.patch = { ...(updatePayload.patch as object), active: false }
-    updateDetails.after = { ...(updateDetails.after as object), active: false }
-    // Isolate the update item so the pause/resume cards (which legitimately show an
-    // "Active" status diff in read mode) cannot satisfy the assertion below.
     group.items = [updateItem]
 
     render(
@@ -239,39 +187,6 @@ describe('ToolPermissionCard.subscription', () => {
 
     expect(screen.queryByText('Active')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Active' })).not.toBeInTheDocument()
-  })
-
-  it('preserves untouched update subscription patch fields when editing one field', () => {
-    const onEditProposalGroupItem = vi.fn()
-    render(
-      <ToolPermissionCard
-        proposalGroup={buildSubscriptionChangeProposalGroup()}
-        messageId={42}
-        canAct
-        onApproveProposalGroup={vi.fn()}
-        onRejectProposalGroup={vi.fn()}
-        onEditProposalGroupItem={onEditProposalGroupItem}
-      />
-    )
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit subscription' })[1])
-    fireEvent.change(screen.getByDisplayValue('25'), {
-      target: { value: '30' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-
-    expect(onEditProposalGroupItem).toHaveBeenCalledWith(
-      42,
-      'grp_subscription',
-      'itm_update_subscription',
-      7,
-      {
-        patch: {
-          amount: 30,
-          billing_anchor_date: '2026-05-15',
-        },
-      }
-    )
   })
 
   it('renders subscription account and category as names, not raw UUIDs', () => {

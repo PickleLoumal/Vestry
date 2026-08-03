@@ -6,9 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type SubscriptionUpdateRequestFrequency =
-  | 'weekly'
-  | 'monthly'
-  | 'quarterly'
-  | 'yearly'
-  | null
+export interface SubscriptionPauseRequest {
+  /** @minimum 1 */
+  expected_version: number
+  effective_on: string
+}

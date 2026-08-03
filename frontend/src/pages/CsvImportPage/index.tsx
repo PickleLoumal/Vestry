@@ -1,4 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { Button } from '@/components/ui/Button'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -6,7 +7,6 @@ import {
   AlertDialogContent,
   AlertDialogDescription,
 } from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/Button'
 import {
   CsvFileDropzone,
   CsvImportReviewWorkspace,
@@ -179,6 +179,8 @@ export function CsvImportPage() {
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [workspaceSetupOpen, setWorkspaceSetupOpen] = useState(false)
+  const [workspaceHeaderActionsContainer, setWorkspaceHeaderActionsContainer] =
+    useState<HTMLDivElement | null>(null)
 
   const loadHistory = useCallback((signal?: AbortSignal) => {
     setHistoryLoading(true)
@@ -287,6 +289,14 @@ export function CsvImportPage() {
               ]
             : [{ label: 'CSV imports' }]
         }
+        actions={
+          activeSession ? (
+            <div
+              ref={setWorkspaceHeaderActionsContainer}
+              className="electron-no-drag flex items-center gap-2"
+            />
+          ) : undefined
+        }
       />
       {activeSession ? (
         <main className="flex min-h-0 flex-1 overflow-hidden">
@@ -294,6 +304,7 @@ export function CsvImportPage() {
             session={activeSession}
             setupOpen={workspaceSetupOpen}
             onSetupOpenChange={setWorkspaceSetupOpen}
+            headerActionsContainer={workspaceHeaderActionsContainer}
             onSessionChange={handleSessionChange}
           />
         </main>

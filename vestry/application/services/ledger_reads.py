@@ -55,11 +55,6 @@ from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.services.credit_card_statements import compute_due_date
-from vestry.ledger.subscription_recurrence import (
-    effective_schedule_start_date,
-    occurrences_between,
-    paid_occurrence_slots,
-)
 from vestry.ledger.tag_query import (
     long_business_tag_label,
     normalize_tags_for_api,
@@ -648,8 +643,12 @@ class LedgerReadService:
         self,
         *,
         active_only: bool = True,
+        as_of: date,
     ) -> dict[str, Any]:
-        rows = await self._subscription_repo.list(active_only=active_only)
+        rows = await self._subscription_repo.list(
+            as_of=as_of,
+            active_only=active_only,
+        )
         if active_only:
             rows = [row for row in rows if row.get("active", True) is not False]
         account_by_id = {
@@ -670,7 +669,8 @@ class LedgerReadService:
         totals: dict[tuple[str, str], Decimal] = defaultdict(lambda: Decimal("0"))
         counts: dict[tuple[str, str], int] = defaultdict(int)
         for row in rows:
-            frequency = str(row.get("frequency") or "").strip().lower()
+            schedule = row.get("schedule") or {}
+            frequency = str(schedule.get("frequency") or "").strip().lower()
             currency = str(row.get("currency") or "").strip().upper()
             amount = row.get("amount")
             if not frequency or not currency or amount is None:
@@ -682,6 +682,7 @@ class LedgerReadService:
             "subscriptions": rows,
             "count": len(rows),
             "active_only": active_only,
+            "as_of": as_of.isoformat(),
             "duplicate_groups": self._subscription_duplicate_groups(rows),
             "frequency_currency_totals": [
                 {
@@ -827,9 +828,7 @@ class LedgerReadService:
                                 due_date=str(row.get("due_date") or ""),
                                 currency=currency,
                                 statement_balance=Decimal(str(statement_balance)),
-                                minimum_payment_due=Decimal(
-                                    str(minimum_payment_due)
-                                ),
+                                minimum_payment_due=Decimal(str(minimum_payment_due)),
                                 effective_paid_amount=Decimal(
                                     str(effective_paid_amount)
                                 ),
@@ -929,12 +928,32 @@ class LedgerReadService:
                     )
 
         if scope.includes(ObligationSourceType.SUBSCRIPTION):
-            for row in await self._subscription_repo.list(active_only=True):
+            subscription_rows = await self._subscription_repo.list(
+                as_of=today,
+                active_only=True,
+            )
+            occurrence_rows = await self._subscription_repo.list_occurrences(
+                start=date.min if scope.include_overdue else scope.horizon_start,
+                end=scope.horizon_date,
+                as_of=today,
+                active_only=True,
+            )
+            occurrences_by_subscription: dict[str, list[dict[str, Any]]] = defaultdict(
+                list
+            )
+            for occurrence in occurrence_rows:
+                occurrences_by_subscription[occurrence["subscription_id"]].append(
+                    occurrence
+                )
+            for row in subscription_rows:
                 account_id = str(row.get("account_id") or "")
                 try:
                     obligations.extend(
                         project_subscription_obligations(
                             row,
+                            occurrences=occurrences_by_subscription.get(
+                                str(row.get("id") or ""), []
+                            ),
                             scope=scope,
                             account_name=str(
                                 account_by_id.get(account_id, {}).get("name") or ""
@@ -1061,13 +1080,25 @@ class LedgerReadService:
         today = as_of or self._today()
         items: list[dict[str, Any]] = []
 
-        for row in await self._subscription_repo.list(active_only=False):
-            items.extend(
-                self._subscription_payment_occurrences(
-                    row=row,
-                    start_date=start,
-                    end_date=end,
-                    today=today,
+        for occurrence in await self._subscription_repo.list_occurrences(
+            start=start,
+            end=end,
+            as_of=today,
+            active_only=False,
+        ):
+            items.append(
+                self._payment_occurrence_payload(
+                    source_type="subscription",
+                    source_id=occurrence["subscription_id"],
+                    occurrence_date=date.fromisoformat(occurrence["due_date"]),
+                    status=occurrence["status"],
+                    name=occurrence["subscription_name"],
+                    amount=occurrence["amount"],
+                    currency=occurrence["currency"],
+                    account_id=occurrence["account_id"],
+                    category_id=occurrence["category_id"],
+                    tags=occurrence["tags"],
+                    transaction_id=occurrence.get("transaction_id"),
                 )
             )
 
@@ -1190,73 +1221,6 @@ class LedgerReadService:
 
         bounded_end = min(end, start + timedelta(days=max_days))
         return start, bounded_end
-
-    def _subscription_payment_occurrences(
-        self,
-        *,
-        row: dict[str, Any],
-        start_date: date,
-        end_date: date,
-        today: date,
-    ) -> list[dict[str, Any]]:
-        billing_anchor_date = self._parse_date(row.get("billing_anchor_date"))
-        if billing_anchor_date is None:
-            return []
-
-        frequency = str(row.get("frequency") or "monthly")
-        created_date = self._parse_iso_dateish(row.get("created_at"))
-        paid_dates = {
-            parsed
-            for value in row.get("paid_occurrence_dates") or []
-            if (parsed := self._parse_date(value)) is not None
-        }
-        schedule_floor = effective_schedule_start_date(
-            billing_anchor_date=billing_anchor_date,
-            frequency=frequency,
-            created_at=created_date or billing_anchor_date,
-        )
-        paid_slots = paid_occurrence_slots(
-            paid_dates=paid_dates,
-            billing_anchor_date=billing_anchor_date,
-            frequency=frequency,
-            schedule_start=schedule_floor,
-            schedule_end=end_date,
-        )
-        occurrences: list[dict[str, Any]] = []
-
-        schedule_start = max(
-            start_date,
-            schedule_floor,
-        )
-        for current in occurrences_between(
-            billing_anchor_date=billing_anchor_date,
-            frequency=frequency,
-            start=schedule_start,
-            end=end_date,
-        ):
-            is_paid = current in paid_slots
-            if is_paid or row.get("active", True) is not False:
-                occurrences.append(
-                    self._payment_occurrence_payload(
-                        source_type="subscription",
-                        source_id=str(row.get("id") or ""),
-                        occurrence_date=current,
-                        status="posted"
-                        if is_paid
-                        else self._open_status(
-                            occurrence_date=current,
-                            today=today,
-                        ),
-                        name=str(row.get("name") or "Subscription"),
-                        amount=row.get("amount"),
-                        currency=row.get("currency"),
-                        account_id=row.get("account_id"),
-                        category_id=row.get("category_id"),
-                        tags=row.get("tags"),
-                        transaction_id=None,
-                    )
-                )
-        return occurrences
 
     def _installment_payment_occurrences(
         self,
@@ -1592,8 +1556,8 @@ class LedgerReadService:
         ):
             return None
         if (
-            str(left.get("frequency") or "").lower()
-            != str(right.get("frequency") or "").lower()
+            str((left.get("schedule") or {}).get("frequency") or "").lower()
+            != str((right.get("schedule") or {}).get("frequency") or "").lower()
         ):
             return None
         left_amount = Decimal(str(left.get("amount") or 0))

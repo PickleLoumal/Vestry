@@ -48,7 +48,11 @@ from vestry.agents.scout.evidence import extract_scout_evidence
 from vestry.agents.travel.evidence import extract_travel_evidence
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
-from vestry.orchestrator.tool_contract import EvidenceSource, ToolEvidenceSpec
+from vestry.orchestrator.tool_contract import (
+    EvidenceSource,
+    ToolEvidenceSpec,
+    ToolOutputContractError,
+)
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
@@ -275,15 +279,24 @@ def _attach_evidence(
         enriched = dict(payload)
         enriched.setdefault("tool_name", tool_name)
         return enriched
-    return attach_tool_evidence(
-        tool_name,
-        payload,
-        ToolEvidenceSpec(
-            extractors=config.extractors,
-            source_override=config.source_override,
-            default_summary=config.summary,
-        ),
-    )
+    try:
+        return attach_tool_evidence(
+            tool_name,
+            payload,
+            ToolEvidenceSpec(
+                extractors=config.extractors,
+                source_override=config.source_override,
+                default_summary=config.summary,
+            ),
+        )
+    except ToolOutputContractError:
+        raise
+    except Exception as exc:
+        raise ToolOutputContractError(
+            tool_name,
+            stage="evidence_attachment",
+            cause=exc,
+        ) from exc
 
 
 # ---------------------------------------------------------------------------

@@ -36,13 +36,13 @@ import { Switch } from '@/components/ui/switch'
 import {
   VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
-  VestrySelectionMenuLabel,
   VestrySelectionMenuNavRow,
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
 import { defaultColorForName } from '@/features/categories/categoryTree'
 import { useCategories } from '@/features/categories/hooks'
 import type { CategoryRecord } from '@/features/categories/types'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { ApiError } from '@/shared/api'
 import {
@@ -79,6 +79,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { motion, useReducedMotion } from 'framer-motion'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { CsvImportAccountsConfirm } from './CsvImportAccountsConfirm'
 import { CsvImportCategoriesConfirm } from './CsvImportCategoriesConfirm'
@@ -246,6 +247,7 @@ export interface CsvImportReviewWorkspaceProps {
   pageSize?: number
   setupOpen?: boolean
   onSetupOpenChange?: (open: boolean) => void
+  headerActionsContainer?: HTMLElement | null
 }
 
 function transactionLabel(count: number): string {
@@ -674,6 +676,26 @@ function InitialRowsSkeleton() {
   )
 }
 
+function ReviewFilterGroup({
+  label,
+  ariaLabel,
+  children,
+}: {
+  label: string
+  ariaLabel: string
+  children: ReactNode
+}) {
+  return (
+    <fieldset className="grid min-h-7 grid-cols-[76px_minmax(0,1fr)] items-start gap-3">
+      <legend className="sr-only">{ariaLabel}</legend>
+      <span aria-hidden className="pt-[6px] text-[10px] font-normal tracking-normal text-zinc-400">
+        {label}
+      </span>
+      <div className="flex min-w-0 flex-wrap gap-2">{children}</div>
+    </fieldset>
+  )
+}
+
 function proposalAssignmentOptions(matches: CsvImportEntityMatch[]): CsvImportAssignmentOption[] {
   const seen = new Set<string>()
   const options: CsvImportAssignmentOption[] = []
@@ -1077,6 +1099,7 @@ function RecurringReviewProperties({
     confirmedFields: CsvImportRecurringReviewField[]
   ) => void
 }) {
+  const profileTimezone = useProfileTimezone()
   const initialClassification = candidate.classification ?? candidate.detected_kind
   const [classification, setClassification] =
     useState<CsvImportRecurringClassification>(initialClassification)
@@ -1103,10 +1126,7 @@ function RecurringReviewProperties({
   ) => {
     let nextConfirmed = [...new Set([...confirmedFields, field])]
     if (nextClassification !== classification) {
-      nextConfirmed = nextConfirmed.filter(
-        (value) =>
-          value === 'recurring_type' || value === 'frequency' || value === 'billing_anchor_date'
-      )
+      nextConfirmed = nextConfirmed.filter((value) => value === 'recurring_type')
     }
     setClassification(nextClassification)
     setDetails(nextDetails)
@@ -1124,6 +1144,38 @@ function RecurringReviewProperties({
   ) => {
     persist(classification, { ...details, [field]: value, currency }, field)
   }
+  const subscriptionSchedule = (
+    frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly',
+    effectiveFrom: string
+  ): NonNullable<CsvImportRecurringDetails['schedule']> => {
+    const parsed = new Date(`${effectiveFrom}T00:00:00`)
+    const dayOfMonth = parsed.getUTCDate()
+    const month = parsed.getUTCMonth() + 1
+    const base = {
+      frequency,
+      effective_from: effectiveFrom,
+      timezone: details.schedule?.timezone ?? profileTimezone,
+    }
+    if (frequency === 'weekly') {
+      return { ...base, weekday: (parsed.getUTCDay() + 6) % 7 }
+    }
+    const calendar = { ...base, day_mode: 'day_of_month' as const, day_of_month: dayOfMonth }
+    if (frequency === 'quarterly') {
+      return { ...calendar, quarter_phase_month: ((month - 1) % 3) + 1 }
+    }
+    if (frequency === 'yearly') return { ...calendar, month_of_year: month }
+    return calendar
+  }
+  const updateSubscriptionSchedule = (
+    frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly',
+    effectiveFrom: string
+  ) => {
+    persist(
+      classification,
+      { ...details, schedule: subscriptionSchedule(frequency, effectiveFrom) },
+      'schedule'
+    )
+  }
   const changeType = (nextClassification: CsvImportRecurringClassification) => {
     const installmentTotal = details.installments_total ?? 12
     const nextDetails =
@@ -1131,7 +1183,6 @@ function RecurringReviewProperties({
         ? {
             ...details,
             frequency: details.frequency ?? 'monthly',
-            billing_anchor_date: details.billing_anchor_date ?? fallbackDate ?? undefined,
             installment_amount:
               details.installment_amount ??
               (candidate.amount !== null && candidate.amount !== undefined
@@ -1147,7 +1198,10 @@ function RecurringReviewProperties({
     setTypeEditing(false)
     persist(nextClassification, nextDetails, 'recurring_type')
   }
-  const cadence = details.frequency ?? 'monthly'
+  const cadence =
+    classification === 'subscription'
+      ? (details.schedule?.frequency ?? 'monthly')
+      : (details.frequency ?? 'monthly')
   const typeLabel =
     RECURRING_TYPE_OPTIONS.find((option) => option.value === classification)?.label ??
     classification
@@ -1193,12 +1247,20 @@ function RecurringReviewProperties({
             icon={<HugeiconsIcon icon={RepeatIcon} size={14} strokeWidth={1.7} />}
           >
             <span className="flex w-full min-w-0 items-center gap-2">
-              {!isConfirmed('frequency') && !cadenceEditing ? (
+              {!isConfirmed(classification === 'subscription' ? 'schedule' : 'frequency') &&
+              !cadenceEditing ? (
                 <PrefillPill
                   confirmLabel={`Confirm cadence ${cadenceLabel}`}
                   dismissLabel="Choose a different cadence"
                   disabled={pending}
-                  onConfirm={() => updateField('frequency', cadence)}
+                  onConfirm={() =>
+                    classification === 'subscription'
+                      ? updateSubscriptionSchedule(
+                          cadence,
+                          details.schedule?.effective_from ?? fallbackDate ?? ''
+                        )
+                      : updateField('frequency', cadence)
+                  }
                   onDismiss={() => setCadenceEditing(true)}
                 >
                   <span>{cadenceLabel}</span>
@@ -1209,36 +1271,49 @@ function RecurringReviewProperties({
                   options={CADENCE_OPTIONS}
                   ariaLabel="Recurring cadence"
                   disabled={pending}
-                  dashed={!isConfirmed('frequency')}
+                  dashed={
+                    !isConfirmed(classification === 'subscription' ? 'schedule' : 'frequency')
+                  }
                   onChange={(value) => {
                     setCadenceEditing(false)
-                    updateField('frequency', value)
+                    if (classification === 'subscription') {
+                      updateSubscriptionSchedule(
+                        value as 'weekly' | 'monthly' | 'quarterly' | 'yearly',
+                        details.schedule?.effective_from ?? fallbackDate ?? ''
+                      )
+                    } else {
+                      updateField('frequency', value)
+                    }
                   }}
                 />
               )}
-              {!isConfirmed('frequency') ? (
+              {!isConfirmed(classification === 'subscription' ? 'schedule' : 'frequency') ? (
                 <FieldIssueIcon message="Confirm the recurring cadence." />
               ) : null}
             </span>
           </DetailPropertyRow>
-          <DetailPropertyRow
-            label="Billing anchor"
-            icon={<HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} />}
-          >
-            <span className="flex w-full min-w-0 items-center gap-2">
-              <RecurringValuePill
-                value={details.billing_anchor_date ?? fallbackDate ?? ''}
-                fieldLabel="Billing anchor"
-                inputType="date"
-                disabled={pending}
-                confirmed={isConfirmed('billing_anchor_date')}
-                onConfirm={(value) => updateField('billing_anchor_date', value)}
-              />
-              {!isConfirmed('billing_anchor_date') ? (
-                <FieldIssueIcon message="Confirm the billing anchor date." />
-              ) : null}
-            </span>
-          </DetailPropertyRow>
+          {classification === 'subscription' ? (
+            <DetailPropertyRow
+              label="Rule effective"
+              icon={<HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} />}
+            >
+              <span className="flex w-full min-w-0 items-center gap-2">
+                <RecurringValuePill
+                  value={details.schedule?.effective_from ?? fallbackDate ?? ''}
+                  fieldLabel="Rule effective date"
+                  inputType="date"
+                  disabled={pending}
+                  confirmed={isConfirmed('schedule')}
+                  onConfirm={(value) =>
+                    updateSubscriptionSchedule(details.schedule?.frequency ?? 'monthly', value)
+                  }
+                />
+                {!isConfirmed('schedule') ? (
+                  <FieldIssueIcon message="Confirm the recurring schedule." />
+                ) : null}
+              </span>
+            </DetailPropertyRow>
+          ) : null}
         </>
       ) : null}
 
@@ -2707,10 +2782,7 @@ function FileSetup({
                     </div>
                     {previewRows.length === 0 ? (
                       <div className="mt-3 flex justify-center">
-                        <p
-                          role="status"
-                          className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-black/[0.08] bg-transparent px-2.5 py-1 text-xs text-zinc-500"
-                        >
+                        <output className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-black/[0.08] bg-transparent px-2.5 py-1 text-xs text-zinc-500">
                           <HugeiconsIcon
                             icon={AlertCircleIcon}
                             size={13}
@@ -2719,7 +2791,7 @@ function FileSetup({
                             aria-hidden
                           />
                           File preview is unavailable until the first analysis finishes.
-                        </p>
+                        </output>
                       </div>
                     ) : null}
                   </div>
@@ -3028,6 +3100,7 @@ function CommittingSurface({
         <div
           className="mx-auto mt-5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100"
           role="progressbar"
+          tabIndex={0}
           aria-label="Background import progress"
           aria-valuemin={0}
           aria-valuemax={100}
@@ -3207,6 +3280,7 @@ export function CsvImportReviewWorkspace({
   pageSize = DEFAULT_PAGE_SIZE,
   setupOpen,
   onSetupOpenChange,
+  headerActionsContainer,
 }: CsvImportReviewWorkspaceProps) {
   const reduceMotion = Boolean(useReducedMotion())
   const queryClient = useQueryClient()
@@ -4836,6 +4910,39 @@ export function CsvImportReviewWorkspace({
 
   const displayedFailure = requestError || session.error
   const commitFailure = isCommitFailure(session, displayedFailure)
+  const reviewViewControls = (
+    <div className="electron-no-drag flex items-center gap-2">
+      {refreshing ? <output className="text-[10px] text-zinc-400">Updating rows…</output> : null}
+      {session.mapping?.fields.length ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setShowSetup(true)}
+          className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none hover:bg-zinc-50"
+        >
+          Mapping
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-pressed={detailSidebarOpen}
+        aria-label={detailSidebarOpen ? 'Hide row details' : 'Show row details'}
+        title={detailSidebarOpen ? 'Hide row details' : 'Show row details'}
+        onClick={() => setDetailSidebarOpen((open) => !open)}
+        className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-white p-0 text-zinc-500 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
+      >
+        <HugeiconsIcon
+          icon={detailSidebarOpen ? LayoutAlignRightIcon : LayoutAlignLeftIcon}
+          size={16}
+          strokeWidth={1.6}
+          aria-hidden
+        />
+      </Button>
+    </div>
+  )
 
   return (
     <section
@@ -4919,9 +5026,9 @@ export function CsvImportReviewWorkspace({
         />
       ) : REVIEW_STATUSES.has(session.status) ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-6 pb-2.5 pt-5 lg:px-8">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Row filter">
+          <div className="shrink-0 px-6 pb-3 pt-3 lg:px-8">
+            <div className="space-y-1.5">
+              <ReviewFilterGroup label="Rows" ariaLabel="Row filter">
                 {(
                   [
                     {
@@ -4938,55 +5045,74 @@ export function CsvImportReviewWorkspace({
                       icon: null,
                       iconClassName: null,
                     },
+                  ] as const
+                ).map((option) => (
+                  <VestryFilterPill
+                    key={option.value}
+                    label={option.label}
+                    count={option.count}
+                    selected={rowFilter === option.value}
+                    onClick={() => {
+                      setRowFilter(option.value)
+                      setResolutionFilter(null)
+                      setPage(1)
+                    }}
+                    icon={
+                      option.icon ? (
+                        <HugeiconsIcon
+                          icon={option.icon}
+                          size={13}
+                          strokeWidth={1.8}
+                          className={cn('shrink-0', option.iconClassName)}
+                          aria-hidden
+                        />
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </ReviewFilterGroup>
+
+              <ReviewFilterGroup label="Decision" ariaLabel="Decision filter">
+                {(
+                  [
                     {
                       value: 'include' as const,
                       label: 'Included',
                       count: session.counts.included,
                       icon: Tick02Icon,
-                      iconClassName: 'text-zinc-500',
                     },
                     {
                       value: 'exclude' as const,
                       label: 'Excluded',
                       count: session.counts.excluded,
                       icon: MinusSignIcon,
-                      iconClassName: 'text-zinc-500',
                     },
                   ] as const
-                ).map((option) => {
-                  const selected = rowFilter === option.value
-                  return (
-                    <VestryFilterPill
-                      key={option.value}
-                      label={option.label}
-                      count={option.count}
-                      selected={selected}
-                      onClick={() => {
-                        setRowFilter(option.value)
-                        setResolutionFilter(null)
-                        setPage(1)
-                      }}
-                      icon={
-                        option.icon ? (
-                          <HugeiconsIcon
-                            icon={option.icon}
-                            size={13}
-                            strokeWidth={1.8}
-                            className={cn('shrink-0', option.iconClassName)}
-                            aria-hidden
-                          />
-                        ) : undefined
-                      }
-                    />
-                  )
-                })}
-              </div>
-              <span aria-hidden className="mx-1 h-4 w-px bg-zinc-200" />
-              <div
-                className="flex flex-wrap gap-2"
-                role="group"
-                aria-label="Transaction type filter"
-              >
+                ).map((option) => (
+                  <VestryFilterPill
+                    key={option.value}
+                    label={option.label}
+                    count={option.count}
+                    selected={rowFilter === option.value}
+                    onClick={() => {
+                      setRowFilter(option.value)
+                      setResolutionFilter(null)
+                      setPage(1)
+                    }}
+                    icon={
+                      <HugeiconsIcon
+                        icon={option.icon}
+                        size={13}
+                        strokeWidth={1.8}
+                        className="shrink-0 text-zinc-500"
+                        aria-hidden
+                      />
+                    }
+                  />
+                ))}
+              </ReviewFilterGroup>
+
+              <ReviewFilterGroup label="Type" ariaLabel="Transaction type filter">
                 {(
                   [
                     {
@@ -5027,9 +5153,9 @@ export function CsvImportReviewWorkspace({
                     />
                   )
                 })}
-              </div>
-              <span aria-hidden className="mx-1 h-4 w-px bg-zinc-200" />
-              <div className="flex flex-wrap gap-2" role="group" aria-label="AI resolution filter">
+              </ReviewFilterGroup>
+
+              <ReviewFilterGroup label="Intelligence" ariaLabel="Intelligence filter">
                 {(
                   [
                     {
@@ -5102,9 +5228,7 @@ export function CsvImportReviewWorkspace({
                     />
                   )
                 })}
-              </div>
-              <span aria-hidden className="mx-1 h-4 w-px bg-zinc-200" />
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Detection filter">
+                <span aria-hidden className="mx-0.5 h-4 w-px self-center bg-zinc-200" />
                 <VestryFilterPill
                   label="Recurring"
                   count={recurringCandidateCount}
@@ -5126,41 +5250,13 @@ export function CsvImportReviewWorkspace({
                     />
                   }
                 />
-              </div>
+              </ReviewFilterGroup>
             </div>
-            <div className="flex items-center gap-2">
-              {refreshing ? (
-                <output className="text-[10px] text-zinc-400">Updating rows…</output>
-              ) : null}
-              {session.mapping?.fields.length ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowSetup(true)}
-                  className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none hover:bg-zinc-50"
-                >
-                  Mapping
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-pressed={detailSidebarOpen}
-                aria-label={detailSidebarOpen ? 'Hide row details' : 'Show row details'}
-                title={detailSidebarOpen ? 'Hide row details' : 'Show row details'}
-                onClick={() => setDetailSidebarOpen((open) => !open)}
-                className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-white p-0 text-zinc-500 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
-              >
-                <HugeiconsIcon
-                  icon={detailSidebarOpen ? LayoutAlignRightIcon : LayoutAlignLeftIcon}
-                  size={16}
-                  strokeWidth={1.6}
-                  aria-hidden
-                />
-              </Button>
-            </div>
+            {headerActionsContainer ? (
+              createPortal(reviewViewControls, headerActionsContainer)
+            ) : (
+              <div className="mt-2 flex justify-end">{reviewViewControls}</div>
+            )}
           </div>
 
           {requestNotice ? (

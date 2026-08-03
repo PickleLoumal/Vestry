@@ -9,11 +9,13 @@ import type { SubscriptionResponseSourceUrl } from './subscriptionResponseSource
 import type { SubscriptionResponseIconSource } from './subscriptionResponseIconSource'
 import type { SubscriptionResponseIconKey } from './subscriptionResponseIconKey'
 import type { SubscriptionResponseIconUrl } from './subscriptionResponseIconUrl'
+import type { SubscriptionScheduleRevisionResponse } from './subscriptionScheduleRevisionResponse'
+import type { SubscriptionResponseNextDueDate } from './subscriptionResponseNextDueDate'
+import type { SubscriptionResponseNextDueOccurrenceKey } from './subscriptionResponseNextDueOccurrenceKey'
+import type { SubscriptionOccurrenceBindingResponse } from './subscriptionOccurrenceBindingResponse'
+import type { SubscriptionPauseIntervalResponse } from './subscriptionPauseIntervalResponse'
 import type { SubscriptionResponseCategoryId } from './subscriptionResponseCategoryId'
 
-/**
- * Subscription response payload.
- */
 export interface SubscriptionResponse {
   id: string
   name: string
@@ -23,11 +25,18 @@ export interface SubscriptionResponse {
   icon_url?: SubscriptionResponseIconUrl
   amount: number
   currency: string
-  frequency: string
-  billing_anchor_date: string
-  next_due_date: string
+  schedule: SubscriptionScheduleRevisionResponse
+  schedule_revisions: SubscriptionScheduleRevisionResponse[]
+  next_due_date: SubscriptionResponseNextDueDate
+  next_due_occurrence_key: SubscriptionResponseNextDueOccurrenceKey
+  outstanding_occurrence_keys: string[]
+  posted_occurrence_keys: string[]
+  occurrence_bindings: SubscriptionOccurrenceBindingResponse[]
+  pause_intervals: SubscriptionPauseIntervalResponse[]
+  as_of: string
+  version: number
   created_at: string
-  paid_occurrence_dates: string[]
+  updated_at: string
   category_id?: SubscriptionResponseCategoryId
   account_id: string
   tags: string[]

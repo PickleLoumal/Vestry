@@ -68,7 +68,9 @@ const subscriptionHeroAmount = (
   const before = asRecord(details.before)
   const after = asRecord(details.after)
   const currency = subscriptionDetailCurrency(item)
-  const cadence = subscriptionCadenceSuffix(subscriptionResultingRaw(item, 'frequency'))
+  const schedule = asRecord(subscriptionResultingRaw(item, 'schedule'))
+  const detailsSchedule = asRecord(details.after_schedule)
+  const cadence = subscriptionCadenceSuffix(detailsSchedule.frequency ?? schedule.frequency)
   const fmt = (value: unknown): string | null =>
     typeof value === 'number'
       ? `${formatCellValue('amount', value)}${currency ? ` ${currency}` : ''}`
@@ -84,10 +86,11 @@ const subscriptionHeroAmount = (
   }
 }
 
-const subscriptionBillingDate = (
+const subscriptionNextDueDate = (
   item: ProposalItemView
 ): { month: string; day: string; weekday: string } | null => {
-  const raw = subscriptionResultingRaw(item, 'billing_anchor_date')
+  const details = asRecord(item.current_revision.details)
+  const raw = subscriptionResultingRaw(item, 'next_due_date') ?? details.after_next_due_date
   if (typeof raw !== 'string' || raw.trim().length === 0) {
     return null
   }
@@ -106,6 +109,6 @@ export function buildSubscriptionDisplayModel(item: ProposalItemView) {
   return {
     name: subscriptionDisplayName(item),
     hero: subscriptionHeroAmount(item),
-    billing: subscriptionBillingDate(item),
+    billing: subscriptionNextDueDate(item),
   }
 }

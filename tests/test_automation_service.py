@@ -12,6 +12,7 @@ from vestry.automation.capabilities import (
 )
 from vestry.automation.models import Automation
 from vestry.automation.service import AutomationService
+from vestry.automation.starter_experts import STARTER_EXPERTS
 from vestry.automation.triggers import schedule_trigger
 
 
@@ -47,6 +48,84 @@ def _catalog(*names: str) -> AutomationCapabilityCatalog:
     return AutomationCapabilityCatalog(
         tuple(AutomationCapability(name=name) for name in names)
     )
+
+
+@pytest.mark.asyncio
+async def test_starter_experts_copy_proven_production_configs_idempotently() -> None:
+    store = InMemoryAutomationStore()
+    service = AutomationService(
+        store=store,
+        clock=lambda: datetime(2026, 8, 3, 0, 0, tzinfo=timezone.utc),
+        capability_catalog_provider=lambda: AutomationCapabilityCatalog(
+            (
+                AutomationCapability(name="dream_profile_snapshot_read"),
+                AutomationCapability(
+                    name="dream_profile_commit",
+                    is_read_only=False,
+                ),
+                AutomationCapability(name="budget_analyze_execution"),
+                AutomationCapability(name="ledger_transactions_query"),
+                AutomationCapability(name="quant_get_balance"),
+                AutomationCapability(name="quant_get_expenses"),
+            )
+        ),
+    )
+
+    first = await service.ensure_starter_experts(
+        user_id="new-user",
+        timezone_name="Asia/Hong_Kong",
+    )
+    second = await service.ensure_starter_experts(
+        user_id="new-user",
+        timezone_name="Asia/Hong_Kong",
+    )
+
+    assert len(store.automations) == len(STARTER_EXPERTS) == 2
+    assert [item.id for item in first] == [item.id for item in second]
+
+    dream, cfo = first
+    assert dream.name == "Dream profile consolidation"
+    assert dream.triggers["root"]["schedule"] == {
+        "kind": "cron",
+        "expression": "0 8 * * *",
+        "timezone": "Asia/Hong_Kong",
+    }
+    assert dream.execution_config == {
+        "options": {"mode": "deepseek-v4-flash-effort-high"},
+        "skill_ids": ["dream-profile"],
+        "web_search": False,
+        "enabled_tool_names": [
+            "dream_profile_commit",
+            "dream_profile_snapshot_read",
+        ],
+    }
+    assert dream.grants == (
+        {
+            "tool_name": "dream_profile_commit",
+            "actions": ["invoke"],
+            "scope": {"user_id": "new-user"},
+        },
+    )
+
+    assert cfo.name == "CFO 每周财务监控"
+    assert cfo.triggers["root"]["schedule"] == {
+        "kind": "cron",
+        "expression": "0 20 * * 0",
+        "timezone": "Asia/Hong_Kong",
+    }
+    assert cfo.execution_config == {
+        "options": {"mode": "deepseek-v4-pro-effort-high"},
+        "skill_ids": ["pf-finance-manager", "pf-personal-finance-coach"],
+        "web_search": False,
+        "enabled_tool_names": [
+            "budget_analyze_execution",
+            "ledger_transactions_query",
+            "quant_get_balance",
+            "quant_get_expenses",
+        ],
+    }
+    assert cfo.grants == ()
+    assert "佳骏" not in cfo.instruction
 
 
 @pytest.mark.asyncio

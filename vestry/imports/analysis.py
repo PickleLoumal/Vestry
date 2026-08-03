@@ -41,7 +41,7 @@ from vestry.imports.normalization import (
     decode_base64_json_metadata,
     normalize_csv_row,
 )
-from vestry.imports.parser import CsvColumnKind, CsvProfile, parse_csv
+from vestry.imports.parser import CsvColumnKind, CsvColumnProfile, CsvProfile, parse_csv
 from vestry.imports.reconcile import reconcile_rows
 from vestry.imports.recurring import (
     detect_deterministic_subscription_candidates,
@@ -429,19 +429,28 @@ def _schema_fingerprint(profile: CsvProfile) -> str:
     return hashlib.sha256(serialized).hexdigest()
 
 
-def _infer_complete_direction_values(
+def _observed_direction_values(
     profile: CsvProfile,
     direction_rule: dict,
-) -> dict[str, str] | None:
+) -> set[str] | None:
     header = str(direction_rule.get("column") or "")
     if header not in profile.headers:
         return None
     column_index = profile.headers.index(header)
-    observed = {
+    return {
         unicodedata.normalize("NFKC", row.values[column_index]).strip()
         for row in profile.rows
         if column_index < len(row.values) and row.values[column_index].strip()
     }
+
+
+def _infer_complete_direction_values(
+    profile: CsvProfile,
+    direction_rule: dict,
+) -> dict[str, str] | None:
+    observed = _observed_direction_values(profile, direction_rule)
+    if not observed:
+        return None
     values: dict[str, str] = {}
     for source_value in observed:
         normalized = source_value.casefold()
@@ -450,6 +459,105 @@ def _infer_complete_direction_values(
             return None
         values[source_value] = mapped
     return values or None
+
+
+def _compile_profile_mapping(profile: CsvProfile, mapping: dict) -> None:
+    """Compile merged source rules into an executable normalization plan.
+
+    Structural inference, learned mappings, session corrections, and AI suggestions
+    all merge into the same mapping. Rules copied from a public column selection
+    only carry source columns, while row normalization requires a closed direction
+    value map. Compile that profile-dependent domain after every merge boundary so
+    no mapping source can bypass the executable-plan invariant.
+    """
+
+    direction_rule = mapping.get("direction")
+    if not isinstance(direction_rule, dict):
+        return
+
+    raw_configured_values = direction_rule.get("values")
+    configured_values = (
+        {
+            str(source): str(target).strip().casefold()
+            for source, target in raw_configured_values.items()
+        }
+        if isinstance(raw_configured_values, dict)
+        else {}
+    )
+    configured_by_source = {
+        unicodedata.normalize("NFKC", source).strip().casefold(): target
+        for source, target in configured_values.items()
+    }
+    observed = _observed_direction_values(profile, direction_rule)
+    domain_complete = bool(observed)
+    domain_deterministic = bool(observed)
+    valid_targets = frozenset(_SOURCE_DIRECTION_ALIASES.values())
+    for source_value in observed or ():
+        normalized = source_value.casefold()
+        inferred_target = _SOURCE_DIRECTION_ALIASES.get(normalized)
+        configured_target = configured_by_source.get(normalized)
+        if configured_target is None and inferred_target is not None:
+            configured_values[source_value] = inferred_target
+            configured_by_source[normalized] = inferred_target
+            configured_target = inferred_target
+        if configured_target not in valid_targets:
+            domain_complete = False
+        if inferred_target != configured_target:
+            domain_deterministic = False
+
+    if configured_values:
+        direction_rule["values"] = configured_values
+    if domain_complete and domain_deterministic:
+        direction_rule.update({"confidence": 1.0, "deterministic": True})
+    elif not domain_deterministic:
+        direction_rule.pop("deterministic", None)
+
+    amount_rule = mapping.get("amount")
+    if (
+        domain_complete
+        and isinstance(amount_rule, dict)
+        and amount_rule.get("confirmed") is not True
+    ):
+        amount_rule["mode"] = "absolute_with_direction"
+
+
+def _mapping_candidate_is_executable(
+    profile: CsvProfile,
+    field: str,
+    column: CsvColumnProfile,
+) -> bool:
+    """Return whether a candidate can satisfy known field-domain constraints."""
+
+    if field == "direction":
+        return (
+            _infer_complete_direction_values(profile, {"column": column.header})
+            is not None
+        )
+    return True
+
+
+def _select_mapping_candidate(
+    profile: CsvProfile,
+    field: str,
+    candidates: Sequence[CsvColumnProfile],
+) -> CsvColumnProfile | None:
+    """Prefer exact headers among candidates that can execute for this profile."""
+
+    executable = [
+        column
+        for column in candidates
+        if _mapping_candidate_is_executable(profile, field, column)
+    ]
+    ranked = executable or list(candidates)
+    canonical_header = _normalize_header(field)
+    return next(
+        (
+            column
+            for column in ranked
+            if _normalize_header(column.header) == canonical_header
+        ),
+        ranked[0] if ranked else None,
+    )
 
 
 def _infer_account_structure(profile: CsvProfile, mapping: dict) -> None:
@@ -523,14 +631,12 @@ def infer_column_mapping(profile: CsvProfile) -> dict:
     mapping: dict[str, dict] = {}
     unmatched = list(profile.columns)
     for field, synonyms in _HEADER_SYNONYMS.items():
-        match = next(
-            (
-                column
-                for column in unmatched
-                if _normalize_header(column.header) in synonyms
-            ),
-            None,
-        )
+        candidates = [
+            column
+            for column in unmatched
+            if _normalize_header(column.header) in synonyms
+        ]
+        match = _select_mapping_candidate(profile, field, candidates)
         if match is None:
             continue
         mapping[field] = {"column": match.header, "confidence": 1.0}
@@ -607,20 +713,11 @@ def infer_column_mapping(profile: CsvProfile) -> dict:
                 "confidence": 0.7,
             }
 
-    direction_values = None
-    if isinstance(mapping.get("direction"), dict):
-        direction_values = _infer_complete_direction_values(
-            profile,
-            mapping["direction"],
-        )
-        if direction_values:
-            mapping["direction"].update(
-                {
-                    "values": direction_values,
-                    "confidence": 1.0,
-                    "deterministic": True,
-                }
-            )
+    _compile_profile_mapping(profile, mapping)
+    direction_rule = mapping.get("direction")
+    direction_values = (
+        direction_rule.get("values") if isinstance(direction_rule, dict) else None
+    )
 
     if "amount" in mapping:
         mapping["amount"]["mode"] = (
@@ -770,6 +867,7 @@ class CsvImportAnalysisService:
             if learned_mapping:
                 _merge_confirmed_mapping(mapping, learned_mapping)
             _merge_session_mapping(mapping, session.mapping)
+            _compile_profile_mapping(profile, mapping)
             mapping["questions"] = []
             return schema_fingerprint, mapping
 
@@ -850,6 +948,7 @@ class CsvImportAnalysisService:
                             "schema mapping."
                         ),
                     )
+        _compile_profile_mapping(profile, mapping)
         missing = [field for field in ("date", "amount") if field not in mapping]
         mapping["questions"] = [
             {

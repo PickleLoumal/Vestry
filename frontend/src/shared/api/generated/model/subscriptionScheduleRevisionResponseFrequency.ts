@@ -6,11 +6,11 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type SubscriptionCreateRequestFrequency =
-  (typeof SubscriptionCreateRequestFrequency)[keyof typeof SubscriptionCreateRequestFrequency]
+export type SubscriptionScheduleRevisionResponseFrequency =
+  (typeof SubscriptionScheduleRevisionResponseFrequency)[keyof typeof SubscriptionScheduleRevisionResponseFrequency]
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare
-export const SubscriptionCreateRequestFrequency = {
+export const SubscriptionScheduleRevisionResponseFrequency = {
   weekly: 'weekly',
   monthly: 'monthly',
   quarterly: 'quarterly',

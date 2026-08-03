@@ -1379,17 +1379,30 @@ class AgentTurnExecutor:
         preview_text = ""
         authoring_resolver: EvidenceAuthoringResolver | None = None
         authoring_evidence_count = -1
+        authoring_call_metadata: frozenset[tuple[str, str]] = frozenset()
 
         def _publish_preview(raw_markdown: str) -> None:
-            nonlocal authoring_evidence_count, authoring_resolver, preview_text
+            nonlocal authoring_evidence_count, authoring_resolver
+            nonlocal authoring_call_metadata, preview_text
+            current_call_metadata = frozenset(
+                (call.call_id, call.tool_name) for call in tool_calls
+            )
             if (
                 authoring_resolver is None
                 or authoring_evidence_count != attribution_run.evidence_count
+                or authoring_call_metadata != current_call_metadata
             ):
                 authoring_resolver = EvidenceAuthoringResolver.from_snapshot(
-                    attribution_run.freeze()
+                    attribution_run.freeze(),
+                    internal_tool_names=(
+                        tool_name for _, tool_name in current_call_metadata
+                    ),
+                    internal_call_ids=(
+                        call_id for call_id, _ in current_call_metadata
+                    ),
                 )
                 authoring_evidence_count = attribution_run.evidence_count
+                authoring_call_metadata = current_call_metadata
             projected = authoring_resolver.render_preview(raw_markdown)
             common = 0
             common_limit = min(len(preview_text), len(projected))
@@ -2232,6 +2245,8 @@ _PRESENTATION_ONLY_ISSUE_CODES = frozenset(
     {
         "ADJACENT_IDENTICAL_VALUE_DISPLAY",
         "ADJACENT_VALUE_MARKERS_COLLAPSED",
+        "INTERNAL_EVIDENCE_REFERENCE_REMOVED",
+        "INTERNAL_TOOL_NAME_REMOVED",
     }
 )
 
@@ -2287,16 +2302,21 @@ def _compile_answer_for_delivery(
     draft: str,
     snapshot: AttributionRunSnapshot,
     visibility: Literal["user", "transient"],
+    internal_tool_names: Iterable[str] = (),
+    internal_call_ids: Iterable[str] = (),
 ) -> tuple[AttributedAnswer, tuple[AttributionIssue, ...]]:
     """Compile one answer while preserving a canonical visible fallback."""
 
     try:
-        authoring = EvidenceAuthoringResolver.from_snapshot(
-            snapshot
-        ).normalize_draft(draft)
+        authoring_resolver = EvidenceAuthoringResolver.from_snapshot(
+            snapshot,
+            internal_tool_names=internal_tool_names,
+            internal_call_ids=internal_call_ids,
+        )
+        authoring = authoring_resolver.normalize_draft(draft)
         compile_draft = (
             AnswerAttributor.compile_model_draft
-            if authoring.used_value_references
+            if authoring.used_model_references
             else AnswerAttributor.compile_legacy_markdown
         )
         return (
@@ -2324,7 +2344,9 @@ def _compile_answer_for_delivery(
         ),
     )
     visible_text = EvidenceAuthoringResolver.from_snapshot(
-        snapshot
+        snapshot,
+        internal_tool_names=internal_tool_names,
+        internal_call_ids=internal_call_ids,
     ).render_preview(draft)
     fallback_snapshot = AttributionRunSnapshot(
         run_id=snapshot.run_id,
@@ -2376,8 +2398,10 @@ class AnswerVerifier:
         self,
         *,
         guardian_agent: Any,
+        internal_tool_names: Iterable[str] = (),
     ) -> None:
         self._guardian_agent = guardian_agent
+        self._internal_tool_names = frozenset(internal_tool_names)
 
     async def __call__(
         self,
@@ -2399,6 +2423,15 @@ class AnswerVerifier:
             draft=draft,
             snapshot=snapshot,
             visibility=agent.draft_visibility,
+            internal_tool_names=(
+                *self._internal_tool_names,
+                *(call.tool_name for call in agent.tool_calls),
+                *(result.tool_name for result in agent.tool_results),
+            ),
+            internal_call_ids=(
+                *(call.call_id for call in agent.tool_calls),
+                *(result.call_id for result in agent.tool_results),
+            ),
         )
         placeholder_issues = _omitted_value_placeholder_issues(draft)
         authoring_issues = _bind_authoring_issues_to_claims(
@@ -2625,7 +2658,10 @@ def build_loop_services(
             reporting_currency_provider=reporting_currency_provider,
             parallel_tool_calls=parallel_tool_calls,
         ),
-        verification=AnswerVerifier(guardian_agent=guardian_agent),
+        verification=AnswerVerifier(
+            guardian_agent=guardian_agent,
+            internal_tool_names=(tool.name for tool in tool_registry.tool_defs),
+        ),
     )
 
 

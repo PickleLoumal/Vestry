@@ -467,6 +467,61 @@ async def test_cashflow_tool_publishes_monthly_and_window_net_evidence() -> None
 
 
 @pytest.mark.asyncio
+async def test_spending_simulation_handler_publishes_currency_evidence() -> None:
+    """The real nested simulation result must survive the Chat tool boundary."""
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    class _SimulationAgent:
+        sql_repo = _StubSqlRepo()
+
+        async def simulate_spending_plan(self, **_arguments):
+            report = {
+                "simulation": {
+                    "expense_original": 1_000.0,
+                    "expense_currency": "USD",
+                    "reporting_currency": "USD",
+                    "fx_rate_used": 1.0,
+                    "expense_reporting_amount": 1_000.0,
+                    "expense_buffered_reporting_amount": 1_050.0,
+                    "safety_margin_pct": 0.05,
+                    "liquid_assets_pre": 200_000.0,
+                    "liquid_assets_post": 198_950.0,
+                    "emergency_coverage_pre_months": 31.25,
+                    "emergency_coverage_post_months": 31.09,
+                    "emergency_coverage_pre_state": "available",
+                    "emergency_coverage_post_state": "available",
+                    "net_burn_runway_pre_months": None,
+                    "net_burn_runway_post_months": None,
+                    "net_burn_runway_pre_state": "not_depleting",
+                    "net_burn_runway_post_state": "not_depleting",
+                    "recovery_months_to_restore_spend": 0.28,
+                    "status": "Warning",
+                },
+                "metrics": {
+                    "avg_monthly_income": 10_000.0,
+                    "avg_monthly_expense": 6_400.0,
+                    "avg_monthly_net_flow": 3_600.0,
+                },
+                "risk_assessment": None,
+            }
+            return SimpleNamespace(
+                model_dump=lambda **_kwargs: report,
+            )
+
+    out = await build_quant_handlers(_SimulationAgent())[
+        "quant_simulate_spending"
+    ]({"expense_amount": 1_000.0, "expense_currency": "USD"})
+
+    assert out["reporting_currency"] == "USD"
+    assert out["query_scope"]["reporting_currency"] == "USD"
+    evidence_by_label = {item["label"]: item for item in out["evidence"]}
+    assert evidence_by_label["Avg Monthly Income"]["quantity"]["currency"] == "USD"
+    assert evidence_by_label["Proposed Spend (USD 1,000)"]["quantity"][
+        "currency"
+    ] == "USD"
+
+
+@pytest.mark.asyncio
 async def test_empty_cashflow_emits_availability_without_zero_facts() -> None:
     from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
 

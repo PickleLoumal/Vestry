@@ -119,6 +119,9 @@ VestryLoop / ModelToolLoop
 - Stable IDs, not labels or array positions, merge repeated lifecycle updates.
 - A detached permission continuation does not create a second answer or
   Working block.
+- Ignore cumulative permission events after their continuation has already
+  been released or completed. Approval, rejection, replay, and durable resume
+  must not execute the continuation twice.
 - Unknown/new events degrade safely without corrupting the transcript.
 
 ## Frozen JSON Checkpoints And Events
@@ -184,6 +187,11 @@ React updates.
 - Keep final state/replay semantics; batching is not permission to drop the
   terminal answer or verification events.
 - Preserve reduced event pressure across live and restored transcripts.
+- Batch high-frequency run-timeline upserts and collapse consecutive Thinking
+  items at the timeline owner. Keep causal order, stable row identity, and every
+  terminal transition intact.
+- Expose stable transcript snapshots to memoized streaming rows; avoid changing
+  handler identity on each delta and remounting already settled work.
 
 ## Answer Preview And Completion
 
@@ -201,11 +209,18 @@ reconciled with the finalized answer through one stable answer identity.
 
 Compaction is part of the durable intent, not a new user turn.
 
-- Build the checkpoint from the completed response-item history and current
-  frontier, not from a lossy UI transcript.
-- Persist replacement history before pruning earlier events.
+- Build one pinned summary from completed response-item history and the current
+  frontier, not from a lossy UI transcript. Enforce a UTF-8 byte budget and
+  deterministic truncation so a resume cannot split or corrupt multibyte text.
+- Persist replacement history, the context checkpoint, and the durable intent
+  frontier atomically before pruning earlier events.
+- Replay only committed alias frontiers. A partial compaction attempt must not
+  become resumable history.
 - Carry forward the user objective, completed-work summary, unresolved work,
   evidence catalog, tool/permission state, and provider continuation.
+- Pass `provider_options.thinking=false` for the short structured
+  intent-frontier rewrite. Compaction is state synthesis, not another reasoning
+  turn.
 - A resumed provider receives one coherent continuation input; do not duplicate
   the original request or already-consumed tool result.
 - Test mid-turn compaction with a provider/tool loop, not only a text-only turn.
@@ -220,6 +235,9 @@ Compaction is part of the durable intent, not a new user turn.
 - Repeated preparation labels collapse by stable stage identity.
 - Failure copy is attached to the owning row and the run can still finalize
   when the failure is non-fatal.
+- A serial tool group expands automatically for the full active lifecycle, not
+  merely while one child row happens to be running. Preserve an explicit user
+  expand/collapse override and collapse only after group completion.
 
 ### `ask_user_question` contract
 
@@ -240,6 +258,7 @@ For a runtime change, cover the smallest relevant set:
 - retry without duplicate tool execution;
 - provider continuation preservation;
 - permission continuation on the same run;
+- duplicate cumulative permission events after release/completion;
 - actor rejection/cancellation trace cleanup;
 - first-delta immediate delivery and bounded later batching;
 - event JSON serialization;
@@ -248,6 +267,9 @@ For a runtime change, cover the smallest relevant set:
 - WebSocket live projection and reconnect replay;
 - live transcript versus history hydration parity;
 - preview-to-final replacement;
+- atomic compaction checkpoint/frontier commit, UTF-8 truncation, committed
+  alias replay, and `thinking=false` synthesis;
+- throttled timeline updates that preserve causal and terminal events;
 - terminalization on verifier/provider failure.
 
 Finish with a real or fixture-backed long analysis replay and inspect event

@@ -8,4 +8,5 @@
 
 export type ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams = {
   active_only?: boolean
+  as_of: string
 }

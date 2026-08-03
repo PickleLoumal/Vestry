@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type SubscriptionUpdateRequestName = string | null
+export type SubscriptionScheduleRevisionResponseMonthOfYear = number | null

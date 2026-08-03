@@ -47,6 +47,10 @@ const accountsQueryMocks = vi.hoisted(() => ({
 
 vi.mock('sonner', () => ({ toast }))
 
+vi.mock('@/hooks/useProfileTimezone', () => ({
+  useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
 vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
   getListAccountsAccountsGetQueryKey: () => ['/accounts'],
   useListAccountsAccountsGet: accountsQueryMocks.useListAccountsAccountsGet,
@@ -356,6 +360,71 @@ describe('CsvImportReviewWorkspace', () => {
     vi.mocked(listCsvImportAccountOptions).mockResolvedValue([])
     vi.mocked(listCsvImportCategoryOptions).mockResolvedValue([])
     accountsQueryMocks.useListAccountsAccountsGet.mockReturnValue({ data: [] })
+  })
+
+  it('groups review filters into labeled rows', async () => {
+    vi.mocked(getCsvImportRows).mockResolvedValueOnce(page([makeRow()]))
+
+    render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
+
+    const rows = await screen.findByRole('group', { name: 'Row filter' })
+    const decisions = screen.getByRole('group', { name: 'Decision filter' })
+    const types = screen.getByRole('group', { name: 'Transaction type filter' })
+    const intelligence = screen.getByRole('group', { name: 'Intelligence filter' })
+
+    expect(rows.parentElement).toHaveTextContent('Rows')
+    expect(within(rows).getByRole('button', { name: /To review/ })).toBeInTheDocument()
+    expect(within(rows).getByRole('button', { name: /All rows/ })).toBeInTheDocument()
+    expect(decisions.parentElement).toHaveTextContent('Decision')
+    expect(within(decisions).getByRole('button', { name: /Included/ })).toBeInTheDocument()
+    expect(within(decisions).getByRole('button', { name: /Excluded/ })).toBeInTheDocument()
+    expect(types.parentElement).toHaveTextContent('Type')
+    expect(within(types).getByRole('button', { name: /Expense/ })).toBeInTheDocument()
+    expect(within(types).getByRole('button', { name: /Income/ })).toBeInTheDocument()
+    expect(intelligence.parentElement).toHaveTextContent('Intelligence')
+    expect(within(intelligence).getByRole('button', { name: /Unprocessed/ })).toBeInTheDocument()
+    expect(within(intelligence).getByRole('button', { name: /Recurring/ })).toBeInTheDocument()
+  })
+
+  it('renders mapping and detail-column controls in the workspace header action target', async () => {
+    vi.mocked(getCsvImportRows).mockResolvedValueOnce(page([makeRow()]))
+    const session = makeSession({
+      mapping: {
+        fields: [{ canonical_field: 'date', source_columns: ['Date'], confidence: 1 }],
+      },
+    })
+
+    function HeaderHarness() {
+      const [headerActionsContainer, setHeaderActionsContainer] = useState<HTMLDivElement | null>(
+        null
+      )
+      return (
+        <>
+          <header data-testid="csv-workspace-header">
+            <div ref={setHeaderActionsContainer} />
+          </header>
+          <CsvImportReviewWorkspace
+            session={session}
+            headerActionsContainer={headerActionsContainer}
+            onSessionChange={vi.fn()}
+          />
+        </>
+      )
+    }
+
+    render(<HeaderHarness />)
+
+    await screen.findByRole('button', { name: 'Review row 1: Coffee' })
+    const header = screen.getByTestId('csv-workspace-header')
+    expect(within(header).getByRole('button', { name: 'Mapping' })).toBeInTheDocument()
+    expect(
+      within(header).getByRole('button', { name: /(?:Show|Hide) row details/ })
+    ).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: 'CSV review workspace' })).queryByRole('button', {
+        name: 'Mapping',
+      })
+    ).not.toBeInTheDocument()
   })
 
   it('defaults needs-input imports to the to-review queue and keeps the sidebar on the edited row', async () => {
@@ -996,8 +1065,13 @@ describe('CsvImportReviewWorkspace', () => {
         name: 'Coffee plan',
         amount: '42',
         currency: 'HKD',
-        frequency: 'monthly' as const,
-        billing_anchor_date: '2026-06-03',
+        schedule: {
+          frequency: 'monthly' as const,
+          effective_from: '2026-06-03',
+          timezone: 'Asia/Hong_Kong',
+          day_mode: 'day_of_month' as const,
+          day_of_month: 3,
+        },
       },
     }
     const session = makeSession({ recurring_candidates: [candidate] })
@@ -1091,11 +1165,16 @@ describe('CsvImportReviewWorkspace', () => {
         name: `Recurring item ${index + 1}`,
         amount: String(20 + index),
         currency: 'HKD',
-        frequency: 'monthly' as const,
-        billing_anchor_date: '2026-06-03',
+        schedule: {
+          frequency: 'monthly' as const,
+          effective_from: '2026-06-03',
+          timezone: 'Asia/Hong_Kong',
+          day_mode: 'day_of_month' as const,
+          day_of_month: 3,
+        },
       },
       confirmed_fields: [],
-      required_fields: ['recurring_type', 'frequency', 'billing_anchor_date'] as const,
+      required_fields: ['recurring_type', 'schedule'] as const,
     }))
     const rows = candidates.map((candidate, index) =>
       makeRow({
@@ -1103,11 +1182,7 @@ describe('CsvImportReviewWorkspace', () => {
         row_number: index + 1,
         description: candidate.merchant,
         recurring: candidate,
-        issues: [
-          'Confirm recurring type.',
-          'Confirm how often this recurring series is charged.',
-          'Confirm the billing date used for this recurring series.',
-        ],
+        issues: ['Confirm recurring type.', 'Confirm the effective recurring schedule.'],
         issue_details: [
           {
             code: 'recurring_recurring_type',
@@ -1115,14 +1190,9 @@ describe('CsvImportReviewWorkspace', () => {
             message: 'Confirm recurring type.',
           },
           {
-            code: 'recurring_frequency',
-            field: 'frequency',
-            message: 'Confirm how often this recurring series is charged.',
-          },
-          {
-            code: 'recurring_billing_anchor_date',
-            field: 'billing_anchor_date',
-            message: 'Confirm the billing date used for this recurring series.',
+            code: 'recurring_schedule',
+            field: 'schedule',
+            message: 'Confirm the effective recurring schedule.',
           },
         ],
       })
@@ -1155,7 +1225,6 @@ describe('CsvImportReviewWorkspace', () => {
       required_fields: [
         'recurring_type',
         'frequency',
-        'billing_anchor_date',
         'installment_amount',
         'installments_total',
         'installments_paid',
@@ -1218,12 +1287,7 @@ describe('CsvImportReviewWorkspace', () => {
     expect(screen.getByRole('heading', { name: 'Properties' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Review' })).toBeInTheDocument()
     expect(screen.getByText('Confirm recurring type.')).toBeInTheDocument()
-    expect(
-      screen.getByText('Confirm how often this recurring series is charged.')
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('Confirm the billing date used for this recurring series.')
-    ).toBeInTheDocument()
+    expect(screen.getByText('Confirm the effective recurring schedule.')).toBeInTheDocument()
     expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Confirm & import' })).toBeDisabled()
 

@@ -2,19 +2,30 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+import pytest
+from pydantic import ValidationError
+
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionAppStoreLookupResponse,
     SubscriptionCreateRequest,
     SubscriptionResponse,
+    SubscriptionUpdateRequest,
 )
 
 
-def test_subscription_create_accepts_billing_anchor_without_next_billing_date() -> None:
+def test_subscription_create_accepts_only_typed_schedule_contract() -> None:
     request = SubscriptionCreateRequest(
         name="Netflix",
         amount=18.0,
         currency="hkd",
-        billing_anchor_date="2026-05-03",
+        as_of="2026-08-02",
+        schedule={
+            "frequency": "monthly",
+            "effective_from": "2026-05-03",
+            "timezone": "Asia/Shanghai",
+            "day_mode": "day_of_month",
+            "day_of_month": 3,
+        },
         account_id=str(uuid4()),
     )
 
@@ -22,8 +33,9 @@ def test_subscription_create_accepts_billing_anchor_without_next_billing_date() 
 
     assert request.currency == "HKD"
     assert request.source_url is None
-    assert str(request.billing_anchor_date) == "2026-05-03"
-    assert "next_billing_date" not in payload
+    assert str(request.schedule.effective_from) == "2026-05-03"
+    assert request.schedule.day_of_month == 3
+    assert "billing_anchor_date" not in payload
 
 
 def test_subscription_create_normalizes_blank_source_url() -> None:
@@ -32,17 +44,38 @@ def test_subscription_create_normalizes_blank_source_url() -> None:
         source_url="   ",
         amount=18.0,
         currency="HKD",
-        billing_anchor_date="2026-05-03",
+        as_of="2026-08-02",
+        schedule={
+            "frequency": "monthly",
+            "effective_from": "2026-08-20",
+            "timezone": "Asia/Shanghai",
+            "day_mode": "day_of_month",
+            "day_of_month": 20,
+        },
         account_id=str(uuid4()),
     )
 
     assert request.source_url is None
 
 
-def test_subscription_response_exposes_anchor_and_computed_next_due_date() -> None:
+def test_subscription_update_rejects_null_required_metadata() -> None:
+    with pytest.raises(ValidationError, match="name"):
+        SubscriptionUpdateRequest.model_validate(
+            {
+                "expected_version": 1,
+                "as_of": "2026-08-02",
+                "patch": {"name": None},
+            }
+        )
+
+
+def test_subscription_response_exposes_revision_and_occurrence_identity() -> None:
+    subscription_id = str(uuid4())
+    revision_id = str(uuid4())
+    occurrence_key = f"subscription:{subscription_id}:{revision_id}:2026-08-20"
     response = SubscriptionResponse.model_validate(
         {
-            "id": str(uuid4()),
+            "id": subscription_id,
             "name": "Netflix",
             "source_url": "https://apps.apple.com/us/app/chatgpt/id6448311069",
             "icon_source": "app_store",
@@ -50,11 +83,36 @@ def test_subscription_response_exposes_anchor_and_computed_next_due_date() -> No
             "icon_url": "https://is1-ssl.mzstatic.com/image/thumb/app.png/512x512bb.jpg",
             "amount": 18.0,
             "currency": "HKD",
-            "frequency": "monthly",
-            "billing_anchor_date": "2026-05-03",
-            "next_due_date": "2026-06-03",
+            "schedule": {
+                "revision_id": revision_id,
+                "frequency": "monthly",
+                "effective_from": "2026-08-02",
+                "effective_until": None,
+                "timezone": "Asia/Shanghai",
+                "day_mode": "day_of_month",
+                "day_of_month": 20,
+            },
+            "schedule_revisions": [
+                {
+                    "revision_id": revision_id,
+                    "frequency": "monthly",
+                    "effective_from": "2026-08-02",
+                    "effective_until": None,
+                    "timezone": "Asia/Shanghai",
+                    "day_mode": "day_of_month",
+                    "day_of_month": 20,
+                }
+            ],
+            "next_due_date": "2026-08-20",
+            "next_due_occurrence_key": occurrence_key,
+            "outstanding_occurrence_keys": [],
+            "posted_occurrence_keys": [],
+            "occurrence_bindings": [],
+            "pause_intervals": [],
+            "as_of": "2026-08-02",
+            "version": 2,
             "created_at": "2026-05-01T00:00:00+00:00",
-            "paid_occurrence_dates": ["2026-05-03"],
+            "updated_at": "2026-08-02T00:00:00+00:00",
             "category_id": None,
             "account_id": str(uuid4()),
             "tags": [],
@@ -68,12 +126,15 @@ def test_subscription_response_exposes_anchor_and_computed_next_due_date() -> No
     assert payload["source_url"] == "https://apps.apple.com/us/app/chatgpt/id6448311069"
     assert payload["icon_source"] == "app_store"
     assert payload["icon_key"] == "6448311069"
-    assert payload["icon_url"] == "https://is1-ssl.mzstatic.com/image/thumb/app.png/512x512bb.jpg"
-    assert payload["billing_anchor_date"] == "2026-05-03"
-    assert payload["next_due_date"] == "2026-06-03"
+    assert (
+        payload["icon_url"]
+        == "https://is1-ssl.mzstatic.com/image/thumb/app.png/512x512bb.jpg"
+    )
+    assert payload["schedule"]["day_of_month"] == 20
+    assert payload["next_due_date"] == "2026-08-20"
+    assert payload["next_due_occurrence_key"] == occurrence_key
     assert payload["created_at"] == "2026-05-01T00:00:00+00:00"
-    assert payload["paid_occurrence_dates"] == ["2026-05-03"]
-    assert "next_billing_date" not in payload
+    assert "billing_anchor_date" not in payload
 
 
 def test_subscription_app_store_lookup_response_contract() -> None:

@@ -173,28 +173,30 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - One page-level `PeriodSelector` (same presets as Transactions) owns Income /
   Expenses KPIs, the spending panel, and the net-worth trend chart. Do not add a
   second 1M/3M/6M/1Y chart-range control on Overview.
+- Fetch one canonical `/quant/overview-period` response for the inclusive
+  selected range. Every date-aware KPI, period total, comparison, and chart
+  series on Overview consumes that response; do not combine independently
+  scoped transaction, deepscan, or browser-reconstructed values.
 - Recent activity is a bounded, read-only summary in `VestryCard` that reuses
   `TransactionActivityTable` and reporting-currency amounts. Its transaction
   query uses the same resolved `startDate` / `endDate` as the page-level
   `PeriodSelector`; do not leave it on an unscoped latest-N query. Keep Search
-  and Filter on the full Transactions workspace; the Overview summary exposes
-  only a quiet `View transactions` route.
+  and Filter on the full Transactions workspace; nest Recent activity within
+  the spending section and expose only a quiet `View transactions` route.
+  Place Quick actions above Recent activity rather than below the ledger rows.
 - The trend card offers a Net worth / Expenses / Income metric toggle in the card
   header (`headerEnd`). Metric switching changes the plotted series only — the
   date range still comes from the page `PeriodSelector`. Expense view inverts the
   above/below-baseline colors (above-baseline spend is rose) and drops the
-  safety-floor baseline; flow series come from deepscan `cash_flow` (monthly) or
-  the 1M overview days (daily).
-- For short page ranges (≤45 days: 30d, MTD, Last month, short custom), pass
-  `overview_range_start` + `overview_anchor_date` into `/quant/deepscan` so the
-  overview daily series matches the PeriodSelector span (including cross-month
-  30d). Only plot daily points when that series covers the full range; otherwise
-  fall back to monthly. The trend card subtitle must use
+  safety-floor baseline. Flow series come from the canonical period buckets;
+  stock series come from actual position points in the same response.
+- The trend card subtitle must use
   `formatPeriodRangeLabel(startDate, endDate)` — never the first/last data point.
-- Daily net-worth walks that end today must use live `metrics.net_worth`, not a
-  month-end snapshot. Income/Expenses heroes are period sums (no start→end delta).
-- Overview daily window params must not move resilience-floor / baseline `as_of`
-  off today — those stay current even when the chart looks at Last month.
+- Net worth and liquid cash are never rebuilt from income minus expense in the
+  browser. Income/Expenses heroes are exact period sums, not start→end deltas.
+- Current-date resilience/deepscan metrics may supplement the page, but their
+  `as_of` and availability stay explicit and they never replace selected-period
+  values.
 - Place that period chrome full-width above the main + aside columns so KPI cards
   and Monthly pace share one top edge. Budget pace stays anchored to today.
 - When no budget is set (`pace.status === 'no_budget'` or missing plan), keep the
@@ -218,6 +220,31 @@ Build Vestry as a quiet, dense, desktop financial workspace:
   opacity while loading. Render its loading body with the calendar and
   payment-row placeholder geometry, and mute only that body; never replace it
   with a single block skeleton or fade the card boundary, elevation, or title.
+
+### Global search
+
+- The shell command palette uses one authenticated, actor-scoped
+  `/search/global` request across Ledger and RAG-owned entities.
+- PostgreSQL ranking is authoritative. Disable command-palette client filtering
+  and do not fan out one request per domain or re-rank grouped server results.
+- Keep global search state and keyboard ownership separate from sidebar peek or
+  hover-preview state.
+- The shell trigger uses the accepted quiet light shadow; do not turn it into a
+  heavy bordered input or remove its command-palette affordance.
+
+### Budgeting workspace
+
+- Load historical utilization through one `/budgets/plan/history` request for
+  the selected month range. Do not issue one plan request per bar.
+- A month without a saved plan may display real spending under an explicit
+  assumed-total identity. Never present the assumption as a persisted plan or
+  offer it as an editable category definition without an explicit create flow.
+- Average/reference lines use completed months only; current-month pace and
+  projection stay separately labeled.
+- Match Overview section/surface language. Pace KPIs and projected markers are
+  explanatory financial signals, not decorative cards.
+- History bars are keyboard-selectable and expose accessible tooltips. Month
+  menus must scroll, and hidden-currency labels must remain readable.
 
 ## Surfaces and Visual Hierarchy
 
@@ -636,6 +663,11 @@ mode when import and usage drift.
 
 Reuse the same tree implementation shared with the finalized onboarding category form. Do not draw a second set of straight or square tree lines.
 
+- Categories is a primary Core Ledger destination. The legacy Settings route
+  redirects to it; do not maintain two editable category workspaces.
+- Category order is not user-draggable. Do not restore drag handles, tree DnD,
+  CSV-confirm reordering, or `@dnd-kit` ownership for this surface.
+
 - Use a rounded tree rail with compact elbows.
 - Center the vertical rail precisely under the parent group marker.
 - Start the rail below the marker; do not let it touch the icon.
@@ -645,7 +677,7 @@ Reuse the same tree implementation shared with the finalized onboarding category
 - Keep expand/collapse arrows outside the Name data column. Use a sharp, compact icon without a hover container.
 - Keep checkboxes outside the Name data column while including them inside the row hover surface.
 - Keep the row ellipsis in the outer action gutter rather than treating it as Created-column data.
-- Remove drag-handle icons when reordering is not explicitly being exposed.
+- Remove drag-handle icons; reordering is not part of the current contract.
 - Keep the Name header aligned with names, not with the outer selection checkbox.
 - Remove unnecessary top/bottom header rules when the table already has sufficient spacing hierarchy.
 - Show `Add label description...` only on row hover/focus; do not fill every empty description cell with persistent placeholder text.
@@ -1835,6 +1867,12 @@ Credit-card polish is not a card-only theme.
   alignment between account overview and detail pages.
 - Avoid decorative emerald/rose strips for assets versus liabilities. Semantic
   color belongs to trend or exception signals, not to permanent table chrome.
+- Credit-card statement lifecycle pills remain neutral. `open`, `finalized`,
+  manually closed, paid, or other lifecycle states use label/icon hierarchy,
+  not permanent emerald/rose fills; reserve those colors for financial trend
+  direction and real exceptions.
+- Statement details open through the shared breakdown dialog. Do not reintroduce
+  a hover-only statement inspector for material balances or settlement detail.
 - When a page contains account summary and activity, do not wrap the activity
   table in another redundant card merely because the summary uses a bounded
   surface.
@@ -2142,6 +2180,15 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - Optional Memory section on automation forms is **collapsible**: chevron right
   when collapsed, chevron down when expanded. Default collapsed is acceptable
   when memory is secondary to schedule / model.
+- Manual automation setup lives in routed workspace create/edit pages, not a
+  modal editor or client-side grant-review step. The server owns capabilities,
+  grants, and expert identity.
+- Persist verifier-approved result `title`, `summary`, full text, and document
+  identity as the Automation run result. Overview expert cards render that
+  stored result, never a session-history preview or transient answer draft.
+- Sort result-bearing experts by latest run `updated_at` and preserve stable
+  card identity across refresh. Verification failure or no-result state must
+  not display stale content as the latest verified result.
 
 ## AI Usage Activity Page
 
@@ -2404,8 +2451,13 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Active Tag/Category chips use Linear segments; operator text matches adjacent `font-medium` / `text-zinc-700`; last-chip exit uses height + blur, not a hard jump.
 - [ ] Filtered journal empty uses `FilterMailIcon` dual-tone at `20px`; period empty uses `TransactionIcon`; both sit optically mid-column (not flush under the KPI strip).
 - [ ] Overview trend empty uses `Chart03Icon` dual-tone; trend header uses skeletons instead of “No change in this range”.
+- [ ] Overview date-aware KPIs, totals, comparisons, and trend series consume one `/quant/overview-period` response; stock values are not rebuilt from flows.
+- [ ] Overview Quick actions sit above Recent activity, which is nested in the spending section and uses the selected period.
 - [ ] True empty, filtered empty, loading, and error are rendered as distinct states: true empty may include the first-action CTA, filtered empty does not, loading preserves the real card/header shell, and errors use `VestryStatusPill` rather than bare text.
 - [ ] Zero-row Goals, Subscriptions, and Installments omit KPI/filter/calendar/data chrome; Accounts, Overview, Memory, and Automations center their applicable empty content and CTA inside the remaining content region.
+- [ ] Global search uses one server-ranked actor-scoped request with client filtering disabled and no per-domain fanout.
+- [ ] Categories is primary Core Ledger navigation; Settings redirects and no category/CSV tree DnD or drag handle remains.
+- [ ] Budget history uses one batched request, explicit assumed-plan identity, completed-month averages, keyboard-selectable bars, and scrollable month menus.
 - [ ] Accounts KPI row is Net worth · Cash · Liabilities · Accounts (not Burn / Runway).
 - [ ] KPI strips use the shared `MetricCard` KPI variant, have no empty bottom gap, and render money through `MoneyParts`.
 - [ ] Money outside metric cards—top bars, account balances, table cells, comparisons, and zero values—also renders through `MoneyParts`.
@@ -2446,6 +2498,8 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Beta feedback/diagnostics copy is user-facing, vendor-free, concise, and explicit about excluded private content.
 - [ ] Beta setting switches have no heavy black outer frame and are not separated by redundant top/bottom rules.
 - [ ] AI Models right control reuses `ChatModelEffortPicker` + settings catalog; Automations memory block is collapsible when present.
+- [ ] Automation setup uses routed workspace pages; Overview expert cards consume persisted verifier-approved run results, not session previews.
+- [ ] Credit-card statement lifecycle pills are neutral and details use the breakdown dialog.
 - [ ] Copy is short, sentence-cased, and user-facing.
 - [ ] New or touched icons use Hugeicons (arrows via `sharpArrowIcons`).
 - [ ] Targeted tests cover state and behavior; presentational-only changes receive proportionate validation.

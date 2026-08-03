@@ -6,7 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-/**
- * Process due subscriptions up to this date
- */
-export type SubscriptionAutoPostRunRequestAsOf = string | null
+export type SubscriptionScheduleRevisionResponseEffectiveUntil = string | null

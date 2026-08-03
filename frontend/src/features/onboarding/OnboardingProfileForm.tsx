@@ -323,12 +323,12 @@ function onboardingFieldValues(state: OnboardingState): Record<string, string> {
     values[`accounts.subscriptions.${index}.name`] = textValue(subscription.name)
     values[`accounts.subscriptions.${index}.amount`] = textValue(subscription.amount)
     values[`accounts.subscriptions.${index}.currency`] = textValue(subscription.currency)
-    values[`accounts.subscriptions.${index}.frequency`] = localizedPreferenceValue(
-      subscription.frequency,
+    values[`accounts.subscriptions.${index}.schedule`] = localizedPreferenceValue(
+      subscription.schedule?.frequency,
       locale
     )
-    values[`accounts.subscriptions.${index}.billing_anchor_date`] = textValue(
-      subscription.billing_anchor_date
+    values[`accounts.subscriptions.${index}.schedule_effective_from`] = textValue(
+      subscription.schedule?.effective_from
     )
     values[`accounts.subscriptions.${index}.account`] = textValue(subscription.account_draft_id)
   })
@@ -1903,19 +1903,22 @@ export function OnboardingProfileForm({
                           />
                           <Field
                             label={labels.frequency}
-                            value={localizedPreferenceValue(subscription.frequency, locale)}
+                            value={localizedPreferenceValue(
+                              subscription.schedule?.frequency,
+                              locale
+                            )}
                             order={67 + index * 5}
-                            fieldKey={`accounts.subscriptions.${index}.frequency`}
-                            current={activeFieldKey === `accounts.subscriptions.${index}.frequency`}
+                            fieldKey={`accounts.subscriptions.${index}.schedule`}
+                            current={activeFieldKey === `accounts.subscriptions.${index}.schedule`}
                           />
                           <Field
                             label={labels.billingDate}
-                            value={subscription.billing_anchor_date}
+                            value={subscription.schedule?.effective_from}
                             order={68 + index * 5}
-                            fieldKey={`accounts.subscriptions.${index}.billing_anchor_date`}
+                            fieldKey={`accounts.subscriptions.${index}.schedule_effective_from`}
                             current={
                               activeFieldKey ===
-                              `accounts.subscriptions.${index}.billing_anchor_date`
+                              `accounts.subscriptions.${index}.schedule_effective_from`
                             }
                           />
                           <Field

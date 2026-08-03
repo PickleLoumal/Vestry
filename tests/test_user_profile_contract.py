@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -353,6 +354,49 @@ async def test_explicit_auth_session_exchange_sets_local_session_cookie(
     assert auth_dep.USER_SESSION_COOKIE_NAME in set_cookie
     assert f"Max-Age={auth_dep.USER_SESSION_TTL_SECONDS}" in set_cookie
     assert auth_dep.USER_SESSION_TTL_SECONDS == 30 * 24 * 3600
+
+
+@pytest.mark.asyncio
+async def test_new_supabase_profile_provisions_starter_experts_once(
+    monkeypatch,
+) -> None:
+    auth_user_id = uuid4()
+    ensure_starter_experts = AsyncMock(return_value=[])
+    marked: list[object] = []
+
+    class FakeProfileService:
+        async def mark_starter_experts_initialized(self, *, auth_user_id):
+            marked.append(auth_user_id)
+
+    monkeypatch.setattr(auth_dep, "ProfileService", FakeProfileService)
+
+    profile = UserProfile(
+        id=uuid4(),
+        auth_user_id=auth_user_id,
+        username="new-user",
+        display_name=None,
+        avatar_url=None,
+        is_admin=False,
+        is_active=True,
+        legacy_app_user_id=None,
+        timezone="America/New_York",
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+        starter_experts_initialized=False,
+    )
+    initialized = await auth_dep._ensure_starter_experts(
+        profile,
+        automation_service=SimpleNamespace(
+            ensure_starter_experts=ensure_starter_experts,
+        ),
+    )
+
+    ensure_starter_experts.assert_awaited_once_with(
+        user_id=str(auth_user_id),
+        timezone_name="America/New_York",
+    )
+    assert marked == [auth_user_id]
+    assert initialized.starter_experts_initialized is True
 
 
 def test_user_session_middleware_requires_write_header_for_cookie_writes(

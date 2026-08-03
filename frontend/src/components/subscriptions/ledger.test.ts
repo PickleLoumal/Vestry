@@ -1,27 +1,7 @@
 import type { TransactionResponse } from '@/components/transactions/types'
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computeSubscriptionStats } from './ledger'
-
-function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): SubscriptionResponse {
-  return {
-    id: 'sub_codex',
-    name: 'Codex',
-    amount: 100,
-    currency: 'USD',
-    frequency: 'monthly',
-    billing_anchor_date: '2026-06-03',
-    next_due_date: '2026-08-03',
-    created_at: '2026-05-01T00:00:00Z',
-    paid_occurrence_dates: [],
-    category_id: null,
-    account_id: 'acct_visa_gold',
-    tags: [],
-    auto_post: true,
-    active: true,
-    ...overrides,
-  }
-}
+import { buildSubscriptionFixture } from './testFixtures'
 
 function buildTransaction(overrides: Partial<TransactionResponse> = {}): TransactionResponse {
   return {
@@ -58,7 +38,17 @@ describe('computeSubscriptionStats', () => {
   })
 
   it('matches explicit subscription links even when the settled transaction currency differs', () => {
-    const stats = computeSubscriptionStats(buildSubscription(), [buildTransaction()], 'Asia/Hong_Kong')
+    const stats = computeSubscriptionStats(
+      buildSubscriptionFixture({
+        id: 'sub_codex',
+        name: 'Codex',
+        amount: 100,
+        currency: 'USD',
+        account_id: 'acct_visa_gold',
+      }),
+      [buildTransaction()],
+      'Asia/Hong_Kong'
+    )
 
     expect(stats.charges).toHaveLength(1)
     expect(stats.charges[0]).toMatchObject({
@@ -73,9 +63,9 @@ describe('computeSubscriptionStats', () => {
     expect(stats.driftLevel).toBe('none')
   })
 
-  it('does not fall back to name matching when a transaction links to another subscription', () => {
+  it('requires the explicit subscription identity', () => {
     const stats = computeSubscriptionStats(
-      buildSubscription(),
+      buildSubscriptionFixture({ id: 'sub_codex' }),
       [
         buildTransaction({
           id: 'tx_other_subscription',

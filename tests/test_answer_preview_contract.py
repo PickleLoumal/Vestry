@@ -109,6 +109,94 @@ def test_authoring_resolver_projects_fenced_value_as_normal_markdown() -> None:
     unknown = resolver.render_preview("餐饮金额为 [value:v99]。")
     assert unknown == "餐饮金额为 value unavailable。"
     assert "…" not in unknown
+    sanitized = resolver.render_preview(
+        "餐饮金额为 [value:v1]"
+        "（通过 `quant_get_expenses` 读取 v1）。"  # noqa: RUF001
+    )
+    assert sanitized == "餐饮金额为 HKD 28,479.19。"
+    assert "quant_get_expenses" not in sanitized
+    assert "v1" not in sanitized
+    method_suffix = resolver.render_preview(
+        "餐饮金额为 [value:v1]，"  # noqa: RUF001
+        "通过 `quant_get_expenses` 读取 v1。"
+    )
+    assert method_suffix == "餐饮金额为 HKD 28,479.19。"
+
+
+def test_authoring_resolver_preserves_user_facing_version_names() -> None:
+    from decimal import Decimal
+
+    from vestry.attribution.authoring import EvidenceAuthoringResolver
+    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+    from vestry.attribution.run import AttributionRun
+
+    run = AttributionRun.open(
+        run_id="run-version-reference-collision",
+        session_id="session-version-reference-collision",
+    )
+    run.ingest_tool_result(
+        call_id="call-version-reference-collision",
+        tool_name="quant_get_expenses",
+        drafts=tuple(
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label=f"Expense {position}",
+                display_value=f"HKD {position}.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal(position),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="expense-v1",
+                locator=f"expenses.{position}",
+            )
+            for position in (1, 2)
+        ),
+    )
+    resolver = EvidenceAuthoringResolver.from_snapshot(
+        run.freeze(),
+        internal_tool_names=("Skill", "quant_get_expenses", "quant_eval_formula"),
+    )
+
+    business_copy = (
+        "Skill development remains valuable. "
+        "The GPT v2, SDK v2, and API v2 migrations remain supported."
+    )
+    authored = resolver.normalize_draft(business_copy)
+
+    assert authored.markdown == business_copy
+    assert authored.issues == ()
+    assert resolver.render_preview(authored.markdown) == authored.markdown
+
+    arithmetic = "The inputs v1+v2 support the conclusion."
+    arithmetic_result = resolver.normalize_draft(arithmetic)
+    assert "+" not in arithmetic_result.markdown
+    assert resolver.render_preview(arithmetic) == "The inputs support the conclusion."
+
+    alias = run.freeze().handles[0].alias
+    private_metadata = (
+        "The conclusion remains supported "
+        "(using `quant_get_expenses@1`, "
+        f"call-version-reference-collision, and {alias})."
+    )
+    assert resolver.render_preview(private_metadata) == (
+        "The conclusion remains supported."
+    )
+    assert resolver.render_preview(
+        "The conclusion remains supported (using `future_tool@2` with v999)."
+    ) == "The conclusion remains supported."
+    assert resolver.render_preview(
+        "The conclusion remains supported (e_00000000000000000000)."
+    ) == "The conclusion remains supported."
+
+    for partial in (
+        "结果（通过 `quant",  # noqa: RUF001
+        "结果（通过 `quant_eval_for",  # noqa: RUF001
+    ):
+        preview = resolver.render_preview(partial)
+        assert "quant" not in preview
 
 
 def test_answer_preview_is_excluded_from_interaction_snapshots() -> None:

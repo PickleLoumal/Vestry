@@ -5,6 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { BudgetPlanQueryScopeAssumedTotalAmount } from './budgetPlanQueryScopeAssumedTotalAmount'
+import type { BudgetPlanQueryScopeTotalAuthority } from './budgetPlanQueryScopeTotalAuthority'
 
 /**
  * Canonical identity of one budget-plan read.
@@ -22,4 +24,6 @@ export interface BudgetPlanQueryScope {
   reporting_currency: string
   category_grain: 'root_expense'
   respect_budget_exclusion: boolean
+  assumed_total_amount?: BudgetPlanQueryScopeAssumedTotalAmount
+  total_authority?: BudgetPlanQueryScopeTotalAuthority
 }

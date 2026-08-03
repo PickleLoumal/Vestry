@@ -43,6 +43,10 @@ from vestry.ledger.services.account_balance import compute_account_balances
 from vestry.ledger.services.installment_exposure import (
     load_active_installment_exposures,
 )
+from vestry.ledger.subscription_recurrence import project_occurrences
+from vestry.ledger.subscription_schedule_store import (
+    load_subscription_schedule_state,
+)
 from vestry.ledger.tag_query import (
     CANONICAL_LEDGER_TAGS,
     TAG_QUERY_UNTAGGED,
@@ -1043,8 +1047,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             (
                 await session.execute(
                     select(SubscriptionModel).where(
-                        SubscriptionModel.ledger_id == ledger_id,
-                        SubscriptionModel.active.is_(True),
+                        SubscriptionModel.ledger_id == ledger_id
                     )
                 )
             )
@@ -1054,26 +1057,29 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         total = Decimal("0")
         for row in rows:
-            current = self._first_occurrence_on_or_after(
-                anchor_date=row.billing_anchor_date,
-                frequency=row.frequency,
-                start=max(start, row.billing_anchor_date),
+            revisions, bindings, pauses = await load_subscription_schedule_state(
+                session,
+                row.id,
             )
-            while current <= end:
+            posted_keys = {binding.occurrence_key for binding in bindings}
+            occurrences = project_occurrences(
+                subscription_id=str(row.id),
+                revisions=revisions,
+                start=start,
+                end=end,
+                pauses=pauses,
+            )
+            for occurrence in occurrences:
+                if occurrence.occurrence_key in posted_keys:
+                    continue
                 total += await self._convert_to_base(
                     amount=Decimal(str(row.amount or 0)),
                     currency=row.currency,
                     base_currency=base_currency,
-                    as_of=current,
+                    as_of=occurrence.due_date,
                     session=session,
                     ledger_id=ledger_id,
                     rate_cache=rate_cache,
-                )
-                current = self._advance_occurrence_date(
-                    current,
-                    frequency=row.frequency,
-                    anchor_day=row.billing_anchor_date.day,
-                    allow_quarterly=True,
                 )
         return total
 
@@ -1668,7 +1674,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             for row in flow_rows:
                 path = str(row.get("category_path") or "Uncategorized")
                 if scope.category_view is CategoryView.ROOT:
-                    key = str(row.get("root_category_id") or f"path:{path.split(' / ', 1)[0]}")
+                    key = str(
+                        row.get("root_category_id") or f"path:{path.split(' / ', 1)[0]}"
+                    )
                     name = str(row.get("root_category_name") or path.split(" / ", 1)[0])
                     category_id = row.get("root_category_id")
                     output_path = name
@@ -1702,9 +1710,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             return [
                 {
                     **item,
-                    "amount": float(
-                        quantize_currency_amount(item["amount"], currency)
-                    ),
+                    "amount": float(quantize_currency_amount(item["amount"], currency)),
                 }
                 for item in ordered
             ]
@@ -2719,9 +2725,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 published_change_amount = published_total - published_prev_total
                 published_change_pct = (
                     (
-                        published_change_amount
-                        / published_prev_total
-                        * Decimal("100")
+                        published_change_amount / published_prev_total * Decimal("100")
                     ).quantize(Decimal("0.01"))
                     if published_prev_total > 0
                     else Decimal("0.00")

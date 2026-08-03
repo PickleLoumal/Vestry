@@ -40,6 +40,9 @@ from vestry.application.services.proposals import (
 )
 from vestry.application.services.proposals_store import InMemoryProposalStore
 from vestry.application.services.subscription_icons import resolve_subscription_icon
+from vestry.application.services.subscription_schedule_contract import (
+    subscription_schedule_tool_schema,
+)
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.config import settings
 from vestry.ledger.business_date import ledger_business_date
@@ -70,6 +73,11 @@ from vestry.presentation.schemas.goals import (
     GoalReleaseRequest,
     GoalResponse,
     GoalUpdateRequest,
+)
+from vestry.presentation.schemas.subscriptions import (
+    SubscriptionCreateRequest,
+    SubscriptionMetadataPatch,
+    SubscriptionUpdateRequest,
 )
 
 logger = structlog.get_logger(__name__)
@@ -730,24 +738,20 @@ TRANSACTION_EDITABLE_FIELDS: tuple[str, ...] = (
     "tags",
 )
 
-SUBSCRIPTION_EDITABLE_FIELDS: tuple[str, ...] = (
+SUBSCRIPTION_METADATA_EDITABLE_FIELDS: tuple[str, ...] = (
     "name",
     "source_url",
     "amount",
     "currency",
-    "frequency",
-    "billing_anchor_date",
     "category_id",
     "account_id",
     "tags",
     "auto_post",
-    "active",
 )
-SUBSCRIPTION_FREQUENCIES: tuple[str, ...] = (
-    "weekly",
-    "monthly",
-    "quarterly",
-    "yearly",
+SUBSCRIPTION_CREATE_EDITABLE_FIELDS: tuple[str, ...] = (
+    *SUBSCRIPTION_METADATA_EDITABLE_FIELDS,
+    "as_of",
+    "schedule",
 )
 SUBSCRIPTION_SOURCE_URL_MAX_LENGTH = 2000
 SUBSCRIPTION_MIN_TOKEN_MATCH_LENGTH = 4
@@ -760,11 +764,12 @@ _SUBSCRIPTION_CJK_PATTERN = re.compile(
     r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff66-\uff9f]"
 )
 
+
 PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
     "create_transaction": TRANSACTION_EDITABLE_FIELDS,
     "save_budget_plan": ("scope",),
-    "create_subscription": SUBSCRIPTION_EDITABLE_FIELDS,
-    "update_subscription": ("patch",),
+    "create_subscription": SUBSCRIPTION_CREATE_EDITABLE_FIELDS,
+    "update_subscription": ("patch", "schedule_change"),
     "create_installment": (
         "name",
         "amount_basis",
@@ -1079,8 +1084,8 @@ async def _subscription_revision_content(
         details={
             "name": str(payload.get("name") or ""),
             "currency": str(payload.get("currency") or ""),
-            "frequency": str(payload.get("frequency") or "monthly"),
-            "billing_anchor_date": str(payload.get("billing_anchor_date") or ""),
+            "schedule": _subscription_json_safe_value(payload.get("schedule")),
+            "as_of": str(payload.get("as_of") or ""),
             "account_id": str(payload.get("account_id") or ""),
             "category_id": str(payload.get("category_id") or ""),
             "source_url": payload.get("source_url"),
@@ -1119,6 +1124,11 @@ async def _subscription_update_revision_content(
             "current_subscription": _subscription_json_safe_value(current),
             "before": before,
             "after": after,
+            "schedule_change": _subscription_json_safe_value(
+                payload.get("schedule_change")
+            ),
+            "as_of": str(payload.get("as_of") or ""),
+            "expected_version": payload.get("expected_version"),
         }
     )
     return ProposalRevisionContent(
@@ -1639,8 +1649,6 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
         raise ValueError("name is required")
     if float(payload.get("amount", 0)) <= 0:
         raise ValueError("amount must be positive")
-    if not str(payload.get("frequency") or "").strip():
-        raise ValueError("frequency is required")
     if not str(payload.get("account_id") or "").strip():
         raise ValueError("account_id is required")
     await _assert_account_exists(str(payload.get("account_id") or ""))
@@ -1650,21 +1658,16 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
         str(payload["category_id"]),
         expected_type="expense",
     )
-    if "next_billing_date" in payload:
-        raise ValueError(
-            "legacy billing date field is no longer accepted; use billing_anchor_date"
-        )
-    if not payload.get("billing_anchor_date"):
-        raise ValueError("billing_anchor_date is required")
-    date.fromisoformat(str(payload["billing_anchor_date"]))
+    if not isinstance(payload.get("schedule"), dict):
+        raise ValueError("schedule is required")
+    if not payload.get("as_of"):
+        raise ValueError("as_of is required")
     if "tags" not in payload:
         raise ValueError("tags is required")
     if not isinstance(payload.get("tags"), list):
         raise ValueError("tags must be an array")
     if "auto_post" not in payload:
         raise ValueError("auto_post is required")
-    if "active" not in payload:
-        raise ValueError("active is required")
     normalized = dict(payload)
     if not str(normalized.get("currency") or "").strip():
         normalized["currency"] = await _account_currency(normalized.get("account_id"))
@@ -1672,7 +1675,8 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
         normalized["source_url"] = _normalize_subscription_source_url(
             normalized["source_url"]
         )
-    return normalized
+    request = SubscriptionCreateRequest.model_validate(normalized)
+    return request.model_dump(mode="json")
 
 
 async def _normalize_update_subscription_payload(
@@ -1681,11 +1685,20 @@ async def _normalize_update_subscription_payload(
     subscription_id = str(payload.get("subscription_id") or "").strip()
     if not subscription_id:
         raise ValueError("subscription_id is required")
-    patch = _validate_subscription_update_patch(payload.get("patch"))
-    await _validate_subscription_update_patch_references(patch)
+    request = SubscriptionUpdateRequest.model_validate(
+        {
+            "expected_version": payload.get("expected_version"),
+            "as_of": payload.get("as_of"),
+            "patch": payload.get("patch"),
+            "schedule_change": payload.get("schedule_change"),
+        }
+    )
+    patch = request.patch.model_dump(exclude_unset=True) if request.patch else None
+    if patch:
+        await _validate_subscription_update_patch_references(patch)
     return {
         "subscription_id": subscription_id,
-        "patch": patch,
+        **request.model_dump(mode="json", exclude_none=True),
     }
 
 
@@ -1703,66 +1716,11 @@ def _normalize_subscription_source_url(value: Any) -> str | None:
 def _validate_subscription_update_patch(raw_patch: Any) -> dict[str, Any]:
     if not isinstance(raw_patch, dict):
         raise ValueError("patch is required")
-    patch = dict(raw_patch)
+    patch = SubscriptionMetadataPatch.model_validate(raw_patch).model_dump(
+        exclude_unset=True
+    )
     if not patch:
         raise ValueError("patch must be non-empty")
-    if "active" in patch:
-        raise ValueError("active changes must use pause/resume")
-    unknown = sorted(key for key in patch if key not in SUBSCRIPTION_EDITABLE_FIELDS)
-    if unknown:
-        raise ValueError(f"Unsupported update fields: {', '.join(unknown)}")
-    if "name" in patch:
-        name = str(patch.get("name") or "").strip()
-        if not name:
-            raise ValueError("name is required")
-        patch["name"] = name
-    if "source_url" in patch:
-        patch["source_url"] = _normalize_subscription_source_url(patch["source_url"])
-    if "currency" in patch:
-        currency = str(patch.get("currency") or "").strip().upper()
-        if not currency:
-            raise ValueError("currency is required")
-        patch["currency"] = currency
-    if "frequency" in patch:
-        frequency = str(patch.get("frequency") or "").strip().lower()
-        if frequency not in SUBSCRIPTION_FREQUENCIES:
-            raise ValueError(
-                "frequency must be one of weekly, monthly, quarterly, yearly"
-            )
-        patch["frequency"] = frequency
-    if "amount" in patch:
-        if patch["amount"] is None:
-            raise ValueError("amount must be positive")
-        amount = Decimal(str(patch["amount"]))
-        if amount <= 0:
-            raise ValueError("amount must be positive")
-        patch["amount"] = float(amount)
-    if "billing_anchor_date" in patch:
-        if patch["billing_anchor_date"] is None:
-            raise ValueError("billing_anchor_date is required")
-        anchor_date = (
-            patch["billing_anchor_date"]
-            if isinstance(patch["billing_anchor_date"], date)
-            else date.fromisoformat(str(patch["billing_anchor_date"]))
-        )
-        patch["billing_anchor_date"] = anchor_date.isoformat()
-    if "account_id" in patch:
-        account_id = str(patch.get("account_id") or "").strip()
-        if not account_id:
-            raise ValueError("account_id cannot be empty")
-        patch["account_id"] = account_id
-    if "category_id" in patch:
-        category_id = str(patch.get("category_id") or "").strip()
-        if not category_id:
-            raise ValueError("category_id cannot be empty")
-        patch["category_id"] = category_id
-    if "tags" in patch:
-        if not isinstance(patch.get("tags"), list):
-            raise ValueError("tags must be an array")
-        patch["tags"] = list(patch.get("tags") or [])
-    for field in ("auto_post",):
-        if field in patch and not isinstance(patch[field], bool):
-            raise ValueError(f"{field} must be a boolean")
     return patch
 
 
@@ -2314,8 +2272,7 @@ def create_default_proposal_service() -> ProposalService:
             icon_url=icon_identity.icon_url,
             amount=Decimal(str(payload["amount"])),
             currency=str(payload.get("currency") or ""),
-            frequency=str(payload.get("frequency") or "monthly"),
-            billing_anchor_date=date.fromisoformat(str(payload["billing_anchor_date"])),
+            schedule=dict(payload["schedule"]),
             category_id=(
                 str(payload["category_id"])
                 if payload.get("category_id") is not None
@@ -2324,26 +2281,25 @@ def create_default_proposal_service() -> ProposalService:
             account_id=str(payload["account_id"]),
             tags=list(payload.get("tags") or []),
             auto_post=bool(payload.get("auto_post", False)),
-            active=bool(payload.get("active", True)),
+            as_of=date.fromisoformat(str(payload["as_of"])),
         )
 
     async def _subscription_update_patch(payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("patch") is None:
+            return {}
         patch = _validate_subscription_update_patch(payload.get("patch"))
         await _validate_subscription_update_patch_references(patch)
         if "amount" in patch:
             patch["amount"] = Decimal(str(patch["amount"]))
-        if "billing_anchor_date" in patch:
-            patch["billing_anchor_date"] = date.fromisoformat(
-                str(patch["billing_anchor_date"])
-            )
         return patch
 
     async def _update_subscription(payload: dict[str, Any]) -> dict[str, Any]:
         subscription_id = str(payload["subscription_id"])
         repo = LedgerSubscriptionRepository()
         patch = await _subscription_update_patch(payload)
+        as_of = date.fromisoformat(str(payload["as_of"]))
         if "name" in patch or "source_url" in patch:
-            existing = await repo.get_by_id(subscription_id)
+            existing = await repo.get_by_id(subscription_id, as_of=as_of)
             if existing is None:
                 raise ValueError("Subscription not found")
             icon_identity = await resolve_subscription_icon(
@@ -2361,7 +2317,17 @@ def create_default_proposal_service() -> ProposalService:
                     "icon_url": icon_identity.icon_url,
                 }
             )
-        result = await repo.update(subscription_id, **patch)
+        result = await repo.update(
+            subscription_id,
+            expected_version=int(payload["expected_version"]),
+            as_of=as_of,
+            patch=patch,
+            schedule_change=(
+                dict(payload["schedule_change"])
+                if payload.get("schedule_change") is not None
+                else None
+            ),
+        )
         if result is None:
             raise ValueError("Subscription not found")
         return result
@@ -2369,7 +2335,11 @@ def create_default_proposal_service() -> ProposalService:
     async def _pause_subscription(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerSubscriptionRepository()
         subscription_id = str(payload["subscription_id"])
-        result = await repo.update(subscription_id, active=False)
+        result = await repo.pause(
+            subscription_id,
+            expected_version=int(payload["expected_version"]),
+            as_of=date.fromisoformat(str(payload["as_of"])),
+        )
         if result is None:
             raise ValueError("Subscription not found")
         return result
@@ -2377,7 +2347,11 @@ def create_default_proposal_service() -> ProposalService:
     async def _resume_subscription(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerSubscriptionRepository()
         subscription_id = str(payload["subscription_id"])
-        result = await repo.update(subscription_id, active=True)
+        result = await repo.resume(
+            subscription_id,
+            expected_version=int(payload["expected_version"]),
+            as_of=date.fromisoformat(str(payload["as_of"])),
+        )
         if result is None:
             raise ValueError("Subscription not found")
         return result
@@ -2385,7 +2359,10 @@ def create_default_proposal_service() -> ProposalService:
     async def _delete_subscription(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerSubscriptionRepository()
         subscription_id = str(payload["subscription_id"])
-        deleted = await repo.delete(subscription_id)
+        deleted = await repo.delete(
+            subscription_id,
+            expected_version=int(payload["expected_version"]),
+        )
         if not deleted:
             raise ValueError("Subscription not found")
         return {"success": True}
@@ -2468,9 +2445,7 @@ def create_default_proposal_service() -> ProposalService:
             idempotency_key=str(payload["idempotency_key"]),
             require_finalized=True,
             approved_payment_amount=Decimal(str(payload["approved_payment_amount"])),
-            expected_snapshot_fingerprint=str(
-                payload["expected_snapshot_fingerprint"]
-            ),
+            expected_snapshot_fingerprint=str(payload["expected_snapshot_fingerprint"]),
         )
 
     store = (
@@ -2565,6 +2540,10 @@ def create_ledger_proposal_tools(
             parameters={
                 "type": "object",
                 "properties": {
+                    "as_of": {
+                        "type": "string",
+                        "description": "Explicit ledger business date (YYYY-MM-DD).",
+                    },
                     "query": {
                         "type": "string",
                         "description": (
@@ -3187,6 +3166,10 @@ def create_ledger_proposal_tools(
             parameters={
                 "type": "object",
                 "properties": {
+                    "as_of": {
+                        "type": "string",
+                        "description": "Explicit ledger business date (YYYY-MM-DD).",
+                    },
                     "query": {
                         "type": "string",
                         "description": "Optional case-insensitive subscription name/source_url filter.",
@@ -3197,16 +3180,27 @@ def create_ledger_proposal_tools(
                         "description": "When true, return only active subscriptions.",
                     },
                 },
-                "required": [],
+                "required": ["as_of"],
                 "additionalProperties": False,
             },
         ),
         _function_tool(
             name="propose_subscription_change",
-            description="Prepare subscription create/update/pause/resume/delete proposals that require explicit user approval before execution.",
+            description=(
+                "Prepare subscription create/update/pause/resume/delete proposals that require "
+                "explicit user approval before execution. Every call requires the explicit ledger "
+                "business date in as_of. A schedule update replaces future recurrence from "
+                "schedule_change.effective_from without rewriting prior occurrences; when the user "
+                "changes today's billing rule, use as_of as effective_from. next_due_date is always "
+                "derived from the versioned schedule and occurrence bindings and is never writable."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
+                    "as_of": {
+                        "type": "string",
+                        "description": "Explicit ledger business date for every proposed change (YYYY-MM-DD).",
+                    },
                     "changes": {
                         "type": "array",
                         "minItems": 1,
@@ -3227,21 +3221,32 @@ def create_ledger_proposal_tools(
                                 "subscription_id": {"type": "string"},
                                 "patch": {
                                     "type": "object",
-                                    "description": "Fields to update for an existing subscription.",
+                                    "properties": {
+                                        "name": {"type": "string"},
+                                        "source_url": {
+                                            "type": "string",
+                                            "nullable": True,
+                                        },
+                                        "amount": {"type": "number"},
+                                        "currency": {"type": "string"},
+                                        "category_id": {
+                                            "type": "string",
+                                            "nullable": True,
+                                        },
+                                        "account_id": {"type": "string"},
+                                        "tags": {
+                                            "type": "array",
+                                            "items": {"type": "string"},
+                                        },
+                                        "auto_post": {"type": "boolean"},
+                                    },
+                                    "additionalProperties": False,
                                 },
                                 "name": {"type": "string"},
                                 "amount": {"type": "number"},
                                 "currency": {"type": "string"},
-                                "frequency": {
-                                    "type": "string",
-                                    "enum": [
-                                        "weekly",
-                                        "monthly",
-                                        "quarterly",
-                                        "yearly",
-                                    ],
-                                },
-                                "billing_anchor_date": {"type": "string"},
+                                "schedule": subscription_schedule_tool_schema(),
+                                "schedule_change": subscription_schedule_tool_schema(),
                                 "source_url": {
                                     "type": "string",
                                     "maxLength": SUBSCRIPTION_SOURCE_URL_MAX_LENGTH,
@@ -3253,14 +3258,13 @@ def create_ledger_proposal_tools(
                                     "items": {"type": "string"},
                                 },
                                 "auto_post": {"type": "boolean"},
-                                "active": {"type": "boolean"},
                             },
                             "required": ["action"],
                             "additionalProperties": False,
                         },
                     },
                 },
-                "required": ["changes"],
+                "required": ["as_of", "changes"],
                 "additionalProperties": False,
             },
         ),
@@ -3942,7 +3946,10 @@ def create_ledger_proposal_tools(
         # Normalization (casefold, scheme/host stripping) happens inside the matcher.
         query = str(arguments.get("query") or "").strip()
         active_only = bool(arguments.get("active_only", True))
-        rows = await LedgerSubscriptionRepository().list(active_only=active_only)
+        as_of = date.fromisoformat(str(arguments.get("as_of") or ""))
+        rows = await LedgerSubscriptionRepository().list(
+            as_of=as_of, active_only=active_only
+        )
         if active_only:
             # Defense-in-depth: do not trust the repo to honour active_only.
             rows = [row for row in rows if row.get("active", True) is not False]
@@ -3957,6 +3964,8 @@ def create_ledger_proposal_tools(
 
     async def _validate_and_build_subscription_change_entry(
         change: dict[str, Any],
+        *,
+        as_of: date,
     ) -> dict[str, Any]:
         def _subscription_current_summary(row: dict[str, Any]) -> dict[str, Any]:
             summary_fields = (
@@ -3965,14 +3974,16 @@ def create_ledger_proposal_tools(
                 "source_url",
                 "amount",
                 "currency",
-                "frequency",
-                "billing_anchor_date",
+                "schedule",
+                "schedule_revisions",
                 "next_due_date",
                 "category_id",
                 "account_id",
                 "tags",
                 "auto_post",
                 "active",
+                "version",
+                "as_of",
             )
             return {
                 key: _subscription_json_safe_value(row.get(key))
@@ -3985,7 +3996,9 @@ def create_ledger_proposal_tools(
             subscription_id: str,
             patch: dict[str, Any] | None = None,
         ) -> dict[str, Any]:
-            current = await LedgerSubscriptionRepository().get_by_id(subscription_id)
+            current = await LedgerSubscriptionRepository().get_by_id(
+                subscription_id, as_of=as_of
+            )
             if current is None:
                 raise ValueError("Subscription not found")
 
@@ -4064,10 +4077,14 @@ def create_ledger_proposal_tools(
             subscription_id = str(change.get("subscription_id") or "").strip()
             if not subscription_id:
                 raise ValueError("subscription_id is required")
-            if action == "update" and not isinstance(change.get("patch"), dict):
-                raise ValueError("patch is required")
+            if (
+                action == "update"
+                and not isinstance(change.get("patch"), dict)
+                and not isinstance(change.get("schedule_change"), dict)
+            ):
+                raise ValueError("patch or schedule_change is required")
             normalized_patch = None
-            if action == "update":
+            if action == "update" and isinstance(change.get("patch"), dict):
                 normalized_patch = _validate_subscription_update_patch(
                     change.get("patch")
                 )
@@ -4080,7 +4097,7 @@ def create_ledger_proposal_tools(
             payload = {
                 key: value
                 for key, value in change.items()
-                if key in {"subscription_id", "patch"}
+                if key in {"subscription_id", "patch", "schedule_change"}
             }
             if normalized_patch is not None:
                 payload["patch"] = normalized_patch
@@ -4102,6 +4119,31 @@ def create_ledger_proposal_tools(
                 if isinstance(payload.get("patch"), dict)
                 else None,
             )
+            payload.update(
+                {
+                    "expected_version": int(details["current_subscription"]["version"]),
+                    "as_of": as_of.isoformat(),
+                }
+            )
+            if action == "update":
+                payload = await _normalize_update_subscription_payload(payload)
+                if payload.get("schedule_change") is not None:
+                    preview = (
+                        await LedgerSubscriptionRepository().preview_schedule_change(
+                            subscription_id,
+                            expected_version=int(payload["expected_version"]),
+                            as_of=as_of,
+                            schedule_change=dict(payload["schedule_change"]),
+                        )
+                    )
+                    details["before_schedule"] = details["current_subscription"].get(
+                        "schedule"
+                    )
+                    details["after_schedule"] = preview["schedule"]
+                    details["before_next_due_date"] = details[
+                        "current_subscription"
+                    ].get("next_due_date")
+                    details["after_next_due_date"] = preview["next_due_date"]
             return {
                 "action_type": f"{action}_subscription",
                 "payload": payload,
@@ -4110,6 +4152,7 @@ def create_ledger_proposal_tools(
                 "details": details,
             }
         payload = {key: value for key, value in change.items() if key != "action"}
+        payload["as_of"] = as_of.isoformat()
         payload, accounts, categories = await _resolve_subscription_references(payload)
         normalized = await _normalize_subscription_payload(payload)
         account_id = str(normalized.get("account_id") or "")
@@ -4133,8 +4176,8 @@ def create_ledger_proposal_tools(
             "details": {
                 "name": str(normalized.get("name") or ""),
                 "currency": str(normalized.get("currency") or ""),
-                "frequency": str(normalized.get("frequency") or "monthly"),
-                "billing_anchor_date": str(normalized.get("billing_anchor_date") or ""),
+                "schedule": _subscription_json_safe_value(normalized.get("schedule")),
+                "as_of": normalized.get("as_of"),
                 "account_id": account_id,
                 "account_display": _account_display_name(account_id, accounts),
                 "category_id": category_id,
@@ -4154,6 +4197,7 @@ def create_ledger_proposal_tools(
             actor=actor or _current_runtime_context().actor,
         )
         raw_changes = arguments.get("changes")
+        as_of = date.fromisoformat(str(arguments.get("as_of") or ""))
         if not isinstance(raw_changes, list) or not raw_changes:
             raise ValueError("changes must be a non-empty array")
         if len(raw_changes) > 10:
@@ -4162,7 +4206,9 @@ def create_ledger_proposal_tools(
         for change in raw_changes:
             if not isinstance(change, dict):
                 raise ValueError("each subscription change must be an object")
-            entries.append(await _validate_and_build_subscription_change_entry(change))
+            entries.append(
+                await _validate_and_build_subscription_change_entry(change, as_of=as_of)
+            )
 
         n = len(entries)
         doc = await proposal_service.create_group(

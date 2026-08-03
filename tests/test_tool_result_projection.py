@@ -492,6 +492,8 @@ def test_formula_projection_exposes_results_and_failures_without_fetching() -> N
         }
     ]
     assert "tool_result_fetch" not in projected["usage"]
+    assert "private authoring metadata" in projected["usage"]
+    assert "never repeat or explain them" in projected["usage"]
 
 
 def test_formula_projection_surfaces_error_envelopes_without_results() -> None:

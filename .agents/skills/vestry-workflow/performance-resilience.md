@@ -144,6 +144,11 @@ Before replacing an animation, stream cadence, or renderer:
 5. Treat a visual rewrite as a product-design change requiring explicit user
    approval.
 
+For Chat run timelines, batch high-frequency upserts at the timeline owner,
+collapse only consecutive Thinking items, and feed memoized rows stable
+transcript snapshots. Preserve causal ordering, terminal transitions, active
+group lifecycle, and explicit user expand/collapse state.
+
 The July 21 citation-animation CSS rewrite was rolled back. Do not cite it as
 the current baseline or reapply it automatically.
 
@@ -155,6 +160,8 @@ the current baseline or reapply it automatically.
 - [ ] Cache is treated as prefix computation, not stale-answer reuse.
 - [ ] First meaningful delta is delivered immediately.
 - [ ] Later deltas are bounded/coalesced without ordering loss.
+- [ ] Timeline throttling preserves terminal events, group lifecycle, and user
+      expansion state.
 - [ ] Optional external work has timeout, fallback, cache, and ownership.
 - [ ] Identical requests are deduplicated.
 - [ ] Local financial data remains available during network failure.

@@ -110,8 +110,8 @@ const SUBSCRIPTION_DIFF_FIELD_LABEL: Record<string, string> = {
   name: 'Name',
   amount: 'Amount',
   currency: 'Currency',
-  frequency: 'Billing cycle',
-  billing_anchor_date: 'Billing date',
+  schedule: 'Schedule',
+  schedule_change: 'Schedule change',
   account_id: 'Account',
   category_id: 'Category',
   tags: 'Tags',
@@ -166,9 +166,6 @@ const subscriptionFieldDisplayValue = (
   if (key === 'amount') {
     return `${formatCellValue('amount', value)}${currency ? ` ${currency}` : ''}`
   }
-  if (key === 'frequency' && typeof value === 'string' && value.trim().length > 0) {
-    return value.charAt(0).toUpperCase() + value.slice(1)
-  }
   return formatCellValue(key, value)
 }
 
@@ -194,7 +191,7 @@ const subscriptionResultingDisplay = (item: ProposalItemView, key: string): stri
 }
 
 /** Fields rendered as badges — never duplicated as a bottom diff row. */
-const SUBSCRIPTION_BADGE_KEYS = new Set(['frequency', 'auto_post', 'category_id'])
+const SUBSCRIPTION_BADGE_KEYS = new Set(['schedule', 'auto_post', 'category_id'])
 
 type SubscriptionBadgeState = 'none' | 'new' | 'changed'
 type SubscriptionBadge = { key: string; label: string; state: SubscriptionBadgeState }
@@ -291,15 +288,18 @@ const subscriptionBadgeState = (item: ProposalItemView, key: string): Subscripti
   return before[key] ? 'changed' : 'new'
 }
 
-/** Conditional context badges: frequency, auto-post, category, plus a status transition. */
+/** Conditional context badges: schedule cadence, auto-post, category, plus status. */
 const subscriptionBadges = (item: ProposalItemView): SubscriptionBadge[] => {
   const badges: SubscriptionBadge[] = []
-  const frequency = subscriptionResultingRaw(item, 'frequency')
+  const details = asRecord(item.current_revision.details)
+  const schedule = asRecord(details.after_schedule)
+  const resultingSchedule = asRecord(subscriptionResultingRaw(item, 'schedule'))
+  const frequency = schedule.frequency ?? resultingSchedule.frequency
   if (typeof frequency === 'string' && frequency.trim().length > 0) {
     badges.push({
-      key: 'frequency',
+      key: 'schedule',
       label: frequency.charAt(0).toUpperCase() + frequency.slice(1),
-      state: subscriptionBadgeState(item, 'frequency'),
+      state: details.after_schedule ? 'changed' : 'none',
     })
   }
   if (subscriptionResultingRaw(item, 'auto_post') === true) {
@@ -386,7 +386,7 @@ const buildSubscriptionDiffRows = (item: ProposalItemView): SubscriptionDiffRow[
       : asRecord(details.current_subscription)
   const rows: SubscriptionDiffRow[] = []
   if (item.action_type !== 'delete_subscription' && item.action_type !== 'pause_subscription') {
-    const dueRaw = subscriptionResultingRaw(item, 'next_due_date')
+    const dueRaw = subscriptionResultingRaw(item, 'next_due_date') ?? details.after_next_due_date
     if (typeof dueRaw === 'string' && dueRaw.trim().length > 0) {
       const parsed = new Date(dueRaw)
       if (!Number.isNaN(parsed.getTime())) {
@@ -464,7 +464,6 @@ export const renderSubscriptionCard = (
     'name',
     'amount',
     'currency',
-    'frequency',
     'account_id',
     'category_id',
     'tags',
@@ -473,10 +472,7 @@ export const renderSubscriptionCard = (
   const editingExtraFields = isEditing
     ? editableFields.filter(
         (field) =>
-          !inlineEditableKeys.has(field.key) &&
-          field.key !== 'source_url' &&
-          field.key !== 'active' &&
-          field.key !== 'billing_anchor_date'
+          !inlineEditableKeys.has(field.key) && field.key !== 'source_url' && field.key !== 'active'
       )
     : []
   const showBottom =
@@ -602,9 +598,7 @@ export const renderSubscriptionCard = (
                     ? 'category_id'
                     : badge.key === 'auto_post'
                       ? 'auto_post'
-                      : badge.key === 'frequency'
-                        ? 'frequency'
-                        : null
+                      : null
                 const badgeEdit = badgeFieldKey
                   ? renderInlineEditControl(
                       badgeFieldKey,

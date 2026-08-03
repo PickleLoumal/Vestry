@@ -27,6 +27,7 @@ from vestry.automation.models import (
     AutomationStatus,
     ClaimedAutomationRun,
 )
+from vestry.automation.starter_experts import STARTER_EXPERTS
 from vestry.automation.triggers import (
     apply_schedule_timezone,
     compute_next_schedule_match,
@@ -364,6 +365,7 @@ class AutomationService:
         meta: Mapping[str, Any] | None = None,
         execution_config: Mapping[str, Any] | None = None,
         grants: Sequence[Mapping[str, Any]] | None = None,
+        automation_id: UUID | None = None,
     ) -> Automation:
         owner = user_id.strip()
         normalized_name = name.strip()
@@ -383,10 +385,10 @@ class AutomationService:
         now = self._clock().astimezone(timezone.utc)
         normalized_triggers = validate_trigger_expression(dict(triggers))
         next_run_at = compute_next_schedule_match(normalized_triggers, after=now)
-        automation_id = self._id_factory()
+        resolved_automation_id = automation_id or self._id_factory()
         normalized_meta = _normalize_automation_meta(
             meta,
-            fallback_seed=str(automation_id),
+            fallback_seed=str(resolved_automation_id),
         )
         derived_grants = _reconcile_automation_grants(
             catalog,
@@ -404,7 +406,7 @@ class AutomationService:
                     "Automation grants are derived from enabled_tool_names"
                 )
         automation = Automation(
-            id=automation_id,
+            id=resolved_automation_id,
             user_id=owner,
             name=normalized_name,
             instruction=normalized_instruction,
@@ -440,6 +442,52 @@ class AutomationService:
                     "Automation memory could not be initialized"
                 ) from exc
         return created
+
+    async def ensure_starter_experts(
+        self,
+        *,
+        user_id: str,
+        timezone_name: str,
+    ) -> list[Automation]:
+        """Create the built-in expert set once, safely resuming partial attempts."""
+
+        owner = user_id.strip()
+        if not owner:
+            raise ValueError("user_id is required")
+
+        provisioned: list[Automation] = []
+        for definition in STARTER_EXPERTS:
+            automation_id = definition.automation_id(user_id=owner)
+            existing = await self._store.get_automation(
+                user_id=owner,
+                automation_id=automation_id,
+            )
+            if existing is not None:
+                provisioned.append(existing)
+                continue
+
+            try:
+                created = await self.create_automation(
+                    user_id=owner,
+                    automation_id=automation_id,
+                    name=definition.name,
+                    instruction=definition.instruction,
+                    triggers=definition.triggers(timezone_name=timezone_name),
+                    execution_config=definition.execution_config(),
+                )
+            except Exception:
+                # Concurrent session exchanges derive the same stable ids. If
+                # another request won the insert, use its completed definition;
+                # otherwise preserve the original failure for the next login retry.
+                created = await self._store.get_automation(
+                    user_id=owner,
+                    automation_id=automation_id,
+                )
+                if created is None:
+                    raise
+            provisioned.append(created)
+
+        return provisioned
 
     async def list_automations(self, *, user_id: str) -> list[Automation]:
         automations = await self._store.list_automations(user_id=user_id)

@@ -5,13 +5,7 @@ import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { useMemo } from 'react'
 
-/**
- * Subscription ↔ Ledger linkage (frontend-only heuristic).
- *
- * Backend auto-post writes transactions with `entry_kind === "subscription_charge"`.
- * Newer rows expose a derived `subscription_id`; older rows fall back to the journal
- * marker plus account/name matching client-side.
- */
+/** Subscription ↔ ledger linkage is the persisted subscription occurrence identity. */
 
 export interface LinkedCharge {
   /** Underlying transaction. */
@@ -43,35 +37,8 @@ export interface SubscriptionChargeStats {
   daysSinceLastCharge: number
 }
 
-const SUBSCRIPTION_DESCRIPTION_PREFIX = 'Subscription:'
-const SUBSCRIPTION_CHARGE_ENTRY_KIND = 'subscription_charge'
-
-/**
- * Predicate: does this transaction look like a charge for this subscription?
- *
- * Match rules:
- *   1. Explicit `subscription_id` wins, even when the settled transaction currency
- *      differs from the subscription currency.
- *   2. Legacy rows fall back to `entry_kind`, current account, and description/name
- *      matching.
- *
- * This catches every transaction created by `application/services/recurring_journal.py::build_subscription_charge_payload`.
- */
 function matchesSubscription(tx: TransactionResponse, subscription: SubscriptionResponse): boolean {
-  if (tx.subscription_id) {
-    return tx.subscription_id === subscription.id
-  }
-
-  const description = tx.description.trim().toLowerCase()
-  const expectedName = subscription.name.trim().toLowerCase()
-  const legacyExpected = `${SUBSCRIPTION_DESCRIPTION_PREFIX} ${subscription.name}`
-    .trim()
-    .toLowerCase()
-
-  if (tx.source_account_id !== subscription.account_id) return false
-  if (tx.entry_kind !== SUBSCRIPTION_CHARGE_ENTRY_KIND) return false
-
-  return description === expectedName || description.startsWith(legacyExpected)
+  return tx.subscription_id === subscription.id
 }
 
 function hasFiniteNumber(value: unknown): value is number {

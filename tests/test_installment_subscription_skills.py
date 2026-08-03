@@ -84,13 +84,12 @@ def test_subscription_editor_skill_owns_editor_contract() -> None:
     assert "Prefer pause over delete" in body
     assert "delete only removes the subscription plan, not history" in body
     assert (
-        "Create requires explicit `name`, `amount`, `currency`, `frequency`, "
-        "`billing_anchor_date`, `account_id`, `category_id`, `tags`, `auto_post`, "
-        "and `active`"
+        "Create requires explicit `name`, `amount`, `currency`, typed `schedule`, "
+        "`account_id`, `category_id`, `tags`, and `auto_post`"
     ) in body
     assert "no agent-side defaulting" in body
-    assert "Update uses `subscription_id` plus `patch`" in body
-    assert "pause/resume/delete only target `subscription_id`" in body
+    assert "Update uses `subscription_id` plus metadata `patch`" in body
+    assert "pause/resume/delete target `subscription_id`" in body
     assert "no inline edits" in body
     assert "old single-create subscription proposal flow" in body
 

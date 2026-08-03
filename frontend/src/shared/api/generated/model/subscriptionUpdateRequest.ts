@@ -5,31 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { SubscriptionUpdateRequestName } from './subscriptionUpdateRequestName'
-import type { SubscriptionUpdateRequestSourceUrl } from './subscriptionUpdateRequestSourceUrl'
-import type { SubscriptionUpdateRequestAmount } from './subscriptionUpdateRequestAmount'
-import type { SubscriptionUpdateRequestCurrency } from './subscriptionUpdateRequestCurrency'
-import type { SubscriptionUpdateRequestFrequency } from './subscriptionUpdateRequestFrequency'
-import type { SubscriptionUpdateRequestBillingAnchorDate } from './subscriptionUpdateRequestBillingAnchorDate'
-import type { SubscriptionUpdateRequestCategoryId } from './subscriptionUpdateRequestCategoryId'
-import type { SubscriptionUpdateRequestAccountId } from './subscriptionUpdateRequestAccountId'
-import type { SubscriptionUpdateRequestTags } from './subscriptionUpdateRequestTags'
-import type { SubscriptionUpdateRequestAutoPost } from './subscriptionUpdateRequestAutoPost'
-import type { SubscriptionUpdateRequestActive } from './subscriptionUpdateRequestActive'
+import type { SubscriptionUpdateRequestPatch } from './subscriptionUpdateRequestPatch'
+import type { SubscriptionUpdateRequestScheduleChange } from './subscriptionUpdateRequestScheduleChange'
 
-/**
- * Request payload for updating a subscription.
- */
 export interface SubscriptionUpdateRequest {
-  name?: SubscriptionUpdateRequestName
-  source_url?: SubscriptionUpdateRequestSourceUrl
-  amount?: SubscriptionUpdateRequestAmount
-  currency?: SubscriptionUpdateRequestCurrency
-  frequency?: SubscriptionUpdateRequestFrequency
-  billing_anchor_date?: SubscriptionUpdateRequestBillingAnchorDate
-  category_id?: SubscriptionUpdateRequestCategoryId
-  account_id?: SubscriptionUpdateRequestAccountId
-  tags?: SubscriptionUpdateRequestTags
-  auto_post?: SubscriptionUpdateRequestAutoPost
-  active?: SubscriptionUpdateRequestActive
+  /** @minimum 1 */
+  expected_version: number
+  as_of: string
+  patch?: SubscriptionUpdateRequestPatch
+  schedule_change?: SubscriptionUpdateRequestScheduleChange
 }

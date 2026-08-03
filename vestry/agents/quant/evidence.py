@@ -112,19 +112,25 @@ def _meta_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return nested_meta if isinstance(nested_meta, dict) else {}
 
 
-def _section_payload(payload: dict[str, Any], key: str) -> dict[str, Any] | None:
+def _section_payload_with_locator(
+    payload: dict[str, Any], key: str
+) -> tuple[dict[str, Any] | None, str]:
     """Return ``payload[key]`` or ``payload['report'][key]`` when the tool wraps
     its model dump under ``"report"`` (e.g. ``quant_simulate_spending_impl``).
     """
     direct = payload.get(key)
     if isinstance(direct, dict):
-        return direct
+        return direct, key
     report = _nested_report(payload)
     if isinstance(report, dict):
         nested = report.get(key)
         if isinstance(nested, dict):
-            return nested
-    return None
+            return nested, f"report.{key}"
+    return None, key
+
+
+def _section_payload(payload: dict[str, Any], key: str) -> dict[str, Any] | None:
+    return _section_payload_with_locator(payload, key)[0]
 
 
 def _coerce_int(value: Any) -> int | None:
@@ -1309,8 +1315,28 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
     is_balance_query = query_type == "balance"
     skip_runway_metric = has_narrow_breakdown or is_cashflow_query or is_balance_query
     skip_burn_and_average_metrics = has_narrow_breakdown or is_balance_query
+    query_scope = payload.get("query_scope")
+    query_scope_currency = (
+        query_scope.get("reporting_currency")
+        if isinstance(query_scope, dict)
+        else None
+    )
+    simulation, simulation_locator = _section_payload_with_locator(
+        payload, "simulation"
+    )
+    simulation_currency = (
+        simulation.get("reporting_currency")
+        if isinstance(simulation, dict)
+        else None
+    )
     base_currency_hint = (
-        str(payload.get("reporting_currency") or payload.get("currency") or "")
+        str(
+            payload.get("reporting_currency")
+            or payload.get("currency")
+            or query_scope_currency
+            or simulation_currency
+            or ""
+        )
         .strip()
         .upper()
     )
@@ -1665,7 +1691,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
             base_currency_hint=base_currency_hint,
         )
 
-    sim = _section_payload(payload, "simulation")
+    sim = simulation
     if isinstance(sim, dict):
         simulation_currency = (
             str(sim.get("reporting_currency") or base_currency_hint).strip().upper()
@@ -1682,7 +1708,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "unit": "currency",
                     "currency": simulation_currency or None,
                     "scope": "user_financial",
-                    "locator": "simulation.liquid_assets_pre",
+                    "locator": f"{simulation_locator}.liquid_assets_pre",
                     "raw_fields": ["liquid_assets_pre"],
                     "api_endpoint": "quant_simulate_spending",
                 }
@@ -1699,7 +1725,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "unit": "currency",
                     "currency": simulation_currency or None,
                     "scope": "user_financial",
-                    "locator": "simulation.liquid_assets_post",
+                    "locator": f"{simulation_locator}.liquid_assets_post",
                     "raw_fields": ["liquid_assets_post"],
                     "api_endpoint": "quant_simulate_spending",
                 }
@@ -1719,7 +1745,9 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                         "display_value": _display_months_cn(months),
                         "unit": "months",
                         "scope": "derived",
-                        "locator": "simulation.emergency_coverage_pre_months",
+                        "locator": (
+                            f"{simulation_locator}.emergency_coverage_pre_months"
+                        ),
                         "calculation_method": (
                             "Liquid assets / avg monthly expenses; assumes no income."
                         ),
@@ -1745,7 +1773,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "unit": "currency",
                     "currency": reporting_currency,
                     "scope": "derived",
-                    "locator": "simulation.expense_reporting_amount",
+                    "locator": f"{simulation_locator}.expense_reporting_amount",
                     "raw_fields": ["expense_reporting_amount"],
                     "api_endpoint": "quant_simulate_spending",
                     "calculation_method": (
@@ -1768,7 +1796,9 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "display_value": _display_runway_months_cn(stable_pre),
                     "unit": "months",
                     "scope": "derived",
-                    "locator": "simulation.net_burn_runway_pre_months",
+                    "locator": (
+                        f"{simulation_locator}.net_burn_runway_pre_months"
+                    ),
                     "calculation_method": (
                         "Liquid assets / avg monthly net burn; assumes income "
                         "continues."
@@ -1798,7 +1828,9 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                         "display_value": _display_months_cn(months_post),
                         "unit": "months",
                         "scope": "derived",
-                        "locator": "simulation.emergency_coverage_post_months",
+                        "locator": (
+                            f"{simulation_locator}.emergency_coverage_post_months"
+                        ),
                         "calculation_method": (
                             "Liquid assets after candidate spend / avg monthly "
                             "expenses; assumes no income."
@@ -1824,7 +1856,9 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "display_value": _display_runway_months_cn(stable_post),
                     "unit": "months",
                     "scope": "derived",
-                    "locator": "simulation.net_burn_runway_post_months",
+                    "locator": (
+                        f"{simulation_locator}.net_burn_runway_post_months"
+                    ),
                     "calculation_method": (
                         "Liquid assets after candidate spend / avg monthly net burn; "
                         "assumes income continues."
@@ -1845,7 +1879,9 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "display_value": _display_months_cn(recovery_months),
                     "unit": "months",
                     "scope": "derived",
-                    "locator": "simulation.recovery_months_to_restore_spend",
+                    "locator": (
+                        f"{simulation_locator}.recovery_months_to_restore_spend"
+                    ),
                     "calculation_method": (
                         "Candidate spend / avg monthly net flow; only available "
                         "when net flow is positive."
@@ -1853,7 +1889,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                 }
             )
 
-    risk = _section_payload(payload, "risk_assessment")
+    risk, risk_locator = _section_payload_with_locator(payload, "risk_assessment")
     if isinstance(risk, dict):
         oc = _coerce_decimal(risk.get("opportunity_cost_10yr"))
         if oc is not None:
@@ -1867,7 +1903,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "unit": "currency",
                     "currency": base_currency_hint or None,
                     "scope": "derived",
-                    "locator": "risk_assessment.opportunity_cost_10yr",
+                    "locator": f"{risk_locator}.opportunity_cost_10yr",
                     "calculation_method": (
                         "10-year compound growth at 7% annual return"
                     ),
@@ -1887,7 +1923,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "display_value": _display_percent(cr_pct),
                     "unit": "percent",
                     "scope": "derived",
-                    "locator": "risk_assessment.concentration_ratio",
+                    "locator": f"{risk_locator}.concentration_ratio",
                     "calculation_method": "Single expense / liquid assets",
                 }
             )

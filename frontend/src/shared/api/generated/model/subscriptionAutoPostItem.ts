@@ -5,16 +5,15 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { SubscriptionAutoPostItemNextDueDate } from './subscriptionAutoPostItemNextDueDate'
 
-/**
- * Single posted subscription event.
- */
 export interface SubscriptionAutoPostItem {
   subscription_id: string
   transaction_id: string
+  occurrence_key: string
   name: string
   amount: number
   currency: string
   posted_date: string
-  next_due_date: string
+  next_due_date: SubscriptionAutoPostItemNextDueDate
 }

@@ -304,8 +304,7 @@ def test_runtime_schemas_match_strict_profile_account_and_budget_contracts() -> 
         "name",
         "amount",
         "currency",
-        "frequency",
-        "billing_anchor_date",
+        "schedule",
         "account_draft_id",
     } <= set(subscription["required"])
 

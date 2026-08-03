@@ -8,9 +8,6 @@
 import type { SubscriptionAppStoreLookupResponseArtworkUrl } from './subscriptionAppStoreLookupResponseArtworkUrl'
 import type { SubscriptionAppStoreLookupResponseBundleId } from './subscriptionAppStoreLookupResponseBundleId'
 
-/**
- * Resolved App Store metadata for a subscription source URL.
- */
 export interface SubscriptionAppStoreLookupResponse {
   app_id: string
   name: string

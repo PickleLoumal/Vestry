@@ -6,12 +6,9 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { SubscriptionCreateRequestSourceUrl } from './subscriptionCreateRequestSourceUrl'
-import type { SubscriptionCreateRequestFrequency } from './subscriptionCreateRequestFrequency'
+import type { SubscriptionCreateRequestSchedule } from './subscriptionCreateRequestSchedule'
 import type { SubscriptionCreateRequestCategoryId } from './subscriptionCreateRequestCategoryId'
 
-/**
- * Request payload for creating a subscription.
- */
 export interface SubscriptionCreateRequest {
   /**
    * @minLength 1
@@ -26,11 +23,10 @@ export interface SubscriptionCreateRequest {
    * @maxLength 3
    */
   currency: string
-  frequency?: SubscriptionCreateRequestFrequency
-  billing_anchor_date: string
+  as_of: string
+  schedule: SubscriptionCreateRequestSchedule
   category_id?: SubscriptionCreateRequestCategoryId
   account_id: string
   tags?: string[]
   auto_post?: boolean
-  active?: boolean
 }

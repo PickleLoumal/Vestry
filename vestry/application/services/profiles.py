@@ -23,6 +23,7 @@ _PROFILE_RETURNING = """
     is_active,
     legacy_app_user_id,
     timezone,
+    starter_experts_initialized,
     created_at,
     updated_at
 """
@@ -41,6 +42,7 @@ class UserProfile:
     timezone: str
     created_at: datetime
     updated_at: datetime
+    starter_experts_initialized: bool = True
 
 
 class LocalWorkspaceUserConflictError(RuntimeError):
@@ -291,6 +293,28 @@ class ProfileService:
             raise ValueError("user profile not found")
         return self._from_mapping(record)
 
+    async def mark_starter_experts_initialized(
+        self,
+        *,
+        auth_user_id: str | UUID,
+    ) -> None:
+        async with session_scope() as session:
+            result = await session.execute(
+                text(
+                    """
+                    UPDATE user_profiles
+                    SET starter_experts_initialized = TRUE,
+                        updated_at = NOW()
+                    WHERE auth_user_id = :auth_user_id
+                    RETURNING auth_user_id
+                    """
+                ),
+                {"auth_user_id": UUID(str(auth_user_id))},
+            )
+            initialized_user_id = result.scalar_one_or_none()
+        if initialized_user_id is None:
+            raise ValueError("user profile not found")
+
     @staticmethod
     def _from_mapping(row) -> UserProfile:
         raw_tz = row.get("timezone") if hasattr(row, "get") else row["timezone"]
@@ -312,6 +336,11 @@ class ProfileService:
             timezone=timezone,
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            starter_experts_initialized=bool(
+                row.get("starter_experts_initialized", True)
+                if hasattr(row, "get")
+                else row["starter_experts_initialized"]
+            ),
         )
 
 

@@ -6,9 +6,6 @@
  * OpenAPI spec version: 0.2.0
  */
 
-/**
- * Deletion response for subscriptions.
- */
 export interface SubscriptionDeleteResponse {
   success: boolean
   message: string

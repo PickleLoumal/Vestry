@@ -898,7 +898,11 @@ def extract_subscriptions_read_evidence(
         name = _safe_name(subscription.get("name"), "Subscription")
         currency = str(subscription.get("currency") or "")
         subscription_id = str(subscription.get("id") or "").strip()
-        frequency = str(subscription.get("frequency") or "").strip().lower()
+        frequency = (
+            str((subscription.get("schedule") or {}).get("frequency") or "")
+            .strip()
+            .lower()
+        )
         _add_currency_evidence(
             rows,
             label=f"{name} subscription amount",
@@ -934,7 +938,10 @@ def extract_subscriptions_read_evidence(
                 payload.get("subscriptions") or []
             )
             if isinstance(subscription, dict)
-            and str(subscription.get("frequency") or "").strip().lower() == frequency
+            and str((subscription.get("schedule") or {}).get("frequency") or "")
+            .strip()
+            .lower()
+            == frequency
             and str(subscription.get("currency") or "").strip().upper() == currency
             and _coerce_decimal(subscription.get("amount")) is not None
         )
@@ -1011,7 +1018,11 @@ def extract_subscriptions_read_evidence(
             name = _safe_name(subscription.get("name"), "Subscription")
             currency = str(subscription.get("currency") or "")
             subscription_id = str(subscription.get("id") or "").strip()
-            frequency = str(subscription.get("frequency") or "").strip().lower()
+            frequency = (
+                str((subscription.get("schedule") or {}).get("frequency") or "")
+                .strip()
+                .lower()
+            )
             _add_currency_evidence(
                 rows,
                 label=f"Duplicate candidate {name} subscription amount",
@@ -1409,9 +1420,7 @@ def extract_upcoming_payments_read_evidence(
                     "timezone": query_scope.get("timezone"),
                     "include_overdue": query_scope.get("include_overdue"),
                     "source_types": query_scope.get("source_types"),
-                    "billing_anchor_date": _nested_value(
-                        obligation, detail, "billing_anchor_date"
-                    ),
+                    "schedule": _nested_value(obligation, detail, "schedule"),
                     "source_url": _nested_value(obligation, detail, "source_url"),
                     "active": _nested_value(obligation, detail, "active"),
                     "payment_number": _nested_value(

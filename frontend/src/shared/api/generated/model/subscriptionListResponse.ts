@@ -7,10 +7,8 @@
  */
 import type { SubscriptionResponse } from './subscriptionResponse'
 
-/**
- * List response for subscriptions.
- */
 export interface SubscriptionListResponse {
   items: SubscriptionResponse[]
   total: number
+  as_of: string
 }
