@@ -699,7 +699,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:98f9b1bbbc82e02298a0625759fe5e2ead520523b0b7233a4995f20c53048f9e",
+        "schema_digest": "sha256:2240556764e045eefb53ebcf4af29b60f4ac57156b74bb055f04763454e52c1a",
         "tool_ref": "bookkeeping_suggest_defaults@1"
       },
       "display": {
@@ -741,6 +741,10 @@
             "amount": {
               "description": "Optional. Parsed amount to narrow matches when present.",
               "type": "number"
+            },
+            "as_of": {
+              "description": "Explicit ledger business date (YYYY-MM-DD).",
+              "type": "string"
             },
             "query": {
               "description": "Raw user message for this booking, e.g. 记账:晚餓58麦当劳 (include amounts and merchant text as written).",
@@ -1410,7 +1414,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:6cd360ce47c2774c7e793b792f887c365a51894b523ea944277a0671907e8c52",
+        "schema_digest": "sha256:9ce9808fd021d5f019c0100a108e7efbd9d3c01fe092a34610bd589a47d8289b",
         "tool_ref": "ledger_subscriptions_read@1"
       },
       "display": {
@@ -1454,8 +1458,14 @@
             "active_only": {
               "default": true,
               "type": "boolean"
+            },
+            "as_of": {
+              "type": "string"
             }
           },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -2053,7 +2063,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:8f71ee07fd64f6317df747b6b8adad4bb3898e7800048f39d0e6b4c4275a5f02",
+        "schema_digest": "sha256:2a05f431fdb2212089ef4228f378a381336b9b527eebc6738cc9211ce961c635",
         "tool_ref": "onboarding_accounts_draft_update@1"
       },
       "display": {
@@ -2298,10 +2308,6 @@
                       "auto_post": {
                         "type": "boolean"
                       },
-                      "billing_anchor_date": {
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                        "type": "string"
-                      },
                       "currency": {
                         "pattern": "^[A-Za-z]{3}$",
                         "type": "string"
@@ -2310,18 +2316,170 @@
                         "minLength": 1,
                         "type": "string"
                       },
-                      "frequency": {
-                        "enum": [
-                          "weekly",
-                          "monthly",
-                          "quarterly",
-                          "yearly"
-                        ],
-                        "type": "string"
-                      },
                       "name": {
                         "minLength": 1,
                         "type": "string"
+                      },
+                      "schedule": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "effective_from": {
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "type": "string"
+                              },
+                              "frequency": {
+                                "enum": [
+                                  "weekly"
+                                ],
+                                "type": "string"
+                              },
+                              "timezone": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "weekday": {
+                                "maximum": 6,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "frequency",
+                              "effective_from",
+                              "timezone",
+                              "weekday"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "day_mode": {
+                                "enum": [
+                                  "day_of_month",
+                                  "end_of_month"
+                                ],
+                                "type": "string"
+                              },
+                              "day_of_month": {
+                                "maximum": 31,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "effective_from": {
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "type": "string"
+                              },
+                              "frequency": {
+                                "enum": [
+                                  "monthly"
+                                ],
+                                "type": "string"
+                              },
+                              "timezone": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "frequency",
+                              "effective_from",
+                              "timezone",
+                              "day_mode"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "day_mode": {
+                                "enum": [
+                                  "day_of_month",
+                                  "end_of_month"
+                                ],
+                                "type": "string"
+                              },
+                              "day_of_month": {
+                                "maximum": 31,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "effective_from": {
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "type": "string"
+                              },
+                              "frequency": {
+                                "enum": [
+                                  "quarterly"
+                                ],
+                                "type": "string"
+                              },
+                              "quarter_phase_month": {
+                                "maximum": 3,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "timezone": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "frequency",
+                              "effective_from",
+                              "timezone",
+                              "day_mode",
+                              "quarter_phase_month"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "day_mode": {
+                                "enum": [
+                                  "day_of_month",
+                                  "end_of_month"
+                                ],
+                                "type": "string"
+                              },
+                              "day_of_month": {
+                                "maximum": 31,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "effective_from": {
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "type": "string"
+                              },
+                              "frequency": {
+                                "enum": [
+                                  "yearly"
+                                ],
+                                "type": "string"
+                              },
+                              "month_of_year": {
+                                "maximum": 12,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "timezone": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "frequency",
+                              "effective_from",
+                              "timezone",
+                              "day_mode",
+                              "month_of_year"
+                            ],
+                            "type": "object"
+                          }
+                        ]
                       },
                       "source_url": {
                         "maxLength": 2000,
@@ -2333,8 +2491,7 @@
                       "name",
                       "amount",
                       "currency",
-                      "frequency",
-                      "billing_anchor_date",
+                      "schedule",
                       "account_draft_id"
                     ],
                     "type": "object"
@@ -3870,7 +4027,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:50d45edffaed1c416a805dff89845b48fc67d59817345f8f7aec2ba3f6e22508",
+        "schema_digest": "sha256:166e60da7ab80d393ef580510f67c50a0e67e5f9aad15562318880935ce10900",
         "tool_ref": "propose_subscription_change@1"
       },
       "display": {
@@ -3904,11 +4061,15 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare subscription create/update/pause/resume/delete proposals that require explicit user approval before execution.",
+        "description": "Prepare subscription create/update/pause/resume/delete proposals that require explicit user approval before execution. Every call requires the explicit ledger business date in as_of. A schedule update replaces future recurrence from schedule_change.effective_from without rewriting prior occurrences; when the user changes today's billing rule, use as_of as effective_from. next_due_date is always derived from the versioned schedule and occurrence bindings and is never writable.",
         "name": "propose_subscription_change",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Explicit ledger business date for every proposed change (YYYY-MM-DD).",
+              "type": "string"
+            },
             "changes": {
               "items": {
                 "additionalProperties": false,
@@ -3926,17 +4087,11 @@
                     ],
                     "type": "string"
                   },
-                  "active": {
-                    "type": "boolean"
-                  },
                   "amount": {
                     "type": "number"
                   },
                   "auto_post": {
                     "type": "boolean"
-                  },
-                  "billing_anchor_date": {
-                    "type": "string"
                   },
                   "category_id": {
                     "type": "string"
@@ -3944,21 +4099,365 @@
                   "currency": {
                     "type": "string"
                   },
-                  "frequency": {
-                    "enum": [
-                      "weekly",
-                      "monthly",
-                      "quarterly",
-                      "yearly"
-                    ],
-                    "type": "string"
-                  },
                   "name": {
                     "type": "string"
                   },
                   "patch": {
-                    "description": "Fields to update for an existing subscription.",
+                    "additionalProperties": false,
+                    "properties": {
+                      "account_id": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "auto_post": {
+                        "type": "boolean"
+                      },
+                      "category_id": {
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "currency": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "source_url": {
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "tags": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
                     "type": "object"
+                  },
+                  "schedule": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "effective_from": {
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "weekly"
+                            ],
+                            "type": "string"
+                          },
+                          "timezone": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "weekday": {
+                            "maximum": 6,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "frequency",
+                          "effective_from",
+                          "timezone",
+                          "weekday"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "day_mode": {
+                            "enum": [
+                              "day_of_month",
+                              "end_of_month"
+                            ],
+                            "type": "string"
+                          },
+                          "day_of_month": {
+                            "maximum": 31,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "effective_from": {
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "monthly"
+                            ],
+                            "type": "string"
+                          },
+                          "timezone": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "frequency",
+                          "effective_from",
+                          "timezone",
+                          "day_mode"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "day_mode": {
+                            "enum": [
+                              "day_of_month",
+                              "end_of_month"
+                            ],
+                            "type": "string"
+                          },
+                          "day_of_month": {
+                            "maximum": 31,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "effective_from": {
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "quarterly"
+                            ],
+                            "type": "string"
+                          },
+                          "quarter_phase_month": {
+                            "maximum": 3,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "timezone": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "frequency",
+                          "effective_from",
+                          "timezone",
+                          "day_mode",
+                          "quarter_phase_month"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "day_mode": {
+                            "enum": [
+                              "day_of_month",
+                              "end_of_month"
+                            ],
+                            "type": "string"
+                          },
+                          "day_of_month": {
+                            "maximum": 31,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "effective_from": {
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "yearly"
+                            ],
+                            "type": "string"
+                          },
+                          "month_of_year": {
+                            "maximum": 12,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "timezone": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "frequency",
+                          "effective_from",
+                          "timezone",
+                          "day_mode",
+                          "month_of_year"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "schedule_change": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "effective_from": {
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "weekly"
+                            ],
+                            "type": "string"
+                          },
+                          "timezone": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "weekday": {
+                            "maximum": 6,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "frequency",
+                          "effective_from",
+                          "timezone",
+                          "weekday"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "day_mode": {
+                            "enum": [
+                              "day_of_month",
+                              "end_of_month"
+                            ],
+                            "type": "string"
+                          },
+                          "day_of_month": {
+                            "maximum": 31,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "effective_from": {
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "monthly"
+                            ],
+                            "type": "string"
+                          },
+                          "timezone": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "frequency",
+                          "effective_from",
+                          "timezone",
+                          "day_mode"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "day_mode": {
+                            "enum": [
+                              "day_of_month",
+                              "end_of_month"
+                            ],
+                            "type": "string"
+                          },
+                          "day_of_month": {
+                            "maximum": 31,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "effective_from": {
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "quarterly"
+                            ],
+                            "type": "string"
+                          },
+                          "quarter_phase_month": {
+                            "maximum": 3,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "timezone": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "frequency",
+                          "effective_from",
+                          "timezone",
+                          "day_mode",
+                          "quarter_phase_month"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "day_mode": {
+                            "enum": [
+                              "day_of_month",
+                              "end_of_month"
+                            ],
+                            "type": "string"
+                          },
+                          "day_of_month": {
+                            "maximum": 31,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "effective_from": {
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "yearly"
+                            ],
+                            "type": "string"
+                          },
+                          "month_of_year": {
+                            "maximum": 12,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "timezone": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "frequency",
+                          "effective_from",
+                          "timezone",
+                          "day_mode",
+                          "month_of_year"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "source_url": {
                     "maxLength": 2000,
@@ -3985,6 +4484,7 @@
             }
           },
           "required": [
+            "as_of",
             "changes"
           ],
           "type": "object"
@@ -4457,7 +4957,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:4b9300e7942aee0e09ccfd4efefc366d6a340f8b6d01a7ddce73a453dc52be84",
+        "schema_digest": "sha256:7f5fec2d2a5b3a3aa472688615574fd682f8aea67837704bc3fd4dc58377da49",
         "tool_ref": "quant_eval_formula@1"
       },
       "display": {
@@ -4493,7 +4993,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total). Every financial input must be passed in extra_context with its current-turn evidence ref; the calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Batch every derived number intended for the final answer into as few calls as possible, and publish only returned results. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals. Discovering or loading this tool only exposes its schema; it does not execute a calculation. A calculation succeeded only when this tool call returns the computed value with an evidence ref. Select that ref directly, never invent a call id, and never claim a failed result was evaluated successfully.",
+        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total, multi-transaction sums). Every financial input must be passed in extra_context as { \"value\": <JSON number>, \"evidence_ref\": \"vN\" } using that value's current-turn ref; do not put unit/currency on input objects — set unit and currency on the formula row. The calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Batch every derived number intended for the final answer into as few calls as possible, and publish only returned results. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals. Discovering or loading this tool only exposes its schema; it does not execute a calculation. A calculation succeeded only when this tool call returns status success/partial with an evidence ref. On status=failed, read the errors list (schema path, unknown evidence_ref, or quantity mismatch), fix arguments, and retry — never invent the sum in prose. The tool name, evidence refs, formula variables, and evaluator details are private authoring metadata and must never appear in the final answer; explain a useful method only in domain language.",
         "name": "quant_eval_formula",
         "parameters": {
           "additionalProperties": false,
@@ -4529,6 +5029,7 @@
                     "type": "string"
                   },
                   "evidence_ref": {
+                    "description": "Current-turn short ref such as v27. Never pass opaque aliases, call ids, or stale ordinals.",
                     "pattern": "^v[1-9][0-9]*$",
                     "type": "string"
                   },
@@ -4544,6 +5045,7 @@
                     "type": "string"
                   },
                   "value": {
+                    "description": "Exact numeric quantity as a JSON number (not a string, and not the display text).",
                     "type": "number"
                   }
                 },
@@ -4552,7 +5054,7 @@
                 ],
                 "type": "object"
               },
-              "description": "Named inputs. Financial quantities require evidence_ref. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; ratio-to-percent conversion uses provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; dimension defaults deterministically to scalar and a conflicting explicit dimension is rejected. Annual/monthly conversion uses value=12, provenance=unit_conversion, conversion=months_per_year; dimension defaults deterministically to month. Bare formula literals other than 0 and 1 are rejected.",
+              "description": "Named inputs. Each financial quantity object may contain only value + evidence_ref (plus typed-constant fields when applicable). Do not attach unit, currency, label, or display text here — those belong on the formula row. Financial quantities require evidence_ref. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; ratio-to-percent conversion uses provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; dimension defaults deterministically to scalar and a conflicting explicit dimension is rejected. Annual/monthly conversion uses value=12, provenance=unit_conversion, conversion=months_per_year; dimension defaults deterministically to month. Bare formula literals other than 0 and 1 are rejected.",
               "type": "object"
             },
             "formulas": {
@@ -5737,7 +6239,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:ce878da2779c34d644900c0957dc42a1ef8a94da271a3f4de7a5245bd4c2b722",
+        "schema_digest": "sha256:173b7ba08a113582c53955b370cb2ce616589ee7f425d73f796017ce1cb40f92",
         "tool_ref": "subscription_search@1"
       },
       "display": {
@@ -5781,12 +6283,18 @@
               "description": "When true, return only active subscriptions.",
               "type": "boolean"
             },
+            "as_of": {
+              "description": "Explicit ledger business date (YYYY-MM-DD).",
+              "type": "string"
+            },
             "query": {
               "description": "Optional case-insensitive subscription name/source_url filter.",
               "type": "string"
             }
           },
-          "required": [],
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
