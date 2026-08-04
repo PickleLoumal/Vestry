@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -47,14 +48,22 @@ async def test_qwen_non_stream_uses_official_direct_sampling_defaults() -> None:
         model="Qwen3.6-27B",
         input=[{"role": "user", "content": "hello"}],
         stream=False,
-        text={"format": {"type": "json_object"}},
-        extra_body={
-            "provider_options": {
-                "thinking": False,
-                "temperature": 0.0,
-                "presence_penalty": 0.0,
+        tools=[
+            {
+                "type": "function",
+                "name": "classify_expense",
+                "description": "Classify one expense.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": False,
+                },
             }
-        },
+        ],
+        tool_choice="required",
+        text={"format": {"type": "json_object"}},
+        extra_body={"provider_options": {"thinking": False}},
     )
 
     body = requests[0]
@@ -62,13 +71,14 @@ async def test_qwen_non_stream_uses_official_direct_sampling_defaults() -> None:
         "enable_thinking": False,
         "preserve_thinking": True,
     }
-    assert body["temperature"] == 0.0
+    assert body["temperature"] == 0.7
     assert body["top_p"] == 0.8
     assert body["top_k"] == 20
     assert body["min_p"] == 0.0
-    assert body["presence_penalty"] == 0.0
+    assert body["presence_penalty"] == 1.5
     assert body["repetition_penalty"] == 1.0
     assert body["max_tokens"] == 32768
+    assert body["tool_choice"] == "auto"
     assert body["response_format"] == {"type": "json_object"}
     assert response["output"][0]["content"][0]["text"] == '{"ok":true}'
     assert response["usage"] == {
@@ -384,6 +394,63 @@ async def test_qwen_recovers_fragmented_raw_xml_tool_call_from_reasoning() -> No
 
 
 @pytest.mark.asyncio
+async def test_qwen_emits_closed_raw_tool_call_before_stream_eof() -> None:
+    release_terminal_chunk = asyncio.Event()
+
+    class GatedToolCallStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            raw_call = (
+                "<tool_call><function=lookup>"
+                "<parameter=query>cash</parameter>"
+                "</function>"
+                "</tool_call>"
+            )
+            first_payload = {
+                "choices": [{"delta": {"content": raw_call}}],
+            }
+            yield f"data: {json.dumps(first_payload)}\n\n".encode()
+            await release_terminal_chunk.wait()
+            terminal_payload = {
+                "choices": [{"delta": {}, "finish_reason": "tool_calls"}],
+            }
+            yield f"data: {json.dumps(terminal_payload)}\n\n".encode()
+            yield b"data: [DONE]\n\n"
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=GatedToolCallStream())
+
+    client = QwenResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    stream = await client.create(
+        model="Qwen3.6-27B",
+        input=[{"role": "user", "content": "inspect"}],
+        tools=[
+            {
+                "type": "function",
+                "name": "lookup",
+                "parameters": {"type": "object"},
+            }
+        ],
+        stream=True,
+        extra_body={"provider_options": {"thinking": False}},
+    )
+
+    first_event = await asyncio.wait_for(anext(stream), timeout=0.25)
+    assert isinstance(first_event, ResponseToolCall)
+    assert first_event.tool_name == "lookup"
+    assert json.loads(first_event.arguments) == {"query": "cash"}
+
+    release_terminal_chunk.set()
+    remaining_events = [event async for event in stream]
+    assert sum(
+        isinstance(event, ResponseToolCall)
+        for event in [first_event, *remaining_events]
+    ) == 1
+    assert isinstance(remaining_events[-1], ResponseCompleted)
+    await client.close()
+
+
+@pytest.mark.asyncio
 async def test_qwen_deduplicates_raw_and_native_versions_of_same_tool_call() -> None:
     raw_call = (
         '<tool_call>{"name":"lookup","arguments":{"query":"cash"}}</tool_call>'
@@ -442,8 +509,22 @@ async def test_qwen_deduplicates_raw_and_native_versions_of_same_tool_call() -> 
         for event in events
     )
     calls = [event for event in events if isinstance(event, ResponseToolCall)]
-    assert [(call.call_id, call.tool_name) for call in calls] == [
-        ("native_1", "lookup")
+    assert len(calls) == 1
+    assert calls[0].call_id.startswith("call_qwen_")
+    assert calls[0].tool_name == "lookup"
+    completed = next(
+        event for event in events if isinstance(event, ResponseCompleted)
+    )
+    assert completed.continuation_state is not None
+    assert completed.continuation_state["messages"][-1]["tool_calls"] == [
+        {
+            "id": calls[0].call_id,
+            "type": "function",
+            "function": {
+                "name": "lookup",
+                "arguments": calls[0].arguments,
+            },
+        }
     ]
     await client.close()
 

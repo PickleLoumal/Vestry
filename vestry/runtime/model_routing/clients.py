@@ -38,8 +38,11 @@ class _ModeBoundProviderClient:
         extra_body = dict(kwargs.get("extra_body") or {})
         existing = dict(extra_body.get("provider_options") or {})
         extra_body["provider_options"] = {
-            **existing,
             **self._provider_options,
+            # A model-slot mode is the default. A specialized call site may
+            # narrow it (for example, disabling reasoning for a latency-bound
+            # classification) without discarding the actor's provider/model.
+            **existing,
         }
         kwargs["extra_body"] = extra_body
         return await self._client.create(**kwargs)
