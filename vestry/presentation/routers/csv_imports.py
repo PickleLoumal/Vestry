@@ -48,6 +48,7 @@ from vestry.presentation.schemas.csv_imports import (
     CsvImportRowPageResponse,
     CsvImportRowResponse,
     CsvImportRowsAssignmentRequest,
+    CsvImportRowsBatchRequest,
     CsvImportRowSettlementUpdateRequest,
     CsvImportRowUpdateRequest,
     CsvImportSessionResponse,
@@ -233,6 +234,55 @@ async def list_csv_import_rows(
         resolution_statuses=resolution_statuses,
         resolution_items=resolution_items,
     )
+
+
+@router.post(
+    "/{session_id}/rows/batch",
+    response_model=list[CsvImportRowResponse],
+)
+async def get_csv_import_rows_batch(
+    session_id: UUID,
+    request: CsvImportRowsBatchRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+    transaction_repo: TransactionRepositoryDep,
+) -> list[CsvImportRowResponse]:
+    try:
+        rows = await service.get_rows_by_ids(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            row_ids=set(request.row_ids),
+        )
+    except CsvImportNotFoundError as exc:
+        _raise_csv_import_state_error(exc)
+    session = await service.get_import(
+        owner_user_id=current_user.actor,
+        session_id=session_id,
+    )
+    if session is None:
+        raise HTTPException(status_code=404, detail="CSV import not found")
+    result = CsvImportRowPage(
+        items=rows,
+        page=1,
+        page_size=len(rows),
+        total=len(rows),
+        pages=1,
+        transaction_type_counts={},
+    )
+    transaction_lookup = await _duplicate_transaction_lookup(result, transaction_repo)
+    resolution_statuses, resolution_items = await service.get_review_resolution_overlay(
+        owner_user_id=current_user.actor,
+        session_id=session_id,
+        row_ids={row.id for row in rows},
+    )
+    return CsvImportRowPageResponse.from_domain(
+        result,
+        mapping=session.mapping,
+        account_matches=session.account_matches,
+        transaction_lookup=transaction_lookup,
+        resolution_statuses=resolution_statuses,
+        resolution_items=resolution_items,
+    ).items
 
 
 @router.get(

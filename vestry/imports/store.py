@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 
 from vestry.imports.contracts import (
@@ -41,6 +41,7 @@ from vestry.imports.models import (
     CsvImportRowModel,
     CsvImportSessionModel,
     CsvReviewResolutionItemModel,
+    CsvReviewResolutionRowModel,
     CsvReviewResolutionRunModel,
 )
 from vestry.imports.reconcile import reconcile_row_issues
@@ -54,6 +55,7 @@ from vestry.imports.row_readiness import (
     compute_row_readiness,
     count_rows_to_review,
     row_needs_status_review,
+    row_readiness_complete,
 )
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, CategoryModel, CreditCardProfileModel
@@ -131,6 +133,24 @@ def _resolution_status_matches(
     if resolution_status == "unprocessed":
         return status is None or status == "unprocessed"
     return status in _RESOLUTION_FILTER_STATUSES.get(resolution_status, ())
+
+
+def _resolution_status_sql(column: Any, resolution_status: str) -> Any:
+    if resolution_status == "unprocessed":
+        return column.is_(None) | (column == "unprocessed")
+    statuses = _RESOLUTION_FILTER_STATUSES.get(resolution_status, ())
+    return column.in_(tuple(statuses) or ("__invalid_resolution_status__",))
+
+
+def _resolution_bucket_sql(column: Any) -> Any:
+    return case(
+        (column.is_(None) | (column == "unprocessed"), "unprocessed"),
+        (column == "ready", "resolved"),
+        (column == "accepted", "applied"),
+        (column.in_(("needs_user", "stale")), "needs_user"),
+        (column == "failed", "failed"),
+        else_=None,
+    )
 
 
 def _resolution_status_counts(
@@ -522,6 +542,11 @@ def _reconcile_row_model(
         row.issues = list(reconciled.issues)
     if dict(reconciled.normalized_data) != dict(row.normalized_data or {}):
         row.normalized_data = dict(reconciled.normalized_data)
+    row.review_complete = row_readiness_complete(
+        reconciled,
+        account_matches=tuple(account_matches),
+    )
+    row.review_transaction_type = _row_transaction_type(reconciled)
 
 
 def _resolution_keys(
@@ -3274,6 +3299,7 @@ class PostgresCsvImportStore:
     def _resolution_run_to_domain(
         row: CsvReviewResolutionRunModel,
         *,
+        run_rows: tuple[CsvReviewResolutionRowModel, ...] = (),
         items: tuple[CsvReviewResolutionItem, ...] = (),
     ) -> CsvReviewResolutionRun:
         return CsvReviewResolutionRun(
@@ -3281,15 +3307,11 @@ class PostgresCsvImportStore:
             session_id=row.session_id,
             owner_user_id=row.owner_user_id,
             base_session_version=row.base_session_version,
-            selected_row_ids=tuple(
-                UUID(str(value)) for value in row.selected_row_ids or []
-            ),
+            selected_row_ids=tuple(value.row_id for value in run_rows),
             status=CsvReviewResolutionRunStatus(row.status),
             provider=row.provider,
             model=row.model,
-            row_statuses={
-                str(key): str(value) for key, value in (row.row_statuses or {}).items()
-            },
+            row_statuses={str(value.row_id): value.status for value in run_rows},
             token_usage={
                 str(key): int(value) for key, value in (row.token_usage or {}).items()
             },
@@ -3305,6 +3327,17 @@ class PostgresCsvImportStore:
         db: Any,
         row: CsvReviewResolutionRunModel,
     ) -> CsvReviewResolutionRun:
+        run_row_models = (
+            (
+                await db.execute(
+                    select(CsvReviewResolutionRowModel)
+                    .where(CsvReviewResolutionRowModel.run_id == row.id)
+                    .order_by(CsvReviewResolutionRowModel.position)
+                )
+            )
+            .scalars()
+            .all()
+        )
         item_rows = (
             (
                 await db.execute(
@@ -3321,6 +3354,7 @@ class PostgresCsvImportStore:
         )
         return self._resolution_run_to_domain(
             row,
+            run_rows=tuple(run_row_models),
             items=tuple(self._resolution_item_to_domain(item) for item in item_rows),
         )
 
@@ -3607,6 +3641,11 @@ class PostgresCsvImportStore:
                             duplicate=staged.duplicate,
                             relationship=staged.relationship,
                             fingerprint=staged.fingerprint,
+                            review_complete=row_readiness_complete(
+                                staged,
+                                account_matches=account_matches,
+                            ),
+                            review_transaction_type=_row_transaction_type(staged),
                         )
                         for staged in batch
                     ]
@@ -3676,51 +3715,37 @@ class PostgresCsvImportStore:
             if session_row is None:
                 return None
             account_matches = tuple(session_row.account_matches or [])
-            recurring_row_numbers = {
-                row_number
-                for group in recurring_candidate_row_groups_from_mapping(
-                    dict(session_row.mapping or {})
-                )
-                for row_number in group
-            }
-            filters = [CsvImportRowModel.session_id == session_id]
-            if attention != "incomplete" and decision is not None:
-                if decision == "include":
-                    # Legacy sessions persisted "pending" (normalized to
-                    # include at read time) — keep those rows visible.
-                    filters.append(
-                        CsvImportRowModel.decision.in_(["include", "pending"])
-                    )
-                else:
-                    filters.append(CsvImportRowModel.decision == decision)
-            run_rows = (
-                (
-                    await db.execute(
-                        select(CsvReviewResolutionRunModel)
-                        .where(
-                            CsvReviewResolutionRunModel.session_id == session_id,
-                            CsvReviewResolutionRunModel.owner_user_id == owner_user_id,
-                        )
-                        .order_by(
-                            CsvReviewResolutionRunModel.created_at.desc(),
-                            CsvReviewResolutionRunModel.id.desc(),
-                        )
-                    )
-                )
-                .scalars()
-                .all()
+            row_mapping = dict(session_row.mapping or {})
+            recurring_groups = recurring_candidate_row_groups_from_mapping(row_mapping)
+            recurring_representatives = tuple(
+                group[0] for group in recurring_groups if group
             )
-            latest_statuses: dict[UUID, str] = {}
-            seen_resolution_rows: set[UUID] = set()
-            for run_row in run_rows:
-                for raw_row_id in run_row.selected_row_ids or []:
-                    row_id = UUID(str(raw_row_id))
-                    if row_id in seen_resolution_rows:
-                        continue
-                    seen_resolution_rows.add(row_id)
-                    status = (run_row.row_statuses or {}).get(str(row_id))
-                    if status is not None:
-                        latest_statuses[row_id] = str(status)
+            pending_recurring_representatives = tuple(
+                group[0]
+                for group in recurring_candidate_row_groups_from_mapping(
+                    row_mapping,
+                    review_status="pending",
+                )
+                if group
+            )
+            filters = [CsvImportRowModel.session_id == session_id]
+            if attention == "incomplete":
+                incomplete_filter = CsvImportRowModel.review_complete.is_(False)
+                if pending_recurring_representatives:
+                    incomplete_filter = incomplete_filter | (
+                        CsvImportRowModel.row_number.in_(
+                            pending_recurring_representatives
+                        )
+                    )
+                filters.extend(
+                    (
+                        CsvImportRowModel.transaction_id.is_(None),
+                        CsvImportRowModel.decision != "exclude",
+                        incomplete_filter,
+                    )
+                )
+            elif decision is not None:
+                filters.append(CsvImportRowModel.decision == decision)
             if pending_only:
                 filters.append(CsvImportRowModel.transaction_id.is_(None))
             if confidence == "high":
@@ -3749,193 +3774,59 @@ class PostgresCsvImportStore:
                     CsvImportRowModel.normalized_data["category"]["id"].astext
                     == str(category_id)
                 )
-            transaction_type_expression = func.coalesce(
-                CsvImportRowModel.normalized_data["transaction_type"].astext,
-                "expense",
-            )
-
-            resolution_status_counts: dict[str, int]
-            if attention != "incomplete":
-                resolution_count_filters = list(filters)
-                if recurring_only:
-                    resolution_count_filters.append(
-                        CsvImportRowModel.row_number.in_(
-                            tuple(recurring_row_numbers) or (-1,)
-                        )
-                    )
-                if transaction_type is not None:
-                    resolution_count_filters.append(
-                        transaction_type_expression == transaction_type
-                    )
-                resolution_row_ids = (
-                    (
-                        await db.execute(
-                            select(CsvImportRowModel.id).where(
-                                *resolution_count_filters
-                            )
-                        )
-                    )
-                    .scalars()
-                    .all()
-                )
-                resolution_status_counts = _resolution_status_counts(
-                    resolution_row_ids, latest_statuses
-                )
-                if resolution_status == "unprocessed":
-                    if latest_statuses:
-                        filters.append(
-                            ~CsvImportRowModel.id.in_(tuple(latest_statuses))
-                        )
-                elif resolution_status is not None:
-                    matching_ids = tuple(
-                        row_id
-                        for row_id, latest_status in latest_statuses.items()
-                        if _resolution_status_matches(latest_status, resolution_status)
-                    )
-                    filters.append(CsvImportRowModel.id.in_(matching_ids))
-
-            if attention == "incomplete":
-                # Readiness is JSON-shaped; filter in Python then paginate.
-                candidate_rows = (
-                    (
-                        await db.execute(
-                            select(CsvImportRowModel)
-                            .where(*filters)
-                            .order_by(CsvImportRowModel.row_number.asc())
-                        )
-                    )
-                    .scalars()
-                    .all()
-                )
-                presented_rows = [
-                    _present_row(_row_to_domain(model), account_matches=account_matches)
-                    for model in candidate_rows
-                ]
-                ordinary_reviews = [
-                    row
-                    for row in presented_rows
-                    if row_needs_status_review(row, account_matches=account_matches)
-                ]
-                recurring_reviews = _group_recurring_rows(
-                    (
-                        row
-                        for row in presented_rows
-                        if row.decision != "exclude" and row.transaction_id is None
-                    ),
-                    mapping=dict(session_row.mapping or {}),
-                    review_status="pending",
-                )
-                rows_by_id = {row.id: row for row in ordinary_reviews}
-                rows_by_id.update({row.id: row for row in recurring_reviews})
-                domain_rows = sorted(
-                    rows_by_id.values(),
-                    key=lambda row: row.row_number,
-                )
-                if recurring_only:
-                    domain_rows = _group_recurring_rows(
-                        domain_rows,
-                        mapping=dict(session_row.mapping or {}),
-                    )
-                resolution_count_rows = domain_rows
-                if transaction_type is not None:
-                    resolution_count_rows = [
-                        row
-                        for row in resolution_count_rows
-                        if _row_transaction_type(row) == transaction_type
-                    ]
-                resolution_status_counts = _resolution_status_counts(
-                    (row.id for row in resolution_count_rows), latest_statuses
-                )
-                if resolution_status is not None:
-                    domain_rows = [
-                        row
-                        for row in domain_rows
-                        if _resolution_status_matches(
-                            latest_statuses.get(row.id), resolution_status
-                        )
-                    ]
-                recurring_count = len(
-                    _group_recurring_rows(
-                        domain_rows,
-                        mapping=dict(session_row.mapping or {}),
-                    )
-                )
-                transaction_type_counts = _transaction_type_counts(domain_rows)
-                if transaction_type is not None:
-                    domain_rows = [
-                        row
-                        for row in domain_rows
-                        if _row_transaction_type(row) == transaction_type
-                    ]
-                total = len(domain_rows)
-                start = (page - 1) * page_size
-                page_items = domain_rows[start : start + page_size]
-                return CsvImportRowPage(
-                    items=tuple(page_items),
-                    page=page,
-                    page_size=page_size,
-                    total=total,
-                    pages=max(1, (total + page_size - 1) // page_size),
-                    transaction_type_counts=transaction_type_counts,
-                    recurring_count=recurring_count,
-                    resolution_status_counts=resolution_status_counts,
-                )
-
-            recurring_models = (
-                (
-                    await db.execute(
-                        select(CsvImportRowModel)
-                        .where(
-                            *filters,
-                            CsvImportRowModel.row_number.in_(
-                                tuple(recurring_row_numbers) or (-1,)
-                            ),
-                        )
-                        .order_by(CsvImportRowModel.row_number.asc())
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            recurring_rows = _group_recurring_rows(
-                (
-                    _present_row(
-                        _row_to_domain(row),
-                        account_matches=account_matches,
-                    )
-                    for row in recurring_models
-                ),
-                mapping=dict(session_row.mapping or {}),
-            )
-            recurring_count = len(recurring_rows)
             if recurring_only:
-                transaction_type_counts = _transaction_type_counts(recurring_rows)
-                if transaction_type is not None:
-                    recurring_rows = [
-                        row
-                        for row in recurring_rows
-                        if _row_transaction_type(row) == transaction_type
-                    ]
-                total = len(recurring_rows)
-                start = (page - 1) * page_size
-                return CsvImportRowPage(
-                    items=tuple(recurring_rows[start : start + page_size]),
-                    page=page,
-                    page_size=page_size,
-                    total=total,
-                    pages=max(1, (total + page_size - 1) // page_size),
-                    transaction_type_counts=transaction_type_counts,
-                    recurring_count=recurring_count,
-                    resolution_status_counts=resolution_status_counts,
+                filters.append(
+                    CsvImportRowModel.row_number.in_(
+                        recurring_representatives or (-1,)
+                    )
                 )
+
+            resolution_count_filters = list(filters)
+            if transaction_type is not None:
+                resolution_count_filters.append(
+                    CsvImportRowModel.review_transaction_type == transaction_type
+                )
+            resolution_bucket = _resolution_bucket_sql(
+                CsvImportRowModel.ai_resolution_status
+            )
+            resolution_count_rows = (
+                await db.execute(
+                    select(resolution_bucket, func.count(CsvImportRowModel.id))
+                    .where(*resolution_count_filters)
+                    .group_by(resolution_bucket)
+                )
+            ).all()
+            resolution_status_counts = dict.fromkeys(_RESOLUTION_FILTERS, 0)
+            for bucket, count in resolution_count_rows:
+                if bucket in resolution_status_counts:
+                    resolution_status_counts[str(bucket)] = int(count)
+            if resolution_status is not None:
+                filters.append(
+                    _resolution_status_sql(
+                        CsvImportRowModel.ai_resolution_status,
+                        resolution_status,
+                    )
+                )
+
+            recurring_count = int(
+                await db.scalar(
+                    select(func.count(CsvImportRowModel.id)).where(
+                        *filters,
+                        CsvImportRowModel.row_number.in_(
+                            recurring_representatives or (-1,)
+                        ),
+                    )
+                )
+                or 0
+            )
             type_count_rows = (
                 await db.execute(
                     select(
-                        transaction_type_expression,
+                        CsvImportRowModel.review_transaction_type,
                         func.count(CsvImportRowModel.id),
                     )
                     .where(*filters)
-                    .group_by(transaction_type_expression)
+                    .group_by(CsvImportRowModel.review_transaction_type)
                 )
             ).all()
             transaction_type_counts = dict.fromkeys(_TRANSACTION_TYPES, 0)
@@ -3943,7 +3834,9 @@ class PostgresCsvImportStore:
                 if raw_transaction_type in transaction_type_counts:
                     transaction_type_counts[raw_transaction_type] = int(count)
             if transaction_type is not None:
-                filters.append(transaction_type_expression == transaction_type)
+                filters.append(
+                    CsvImportRowModel.review_transaction_type == transaction_type
+                )
 
             total = int(
                 await db.scalar(
@@ -4143,21 +4036,35 @@ class PostgresCsvImportStore:
                 .scalars()
                 .all()
             )
+            candidate_rows: dict[UUID, list[CsvReviewResolutionRowModel]] = {
+                row.id: [] for row in candidates
+            }
+            if candidates:
+                for candidate_row in (
+                    (
+                        await db.execute(
+                            select(CsvReviewResolutionRowModel)
+                            .where(
+                                CsvReviewResolutionRowModel.run_id.in_(
+                                    tuple(candidate_rows)
+                                )
+                            )
+                            .order_by(CsvReviewResolutionRowModel.position)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                ):
+                    candidate_rows[candidate_row.run_id].append(candidate_row)
             reusable = next(
                 (
                     row
                     for row in candidates
-                    if tuple(
-                        sorted(
-                            (UUID(str(value)) for value in row.selected_row_ids),
-                            key=str,
-                        )
-                    )
+                    if tuple(value.row_id for value in candidate_rows[row.id])
                     == ordered_ids
                     and all(
-                        (row.row_statuses or {}).get(str(row_id))
-                        not in {None, "unprocessed"}
-                        for row_id in ordered_ids
+                        value.status != "unprocessed"
+                        for value in candidate_rows[row.id]
                     )
                 ),
                 None,
@@ -4176,15 +4083,38 @@ class PostgresCsvImportStore:
                 .values(status=CsvReviewResolutionItemStatus.STALE.value)
             )
             run_row = CsvReviewResolutionRunModel(
+                id=uuid.uuid4(),
                 session_id=session_id,
                 owner_user_id=owner_user_id,
                 base_session_version=version,
-                selected_row_ids=[str(row_id) for row_id in ordered_ids],
                 status=CsvReviewResolutionRunStatus.QUEUED.value,
-                row_statuses={str(row_id): "queued" for row_id in ordered_ids},
                 token_usage={},
             )
             db.add(run_row)
+            db.add_all(
+                [
+                    CsvReviewResolutionRowModel(
+                        run_id=run_row.id,
+                        row_id=row_id,
+                        session_id=session_id,
+                        owner_user_id=owner_user_id,
+                        position=position,
+                        status="queued",
+                    )
+                    for position, row_id in enumerate(ordered_ids)
+                ]
+            )
+            await db.execute(
+                update(CsvImportRowModel)
+                .where(
+                    CsvImportRowModel.session_id == session_id,
+                    CsvImportRowModel.id.in_(ordered_ids),
+                )
+                .values(
+                    ai_resolution_run_id=run_row.id,
+                    ai_resolution_status="queued",
+                )
+            )
             await db.flush()
             await db.refresh(run_row)
             return await self._loaded_resolution_run(db, run_row)
@@ -4232,9 +4162,16 @@ class PostgresCsvImportStore:
                 raise CsvImportNotFoundError(run_id)
             if row.status == CsvReviewResolutionRunStatus.QUEUED.value:
                 row.status = CsvReviewResolutionRunStatus.WORKING.value
-                row.row_statuses = {
-                    str(row_id): "working" for row_id in row.selected_row_ids or []
-                }
+                await db.execute(
+                    update(CsvReviewResolutionRowModel)
+                    .where(CsvReviewResolutionRowModel.run_id == run_id)
+                    .values(status="working")
+                )
+                await db.execute(
+                    update(CsvImportRowModel)
+                    .where(CsvImportRowModel.ai_resolution_run_id == run_id)
+                    .values(ai_resolution_status="working")
+                )
                 await db.flush()
                 await db.refresh(row)
             return await self._loaded_resolution_run(db, row)
@@ -4267,7 +4204,18 @@ class PostgresCsvImportStore:
                 raise CsvImportStateError(
                     "Failed review resolution runs cannot complete"
                 )
-            selected_ids = {UUID(str(value)) for value in row.selected_row_ids or []}
+            run_row_models = (
+                (
+                    await db.execute(
+                        select(CsvReviewResolutionRowModel)
+                        .where(CsvReviewResolutionRowModel.run_id == run_id)
+                        .with_for_update()
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            selected_ids = {value.row_id for value in run_row_models}
             _validate_completed_resolution_row_statuses(selected_ids, row_statuses)
             for item in items:
                 if item.run_id != run_id or item.row_id not in selected_ids:
@@ -4297,9 +4245,25 @@ class PostgresCsvImportStore:
             row.status = CsvReviewResolutionRunStatus.READY.value
             row.provider = provider
             row.model = model
-            row.row_statuses = dict(row_statuses)
             row.token_usage = dict(token_usage)
             row.error = None
+            for run_row_model in run_row_models:
+                run_row_model.status = row_statuses[str(run_row_model.row_id)]
+            for status_value in _COMPLETED_RESOLUTION_ROW_STATUSES:
+                status_ids = tuple(
+                    UUID(row_id)
+                    for row_id, value in row_statuses.items()
+                    if value == status_value
+                )
+                if status_ids:
+                    await db.execute(
+                        update(CsvImportRowModel)
+                        .where(
+                            CsvImportRowModel.ai_resolution_run_id == run_id,
+                            CsvImportRowModel.id.in_(status_ids),
+                        )
+                        .values(ai_resolution_status=status_value)
+                    )
             await db.flush()
             await db.refresh(row)
             return await self._loaded_resolution_run(db, row)
@@ -4324,9 +4288,16 @@ class PostgresCsvImportStore:
                 raise CsvImportNotFoundError(run_id)
             if row.status != CsvReviewResolutionRunStatus.READY.value:
                 row.status = CsvReviewResolutionRunStatus.FAILED.value
-                row.row_statuses = {
-                    str(row_id): "failed" for row_id in row.selected_row_ids or []
-                }
+                await db.execute(
+                    update(CsvReviewResolutionRowModel)
+                    .where(CsvReviewResolutionRowModel.run_id == run_id)
+                    .values(status="failed")
+                )
+                await db.execute(
+                    update(CsvImportRowModel)
+                    .where(CsvImportRowModel.ai_resolution_run_id == run_id)
+                    .values(ai_resolution_status="failed")
+                )
                 row.error = error
                 await db.flush()
                 await db.refresh(row)
@@ -4369,33 +4340,28 @@ class PostgresCsvImportStore:
             )
             if exists is None:
                 raise CsvImportNotFoundError(session_id)
-            run_rows = (
-                (
-                    await db.execute(
-                        select(CsvReviewResolutionRunModel)
-                        .where(
-                            CsvReviewResolutionRunModel.session_id == session_id,
-                            CsvReviewResolutionRunModel.owner_user_id == owner_user_id,
-                        )
-                        .order_by(CsvReviewResolutionRunModel.created_at.desc())
+            current_rows = (
+                await db.execute(
+                    select(
+                        CsvImportRowModel.id,
+                        CsvImportRowModel.ai_resolution_run_id,
+                        CsvImportRowModel.ai_resolution_status,
+                    ).where(
+                        CsvImportRowModel.session_id == session_id,
+                        CsvImportRowModel.id.in_(row_ids),
                     )
                 )
-                .scalars()
-                .all()
-            )
-            statuses: dict[UUID, str] = {}
-            latest_run_ids: dict[UUID, UUID] = {}
-            seen_resolution_rows: set[UUID] = set()
-            for run_row in run_rows:
-                for raw_row_id in run_row.selected_row_ids or []:
-                    row_id = UUID(str(raw_row_id))
-                    if row_id not in row_ids or row_id in seen_resolution_rows:
-                        continue
-                    seen_resolution_rows.add(row_id)
-                    status = (run_row.row_statuses or {}).get(str(row_id))
-                    if status is not None:
-                        statuses[row_id] = str(status)
-                        latest_run_ids[row_id] = run_row.id
+            ).all()
+            statuses = {
+                row_id: str(status)
+                for row_id, _run_id, status in current_rows
+                if status is not None
+            }
+            latest_run_ids = {
+                row_id: run_id
+                for row_id, run_id, _status in current_rows
+                if run_id is not None
+            }
             item_rows = (
                 (
                     await db.execute(
@@ -4467,9 +4433,18 @@ class PostgresCsvImportStore:
                 .scalars()
                 .all()
             )
-            selected_ids = {
-                UUID(str(value)) for value in run_row.selected_row_ids or []
-            }
+            resolution_rows = (
+                (
+                    await db.execute(
+                        select(CsvReviewResolutionRowModel)
+                        .where(CsvReviewResolutionRowModel.run_id == run_id)
+                        .with_for_update()
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            selected_ids = {value.row_id for value in resolution_rows}
             target_models = (
                 (
                     await db.execute(
@@ -4518,15 +4493,25 @@ class PostgresCsvImportStore:
                 item_row.status = next_item_by_id[item_row.id].status.value
                 item_row.updated_at = next_item_by_id[item_row.id].updated_at
 
-            row_statuses = dict(run_row.row_statuses or {})
+            row_statuses: dict[UUID, str] = {}
             for row_id in selected_ids:
-                row_statuses[str(row_id)] = _applied_row_resolution_status(
+                row_statuses[row_id] = _applied_row_resolution_status(
                     next_by_id[row_id],
                     (item for item in next_items if item.row_id == row_id),
                     mapping=next_mapping,
                     account_matches=account_matches,
                 )
-            run_row.row_statuses = row_statuses
+            for resolution_row in resolution_rows:
+                resolution_row.status = row_statuses[resolution_row.row_id]
+            for row_id, row_status in row_statuses.items():
+                await db.execute(
+                    update(CsvImportRowModel)
+                    .where(
+                        CsvImportRowModel.id == row_id,
+                        CsvImportRowModel.ai_resolution_run_id == run_id,
+                    )
+                    .values(ai_resolution_status=row_status)
+                )
 
             if changed_ids or recurring_changed_ids:
                 await db.flush()
@@ -4541,17 +4526,8 @@ class PostgresCsvImportStore:
                     .scalars()
                     .all()
                 )
-                next_status, next_counts, next_mapping, actions = _review_session_state(
-                    mapping=next_mapping,
-                    counts=session_row.counts,
-                    rows=[_row_to_domain(row) for row in all_models],
-                    account_matches=tuple(session_row.account_matches or []),
-                )
-                session_row.status = next_status.value
-                session_row.counts = next_counts
                 session_row.mapping = next_mapping
-                session_row.allowed_actions = list(actions)
-                session_row.progress_stage = next_status.value
+                _set_session_to_review_count(session_row, all_models)
                 session_row.version += 1
             await db.flush()
             await db.refresh(session_row)
@@ -4579,37 +4555,31 @@ class PostgresCsvImportStore:
             selected_ids = set(row_ids)
             if not selected_ids:
                 raise CsvImportStateError("Select at least one ready row")
-            run_rows = (
-                (
-                    await db.execute(
-                        select(CsvReviewResolutionRunModel)
-                        .where(
-                            CsvReviewResolutionRunModel.session_id == session_id,
-                            CsvReviewResolutionRunModel.owner_user_id == owner_user_id,
-                        )
-                        .order_by(
-                            CsvReviewResolutionRunModel.created_at.desc(),
-                            CsvReviewResolutionRunModel.id.desc(),
-                        )
-                        .with_for_update()
+            current_overlay_rows = (
+                await db.execute(
+                    select(
+                        CsvImportRowModel.id,
+                        CsvImportRowModel.ai_resolution_run_id,
+                        CsvImportRowModel.ai_resolution_status,
                     )
+                    .where(
+                        CsvImportRowModel.session_id == session_id,
+                        CsvImportRowModel.id.in_(selected_ids),
+                    )
+                    .with_for_update()
                 )
-                .scalars()
-                .all()
-            )
-            latest_runs_by_row: dict[UUID, CsvReviewResolutionRunModel] = {}
-            for run_row in run_rows:
-                for raw_row_id in run_row.selected_row_ids or []:
-                    latest_runs_by_row.setdefault(UUID(str(raw_row_id)), run_row)
+            ).all()
+            latest_run_ids_by_row = {
+                row_id: current_run_id
+                for row_id, current_run_id, _status in current_overlay_rows
+                if current_run_id is not None
+            }
+            current_statuses = {
+                row_id: status
+                for row_id, _current_run_id, status in current_overlay_rows
+            }
             for row_id in selected_ids:
-                run_row = latest_runs_by_row.get(row_id)
-                row_status = (
-                    str((run_row.row_statuses or {}).get(str(row_id)))
-                    if run_row is not None
-                    and (run_row.row_statuses or {}).get(str(row_id)) is not None
-                    else None
-                )
-                if row_status != "ready":
+                if current_statuses.get(row_id) != "ready":
                     raise CsvImportStateError(
                         "Every selected row must have a ready AI resolution"
                     )
@@ -4638,7 +4608,7 @@ class PostgresCsvImportStore:
             item_rows = [
                 item_row
                 for item_row in candidate_item_rows
-                if latest_runs_by_row[item_row.row_id].id == item_row.run_id
+                if latest_run_ids_by_row.get(item_row.row_id) == item_row.run_id
             ]
             if not item_rows or {item.row_id for item in item_rows} != selected_ids:
                 raise CsvImportStateError(
@@ -4667,10 +4637,10 @@ class PostgresCsvImportStore:
                     .all()
                 )
                 for linked_item in linked_item_rows:
-                    latest_run = latest_runs_by_row.get(linked_item.row_id)
+                    latest_run_id = latest_run_ids_by_row.get(linked_item.row_id)
                     if (
-                        latest_run is not None
-                        and latest_run.id == linked_item.run_id
+                        latest_run_id is not None
+                        and latest_run_id == linked_item.run_id
                         and linked_item.row_id not in selected_ids
                     ):
                         raise CsvImportStateError(
@@ -4730,11 +4700,23 @@ class PostgresCsvImportStore:
                         item_row.status = CsvReviewResolutionItemStatus.STALE.value
                         item_row.updated_at = now
                 for row_id in incomplete_row_ids:
-                    run_row = latest_runs_by_row[row_id]
-                    next_statuses = dict(run_row.row_statuses or {})
-                    next_statuses[str(row_id)] = "unprocessed"
-                    run_row.row_statuses = next_statuses
-                    run_row.updated_at = now
+                    run_id = latest_run_ids_by_row[row_id]
+                    await db.execute(
+                        update(CsvReviewResolutionRowModel)
+                        .where(
+                            CsvReviewResolutionRowModel.run_id == run_id,
+                            CsvReviewResolutionRowModel.row_id == row_id,
+                        )
+                        .values(status="unprocessed", updated_at=now)
+                    )
+                    await db.execute(
+                        update(CsvImportRowModel)
+                        .where(
+                            CsvImportRowModel.id == row_id,
+                            CsvImportRowModel.ai_resolution_run_id == run_id,
+                        )
+                        .values(ai_resolution_status="unprocessed")
+                    )
                 # This state transition must survive the 409 below. The surrounding
                 # session scope rolls back on exceptions, so commit the invalidation
                 # before telling the client to run Intelligence Resolve again.
@@ -4762,10 +4744,23 @@ class PostgresCsvImportStore:
                     mapping=next_mapping,
                     account_matches=account_matches,
                 )
-                run_row = latest_runs_by_row[row_id]
-                next_statuses = dict(run_row.row_statuses or {})
-                next_statuses[str(row_id)] = row_status
-                run_row.row_statuses = next_statuses
+                run_id = latest_run_ids_by_row[row_id]
+                await db.execute(
+                    update(CsvReviewResolutionRowModel)
+                    .where(
+                        CsvReviewResolutionRowModel.run_id == run_id,
+                        CsvReviewResolutionRowModel.row_id == row_id,
+                    )
+                    .values(status=row_status)
+                )
+                await db.execute(
+                    update(CsvImportRowModel)
+                    .where(
+                        CsvImportRowModel.id == row_id,
+                        CsvImportRowModel.ai_resolution_run_id == run_id,
+                    )
+                    .values(ai_resolution_status=row_status)
+                )
 
             accepted_item_count = sum(
                 item.status is CsvReviewResolutionItemStatus.ACCEPTED
@@ -4784,17 +4779,8 @@ class PostgresCsvImportStore:
                     .scalars()
                     .all()
                 )
-                next_status, next_counts, next_mapping, actions = _review_session_state(
-                    mapping=next_mapping,
-                    counts=session_row.counts,
-                    rows=[_row_to_domain(row) for row in all_models],
-                    account_matches=account_matches,
-                )
-                session_row.status = next_status.value
-                session_row.counts = next_counts
                 session_row.mapping = next_mapping
-                session_row.allowed_actions = list(actions)
-                session_row.progress_stage = next_status.value
+                _set_session_to_review_count(session_row, all_models)
                 session_row.version += 1
             await db.flush()
             await db.refresh(session_row)
@@ -4832,16 +4818,23 @@ class PostgresCsvImportStore:
                     )
                 )
                 if int(remaining or 0) == 0:
-                    run_row = await db.scalar(
-                        select(CsvReviewResolutionRunModel)
-                        .where(CsvReviewResolutionRunModel.id == item_row.run_id)
-                        .with_for_update()
+                    await db.execute(
+                        update(CsvReviewResolutionRowModel)
+                        .where(
+                            CsvReviewResolutionRowModel.run_id == item_row.run_id,
+                            CsvReviewResolutionRowModel.row_id == item_row.row_id,
+                        )
+                        .values(status="needs_user")
                     )
-                    if run_row is not None:
-                        row_statuses = dict(run_row.row_statuses or {})
-                        row_statuses[str(item_row.row_id)] = "needs_user"
-                        run_row.row_statuses = row_statuses
-                        await db.flush()
+                    await db.execute(
+                        update(CsvImportRowModel)
+                        .where(
+                            CsvImportRowModel.id == item_row.row_id,
+                            CsvImportRowModel.ai_resolution_run_id == item_row.run_id,
+                        )
+                        .values(ai_resolution_status="needs_user")
+                    )
+                    await db.flush()
             return self._resolution_item_to_domain(item_row)
 
     async def record_post_commit_proposals(
@@ -5016,6 +5009,11 @@ class PostgresCsvImportStore:
                 )
                 row_model.normalized_data = dict(presented.normalized_data)
                 row_model.issues = list(presented.issues)
+                row_model.review_complete = row_readiness_complete(
+                    presented,
+                    account_matches=matches,
+                )
+                row_model.review_transaction_type = _row_transaction_type(presented)
                 domain_rows.append(presented)
             mapping.pop("failed_operation", None)
             recovered = _recover_failed_commit_state(
@@ -6992,11 +6990,18 @@ def _set_session_to_review_count(
 ) -> None:
     """Refresh counts **and** ready/approve state after Postgres row edits."""
     domain_rows = [_row_to_domain(row) for row in row_models]
+    account_matches = tuple(session_row.account_matches or [])
+    for row_model, domain_row in zip(row_models, domain_rows, strict=True):
+        row_model.review_complete = row_readiness_complete(
+            domain_row,
+            account_matches=account_matches,
+        )
+        row_model.review_transaction_type = _row_transaction_type(domain_row)
     next_status, next_counts, next_mapping, actions = _review_session_state(
         mapping=session_row.mapping or {},
         counts=session_row.counts or {},
         rows=domain_rows,
-        account_matches=tuple(session_row.account_matches or []),
+        account_matches=account_matches,
     )
     session_row.counts = next_counts
     session_row.mapping = next_mapping

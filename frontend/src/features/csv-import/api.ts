@@ -92,6 +92,18 @@ export function getCsvImportRow(
   )
 }
 
+export function getCsvImportRowsBatch(
+  id: string,
+  rowIds: string[],
+  signal?: AbortSignal
+): Promise<CsvImportRow[]> {
+  return customFetch<CsvImportRow[]>(
+    `/imports/${encodeURIComponent(id)}/rows/batch`,
+    { method: 'POST', body: { row_ids: rowIds } },
+    signal
+  )
+}
+
 export function startCsvReviewResolution(
   id: string,
   body: { version: number; row_ids: string[] }

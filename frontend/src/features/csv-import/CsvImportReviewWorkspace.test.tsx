@@ -24,6 +24,7 @@ import {
   getCsvImportProposalGroup,
   getCsvImportRow,
   getCsvImportRows,
+  getCsvImportRowsBatch,
   getCsvReviewResolution,
   listCsvImportAccountOptions,
   listCsvImportCategoryOptions,
@@ -70,6 +71,7 @@ vi.mock('./api', () => ({
   getCsvImportProposalGroup: vi.fn(),
   getCsvImportRow: vi.fn(),
   getCsvImportRows: vi.fn(),
+  getCsvImportRowsBatch: vi.fn(),
   getCsvReviewResolution: vi.fn(),
   listCsvImportAccountOptions: vi.fn(),
   listCsvImportCategoryOptions: vi.fn(),
@@ -356,6 +358,7 @@ describe('CsvImportReviewWorkspace', () => {
     vi.mocked(getCsvImport).mockReset()
     vi.mocked(getCsvImportProposalGroup).mockReset()
     vi.mocked(getCsvImportRow).mockRejectedValue(new Error('row not configured'))
+    vi.mocked(getCsvImportRowsBatch).mockRejectedValue(new Error('rows not configured'))
     vi.mocked(approveCsvImportProposalGroup).mockReset()
     vi.mocked(rejectCsvImportProposalGroup).mockReset()
     vi.mocked(listCsvImportAccountOptions).mockResolvedValue([])
@@ -682,6 +685,7 @@ describe('CsvImportReviewWorkspace', () => {
 
     await waitFor(() => expect(getCsvImportRows).toHaveBeenCalledTimes(3))
     expect(screen.queryByRole('button', { name: 'Accept 1 fixes' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('AI unprocessed')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Intelligence Resolve' })).toBeEnabled()
   })
 

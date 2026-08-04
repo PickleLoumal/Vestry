@@ -263,6 +263,10 @@ const QUEUE_AI_STATUS_COPY: Record<
   NonNullable<CsvImportRow['ai_resolution_status']>,
   { label: string; tooltip: string }
 > = {
+  unprocessed: {
+    label: 'AI unprocessed',
+    tooltip: 'Ready for Intelligence Resolve.',
+  },
   queued: {
     label: 'AI resolution queued',
     tooltip: 'Resolve queued for this row.',
@@ -295,11 +299,12 @@ const QUEUE_AI_STATUS_COPY: Record<
 
 const QueueAiStatus = memo(function QueueAiStatus({ row }: { row: CsvImportRow }) {
   const status = row.ai_resolution_status
-  if (!status) {
+  if (!status || status === 'unprocessed') {
+    const copy = status ? QUEUE_AI_STATUS_COPY[status] : null
     return (
       <QueueAiStatusTooltip
-        label="AI unprocessed"
-        tooltip="Not yet run through Intelligence Resolve."
+        label={copy?.label ?? 'AI unprocessed'}
+        tooltip={copy?.tooltip ?? 'Ready for Intelligence Resolve.'}
         className="text-zinc-400"
       >
         <HugeiconsIcon icon={CircleIcon} size={12} strokeWidth={1.8} aria-hidden />

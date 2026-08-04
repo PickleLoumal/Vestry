@@ -235,6 +235,20 @@ class CsvImportService:
             row_id=row_id,
         )
 
+    async def get_rows_by_ids(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+        row_ids: set[uuid.UUID],
+    ) -> tuple[CsvImportRow, ...]:
+        await self._ensure_dispatcher_ready()
+        return await self._store.get_rows_by_ids(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+            row_ids=row_ids,
+        )
+
     async def start_review_resolution(
         self,
         *,

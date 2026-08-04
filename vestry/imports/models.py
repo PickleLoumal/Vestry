@@ -8,8 +8,11 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
@@ -18,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -106,8 +110,45 @@ class CsvImportRowModel(Base):
     __tablename__ = "csv_import_rows"
     __table_args__ = (
         UniqueConstraint("session_id", "row_number", name="uq_csv_import_row_number"),
+        UniqueConstraint(
+            "id",
+            "session_id",
+            name="uq_csv_import_rows_id_session",
+        ),
         Index("ix_csv_import_rows_session_decision", "session_id", "decision"),
         Index("ix_csv_import_rows_session_confidence", "session_id", "confidence"),
+        Index(
+            "ix_csv_import_rows_session_review",
+            "session_id",
+            "review_complete",
+            "row_number",
+        ),
+        Index(
+            "ix_csv_import_rows_attention_incomplete",
+            "session_id",
+            "row_number",
+            postgresql_where=text(
+                "review_complete = false AND transaction_id IS NULL "
+                "AND decision <> 'exclude'"
+            ),
+        ),
+        Index(
+            "ix_csv_import_rows_session_type",
+            "session_id",
+            "review_transaction_type",
+        ),
+        Index(
+            "ix_csv_import_rows_session_resolution",
+            "session_id",
+            "ai_resolution_status",
+            "row_number",
+        ),
+        CheckConstraint(
+            "ai_resolution_status IS NULL OR ai_resolution_status IN "
+            "('queued', 'working', 'ready', 'needs_user', 'failed', "
+            "'accepted', 'stale', 'unprocessed')",
+            name="ck_csv_import_rows_ai_resolution_status",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -138,6 +179,21 @@ class CsvImportRowModel(Base):
         nullable=True,
         index=True,
     )
+    review_complete: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    review_transaction_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="expense"
+    )
+    ai_resolution_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("csv_review_resolution_runs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    ai_resolution_status: Mapped[str | None] = mapped_column(
+        String(32), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -152,6 +208,12 @@ class CsvImportRowModel(Base):
 class CsvReviewResolutionRunModel(Base):
     __tablename__ = "csv_review_resolution_runs"
     __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "session_id",
+            "owner_user_id",
+            name="uq_csv_review_resolution_runs_identity",
+        ),
         Index("ix_csv_review_resolution_runs_session_status", "session_id", "status"),
     )
 
@@ -165,14 +227,81 @@ class CsvReviewResolutionRunModel(Base):
     )
     owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     base_session_version: Mapped[int] = mapped_column(Integer, nullable=False)
-    selected_row_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     model: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    row_statuses: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     token_usage: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     task_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class CsvReviewResolutionRowModel(Base):
+    __tablename__ = "csv_review_resolution_rows"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["run_id", "session_id", "owner_user_id"],
+            [
+                "csv_review_resolution_runs.id",
+                "csv_review_resolution_runs.session_id",
+                "csv_review_resolution_runs.owner_user_id",
+            ],
+            name="fk_csv_review_resolution_rows_run_identity",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["row_id", "session_id"],
+            ["csv_import_rows.id", "csv_import_rows.session_id"],
+            name="fk_csv_review_resolution_rows_row_identity",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'working', 'ready', 'needs_user', 'failed', "
+            "'accepted', 'stale', 'unprocessed')",
+            name="ck_csv_review_resolution_rows_status",
+        ),
+        UniqueConstraint(
+            "run_id",
+            "position",
+            name="uq_csv_review_resolution_rows_run_position",
+        ),
+        Index(
+            "ix_csv_review_resolution_rows_session_row_created",
+            "session_id",
+            "row_id",
+            "created_at",
+        ),
+        Index(
+            "ix_csv_review_resolution_rows_run_status",
+            "run_id",
+            "status",
+        ),
+        Index("ix_csv_review_resolution_rows_row_id", "row_id"),
+    )
+
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+    )
+    row_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=False,
+    )
+    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

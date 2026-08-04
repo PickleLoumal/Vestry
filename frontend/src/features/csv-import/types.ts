@@ -274,6 +274,7 @@ export interface CsvImportRowReadiness {
 export type CsvReviewResolutionRunStatus = 'queued' | 'working' | 'ready' | 'failed'
 export type CsvReviewResolutionRowStatus =
   | CsvReviewResolutionRunStatus
+  | 'unprocessed'
   | 'needs_user'
   | 'accepted'
   | 'stale'
@@ -314,7 +315,7 @@ export interface CsvReviewResolutionRun {
   status: CsvReviewResolutionRunStatus
   provider?: string | null
   model?: string | null
-  row_statuses: Record<string, string>
+  row_statuses: Record<string, CsvReviewResolutionRowStatus>
   token_usage: Record<string, number>
   error?: string | null
   items: CsvReviewResolutionItem[]

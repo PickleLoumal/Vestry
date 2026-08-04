@@ -2,14 +2,22 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.imports.analysis import CsvImportAnalysisContext, CsvImportAnalysisService
-from vestry.imports.contracts import CsvImportRow, CsvImportStatus
+from vestry.imports.contracts import (
+    CsvImportRow,
+    CsvImportStatus,
+    CsvReviewResolutionItem,
+    CsvReviewResolutionItemStatus,
+)
 from vestry.imports.matching import ExistingAccount
+from vestry.imports.reconcile import reconcile_row_issues
+from vestry.imports.review_resolver import row_basis_fingerprint
 from vestry.imports.service import CsvImportService
 from vestry.imports.store import InMemoryCsvImportStore
 from vestry.presentation import app as app_module
@@ -1510,6 +1518,106 @@ def test_selected_review_rows_enqueue_one_ai_resolution_run() -> None:
     ]
     overlay = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
     assert overlay["ai_resolution_status"] == "queued"
+
+    batch = client.post(
+        f"/imports/{created['id']}/rows/batch",
+        json={"row_ids": [row["id"]]},
+    )
+    assert batch.status_code == 200, batch.text
+    assert [item["id"] for item in batch.json()] == [row["id"]]
+    assert batch.json()[0]["ai_resolution_status"] == "queued"
+
+
+def test_invalidated_resolution_409_keeps_incomplete_rows_readable() -> None:
+    """VESTRY-SIDECAR-B: persisted unprocessed is a valid public row state."""
+
+    app, _dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                "Date,Description,Amount\n2026-07-01,Coffee,-42.00\n",
+                "text/csv",
+            )
+        },
+    ).json()
+    session_id = UUID(created["id"])
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=session_id,
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    confirmed = _confirm_entity_setup(client, created["id"])
+    row = store._rows[session_id][0]
+    started = client.post(
+        f"/imports/{created['id']}/review-resolution-runs",
+        json={"version": confirmed["version"], "row_ids": [str(row.id)]},
+    )
+    assert started.status_code == 202, started.text
+    run_id = UUID(started.json()["id"])
+    now = datetime.now(timezone.utc)
+    item = CsvReviewResolutionItem(
+        id=UUID("00000000-0000-0000-0000-000000000919"),
+        run_id=run_id,
+        session_id=session_id,
+        row_id=row.id,
+        checklist_id="category",
+        field="category",
+        proposed_value={
+            "id": "category-expense",
+            "name": "Dining",
+            "type": "expense",
+        },
+        source="ai",
+        confidence=0.94,
+        evidence="Allowed leaf",
+        basis_fingerprint=row_basis_fingerprint(
+            reconcile_row_issues(row, account_matches=(), edited=False)
+        ),
+        atomic_group_id=None,
+        status=CsvReviewResolutionItemStatus.RESOLVED,
+        created_at=now,
+        updated_at=now,
+    )
+    asyncio.run(
+        store.complete_review_resolution_run(
+            run_id=run_id,
+            owner_user_id=str(USER_ID),
+            items=(item,),
+            row_statuses={str(row.id): "ready"},
+            provider="glm",
+            model="glm-4.7-flash",
+            token_usage={},
+        )
+    )
+
+    edited = client.patch(
+        f"/imports/{created['id']}/rows/{row.id}",
+        json={
+            "version": confirmed["version"],
+            "description": "Edited after resolve",
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    accepted = client.post(
+        f"/imports/{created['id']}/review-resolution-rows/accept",
+        json={"version": edited.json()["version"], "row_ids": [str(row.id)]},
+    )
+
+    assert accepted.status_code == 409, accepted.text
+    assert "no longer clears every review" in accepted.json()["detail"]
+
+    incomplete = client.get(
+        f"/imports/{created['id']}/rows",
+        params={"page": 1, "page_size": 50, "attention": "incomplete"},
+    )
+    assert incomplete.status_code == 200, incomplete.text
+    assert incomplete.json()["items"][0]["id"] == str(row.id)
+    assert incomplete.json()["items"][0]["ai_resolution_status"] == "unprocessed"
 
 
 def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() -> None:

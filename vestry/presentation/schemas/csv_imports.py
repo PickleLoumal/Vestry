@@ -382,6 +382,18 @@ class CsvReviewResolutionItemResponse(BaseModel):
         )
 
 
+CsvReviewResolutionRowStatus = Literal[
+    "unprocessed",
+    "queued",
+    "working",
+    "ready",
+    "needs_user",
+    "accepted",
+    "stale",
+    "failed",
+]
+
+
 class CsvReviewResolutionRunResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -392,7 +404,7 @@ class CsvReviewResolutionRunResponse(BaseModel):
     status: Literal["queued", "working", "ready", "failed"]
     provider: str | None
     model: str | None
-    row_statuses: dict[str, str]
+    row_statuses: dict[str, CsvReviewResolutionRowStatus]
     token_usage: dict[str, int]
     error: str | None
     items: list[CsvReviewResolutionItemResponse]
@@ -454,18 +466,10 @@ class CsvImportRowResponse(BaseModel):
     issues: list[str]
     issue_details: list[CsvImportRowIssueResponse] = Field(default_factory=list)
     readiness: CsvImportRowReadinessResponse
-    ai_resolution_status: (
-        Literal[
-            "queued",
-            "working",
-            "ready",
-            "needs_user",
-            "accepted",
-            "stale",
-            "failed",
-        ]
-        | None
-    ) = Field(default=None, exclude_if=lambda value: value is None)
+    ai_resolution_status: CsvReviewResolutionRowStatus | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
     suggestions: list[CsvReviewResolutionItemResponse] = Field(
         default_factory=list,
         exclude_if=lambda value: not value,
@@ -1039,6 +1043,22 @@ class CsvReviewResolutionStartRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
     version: int = Field(ge=1)
+    row_ids: list[UUID] = Field(
+        min_length=1,
+        max_length=MAX_CSV_REVIEW_RESOLUTION_ROWS,
+    )
+
+    @field_validator("row_ids")
+    @classmethod
+    def _unique_row_ids(cls, value: list[UUID]) -> list[UUID]:
+        if len(value) != len(set(value)):
+            raise ValueError("row_ids must be unique")
+        return value
+
+
+class CsvImportRowsBatchRequest(BaseModel):
+    model_config = ConfigDict(strict=False)
+
     row_ids: list[UUID] = Field(
         min_length=1,
         max_length=MAX_CSV_REVIEW_RESOLUTION_ROWS,

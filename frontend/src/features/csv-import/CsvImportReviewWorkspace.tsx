@@ -105,6 +105,7 @@ import {
   getCsvImportProposalGroup,
   getCsvImportRow,
   getCsvImportRows,
+  getCsvImportRowsBatch,
   getCsvReviewResolution,
   reanalyzeCsvImport,
   rejectCsvImportProposalGroup,
@@ -3406,7 +3407,7 @@ export function CsvImportReviewWorkspace({
     })
   }, [checkedRowIds, data?.items])
 
-  // Fallback: checked ids with no cached body (rare) — hydrate by identity.
+  // Checked ids with no cached body are hydrated in one bounded request.
   useEffect(() => {
     if (!REVIEW_STATUSES.has(session.status)) return
     const missing = [...checkedRowIds].filter(
@@ -3414,7 +3415,7 @@ export function CsvImportReviewWorkspace({
     )
     if (missing.length === 0) return
     const controller = new AbortController()
-    void Promise.all(missing.map((id) => getCsvImportRow(session.id, id, controller.signal)))
+    void getCsvImportRowsBatch(session.id, missing, controller.signal)
       .then((rows) => {
         if (controller.signal.aborted) return
         setRetainedSelectedRows((prev) => {
