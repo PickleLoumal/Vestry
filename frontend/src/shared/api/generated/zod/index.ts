@@ -16368,7 +16368,16 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
         .describe('Server-computed Status checklist and Include gate for one row.'),
       ai_resolution_status: zod
         .union([
-          zod.enum(['queued', 'working', 'ready', 'needs_user', 'accepted', 'stale', 'failed']),
+          zod.enum([
+            'unprocessed',
+            'queued',
+            'working',
+            'ready',
+            'needs_user',
+            'accepted',
+            'stale',
+            'failed',
+          ]),
           zod.null(),
         ])
         .optional(),
@@ -16408,6 +16417,209 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
   recurring_count: zod.number(),
   resolution_status_counts: zod.record(zod.string(), zod.number()),
 })
+
+/**
+ * @summary Get Csv Import Rows Batch
+ */
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostParams = zod.object({
+  session_id: zod.string().uuid(),
+})
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostBodyRowIdsMax = 500
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostBody = zod.object({
+  row_ids: zod
+    .array(zod.string().uuid())
+    .min(1)
+    .max(getCsvImportRowsBatchImportsSessionIdRowsBatchPostBodyRowIdsMax),
+})
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseDuplicateDecisionDefault =
+  'none'
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseDuplicateMatchesItemDecisionDefault =
+  'none'
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zod.object({
+  id: zod.string().uuid(),
+  row_number: zod.number(),
+  date: zod.union([zod.string(), zod.null()]),
+  description: zod.union([zod.string(), zod.null()]),
+  amount: zod.union([zod.number(), zod.null()]),
+  currency: zod.union([zod.string(), zod.null()]),
+  settled_amount: zod.union([zod.number(), zod.null()]),
+  settled_currency: zod.union([zod.string(), zod.null()]),
+  account: zod.union([
+    zod.object({
+      id: zod.union([zod.string(), zod.null()]).optional(),
+      name: zod.string(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+    }),
+    zod.null(),
+  ]),
+  counter_account: zod.union([
+    zod.object({
+      id: zod.union([zod.string(), zod.null()]).optional(),
+      name: zod.string(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+    }),
+    zod.null(),
+  ]),
+  category: zod.union([
+    zod.object({
+      id: zod.union([zod.string(), zod.null()]).optional(),
+      name: zod.string(),
+      path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+      type: zod.union([zod.enum(['expense', 'income']), zod.null()]).optional(),
+    }),
+    zod.null(),
+  ]),
+  transaction_type: zod.union([zod.string(), zod.null()]),
+  semantic: zod.union([
+    zod.object({
+      layer: zod.number(),
+      status: zod.string(),
+      classification: zod.string(),
+      confidence: zod.number(),
+      reason: zod.string(),
+      related_row_numbers: zod.array(zod.number()),
+      source_account: zod.union([zod.string(), zod.null()]).optional(),
+      destination_account: zod.union([zod.string(), zod.null()]).optional(),
+    }),
+    zod.null(),
+  ]),
+  recurring: zod
+    .union([
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        classification: zod.union([
+          zod.enum(['subscription', 'installment', 'not_recurring']),
+          zod.null(),
+        ]),
+        merchant: zod.string(),
+        cadence: zod.string(),
+        amount: zod.union([zod.number(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        details: zod.record(zod.string(), zod.unknown()),
+        confirmed_fields: zod.array(zod.string()),
+        required_fields: zod.array(zod.string()),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  decision: zod.enum(['include', 'exclude']),
+  duplicate_status: zod.enum(['none', 'exact', 'possible']),
+  duplicate_decision: zod
+    .enum(['none', 'not_duplicate', 'confirmed_duplicate'])
+    .default(getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseDuplicateDecisionDefault),
+  duplicate_matches: zod
+    .array(
+      zod.object({
+        transaction_id: zod.string(),
+        kind: zod.string(),
+        confidence: zod.number(),
+        description: zod.union([zod.string(), zod.null()]).optional(),
+        date: zod.union([zod.string(), zod.null()]).optional(),
+        amount: zod.union([zod.number(), zod.null()]).optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        decision: zod
+          .enum(['none', 'not_duplicate', 'confirmed_duplicate'])
+          .default(
+            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseDuplicateMatchesItemDecisionDefault
+          ),
+      })
+    )
+    .optional(),
+  confidence: zod.number(),
+  issues: zod.array(zod.string()),
+  issue_details: zod
+    .array(
+      zod
+        .object({
+          code: zod.string(),
+          message: zod.string(),
+          field: zod.union([zod.string(), zod.null()]).optional(),
+        })
+        .describe('Structured row issue: ``code`` drives behaviour, ``field`` anchors UI.')
+    )
+    .optional(),
+  readiness: zod
+    .object({
+      complete: zod.boolean(),
+      blockers: zod
+        .array(
+          zod.object({
+            code: zod.string(),
+            label: zod.string(),
+          })
+        )
+        .optional(),
+      checklist: zod
+        .array(
+          zod.object({
+            id: zod.string(),
+            label: zod.string(),
+            done: zod.boolean(),
+          })
+        )
+        .optional(),
+    })
+    .describe('Server-computed Status checklist and Include gate for one row.'),
+  ai_resolution_status: zod
+    .union([
+      zod.enum([
+        'unprocessed',
+        'queued',
+        'working',
+        'ready',
+        'needs_user',
+        'accepted',
+        'stale',
+        'failed',
+      ]),
+      zod.null(),
+    ])
+    .optional(),
+  suggestions: zod
+    .array(
+      zod.object({
+        id: zod.string().uuid(),
+        run_id: zod.string().uuid(),
+        row_id: zod.string().uuid(),
+        checklist_id: zod.string(),
+        field: zod.enum([
+          'currency',
+          'transaction_type',
+          'category',
+          'counter_account',
+          'settlement_confirmation',
+          'recurring_review',
+        ]),
+        proposed_value: zod.record(zod.string(), zod.unknown()),
+        source: zod.enum(['deterministic', 'ai']),
+        provider: zod.union([zod.string(), zod.null()]).optional(),
+        model: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.union([zod.number(), zod.null()]),
+        evidence: zod.union([zod.string(), zod.null()]),
+        status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
+      })
+    )
+    .optional(),
+  raw: zod.record(zod.string(), zod.union([zod.string(), zod.null()])),
+})
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse = zod.array(
+  getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem
+)
 
 /**
  * @summary Get Csv Import Row
@@ -16559,7 +16771,16 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
     .describe('Server-computed Status checklist and Include gate for one row.'),
   ai_resolution_status: zod
     .union([
-      zod.enum(['queued', 'working', 'ready', 'needs_user', 'accepted', 'stale', 'failed']),
+      zod.enum([
+        'unprocessed',
+        'queued',
+        'working',
+        'ready',
+        'needs_user',
+        'accepted',
+        'stale',
+        'failed',
+      ]),
       zod.null(),
     ])
     .optional(),
@@ -16833,7 +17054,19 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
     status: zod.enum(['queued', 'working', 'ready', 'failed']),
     provider: zod.union([zod.string(), zod.null()]),
     model: zod.union([zod.string(), zod.null()]),
-    row_statuses: zod.record(zod.string(), zod.string()),
+    row_statuses: zod.record(
+      zod.string(),
+      zod.enum([
+        'unprocessed',
+        'queued',
+        'working',
+        'ready',
+        'needs_user',
+        'accepted',
+        'stale',
+        'failed',
+      ])
+    ),
     token_usage: zod.record(zod.string(), zod.number()),
     error: zod.union([zod.string(), zod.null()]),
     items: zod.array(
@@ -17057,7 +17290,19 @@ export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdA
       status: zod.enum(['queued', 'working', 'ready', 'failed']),
       provider: zod.union([zod.string(), zod.null()]),
       model: zod.union([zod.string(), zod.null()]),
-      row_statuses: zod.record(zod.string(), zod.string()),
+      row_statuses: zod.record(
+        zod.string(),
+        zod.enum([
+          'unprocessed',
+          'queued',
+          'working',
+          'ready',
+          'needs_user',
+          'accepted',
+          'stale',
+          'failed',
+        ])
+      ),
       token_usage: zod.record(zod.string(), zod.number()),
       error: zod.union([zod.string(), zod.null()]),
       items: zod.array(

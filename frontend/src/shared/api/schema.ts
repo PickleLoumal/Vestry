@@ -3004,6 +3004,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/{session_id}/rows/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get Csv Import Rows Batch */
+        post: operations["get_csv_import_rows_batch_imports__session_id__rows_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/{session_id}/rows/{row_id}": {
         parameters: {
             query?: never;
@@ -6472,7 +6489,7 @@ export interface components {
             issue_details?: components["schemas"]["CsvImportRowIssueResponse"][];
             readiness: components["schemas"]["CsvImportRowReadinessResponse"];
             /** Ai Resolution Status */
-            ai_resolution_status?: ("queued" | "working" | "ready" | "needs_user" | "accepted" | "stale" | "failed") | null;
+            ai_resolution_status?: ("unprocessed" | "queued" | "working" | "ready" | "needs_user" | "accepted" | "stale" | "failed") | null;
             /** Suggestions */
             suggestions?: components["schemas"]["CsvReviewResolutionItemResponse"][];
             /** Raw */
@@ -6541,6 +6558,11 @@ export interface components {
             entity_id?: string | null;
             /** Proposal Key */
             proposal_key?: string | null;
+        };
+        /** CsvImportRowsBatchRequest */
+        CsvImportRowsBatchRequest: {
+            /** Row Ids */
+            row_ids: string[];
         };
         /** CsvImportSessionResponse */
         CsvImportSessionResponse: {
@@ -6723,7 +6745,7 @@ export interface components {
             model: string | null;
             /** Row Statuses */
             row_statuses: {
-                [key: string]: string;
+                [key: string]: "unprocessed" | "queued" | "working" | "ready" | "needs_user" | "accepted" | "stale" | "failed";
             };
             /** Token Usage */
             token_usage: {
@@ -19426,6 +19448,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CsvImportRowPageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_csv_import_rows_batch_imports__session_id__rows_batch_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportRowsBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportRowResponse"][];
                 };
             };
             /** @description Validation Error */

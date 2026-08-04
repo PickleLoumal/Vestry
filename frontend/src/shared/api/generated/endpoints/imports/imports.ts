@@ -37,6 +37,7 @@ import type {
   CsvImportRowSettlementUpdateRequest,
   CsvImportRowUpdateRequest,
   CsvImportRowsAssignmentRequest,
+  CsvImportRowsBatchRequest,
   CsvImportSessionResponse,
   CsvImportVersionRequest,
   CsvReviewResolutionAcceptResponse,
@@ -796,6 +797,121 @@ export function useListCsvImportRowsImportsSessionIdRowsGet<
   return query
 }
 
+/**
+ * @summary Get Csv Import Rows Batch
+ */
+export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse200 = {
+  data: CsvImportRowResponse[]
+  status: 200
+}
+
+export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuccess =
+  getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse200 & {
+    headers: Headers
+  }
+export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseError =
+  getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse422 & {
+    headers: Headers
+  }
+
+export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse =
+  | getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuccess
+  | getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseError
+
+export const getGetCsvImportRowsBatchImportsSessionIdRowsBatchPostUrl = (sessionId: string) => {
+  return `/imports/${sessionId}/rows/batch`
+}
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPost = async (
+  sessionId: string,
+  csvImportRowsBatchRequest: CsvImportRowsBatchRequest,
+  options?: RequestInit
+): Promise<getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse> => {
+  return customFetch<getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse>(
+    getGetCsvImportRowsBatchImportsSessionIdRowsBatchPostUrl(sessionId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(csvImportRowsBatchRequest),
+    }
+  )
+}
+
+export const getGetCsvImportRowsBatchImportsSessionIdRowsBatchPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>,
+    TError,
+    { sessionId: string; data: CsvImportRowsBatchRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>,
+  TError,
+  { sessionId: string; data: CsvImportRowsBatchRequest },
+  TContext
+> => {
+  const mutationKey = ['getCsvImportRowsBatchImportsSessionIdRowsBatchPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>,
+    { sessionId: string; data: CsvImportRowsBatchRequest }
+  > = (props) => {
+    const { sessionId, data } = props ?? {}
+
+    return getCsvImportRowsBatchImportsSessionIdRowsBatchPost(sessionId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type GetCsvImportRowsBatchImportsSessionIdRowsBatchPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>
+>
+export type GetCsvImportRowsBatchImportsSessionIdRowsBatchPostMutationBody =
+  CsvImportRowsBatchRequest
+export type GetCsvImportRowsBatchImportsSessionIdRowsBatchPostMutationError = HTTPValidationError
+
+/**
+ * @summary Get Csv Import Rows Batch
+ */
+export const useGetCsvImportRowsBatchImportsSessionIdRowsBatchPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>,
+      TError,
+      { sessionId: string; data: CsvImportRowsBatchRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>,
+  TError,
+  { sessionId: string; data: CsvImportRowsBatchRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getGetCsvImportRowsBatchImportsSessionIdRowsBatchPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
 /**
  * @summary Get Csv Import Row
  */

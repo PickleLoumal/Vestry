@@ -15724,6 +15724,95 @@
         }
       }
     },
+    "/imports/{session_id}/rows/batch": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Get Csv Import Rows Batch",
+        "operationId": "get_csv_import_rows_batch_imports__session_id__rows_batch_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CsvImportRowsBatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CsvImportRowResponse"
+                  },
+                  "title": "Response Get Csv Import Rows Batch Imports  Session Id  Rows Batch Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/imports/{session_id}/rows/{row_id}": {
       "get": {
         "tags": [
@@ -25641,6 +25730,7 @@
               {
                 "type": "string",
                 "enum": [
+                  "unprocessed",
                   "queued",
                   "working",
                   "ready",
@@ -25904,6 +25994,25 @@
           "field"
         ],
         "title": "CsvImportRowsAssignmentRequest"
+      },
+      "CsvImportRowsBatchRequest": {
+        "properties": {
+          "row_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Row Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "row_ids"
+        ],
+        "title": "CsvImportRowsBatchRequest"
       },
       "CsvImportSessionResponse": {
         "properties": {
@@ -26450,7 +26559,17 @@
           },
           "row_statuses": {
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "unprocessed",
+                "queued",
+                "working",
+                "ready",
+                "needs_user",
+                "accepted",
+                "stale",
+                "failed"
+              ]
             },
             "type": "object",
             "title": "Row Statuses"
