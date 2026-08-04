@@ -46,6 +46,7 @@ import type {
   CsvReviewResolutionRowsAcceptResponse,
   CsvReviewResolutionRunResponse,
   CsvReviewResolutionStartRequest,
+  GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet200,
   HTTPValidationError,
   ListCsvImportRowsImportsSessionIdRowsGetParams,
   ListCsvImportsImportsGetParams,
@@ -1344,6 +1345,273 @@ export const useStartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPost
 
   return useMutation(mutationOptions, queryClient)
 }
+/**
+ * @summary Get Latest Active Csv Review Resolution
+ */
+export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse200 =
+  {
+    data: GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet200
+    status: 200
+  }
+
+export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse422 =
+  {
+    data: HTTPValidationError
+    status: 422
+  }
+
+export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseSuccess =
+  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse200 & {
+    headers: Headers
+  }
+export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseError =
+  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse422 & {
+    headers: Headers
+  }
+
+export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse =
+  | getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseSuccess
+  | getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseError
+
+export const getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetUrl =
+  (sessionId: string) => {
+    return `/imports/${sessionId}/review-resolution-runs/active`
+  }
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet =
+  async (
+    sessionId: string,
+    options?: RequestInit
+  ): Promise<getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse> => {
+    return customFetch<getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse>(
+      getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetUrl(
+        sessionId
+      ),
+      {
+        ...options,
+        method: 'GET',
+      }
+    )
+  }
+
+export const getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryKey =
+  (sessionId?: string) => {
+    return [`/imports/${sessionId}/review-resolution-runs/active`] as const
+  }
+
+export const getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+      >
+    >,
+    TError = HTTPValidationError,
+  >(
+    sessionId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >
+    }
+  ) => {
+    const { query: queryOptions } = options ?? {}
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryKey(
+        sessionId
+      )
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+        >
+      >
+    > = ({ signal }) =>
+      getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet(
+        sessionId,
+        signal
+      )
+
+    return { queryKey, queryFn, enabled: !!sessionId, ...queryOptions } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData> }
+  }
+
+export type GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+      >
+    >
+  >
+export type GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryError =
+  HTTPValidationError
+
+export function useGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+            >
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+            >
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Latest Active Csv Review Resolution
+ */
+
+export function useGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions =
+    getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryOptions(
+      sessionId,
+      options
+    )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
 /**
  * @summary Get Csv Review Resolution
  */

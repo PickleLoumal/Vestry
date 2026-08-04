@@ -16076,6 +16076,89 @@
         }
       }
     },
+    "/imports/{session_id}/review-resolution-runs/active": {
+      "get": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Get Latest Active Csv Review Resolution",
+        "operationId": "get_latest_active_csv_review_resolution_imports__session_id__review_resolution_runs_active_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CsvReviewResolutionRunResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Latest Active Csv Review Resolution Imports  Session Id  Review Resolution Runs Active Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/imports/{session_id}/review-resolution-runs/{run_id}": {
       "get": {
         "tags": [
@@ -26518,6 +26601,10 @@
             "type": "integer",
             "title": "Base Session Version"
           },
+          "selection_hash": {
+            "type": "string",
+            "title": "Selection Hash"
+          },
           "selected_row_ids": {
             "items": {
               "type": "string",
@@ -26635,6 +26722,7 @@
           "id",
           "session_id",
           "base_session_version",
+          "selection_hash",
           "selected_row_ids",
           "status",
           "provider",

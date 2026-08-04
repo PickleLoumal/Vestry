@@ -3056,6 +3056,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/{session_id}/review-resolution-runs/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Latest Active Csv Review Resolution */
+        get: operations["get_latest_active_csv_review_resolution_imports__session_id__review_resolution_runs_active_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/{session_id}/review-resolution-runs/{run_id}": {
         parameters: {
             query?: never;
@@ -6732,6 +6749,8 @@ export interface components {
             session_id: string;
             /** Base Session Version */
             base_session_version: number;
+            /** Selection Hash */
+            selection_hash: string;
             /** Selected Row Ids */
             selected_row_ids: string[];
             /**
@@ -19608,6 +19627,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CsvReviewResolutionRunResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_latest_active_csv_review_resolution_imports__session_id__review_resolution_runs_active_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvReviewResolutionRunResponse"] | null;
                 };
             };
             /** @description Validation Error */

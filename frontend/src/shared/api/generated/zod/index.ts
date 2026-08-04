@@ -17034,6 +17034,76 @@ export const startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostBod
 })
 
 /**
+ * @summary Get Latest Active Csv Review Resolution
+ */
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetParams =
+  zod.object({
+    session_id: zod.string().uuid(),
+  })
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse =
+  zod.union([
+    zod.object({
+      id: zod.string().uuid(),
+      session_id: zod.string().uuid(),
+      base_session_version: zod.number(),
+      selection_hash: zod.string(),
+      selected_row_ids: zod.array(zod.string().uuid()),
+      status: zod.enum(['queued', 'working', 'ready', 'failed']),
+      provider: zod.union([zod.string(), zod.null()]),
+      model: zod.union([zod.string(), zod.null()]),
+      row_statuses: zod.record(
+        zod.string(),
+        zod.enum([
+          'unprocessed',
+          'queued',
+          'working',
+          'ready',
+          'needs_user',
+          'accepted',
+          'stale',
+          'failed',
+        ])
+      ),
+      token_usage: zod.record(zod.string(), zod.number()),
+      trajectory: zod.array(zod.record(zod.string(), zod.unknown())),
+      prompt_version: zod.union([zod.string(), zod.null()]),
+      error: zod.union([zod.string(), zod.null()]),
+      items: zod.array(
+        zod.object({
+          id: zod.string().uuid(),
+          run_id: zod.string().uuid(),
+          row_id: zod.string().uuid(),
+          checklist_id: zod.string(),
+          field: zod.enum([
+            'currency',
+            'transaction_type',
+            'category',
+            'counter_account',
+            'settlement_confirmation',
+            'recurring_review',
+          ]),
+          proposed_value: zod.record(zod.string(), zod.unknown()),
+          source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
+          provider: zod.union([zod.string(), zod.null()]).optional(),
+          model: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.union([zod.number(), zod.null()]),
+          evidence: zod.union([zod.string(), zod.null()]),
+          status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
+        })
+      ),
+      created_at: zod.string().datetime({}),
+      updated_at: zod.string().datetime({}),
+    }),
+    zod.null(),
+  ])
+
+/**
  * @summary Get Csv Review Resolution
  */
 export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetParams = zod.object({
@@ -17050,6 +17120,7 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
     id: zod.string().uuid(),
     session_id: zod.string().uuid(),
     base_session_version: zod.number(),
+    selection_hash: zod.string(),
     selected_row_ids: zod.array(zod.string().uuid()),
     status: zod.enum(['queued', 'working', 'ready', 'failed']),
     provider: zod.union([zod.string(), zod.null()]),
@@ -17288,6 +17359,7 @@ export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdA
       id: zod.string().uuid(),
       session_id: zod.string().uuid(),
       base_session_version: zod.number(),
+      selection_hash: zod.string(),
       selected_row_ids: zod.array(zod.string().uuid()),
       status: zod.enum(['queued', 'working', 'ready', 'failed']),
       provider: zod.union([zod.string(), zod.null()]),

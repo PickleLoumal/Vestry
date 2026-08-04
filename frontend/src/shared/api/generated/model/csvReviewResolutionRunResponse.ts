@@ -19,6 +19,7 @@ export interface CsvReviewResolutionRunResponse {
   id: string
   session_id: string
   base_session_version: number
+  selection_hash: string
   selected_row_ids: string[]
   status: CsvReviewResolutionRunResponseStatus
   provider: CsvReviewResolutionRunResponseProvider
