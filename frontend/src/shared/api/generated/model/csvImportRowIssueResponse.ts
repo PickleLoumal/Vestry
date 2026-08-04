@@ -5,13 +5,14 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CsvImportRowIssueResponseCode } from './csvImportRowIssueResponseCode'
 import type { CsvImportRowIssueResponseField } from './csvImportRowIssueResponseField'
 
 /**
  * Structured row issue: ``code`` drives behaviour, ``field`` anchors UI.
  */
 export interface CsvImportRowIssueResponse {
-  code: string
+  code: CsvImportRowIssueResponseCode
   message: string
   field?: CsvImportRowIssueResponseField
 }

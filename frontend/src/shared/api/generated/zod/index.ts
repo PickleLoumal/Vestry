@@ -15836,6 +15836,54 @@ export const listCsvImportsImportsGetHeader = zod.object({
 export const listCsvImportsImportsGetResponseCountsToReviewDefault = 0
 export const listCsvImportsImportsGetResponseCountsPendingDefault = 0
 export const listCsvImportsImportsGetResponseMappingRequiresHistoricalFxInputDefault = false
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemAmountRegExpOne = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemAmountRegExpFour = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const listCsvImportsImportsGetResponseRecurringCandidatesItemAmountRegExpSeven = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 
 export const listCsvImportsImportsGetResponseItem = zod.object({
   id: zod.string().uuid(),
@@ -15948,25 +15996,299 @@ export const listCsvImportsImportsGetResponseItem = zod.object({
     })
   ),
   recurring_candidates: zod.array(
-    zod.object({
-      id: zod.string(),
-      detected_kind: zod.enum(['subscription', 'installment']),
-      review_status: zod.enum(['pending', 'confirmed']),
-      classification: zod.union([
-        zod.enum(['subscription', 'installment', 'not_recurring']),
-        zod.null(),
-      ]),
-      merchant: zod.string(),
-      cadence: zod.string(),
-      amount: zod.union([zod.number(), zod.null()]).optional(),
-      currency: zod.union([zod.string(), zod.null()]).optional(),
-      confidence: zod.number(),
-      occurrences: zod.number(),
-      row_numbers: zod.array(zod.number()),
-      details: zod.record(zod.string(), zod.unknown()),
-      confirmed_fields: zod.array(zod.string()),
-      required_fields: zod.array(zod.string()),
-    })
+    zod.union([
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(listCsvImportsImportsGetResponseRecurringCandidatesItemAmountRegExpOne),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        classification: zod.enum(['subscription']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          schedule: zod
+            .union([
+              zod.union([
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                    ),
+                  frequency: zod.literal('weekly'),
+                  weekday: zod
+                    .number()
+                    .min(
+                      listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                    )
+                    .max(
+                      listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('monthly'),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('quarterly'),
+                  quarter_phase_month: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('yearly'),
+                  month_of_year: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                    ),
+                }),
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(listCsvImportsImportsGetResponseRecurringCandidatesItemAmountRegExpFour),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        required_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        classification: zod.enum(['installment']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+          amount_basis: zod
+            .union([
+              zod.enum([
+                'repayment_total',
+                'repayment_per_period',
+                'principal_total',
+                'principal_per_period',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          fee_basis: zod.union([zod.enum(['none', 'total', 'per_period']), zod.null()]).optional(),
+          fee_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_total: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_paid: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          start_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(listCsvImportsImportsGetResponseRecurringCandidatesItemAmountRegExpSeven),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.literal('recurring_type')),
+        required_fields: zod.array(zod.literal('recurring_type')),
+        classification: zod.enum(['not_recurring']),
+        details: zod.object({}),
+      }),
+    ])
   ),
   proposal_groups: zod.array(
     zod.object({
@@ -16014,6 +16336,51 @@ export const getCsvImportImportsSessionIdGetHeader = zod.object({
 export const getCsvImportImportsSessionIdGetResponseCountsToReviewDefault = 0
 export const getCsvImportImportsSessionIdGetResponseCountsPendingDefault = 0
 export const getCsvImportImportsSessionIdGetResponseMappingRequiresHistoricalFxInputDefault = false
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const getCsvImportImportsSessionIdGetResponse = zod.object({
   id: zod.string().uuid(),
@@ -16126,25 +16493,303 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
     })
   ),
   recurring_candidates: zod.array(
-    zod.object({
-      id: zod.string(),
-      detected_kind: zod.enum(['subscription', 'installment']),
-      review_status: zod.enum(['pending', 'confirmed']),
-      classification: zod.union([
-        zod.enum(['subscription', 'installment', 'not_recurring']),
-        zod.null(),
-      ]),
-      merchant: zod.string(),
-      cadence: zod.string(),
-      amount: zod.union([zod.number(), zod.null()]).optional(),
-      currency: zod.union([zod.string(), zod.null()]).optional(),
-      confidence: zod.number(),
-      occurrences: zod.number(),
-      row_numbers: zod.array(zod.number()),
-      details: zod.record(zod.string(), zod.unknown()),
-      confirmed_fields: zod.array(zod.string()),
-      required_fields: zod.array(zod.string()),
-    })
+    zod.union([
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemAmountRegExpOne),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        classification: zod.enum(['subscription']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          schedule: zod
+            .union([
+              zod.union([
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                    ),
+                  frequency: zod.literal('weekly'),
+                  weekday: zod
+                    .number()
+                    .min(
+                      getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                    )
+                    .max(
+                      getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('monthly'),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('quarterly'),
+                  quarter_phase_month: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('yearly'),
+                  month_of_year: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                    ),
+                }),
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemAmountRegExpFour
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        required_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        classification: zod.enum(['installment']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+          amount_basis: zod
+            .union([
+              zod.enum([
+                'repayment_total',
+                'repayment_per_period',
+                'principal_total',
+                'principal_per_period',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          fee_basis: zod.union([zod.enum(['none', 'total', 'per_period']), zod.null()]).optional(),
+          fee_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_total: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_paid: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          start_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemAmountRegExpSeven
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.literal('recurring_type')),
+        required_fields: zod.array(zod.literal('recurring_type')),
+        classification: zod.enum(['not_recurring']),
+        details: zod.object({}),
+      }),
+    ])
   ),
   proposal_groups: zod.array(
     zod.object({
@@ -16227,10 +16872,107 @@ export const listCsvImportRowsImportsSessionIdRowsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemAmountRegExpOne = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSettledAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMax = 64
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleWeekdayMin = 0
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleWeekdayMax = 6
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxOne = 64
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxOne = 31
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxTwo = 64
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxFour = 31
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxThree = 64
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleMonthOfYearMax = 12
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsInstallmentsTotalMinOne = 2
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsInstallmentsPaidMinOne = 0
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemDuplicateDecisionDefault =
   'none'
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemDuplicateMatchesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemDuplicateMatchesItemDecisionDefault =
   'none'
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMax = 64
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleWeekdayMin = 0
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleWeekdayMax = 6
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxOne = 64
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne = 31
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxTwo = 64
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour = 31
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxThree = 64
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleMonthOfYearMax = 12
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsInstallmentsTotalMinOne = 2
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsInstallmentsPaidMinOne = 0
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionAssignmentsItemEntityCardLast4RegExpOne =
+  new RegExp('^\\d{4}$')
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionAssignmentsItemEntityStatementDayMaxOne = 31
+
+export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionAssignmentsItemEntityPaymentDueDayMaxOne = 31
 
 export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
   items: zod.array(
@@ -16239,9 +16981,19 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
       row_number: zod.number(),
       date: zod.union([zod.string(), zod.null()]),
       description: zod.union([zod.string(), zod.null()]),
-      amount: zod.union([zod.number(), zod.null()]),
+      amount: zod.union([
+        zod
+          .string()
+          .regex(listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemAmountRegExpOne),
+        zod.null(),
+      ]),
       currency: zod.union([zod.string(), zod.null()]),
-      settled_amount: zod.union([zod.number(), zod.null()]),
+      settled_amount: zod.union([
+        zod
+          .string()
+          .regex(listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSettledAmountRegExpOne),
+        zod.null(),
+      ]),
       settled_currency: zod.union([zod.string(), zod.null()]),
       account: zod.union([
         zod.object({
@@ -16286,25 +17038,309 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
       ]),
       recurring: zod
         .union([
-          zod.object({
-            id: zod.string(),
-            detected_kind: zod.enum(['subscription', 'installment']),
-            review_status: zod.enum(['pending', 'confirmed']),
-            classification: zod.union([
-              zod.enum(['subscription', 'installment', 'not_recurring']),
-              zod.null(),
-            ]),
-            merchant: zod.string(),
-            cadence: zod.string(),
-            amount: zod.union([zod.number(), zod.null()]).optional(),
-            currency: zod.union([zod.string(), zod.null()]).optional(),
-            confidence: zod.number(),
-            occurrences: zod.number(),
-            row_numbers: zod.array(zod.number()),
-            details: zod.record(zod.string(), zod.unknown()),
-            confirmed_fields: zod.array(zod.string()),
-            required_fields: zod.array(zod.string()),
-          }),
+          zod.union([
+            zod.object({
+              id: zod.string(),
+              detected_kind: zod.enum(['subscription', 'installment']),
+              review_status: zod.enum(['pending', 'confirmed']),
+              merchant: zod.string(),
+              cadence: zod.union([zod.string(), zod.null()]),
+              amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              currency: zod.union([zod.string(), zod.null()]).optional(),
+              confidence: zod.number(),
+              occurrences: zod.number(),
+              row_numbers: zod.array(zod.number()),
+              confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+              required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+              classification: zod.enum(['subscription']),
+              details: zod.object({
+                name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                currency: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsCurrencyRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                schedule: zod
+                  .union([
+                    zod.union([
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMax
+                          ),
+                        frequency: zod.literal('weekly'),
+                        weekday: zod
+                          .number()
+                          .min(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleWeekdayMin
+                          )
+                          .max(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleWeekdayMax
+                          ),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxOne
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxOne
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('monthly'),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxTwo
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxFour
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('quarterly'),
+                        quarter_phase_month: zod
+                          .number()
+                          .min(1)
+                          .max(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleQuarterPhaseMonthMax
+                          ),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxThree
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxSeven
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('yearly'),
+                        month_of_year: zod
+                          .number()
+                          .min(1)
+                          .max(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleMonthOfYearMax
+                          ),
+                      }),
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            }),
+            zod.object({
+              id: zod.string(),
+              detected_kind: zod.enum(['subscription', 'installment']),
+              review_status: zod.enum(['pending', 'confirmed']),
+              merchant: zod.string(),
+              cadence: zod.union([zod.string(), zod.null()]),
+              amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringAmountRegExpFour
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              currency: zod.union([zod.string(), zod.null()]).optional(),
+              confidence: zod.number(),
+              occurrences: zod.number(),
+              row_numbers: zod.array(zod.number()),
+              confirmed_fields: zod.array(
+                zod.enum([
+                  'recurring_type',
+                  'frequency',
+                  'amount_basis',
+                  'amount',
+                  'fee_basis',
+                  'fee_amount',
+                  'installments_total',
+                  'installments_paid',
+                ])
+              ),
+              required_fields: zod.array(
+                zod.enum([
+                  'recurring_type',
+                  'frequency',
+                  'amount_basis',
+                  'amount',
+                  'fee_basis',
+                  'fee_amount',
+                  'installments_total',
+                  'installments_paid',
+                ])
+              ),
+              classification: zod.enum(['installment']),
+              details: zod.object({
+                name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                currency: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsCurrencyRegExpFour
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                frequency: zod
+                  .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+                  .optional(),
+                amount_basis: zod
+                  .union([
+                    zod.enum([
+                      'repayment_total',
+                      'repayment_per_period',
+                      'principal_total',
+                      'principal_per_period',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsAmountRegExpFour
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                fee_basis: zod
+                  .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+                  .optional(),
+                fee_amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsFeeAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                installments_total: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsInstallmentsTotalMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                installments_paid: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsInstallmentsPaidMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                start_date: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsStartDateRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            }),
+            zod.object({
+              id: zod.string(),
+              detected_kind: zod.enum(['subscription', 'installment']),
+              review_status: zod.enum(['pending', 'confirmed']),
+              merchant: zod.string(),
+              cadence: zod.union([zod.string(), zod.null()]),
+              amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringAmountRegExpSeven
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              currency: zod.union([zod.string(), zod.null()]).optional(),
+              confidence: zod.number(),
+              occurrences: zod.number(),
+              row_numbers: zod.array(zod.number()),
+              confirmed_fields: zod.array(zod.literal('recurring_type')),
+              required_fields: zod.array(zod.literal('recurring_type')),
+              classification: zod.enum(['not_recurring']),
+              details: zod.object({}),
+            }),
+          ]),
           zod.null(),
         ])
         .optional(),
@@ -16321,7 +17357,16 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
             confidence: zod.number(),
             description: zod.union([zod.string(), zod.null()]).optional(),
             date: zod.union([zod.string(), zod.null()]).optional(),
-            amount: zod.union([zod.number(), zod.null()]).optional(),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemDuplicateMatchesItemAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
             currency: zod.union([zod.string(), zod.null()]).optional(),
             decision: zod
               .enum(['none', 'not_duplicate', 'confirmed_duplicate'])
@@ -16337,7 +17382,52 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
         .array(
           zod
             .object({
-              code: zod.string(),
+              code: zod.union([
+                zod.enum([
+                  'incomplete_schema_plan',
+                  'invalid_date',
+                  'invalid_amount',
+                  'invalid_currency',
+                  'unresolved_account',
+                  'unresolved_account_currency',
+                  'unapproved_account',
+                  'currency_confirmation_required',
+                  'unsupported_currency',
+                  'neutral_transaction',
+                  'unknown_transaction_direction',
+                  'excluded_source_direction',
+                  'semantic_analysis_unresolved',
+                  'semantic_confirmation_required',
+                  'missing_category',
+                  'category_type_mismatch',
+                  'unapproved_counter_account',
+                  'same_transfer_account',
+                  'withdrawal_account_unresolved',
+                  'same_currency_transfer_amount_mismatch',
+                  'cross_currency_transfer_missing_settlement',
+                  'missing_historical_fx_rate',
+                  'settled_currency_mismatch',
+                  'invalid_settled_amount',
+                  'invalid_settled_currency',
+                  'invalid_executed_fx_rate',
+                  'settlement_confirmation_required',
+                  'possible_duplicate',
+                  'amount_precision',
+                  'ledger_rejected',
+                ]),
+                zod.enum([
+                  'recurring_type',
+                  'recurring_schedule',
+                  'recurring_frequency',
+                  'recurring_amount_basis',
+                  'recurring_amount',
+                  'recurring_fee_basis',
+                  'recurring_fee_amount',
+                  'recurring_installments_total',
+                  'recurring_installments_paid',
+                ]),
+                zod.literal('unsupported_review_capability'),
+              ]),
               message: zod.string(),
               field: zod.union([zod.string(), zod.null()]).optional(),
             })
@@ -16350,7 +17440,32 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
           blockers: zod
             .array(
               zod.object({
-                code: zod.string(),
+                code: zod.union([
+                  zod.enum([
+                    'missing_date',
+                    'missing_amount',
+                    'missing_currency',
+                    'unresolved_account',
+                    'invalid_transaction_type',
+                    'unresolved_destination_account',
+                    'same_transfer_account',
+                    'missing_category',
+                    'category_type_mismatch',
+                    'fx_settlement',
+                    'ledger_rejected',
+                  ]),
+                  zod.enum([
+                    'recurring_type',
+                    'recurring_schedule',
+                    'recurring_frequency',
+                    'recurring_amount_basis',
+                    'recurring_amount',
+                    'recurring_fee_basis',
+                    'recurring_fee_amount',
+                    'recurring_installments_total',
+                    'recurring_installments_paid',
+                  ]),
+                ]),
                 label: zod.string(),
               })
             )
@@ -16386,18 +17501,424 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
           zod.object({
             id: zod.string().uuid(),
             run_id: zod.string().uuid(),
-            row_id: zod.string().uuid(),
-            checklist_id: zod.string(),
-            field: zod.enum([
-              'currency',
-              'transaction_type',
+            row_id: zod.union([zod.string().uuid(), zod.null()]),
+            capability_id: zod.enum([
+              'mapping_parser',
+              'source_account_currency',
+              'type_semantic',
               'category',
-              'counter_account',
-              'settlement_confirmation',
-              'recurring_review',
+              'transfer_relationship',
+              'fx_settlement',
+              'duplicate',
+              'recurring',
+              'ledger_precision',
+              'unsupported_review_capability',
             ]),
-            proposed_value: zod.record(zod.string(), zod.unknown()),
-            source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
+            scope: zod.object({
+              kind: zod.enum([
+                'row',
+                'row_group',
+                'session',
+                'duplicate_match',
+                'recurring_candidate',
+              ]),
+              row_ids: zod.array(zod.string().uuid()),
+              target_id: zod.union([zod.string(), zod.null()]),
+            }),
+            action: zod.union([
+              zod.object({
+                kind: zod.literal('classify_row'),
+                transaction_type: zod.enum(['expense', 'income', 'transfer']),
+                source_account: zod
+                  .union([
+                    zod.object({
+                      reference_kind: zod.literal('existing_account'),
+                      id: zod.string().min(1),
+                      name: zod.string().min(1),
+                      currency: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                category: zod
+                  .union([
+                    zod.object({
+                      reference_kind: zod.literal('existing_category'),
+                      id: zod.string().min(1),
+                      name: zod.string().min(1),
+                      path: zod.array(zod.string()).min(1),
+                      transaction_type: zod.enum(['expense', 'income']),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                destination_account: zod
+                  .union([
+                    zod.object({
+                      reference_kind: zod.literal('existing_account'),
+                      id: zod.string().min(1),
+                      name: zod.string().min(1),
+                      currency: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+              zod.object({
+                kind: zod.literal('set_disposition'),
+                decision: zod.enum(['include', 'exclude']),
+              }),
+              zod.object({
+                kind: zod.literal('set_currency'),
+                currency: zod.string(),
+              }),
+              zod.object({
+                kind: zod.literal('set_settlement'),
+                settled_amount: zod.string(),
+                settled_currency: zod.string(),
+                confirmed: zod.boolean(),
+              }),
+              zod.object({
+                kind: zod.literal('decide_duplicate'),
+                match_transaction_id: zod.string(),
+                decision: zod.enum(['confirmed_duplicate', 'not_duplicate']),
+              }),
+              zod.union([
+                zod.object({
+                  kind: zod.literal('review_recurring'),
+                  candidate_id: zod.string().min(1),
+                  classification: zod.literal('subscription'),
+                  confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+                  details: zod.object({
+                    name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    currency: zod
+                      .union([
+                        zod
+                          .string()
+                          .regex(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsCurrencyRegExpOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    amount: zod
+                      .union([
+                        zod
+                          .string()
+                          .regex(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsAmountRegExpOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    schedule: zod
+                      .union([
+                        zod.union([
+                          zod.object({
+                            effective_from: zod.string().date(),
+                            timezone: zod
+                              .string()
+                              .min(1)
+                              .max(
+                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMax
+                              ),
+                            frequency: zod.literal('weekly'),
+                            weekday: zod
+                              .number()
+                              .min(
+                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleWeekdayMin
+                              )
+                              .max(
+                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleWeekdayMax
+                              ),
+                          }),
+                          zod.object({
+                            effective_from: zod.string().date(),
+                            timezone: zod
+                              .string()
+                              .min(1)
+                              .max(
+                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxOne
+                              ),
+                            day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                            day_of_month: zod
+                              .union([
+                                zod
+                                  .number()
+                                  .min(1)
+                                  .max(
+                                    listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne
+                                  ),
+                                zod.null(),
+                              ])
+                              .optional(),
+                            frequency: zod.literal('monthly'),
+                          }),
+                          zod.object({
+                            effective_from: zod.string().date(),
+                            timezone: zod
+                              .string()
+                              .min(1)
+                              .max(
+                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxTwo
+                              ),
+                            day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                            day_of_month: zod
+                              .union([
+                                zod
+                                  .number()
+                                  .min(1)
+                                  .max(
+                                    listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour
+                                  ),
+                                zod.null(),
+                              ])
+                              .optional(),
+                            frequency: zod.literal('quarterly'),
+                            quarter_phase_month: zod
+                              .number()
+                              .min(1)
+                              .max(
+                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleQuarterPhaseMonthMax
+                              ),
+                          }),
+                          zod.object({
+                            effective_from: zod.string().date(),
+                            timezone: zod
+                              .string()
+                              .min(1)
+                              .max(
+                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxThree
+                              ),
+                            day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                            day_of_month: zod
+                              .union([
+                                zod
+                                  .number()
+                                  .min(1)
+                                  .max(
+                                    listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven
+                                  ),
+                                zod.null(),
+                              ])
+                              .optional(),
+                            frequency: zod.literal('yearly'),
+                            month_of_year: zod
+                              .number()
+                              .min(1)
+                              .max(
+                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleMonthOfYearMax
+                              ),
+                          }),
+                        ]),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  }),
+                }),
+                zod.object({
+                  kind: zod.literal('review_recurring'),
+                  candidate_id: zod.string().min(1),
+                  classification: zod.literal('installment'),
+                  confirmed_fields: zod.array(
+                    zod.enum([
+                      'recurring_type',
+                      'frequency',
+                      'amount_basis',
+                      'amount',
+                      'fee_basis',
+                      'fee_amount',
+                      'installments_total',
+                      'installments_paid',
+                    ])
+                  ),
+                  details: zod.object({
+                    name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    currency: zod
+                      .union([
+                        zod
+                          .string()
+                          .regex(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsCurrencyRegExpFour
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod
+                      .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+                      .optional(),
+                    amount_basis: zod
+                      .union([
+                        zod.enum([
+                          'repayment_total',
+                          'repayment_per_period',
+                          'principal_total',
+                          'principal_per_period',
+                        ]),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    amount: zod
+                      .union([
+                        zod
+                          .string()
+                          .regex(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsAmountRegExpFour
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    fee_basis: zod
+                      .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+                      .optional(),
+                    fee_amount: zod
+                      .union([
+                        zod
+                          .string()
+                          .regex(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsFeeAmountRegExpOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    installments_total: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsInstallmentsTotalMinOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    installments_paid: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsInstallmentsPaidMinOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    start_date: zod
+                      .union([
+                        zod
+                          .string()
+                          .regex(
+                            listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsStartDateRegExpOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  }),
+                }),
+                zod.object({
+                  kind: zod.literal('review_recurring'),
+                  candidate_id: zod.string().min(1),
+                  classification: zod.literal('not_recurring'),
+                  confirmed_fields: zod.array(zod.literal('recurring_type')),
+                  details: zod.object({}),
+                }),
+              ]),
+              zod.object({
+                kind: zod.literal('update_mapping'),
+                mapping: zod.record(zod.string(), zod.unknown()),
+                reanalyze: zod.boolean(),
+              }),
+              zod.object({
+                kind: zod.literal('confirm_entities'),
+                entity_kind: zod.enum(['account', 'category']),
+                assignments: zod
+                  .array(
+                    zod.object({
+                      row_id: zod.string().uuid(),
+                      field: zod.enum(['account', 'counter_account', 'category']),
+                      source_value: zod.string().min(1),
+                      entity: zod.union([
+                        zod.object({
+                          reference_kind: zod.literal('existing_account'),
+                          id: zod.string().min(1),
+                          name: zod.string().min(1),
+                          currency: zod.string(),
+                        }),
+                        zod.object({
+                          reference_kind: zod.literal('pending_account'),
+                          proposal_key: zod.string().min(1),
+                          name: zod.string().min(1),
+                          currency: zod.string(),
+                          account_type: zod.enum(['asset', 'liability', 'credit_card']),
+                          card_last4: zod
+                            .union([
+                              zod
+                                .string()
+                                .regex(
+                                  listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionAssignmentsItemEntityCardLast4RegExpOne
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          card_network: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          statement_day: zod
+                            .union([
+                              zod
+                                .number()
+                                .min(1)
+                                .max(
+                                  listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionAssignmentsItemEntityStatementDayMaxOne
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          payment_due_day: zod
+                            .union([
+                              zod
+                                .number()
+                                .min(1)
+                                .max(
+                                  listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionAssignmentsItemEntityPaymentDueDayMaxOne
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                        }),
+                        zod.object({
+                          reference_kind: zod.literal('existing_category'),
+                          id: zod.string().min(1),
+                          name: zod.string().min(1),
+                          path: zod.array(zod.string()).min(1),
+                          transaction_type: zod.enum(['expense', 'income']),
+                        }),
+                        zod.object({
+                          reference_kind: zod.literal('pending_category'),
+                          proposal_key: zod.string().min(1),
+                          name: zod.string().min(1),
+                          path: zod.array(zod.string()).min(1),
+                          transaction_type: zod.enum(['expense', 'income']),
+                        }),
+                      ]),
+                    })
+                  )
+                  .min(1),
+              }),
+              zod.null(),
+            ]),
+            required_input: zod.union([
+              zod.object({
+                reason_code: zod.string().min(1),
+                fields: zod.array(zod.string()),
+                prompt: zod.string().min(1),
+              }),
+              zod.null(),
+            ]),
+            basis: zod.object({
+              fingerprint: zod.string(),
+              snapshot: zod.record(zod.string(), zod.unknown()),
+            }),
+            contract_version: zod.literal('csv-review-action-v1'),
+            idempotency_key: zod.string(),
+            atomic_group_id: zod.union([zod.string(), zod.null()]),
+            source: zod.enum(['deterministic', 'resolution_agent']),
             provider: zod.union([zod.string(), zod.null()]).optional(),
             model: zod.union([zod.string(), zod.null()]).optional(),
             confidence: zod.union([zod.number(), zod.null()]),
@@ -16438,19 +17959,124 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostBody = zod.object
     .max(getCsvImportRowsBatchImportsSessionIdRowsBatchPostBodyRowIdsMax),
 })
 
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseAmountRegExpOne = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSettledAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMax = 64
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleWeekdayMin = 0
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleWeekdayMax = 6
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxOne = 64
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxOne = 31
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxTwo = 64
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxFour = 31
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxThree = 64
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleMonthOfYearMax = 12
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsInstallmentsTotalMinOne = 2
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsInstallmentsPaidMinOne = 0
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseDuplicateDecisionDefault =
   'none'
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseDuplicateMatchesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseDuplicateMatchesItemDecisionDefault =
   'none'
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMax = 64
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleWeekdayMin = 0
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleWeekdayMax = 6
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxOne = 64
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne = 31
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxTwo = 64
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour = 31
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxThree = 64
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleMonthOfYearMax = 12
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsInstallmentsTotalMinOne = 2
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsInstallmentsPaidMinOne = 0
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionAssignmentsItemEntityCardLast4RegExpOne =
+  new RegExp('^\\d{4}$')
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionAssignmentsItemEntityStatementDayMaxOne = 31
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionAssignmentsItemEntityPaymentDueDayMaxOne = 31
 
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zod.object({
   id: zod.string().uuid(),
   row_number: zod.number(),
   date: zod.union([zod.string(), zod.null()]),
   description: zod.union([zod.string(), zod.null()]),
-  amount: zod.union([zod.number(), zod.null()]),
+  amount: zod.union([
+    zod.string().regex(getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseAmountRegExpOne),
+    zod.null(),
+  ]),
   currency: zod.union([zod.string(), zod.null()]),
-  settled_amount: zod.union([zod.number(), zod.null()]),
+  settled_amount: zod.union([
+    zod
+      .string()
+      .regex(getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSettledAmountRegExpOne),
+    zod.null(),
+  ]),
   settled_currency: zod.union([zod.string(), zod.null()]),
   account: zod.union([
     zod.object({
@@ -16495,25 +18121,309 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
   ]),
   recurring: zod
     .union([
-      zod.object({
-        id: zod.string(),
-        detected_kind: zod.enum(['subscription', 'installment']),
-        review_status: zod.enum(['pending', 'confirmed']),
-        classification: zod.union([
-          zod.enum(['subscription', 'installment', 'not_recurring']),
-          zod.null(),
-        ]),
-        merchant: zod.string(),
-        cadence: zod.string(),
-        amount: zod.union([zod.number(), zod.null()]).optional(),
-        currency: zod.union([zod.string(), zod.null()]).optional(),
-        confidence: zod.number(),
-        occurrences: zod.number(),
-        row_numbers: zod.array(zod.number()),
-        details: zod.record(zod.string(), zod.unknown()),
-        confirmed_fields: zod.array(zod.string()),
-        required_fields: zod.array(zod.string()),
-      }),
+      zod.union([
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+          required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+          classification: zod.enum(['subscription']),
+          details: zod.object({
+            name: zod.union([zod.string().min(1), zod.null()]).optional(),
+            currency: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsCurrencyRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            schedule: zod
+              .union([
+                zod.union([
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMax
+                      ),
+                    frequency: zod.literal('weekly'),
+                    weekday: zod
+                      .number()
+                      .min(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleWeekdayMin
+                      )
+                      .max(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleWeekdayMax
+                      ),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxOne
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('monthly'),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxTwo
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxFour
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('quarterly'),
+                    quarter_phase_month: zod
+                      .number()
+                      .min(1)
+                      .max(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleQuarterPhaseMonthMax
+                      ),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxThree
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxSeven
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('yearly'),
+                    month_of_year: zod
+                      .number()
+                      .min(1)
+                      .max(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleMonthOfYearMax
+                      ),
+                  }),
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        }),
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(
+            zod.enum([
+              'recurring_type',
+              'frequency',
+              'amount_basis',
+              'amount',
+              'fee_basis',
+              'fee_amount',
+              'installments_total',
+              'installments_paid',
+            ])
+          ),
+          required_fields: zod.array(
+            zod.enum([
+              'recurring_type',
+              'frequency',
+              'amount_basis',
+              'amount',
+              'fee_basis',
+              'fee_amount',
+              'installments_total',
+              'installments_paid',
+            ])
+          ),
+          classification: zod.enum(['installment']),
+          details: zod.object({
+            name: zod.union([zod.string().min(1), zod.null()]).optional(),
+            currency: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsCurrencyRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            frequency: zod
+              .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+              .optional(),
+            amount_basis: zod
+              .union([
+                zod.enum([
+                  'repayment_total',
+                  'repayment_per_period',
+                  'principal_total',
+                  'principal_per_period',
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsAmountRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            fee_basis: zod
+              .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+              .optional(),
+            fee_amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsFeeAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            installments_total: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsInstallmentsTotalMinOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            installments_paid: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsInstallmentsPaidMinOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            start_date: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsStartDateRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        }),
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringAmountRegExpSeven
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(zod.literal('recurring_type')),
+          required_fields: zod.array(zod.literal('recurring_type')),
+          classification: zod.enum(['not_recurring']),
+          details: zod.object({}),
+        }),
+      ]),
       zod.null(),
     ])
     .optional(),
@@ -16530,7 +18440,16 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
         confidence: zod.number(),
         description: zod.union([zod.string(), zod.null()]).optional(),
         date: zod.union([zod.string(), zod.null()]).optional(),
-        amount: zod.union([zod.number(), zod.null()]).optional(),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseDuplicateMatchesItemAmountRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
         currency: zod.union([zod.string(), zod.null()]).optional(),
         decision: zod
           .enum(['none', 'not_duplicate', 'confirmed_duplicate'])
@@ -16546,7 +18465,52 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
     .array(
       zod
         .object({
-          code: zod.string(),
+          code: zod.union([
+            zod.enum([
+              'incomplete_schema_plan',
+              'invalid_date',
+              'invalid_amount',
+              'invalid_currency',
+              'unresolved_account',
+              'unresolved_account_currency',
+              'unapproved_account',
+              'currency_confirmation_required',
+              'unsupported_currency',
+              'neutral_transaction',
+              'unknown_transaction_direction',
+              'excluded_source_direction',
+              'semantic_analysis_unresolved',
+              'semantic_confirmation_required',
+              'missing_category',
+              'category_type_mismatch',
+              'unapproved_counter_account',
+              'same_transfer_account',
+              'withdrawal_account_unresolved',
+              'same_currency_transfer_amount_mismatch',
+              'cross_currency_transfer_missing_settlement',
+              'missing_historical_fx_rate',
+              'settled_currency_mismatch',
+              'invalid_settled_amount',
+              'invalid_settled_currency',
+              'invalid_executed_fx_rate',
+              'settlement_confirmation_required',
+              'possible_duplicate',
+              'amount_precision',
+              'ledger_rejected',
+            ]),
+            zod.enum([
+              'recurring_type',
+              'recurring_schedule',
+              'recurring_frequency',
+              'recurring_amount_basis',
+              'recurring_amount',
+              'recurring_fee_basis',
+              'recurring_fee_amount',
+              'recurring_installments_total',
+              'recurring_installments_paid',
+            ]),
+            zod.literal('unsupported_review_capability'),
+          ]),
           message: zod.string(),
           field: zod.union([zod.string(), zod.null()]).optional(),
         })
@@ -16559,7 +18523,32 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
       blockers: zod
         .array(
           zod.object({
-            code: zod.string(),
+            code: zod.union([
+              zod.enum([
+                'missing_date',
+                'missing_amount',
+                'missing_currency',
+                'unresolved_account',
+                'invalid_transaction_type',
+                'unresolved_destination_account',
+                'same_transfer_account',
+                'missing_category',
+                'category_type_mismatch',
+                'fx_settlement',
+                'ledger_rejected',
+              ]),
+              zod.enum([
+                'recurring_type',
+                'recurring_schedule',
+                'recurring_frequency',
+                'recurring_amount_basis',
+                'recurring_amount',
+                'recurring_fee_basis',
+                'recurring_fee_amount',
+                'recurring_installments_total',
+                'recurring_installments_paid',
+              ]),
+            ]),
             label: zod.string(),
           })
         )
@@ -16595,18 +18584,418 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
       zod.object({
         id: zod.string().uuid(),
         run_id: zod.string().uuid(),
-        row_id: zod.string().uuid(),
-        checklist_id: zod.string(),
-        field: zod.enum([
-          'currency',
-          'transaction_type',
+        row_id: zod.union([zod.string().uuid(), zod.null()]),
+        capability_id: zod.enum([
+          'mapping_parser',
+          'source_account_currency',
+          'type_semantic',
           'category',
-          'counter_account',
-          'settlement_confirmation',
-          'recurring_review',
+          'transfer_relationship',
+          'fx_settlement',
+          'duplicate',
+          'recurring',
+          'ledger_precision',
+          'unsupported_review_capability',
         ]),
-        proposed_value: zod.record(zod.string(), zod.unknown()),
-        source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
+        scope: zod.object({
+          kind: zod.enum(['row', 'row_group', 'session', 'duplicate_match', 'recurring_candidate']),
+          row_ids: zod.array(zod.string().uuid()),
+          target_id: zod.union([zod.string(), zod.null()]),
+        }),
+        action: zod.union([
+          zod.object({
+            kind: zod.literal('classify_row'),
+            transaction_type: zod.enum(['expense', 'income', 'transfer']),
+            source_account: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_account'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  currency: zod.string(),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+            category: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_category'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  path: zod.array(zod.string()).min(1),
+                  transaction_type: zod.enum(['expense', 'income']),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+            destination_account: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_account'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  currency: zod.string(),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          zod.object({
+            kind: zod.literal('set_disposition'),
+            decision: zod.enum(['include', 'exclude']),
+          }),
+          zod.object({
+            kind: zod.literal('set_currency'),
+            currency: zod.string(),
+          }),
+          zod.object({
+            kind: zod.literal('set_settlement'),
+            settled_amount: zod.string(),
+            settled_currency: zod.string(),
+            confirmed: zod.boolean(),
+          }),
+          zod.object({
+            kind: zod.literal('decide_duplicate'),
+            match_transaction_id: zod.string(),
+            decision: zod.enum(['confirmed_duplicate', 'not_duplicate']),
+          }),
+          zod.union([
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('subscription'),
+              confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+              details: zod.object({
+                name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                currency: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsCurrencyRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                schedule: zod
+                  .union([
+                    zod.union([
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMax
+                          ),
+                        frequency: zod.literal('weekly'),
+                        weekday: zod
+                          .number()
+                          .min(
+                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleWeekdayMin
+                          )
+                          .max(
+                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleWeekdayMax
+                          ),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxOne
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('monthly'),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxTwo
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('quarterly'),
+                        quarter_phase_month: zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleQuarterPhaseMonthMax
+                          ),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxThree
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('yearly'),
+                        month_of_year: zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleMonthOfYearMax
+                          ),
+                      }),
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            }),
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('installment'),
+              confirmed_fields: zod.array(
+                zod.enum([
+                  'recurring_type',
+                  'frequency',
+                  'amount_basis',
+                  'amount',
+                  'fee_basis',
+                  'fee_amount',
+                  'installments_total',
+                  'installments_paid',
+                ])
+              ),
+              details: zod.object({
+                name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                currency: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsCurrencyRegExpFour
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                frequency: zod
+                  .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+                  .optional(),
+                amount_basis: zod
+                  .union([
+                    zod.enum([
+                      'repayment_total',
+                      'repayment_per_period',
+                      'principal_total',
+                      'principal_per_period',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsAmountRegExpFour
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                fee_basis: zod
+                  .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+                  .optional(),
+                fee_amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsFeeAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                installments_total: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsInstallmentsTotalMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                installments_paid: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsInstallmentsPaidMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                start_date: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsStartDateRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            }),
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('not_recurring'),
+              confirmed_fields: zod.array(zod.literal('recurring_type')),
+              details: zod.object({}),
+            }),
+          ]),
+          zod.object({
+            kind: zod.literal('update_mapping'),
+            mapping: zod.record(zod.string(), zod.unknown()),
+            reanalyze: zod.boolean(),
+          }),
+          zod.object({
+            kind: zod.literal('confirm_entities'),
+            entity_kind: zod.enum(['account', 'category']),
+            assignments: zod
+              .array(
+                zod.object({
+                  row_id: zod.string().uuid(),
+                  field: zod.enum(['account', 'counter_account', 'category']),
+                  source_value: zod.string().min(1),
+                  entity: zod.union([
+                    zod.object({
+                      reference_kind: zod.literal('existing_account'),
+                      id: zod.string().min(1),
+                      name: zod.string().min(1),
+                      currency: zod.string(),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('pending_account'),
+                      proposal_key: zod.string().min(1),
+                      name: zod.string().min(1),
+                      currency: zod.string(),
+                      account_type: zod.enum(['asset', 'liability', 'credit_card']),
+                      card_last4: zod
+                        .union([
+                          zod
+                            .string()
+                            .regex(
+                              getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionAssignmentsItemEntityCardLast4RegExpOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      card_network: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      statement_day: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionAssignmentsItemEntityStatementDayMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      payment_due_day: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionAssignmentsItemEntityPaymentDueDayMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('existing_category'),
+                      id: zod.string().min(1),
+                      name: zod.string().min(1),
+                      path: zod.array(zod.string()).min(1),
+                      transaction_type: zod.enum(['expense', 'income']),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('pending_category'),
+                      proposal_key: zod.string().min(1),
+                      name: zod.string().min(1),
+                      path: zod.array(zod.string()).min(1),
+                      transaction_type: zod.enum(['expense', 'income']),
+                    }),
+                  ]),
+                })
+              )
+              .min(1),
+          }),
+          zod.null(),
+        ]),
+        required_input: zod.union([
+          zod.object({
+            reason_code: zod.string().min(1),
+            fields: zod.array(zod.string()),
+            prompt: zod.string().min(1),
+          }),
+          zod.null(),
+        ]),
+        basis: zod.object({
+          fingerprint: zod.string(),
+          snapshot: zod.record(zod.string(), zod.unknown()),
+        }),
+        contract_version: zod.literal('csv-review-action-v1'),
+        idempotency_key: zod.string(),
+        atomic_group_id: zod.union([zod.string(), zod.null()]),
+        source: zod.enum(['deterministic', 'resolution_agent']),
         provider: zod.union([zod.string(), zod.null()]).optional(),
         model: zod.union([zod.string(), zod.null()]).optional(),
         confidence: zod.union([zod.number(), zod.null()]),
@@ -16633,18 +19022,122 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseAmountRegExpOne = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSettledAmountRegExpOne = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMax = 64
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleWeekdayMin = 0
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleWeekdayMax = 6
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxOne = 64
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxOne = 31
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxTwo = 64
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxFour = 31
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxThree = 64
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleMonthOfYearMax = 12
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsInstallmentsTotalMinOne = 2
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsInstallmentsPaidMinOne = 0
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseDuplicateDecisionDefault = 'none'
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseDuplicateMatchesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseDuplicateMatchesItemDecisionDefault =
   'none'
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMax = 64
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleWeekdayMin = 0
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleWeekdayMax = 6
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxOne = 64
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne = 31
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxTwo = 64
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour = 31
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxThree = 64
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleMonthOfYearMax = 12
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsInstallmentsTotalMinOne = 2
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsInstallmentsPaidMinOne = 0
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionAssignmentsItemEntityCardLast4RegExpOne =
+  new RegExp('^\\d{4}$')
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionAssignmentsItemEntityStatementDayMaxOne = 31
+
+export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionAssignmentsItemEntityPaymentDueDayMaxOne = 31
 
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
   id: zod.string().uuid(),
   row_number: zod.number(),
   date: zod.union([zod.string(), zod.null()]),
   description: zod.union([zod.string(), zod.null()]),
-  amount: zod.union([zod.number(), zod.null()]),
+  amount: zod.union([
+    zod.string().regex(getCsvImportRowImportsSessionIdRowsRowIdGetResponseAmountRegExpOne),
+    zod.null(),
+  ]),
   currency: zod.union([zod.string(), zod.null()]),
-  settled_amount: zod.union([zod.number(), zod.null()]),
+  settled_amount: zod.union([
+    zod.string().regex(getCsvImportRowImportsSessionIdRowsRowIdGetResponseSettledAmountRegExpOne),
+    zod.null(),
+  ]),
   settled_currency: zod.union([zod.string(), zod.null()]),
   account: zod.union([
     zod.object({
@@ -16689,25 +19182,307 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
   ]),
   recurring: zod
     .union([
-      zod.object({
-        id: zod.string(),
-        detected_kind: zod.enum(['subscription', 'installment']),
-        review_status: zod.enum(['pending', 'confirmed']),
-        classification: zod.union([
-          zod.enum(['subscription', 'installment', 'not_recurring']),
-          zod.null(),
-        ]),
-        merchant: zod.string(),
-        cadence: zod.string(),
-        amount: zod.union([zod.number(), zod.null()]).optional(),
-        currency: zod.union([zod.string(), zod.null()]).optional(),
-        confidence: zod.number(),
-        occurrences: zod.number(),
-        row_numbers: zod.array(zod.number()),
-        details: zod.record(zod.string(), zod.unknown()),
-        confirmed_fields: zod.array(zod.string()),
-        required_fields: zod.array(zod.string()),
-      }),
+      zod.union([
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringAmountRegExpOne),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+          required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+          classification: zod.enum(['subscription']),
+          details: zod.object({
+            name: zod.union([zod.string().min(1), zod.null()]).optional(),
+            currency: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsCurrencyRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            schedule: zod
+              .union([
+                zod.union([
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMax
+                      ),
+                    frequency: zod.literal('weekly'),
+                    weekday: zod
+                      .number()
+                      .min(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleWeekdayMin
+                      )
+                      .max(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleWeekdayMax
+                      ),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxOne
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('monthly'),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxTwo
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxFour
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('quarterly'),
+                    quarter_phase_month: zod
+                      .number()
+                      .min(1)
+                      .max(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleQuarterPhaseMonthMax
+                      ),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxThree
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxSeven
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('yearly'),
+                    month_of_year: zod
+                      .number()
+                      .min(1)
+                      .max(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleMonthOfYearMax
+                      ),
+                  }),
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        }),
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(
+            zod.enum([
+              'recurring_type',
+              'frequency',
+              'amount_basis',
+              'amount',
+              'fee_basis',
+              'fee_amount',
+              'installments_total',
+              'installments_paid',
+            ])
+          ),
+          required_fields: zod.array(
+            zod.enum([
+              'recurring_type',
+              'frequency',
+              'amount_basis',
+              'amount',
+              'fee_basis',
+              'fee_amount',
+              'installments_total',
+              'installments_paid',
+            ])
+          ),
+          classification: zod.enum(['installment']),
+          details: zod.object({
+            name: zod.union([zod.string().min(1), zod.null()]).optional(),
+            currency: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsCurrencyRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            frequency: zod
+              .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+              .optional(),
+            amount_basis: zod
+              .union([
+                zod.enum([
+                  'repayment_total',
+                  'repayment_per_period',
+                  'principal_total',
+                  'principal_per_period',
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsAmountRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            fee_basis: zod
+              .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+              .optional(),
+            fee_amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsFeeAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            installments_total: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsInstallmentsTotalMinOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            installments_paid: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsInstallmentsPaidMinOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            start_date: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsStartDateRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        }),
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringAmountRegExpSeven
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(zod.literal('recurring_type')),
+          required_fields: zod.array(zod.literal('recurring_type')),
+          classification: zod.enum(['not_recurring']),
+          details: zod.object({}),
+        }),
+      ]),
       zod.null(),
     ])
     .optional(),
@@ -16724,7 +19499,16 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
         confidence: zod.number(),
         description: zod.union([zod.string(), zod.null()]).optional(),
         date: zod.union([zod.string(), zod.null()]).optional(),
-        amount: zod.union([zod.number(), zod.null()]).optional(),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                getCsvImportRowImportsSessionIdRowsRowIdGetResponseDuplicateMatchesItemAmountRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
         currency: zod.union([zod.string(), zod.null()]).optional(),
         decision: zod
           .enum(['none', 'not_duplicate', 'confirmed_duplicate'])
@@ -16740,7 +19524,52 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
     .array(
       zod
         .object({
-          code: zod.string(),
+          code: zod.union([
+            zod.enum([
+              'incomplete_schema_plan',
+              'invalid_date',
+              'invalid_amount',
+              'invalid_currency',
+              'unresolved_account',
+              'unresolved_account_currency',
+              'unapproved_account',
+              'currency_confirmation_required',
+              'unsupported_currency',
+              'neutral_transaction',
+              'unknown_transaction_direction',
+              'excluded_source_direction',
+              'semantic_analysis_unresolved',
+              'semantic_confirmation_required',
+              'missing_category',
+              'category_type_mismatch',
+              'unapproved_counter_account',
+              'same_transfer_account',
+              'withdrawal_account_unresolved',
+              'same_currency_transfer_amount_mismatch',
+              'cross_currency_transfer_missing_settlement',
+              'missing_historical_fx_rate',
+              'settled_currency_mismatch',
+              'invalid_settled_amount',
+              'invalid_settled_currency',
+              'invalid_executed_fx_rate',
+              'settlement_confirmation_required',
+              'possible_duplicate',
+              'amount_precision',
+              'ledger_rejected',
+            ]),
+            zod.enum([
+              'recurring_type',
+              'recurring_schedule',
+              'recurring_frequency',
+              'recurring_amount_basis',
+              'recurring_amount',
+              'recurring_fee_basis',
+              'recurring_fee_amount',
+              'recurring_installments_total',
+              'recurring_installments_paid',
+            ]),
+            zod.literal('unsupported_review_capability'),
+          ]),
           message: zod.string(),
           field: zod.union([zod.string(), zod.null()]).optional(),
         })
@@ -16753,7 +19582,32 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
       blockers: zod
         .array(
           zod.object({
-            code: zod.string(),
+            code: zod.union([
+              zod.enum([
+                'missing_date',
+                'missing_amount',
+                'missing_currency',
+                'unresolved_account',
+                'invalid_transaction_type',
+                'unresolved_destination_account',
+                'same_transfer_account',
+                'missing_category',
+                'category_type_mismatch',
+                'fx_settlement',
+                'ledger_rejected',
+              ]),
+              zod.enum([
+                'recurring_type',
+                'recurring_schedule',
+                'recurring_frequency',
+                'recurring_amount_basis',
+                'recurring_amount',
+                'recurring_fee_basis',
+                'recurring_fee_amount',
+                'recurring_installments_total',
+                'recurring_installments_paid',
+              ]),
+            ]),
             label: zod.string(),
           })
         )
@@ -16789,18 +19643,418 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
       zod.object({
         id: zod.string().uuid(),
         run_id: zod.string().uuid(),
-        row_id: zod.string().uuid(),
-        checklist_id: zod.string(),
-        field: zod.enum([
-          'currency',
-          'transaction_type',
+        row_id: zod.union([zod.string().uuid(), zod.null()]),
+        capability_id: zod.enum([
+          'mapping_parser',
+          'source_account_currency',
+          'type_semantic',
           'category',
-          'counter_account',
-          'settlement_confirmation',
-          'recurring_review',
+          'transfer_relationship',
+          'fx_settlement',
+          'duplicate',
+          'recurring',
+          'ledger_precision',
+          'unsupported_review_capability',
         ]),
-        proposed_value: zod.record(zod.string(), zod.unknown()),
-        source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
+        scope: zod.object({
+          kind: zod.enum(['row', 'row_group', 'session', 'duplicate_match', 'recurring_candidate']),
+          row_ids: zod.array(zod.string().uuid()),
+          target_id: zod.union([zod.string(), zod.null()]),
+        }),
+        action: zod.union([
+          zod.object({
+            kind: zod.literal('classify_row'),
+            transaction_type: zod.enum(['expense', 'income', 'transfer']),
+            source_account: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_account'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  currency: zod.string(),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+            category: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_category'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  path: zod.array(zod.string()).min(1),
+                  transaction_type: zod.enum(['expense', 'income']),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+            destination_account: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_account'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  currency: zod.string(),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          zod.object({
+            kind: zod.literal('set_disposition'),
+            decision: zod.enum(['include', 'exclude']),
+          }),
+          zod.object({
+            kind: zod.literal('set_currency'),
+            currency: zod.string(),
+          }),
+          zod.object({
+            kind: zod.literal('set_settlement'),
+            settled_amount: zod.string(),
+            settled_currency: zod.string(),
+            confirmed: zod.boolean(),
+          }),
+          zod.object({
+            kind: zod.literal('decide_duplicate'),
+            match_transaction_id: zod.string(),
+            decision: zod.enum(['confirmed_duplicate', 'not_duplicate']),
+          }),
+          zod.union([
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('subscription'),
+              confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+              details: zod.object({
+                name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                currency: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsCurrencyRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                schedule: zod
+                  .union([
+                    zod.union([
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMax
+                          ),
+                        frequency: zod.literal('weekly'),
+                        weekday: zod
+                          .number()
+                          .min(
+                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleWeekdayMin
+                          )
+                          .max(
+                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleWeekdayMax
+                          ),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxOne
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('monthly'),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxTwo
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('quarterly'),
+                        quarter_phase_month: zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleQuarterPhaseMonthMax
+                          ),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxThree
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('yearly'),
+                        month_of_year: zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleMonthOfYearMax
+                          ),
+                      }),
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            }),
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('installment'),
+              confirmed_fields: zod.array(
+                zod.enum([
+                  'recurring_type',
+                  'frequency',
+                  'amount_basis',
+                  'amount',
+                  'fee_basis',
+                  'fee_amount',
+                  'installments_total',
+                  'installments_paid',
+                ])
+              ),
+              details: zod.object({
+                name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                currency: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsCurrencyRegExpFour
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                frequency: zod
+                  .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+                  .optional(),
+                amount_basis: zod
+                  .union([
+                    zod.enum([
+                      'repayment_total',
+                      'repayment_per_period',
+                      'principal_total',
+                      'principal_per_period',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsAmountRegExpFour
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                fee_basis: zod
+                  .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+                  .optional(),
+                fee_amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsFeeAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                installments_total: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsInstallmentsTotalMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                installments_paid: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsInstallmentsPaidMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                start_date: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsStartDateRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            }),
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('not_recurring'),
+              confirmed_fields: zod.array(zod.literal('recurring_type')),
+              details: zod.object({}),
+            }),
+          ]),
+          zod.object({
+            kind: zod.literal('update_mapping'),
+            mapping: zod.record(zod.string(), zod.unknown()),
+            reanalyze: zod.boolean(),
+          }),
+          zod.object({
+            kind: zod.literal('confirm_entities'),
+            entity_kind: zod.enum(['account', 'category']),
+            assignments: zod
+              .array(
+                zod.object({
+                  row_id: zod.string().uuid(),
+                  field: zod.enum(['account', 'counter_account', 'category']),
+                  source_value: zod.string().min(1),
+                  entity: zod.union([
+                    zod.object({
+                      reference_kind: zod.literal('existing_account'),
+                      id: zod.string().min(1),
+                      name: zod.string().min(1),
+                      currency: zod.string(),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('pending_account'),
+                      proposal_key: zod.string().min(1),
+                      name: zod.string().min(1),
+                      currency: zod.string(),
+                      account_type: zod.enum(['asset', 'liability', 'credit_card']),
+                      card_last4: zod
+                        .union([
+                          zod
+                            .string()
+                            .regex(
+                              getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionAssignmentsItemEntityCardLast4RegExpOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      card_network: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      statement_day: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionAssignmentsItemEntityStatementDayMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      payment_due_day: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionAssignmentsItemEntityPaymentDueDayMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('existing_category'),
+                      id: zod.string().min(1),
+                      name: zod.string().min(1),
+                      path: zod.array(zod.string()).min(1),
+                      transaction_type: zod.enum(['expense', 'income']),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('pending_category'),
+                      proposal_key: zod.string().min(1),
+                      name: zod.string().min(1),
+                      path: zod.array(zod.string()).min(1),
+                      transaction_type: zod.enum(['expense', 'income']),
+                    }),
+                  ]),
+                })
+              )
+              .min(1),
+          }),
+          zod.null(),
+        ]),
+        required_input: zod.union([
+          zod.object({
+            reason_code: zod.string().min(1),
+            fields: zod.array(zod.string()),
+            prompt: zod.string().min(1),
+          }),
+          zod.null(),
+        ]),
+        basis: zod.object({
+          fingerprint: zod.string(),
+          snapshot: zod.record(zod.string(), zod.unknown()),
+        }),
+        contract_version: zod.literal('csv-review-action-v1'),
+        idempotency_key: zod.string(),
+        atomic_group_id: zod.union([zod.string(), zod.null()]),
+        source: zod.enum(['deterministic', 'resolution_agent']),
         provider: zod.union([zod.string(), zod.null()]).optional(),
         model: zod.union([zod.string(), zod.null()]).optional(),
         confidence: zod.union([zod.number(), zod.null()]),
@@ -16849,6 +20103,51 @@ export const updateCsvImportRowImportsSessionIdRowsRowIdPatchBody = zod
 export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseCountsToReviewDefault = 0
 export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseCountsPendingDefault = 0
 export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseMappingRequiresHistoricalFxInputDefault = false
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse = zod.object({
   id: zod.string().uuid(),
@@ -16961,25 +20260,305 @@ export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse = zod.obje
     })
   ),
   recurring_candidates: zod.array(
-    zod.object({
-      id: zod.string(),
-      detected_kind: zod.enum(['subscription', 'installment']),
-      review_status: zod.enum(['pending', 'confirmed']),
-      classification: zod.union([
-        zod.enum(['subscription', 'installment', 'not_recurring']),
-        zod.null(),
-      ]),
-      merchant: zod.string(),
-      cadence: zod.string(),
-      amount: zod.union([zod.number(), zod.null()]).optional(),
-      currency: zod.union([zod.string(), zod.null()]).optional(),
-      confidence: zod.number(),
-      occurrences: zod.number(),
-      row_numbers: zod.array(zod.number()),
-      details: zod.record(zod.string(), zod.unknown()),
-      confirmed_fields: zod.array(zod.string()),
-      required_fields: zod.array(zod.string()),
-    })
+    zod.union([
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemAmountRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        classification: zod.enum(['subscription']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          schedule: zod
+            .union([
+              zod.union([
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                    ),
+                  frequency: zod.literal('weekly'),
+                  weekday: zod
+                    .number()
+                    .min(
+                      updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                    )
+                    .max(
+                      updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('monthly'),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('quarterly'),
+                  quarter_phase_month: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('yearly'),
+                  month_of_year: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                    ),
+                }),
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemAmountRegExpFour
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        required_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        classification: zod.enum(['installment']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+          amount_basis: zod
+            .union([
+              zod.enum([
+                'repayment_total',
+                'repayment_per_period',
+                'principal_total',
+                'principal_per_period',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          fee_basis: zod.union([zod.enum(['none', 'total', 'per_period']), zod.null()]).optional(),
+          fee_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_total: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_paid: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          start_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemAmountRegExpSeven
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.literal('recurring_type')),
+        required_fields: zod.array(zod.literal('recurring_type')),
+        classification: zod.enum(['not_recurring']),
+        details: zod.object({}),
+      }),
+    ])
   ),
   proposal_groups: zod.array(
     zod.object({
@@ -17046,6 +20625,51 @@ export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
     authorization: zod.union([zod.string(), zod.null()]).optional(),
   })
 
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMax = 64
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleWeekdayMin = 0
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleWeekdayMax = 6
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxOne = 64
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne = 31
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxTwo = 64
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour = 31
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxThree = 64
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleMonthOfYearMax = 12
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsInstallmentsTotalMinOne = 2
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsInstallmentsPaidMinOne = 0
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionAssignmentsItemEntityCardLast4RegExpOne =
+  new RegExp('^\\d{4}$')
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionAssignmentsItemEntityStatementDayMaxOne = 31
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionAssignmentsItemEntityPaymentDueDayMaxOne = 31
+
 export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse =
   zod.union([
     zod.object({
@@ -17055,8 +20679,18 @@ export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
       selection_hash: zod.string(),
       selected_row_ids: zod.array(zod.string().uuid()),
       status: zod.enum(['queued', 'working', 'ready', 'failed']),
-      provider: zod.union([zod.string(), zod.null()]),
-      model: zod.union([zod.string(), zod.null()]),
+      provider: zod.string(),
+      model: zod.string(),
+      provider_mode: zod.string(),
+      stage: zod.enum([
+        'queued',
+        'routing',
+        'model',
+        'persisting',
+        'ready',
+        'failed',
+        'transport_failed',
+      ]),
       row_statuses: zod.record(
         zod.string(),
         zod.enum([
@@ -17070,26 +20704,433 @@ export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
           'failed',
         ])
       ),
+      resolution_status_counts: zod.record(zod.string(), zod.number()),
       token_usage: zod.record(zod.string(), zod.number()),
       trajectory: zod.array(zod.record(zod.string(), zod.unknown())),
-      prompt_version: zod.union([zod.string(), zod.null()]),
+      prompt_version: zod.string(),
       error: zod.union([zod.string(), zod.null()]),
       items: zod.array(
         zod.object({
           id: zod.string().uuid(),
           run_id: zod.string().uuid(),
-          row_id: zod.string().uuid(),
-          checklist_id: zod.string(),
-          field: zod.enum([
-            'currency',
-            'transaction_type',
+          row_id: zod.union([zod.string().uuid(), zod.null()]),
+          capability_id: zod.enum([
+            'mapping_parser',
+            'source_account_currency',
+            'type_semantic',
             'category',
-            'counter_account',
-            'settlement_confirmation',
-            'recurring_review',
+            'transfer_relationship',
+            'fx_settlement',
+            'duplicate',
+            'recurring',
+            'ledger_precision',
+            'unsupported_review_capability',
           ]),
-          proposed_value: zod.record(zod.string(), zod.unknown()),
-          source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
+          scope: zod.object({
+            kind: zod.enum([
+              'row',
+              'row_group',
+              'session',
+              'duplicate_match',
+              'recurring_candidate',
+            ]),
+            row_ids: zod.array(zod.string().uuid()),
+            target_id: zod.union([zod.string(), zod.null()]),
+          }),
+          action: zod.union([
+            zod.object({
+              kind: zod.literal('classify_row'),
+              transaction_type: zod.enum(['expense', 'income', 'transfer']),
+              source_account: zod
+                .union([
+                  zod.object({
+                    reference_kind: zod.literal('existing_account'),
+                    id: zod.string().min(1),
+                    name: zod.string().min(1),
+                    currency: zod.string(),
+                  }),
+                  zod.null(),
+                ])
+                .optional(),
+              category: zod
+                .union([
+                  zod.object({
+                    reference_kind: zod.literal('existing_category'),
+                    id: zod.string().min(1),
+                    name: zod.string().min(1),
+                    path: zod.array(zod.string()).min(1),
+                    transaction_type: zod.enum(['expense', 'income']),
+                  }),
+                  zod.null(),
+                ])
+                .optional(),
+              destination_account: zod
+                .union([
+                  zod.object({
+                    reference_kind: zod.literal('existing_account'),
+                    id: zod.string().min(1),
+                    name: zod.string().min(1),
+                    currency: zod.string(),
+                  }),
+                  zod.null(),
+                ])
+                .optional(),
+            }),
+            zod.object({
+              kind: zod.literal('set_disposition'),
+              decision: zod.enum(['include', 'exclude']),
+            }),
+            zod.object({
+              kind: zod.literal('set_currency'),
+              currency: zod.string(),
+            }),
+            zod.object({
+              kind: zod.literal('set_settlement'),
+              settled_amount: zod.string(),
+              settled_currency: zod.string(),
+              confirmed: zod.boolean(),
+            }),
+            zod.object({
+              kind: zod.literal('decide_duplicate'),
+              match_transaction_id: zod.string(),
+              decision: zod.enum(['confirmed_duplicate', 'not_duplicate']),
+            }),
+            zod.union([
+              zod.object({
+                kind: zod.literal('review_recurring'),
+                candidate_id: zod.string().min(1),
+                classification: zod.literal('subscription'),
+                confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+                details: zod.object({
+                  name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                  currency: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsCurrencyRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  amount: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsAmountRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  schedule: zod
+                    .union([
+                      zod.union([
+                        zod.object({
+                          effective_from: zod.string().date(),
+                          timezone: zod
+                            .string()
+                            .min(1)
+                            .max(
+                              getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMax
+                            ),
+                          frequency: zod.literal('weekly'),
+                          weekday: zod
+                            .number()
+                            .min(
+                              getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleWeekdayMin
+                            )
+                            .max(
+                              getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleWeekdayMax
+                            ),
+                        }),
+                        zod.object({
+                          effective_from: zod.string().date(),
+                          timezone: zod
+                            .string()
+                            .min(1)
+                            .max(
+                              getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxOne
+                            ),
+                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                          day_of_month: zod
+                            .union([
+                              zod
+                                .number()
+                                .min(1)
+                                .max(
+                                  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          frequency: zod.literal('monthly'),
+                        }),
+                        zod.object({
+                          effective_from: zod.string().date(),
+                          timezone: zod
+                            .string()
+                            .min(1)
+                            .max(
+                              getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxTwo
+                            ),
+                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                          day_of_month: zod
+                            .union([
+                              zod
+                                .number()
+                                .min(1)
+                                .max(
+                                  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          frequency: zod.literal('quarterly'),
+                          quarter_phase_month: zod
+                            .number()
+                            .min(1)
+                            .max(
+                              getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleQuarterPhaseMonthMax
+                            ),
+                        }),
+                        zod.object({
+                          effective_from: zod.string().date(),
+                          timezone: zod
+                            .string()
+                            .min(1)
+                            .max(
+                              getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxThree
+                            ),
+                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                          day_of_month: zod
+                            .union([
+                              zod
+                                .number()
+                                .min(1)
+                                .max(
+                                  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          frequency: zod.literal('yearly'),
+                          month_of_year: zod
+                            .number()
+                            .min(1)
+                            .max(
+                              getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleMonthOfYearMax
+                            ),
+                        }),
+                      ]),
+                      zod.null(),
+                    ])
+                    .optional(),
+                }),
+              }),
+              zod.object({
+                kind: zod.literal('review_recurring'),
+                candidate_id: zod.string().min(1),
+                classification: zod.literal('installment'),
+                confirmed_fields: zod.array(
+                  zod.enum([
+                    'recurring_type',
+                    'frequency',
+                    'amount_basis',
+                    'amount',
+                    'fee_basis',
+                    'fee_amount',
+                    'installments_total',
+                    'installments_paid',
+                  ])
+                ),
+                details: zod.object({
+                  name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                  currency: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsCurrencyRegExpFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod
+                    .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+                    .optional(),
+                  amount_basis: zod
+                    .union([
+                      zod.enum([
+                        'repayment_total',
+                        'repayment_per_period',
+                        'principal_total',
+                        'principal_per_period',
+                      ]),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  amount: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsAmountRegExpFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  fee_basis: zod
+                    .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+                    .optional(),
+                  fee_amount: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsFeeAmountRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  installments_total: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(
+                          getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsInstallmentsTotalMinOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  installments_paid: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(
+                          getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsInstallmentsPaidMinOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  start_date: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsStartDateRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                }),
+              }),
+              zod.object({
+                kind: zod.literal('review_recurring'),
+                candidate_id: zod.string().min(1),
+                classification: zod.literal('not_recurring'),
+                confirmed_fields: zod.array(zod.literal('recurring_type')),
+                details: zod.object({}),
+              }),
+            ]),
+            zod.object({
+              kind: zod.literal('update_mapping'),
+              mapping: zod.record(zod.string(), zod.unknown()),
+              reanalyze: zod.boolean(),
+            }),
+            zod.object({
+              kind: zod.literal('confirm_entities'),
+              entity_kind: zod.enum(['account', 'category']),
+              assignments: zod
+                .array(
+                  zod.object({
+                    row_id: zod.string().uuid(),
+                    field: zod.enum(['account', 'counter_account', 'category']),
+                    source_value: zod.string().min(1),
+                    entity: zod.union([
+                      zod.object({
+                        reference_kind: zod.literal('existing_account'),
+                        id: zod.string().min(1),
+                        name: zod.string().min(1),
+                        currency: zod.string(),
+                      }),
+                      zod.object({
+                        reference_kind: zod.literal('pending_account'),
+                        proposal_key: zod.string().min(1),
+                        name: zod.string().min(1),
+                        currency: zod.string(),
+                        account_type: zod.enum(['asset', 'liability', 'credit_card']),
+                        card_last4: zod
+                          .union([
+                            zod
+                              .string()
+                              .regex(
+                                getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionAssignmentsItemEntityCardLast4RegExpOne
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        card_network: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        statement_day: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionAssignmentsItemEntityStatementDayMaxOne
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        payment_due_day: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionAssignmentsItemEntityPaymentDueDayMaxOne
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                      }),
+                      zod.object({
+                        reference_kind: zod.literal('existing_category'),
+                        id: zod.string().min(1),
+                        name: zod.string().min(1),
+                        path: zod.array(zod.string()).min(1),
+                        transaction_type: zod.enum(['expense', 'income']),
+                      }),
+                      zod.object({
+                        reference_kind: zod.literal('pending_category'),
+                        proposal_key: zod.string().min(1),
+                        name: zod.string().min(1),
+                        path: zod.array(zod.string()).min(1),
+                        transaction_type: zod.enum(['expense', 'income']),
+                      }),
+                    ]),
+                  })
+                )
+                .min(1),
+            }),
+            zod.null(),
+          ]),
+          required_input: zod.union([
+            zod.object({
+              reason_code: zod.string().min(1),
+              fields: zod.array(zod.string()),
+              prompt: zod.string().min(1),
+            }),
+            zod.null(),
+          ]),
+          basis: zod.object({
+            fingerprint: zod.string(),
+            snapshot: zod.record(zod.string(), zod.unknown()),
+          }),
+          contract_version: zod.literal('csv-review-action-v1'),
+          idempotency_key: zod.string(),
+          atomic_group_id: zod.union([zod.string(), zod.null()]),
+          source: zod.enum(['deterministic', 'resolution_agent']),
           provider: zod.union([zod.string(), zod.null()]).optional(),
           model: zod.union([zod.string(), zod.null()]).optional(),
           confidence: zod.union([zod.number(), zod.null()]),
@@ -17115,6 +21156,51 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetH
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMax = 64
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleWeekdayMin = 0
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleWeekdayMax = 6
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxOne = 64
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne = 31
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxTwo = 64
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour = 31
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxThree = 64
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleMonthOfYearMax = 12
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsInstallmentsTotalMinOne = 2
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsInstallmentsPaidMinOne = 0
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionAssignmentsItemEntityCardLast4RegExpOne =
+  new RegExp('^\\d{4}$')
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionAssignmentsItemEntityStatementDayMaxOne = 31
+
+export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionAssignmentsItemEntityPaymentDueDayMaxOne = 31
+
 export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponse =
   zod.object({
     id: zod.string().uuid(),
@@ -17123,8 +21209,18 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
     selection_hash: zod.string(),
     selected_row_ids: zod.array(zod.string().uuid()),
     status: zod.enum(['queued', 'working', 'ready', 'failed']),
-    provider: zod.union([zod.string(), zod.null()]),
-    model: zod.union([zod.string(), zod.null()]),
+    provider: zod.string(),
+    model: zod.string(),
+    provider_mode: zod.string(),
+    stage: zod.enum([
+      'queued',
+      'routing',
+      'model',
+      'persisting',
+      'ready',
+      'failed',
+      'transport_failed',
+    ]),
     row_statuses: zod.record(
       zod.string(),
       zod.enum([
@@ -17138,26 +21234,427 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
         'failed',
       ])
     ),
+    resolution_status_counts: zod.record(zod.string(), zod.number()),
     token_usage: zod.record(zod.string(), zod.number()),
     trajectory: zod.array(zod.record(zod.string(), zod.unknown())),
-    prompt_version: zod.union([zod.string(), zod.null()]),
+    prompt_version: zod.string(),
     error: zod.union([zod.string(), zod.null()]),
     items: zod.array(
       zod.object({
         id: zod.string().uuid(),
         run_id: zod.string().uuid(),
-        row_id: zod.string().uuid(),
-        checklist_id: zod.string(),
-        field: zod.enum([
-          'currency',
-          'transaction_type',
+        row_id: zod.union([zod.string().uuid(), zod.null()]),
+        capability_id: zod.enum([
+          'mapping_parser',
+          'source_account_currency',
+          'type_semantic',
           'category',
-          'counter_account',
-          'settlement_confirmation',
-          'recurring_review',
+          'transfer_relationship',
+          'fx_settlement',
+          'duplicate',
+          'recurring',
+          'ledger_precision',
+          'unsupported_review_capability',
         ]),
-        proposed_value: zod.record(zod.string(), zod.unknown()),
-        source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
+        scope: zod.object({
+          kind: zod.enum(['row', 'row_group', 'session', 'duplicate_match', 'recurring_candidate']),
+          row_ids: zod.array(zod.string().uuid()),
+          target_id: zod.union([zod.string(), zod.null()]),
+        }),
+        action: zod.union([
+          zod.object({
+            kind: zod.literal('classify_row'),
+            transaction_type: zod.enum(['expense', 'income', 'transfer']),
+            source_account: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_account'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  currency: zod.string(),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+            category: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_category'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  path: zod.array(zod.string()).min(1),
+                  transaction_type: zod.enum(['expense', 'income']),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+            destination_account: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_account'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  currency: zod.string(),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          zod.object({
+            kind: zod.literal('set_disposition'),
+            decision: zod.enum(['include', 'exclude']),
+          }),
+          zod.object({
+            kind: zod.literal('set_currency'),
+            currency: zod.string(),
+          }),
+          zod.object({
+            kind: zod.literal('set_settlement'),
+            settled_amount: zod.string(),
+            settled_currency: zod.string(),
+            confirmed: zod.boolean(),
+          }),
+          zod.object({
+            kind: zod.literal('decide_duplicate'),
+            match_transaction_id: zod.string(),
+            decision: zod.enum(['confirmed_duplicate', 'not_duplicate']),
+          }),
+          zod.union([
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('subscription'),
+              confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+              details: zod.object({
+                name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                currency: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsCurrencyRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                schedule: zod
+                  .union([
+                    zod.union([
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMax
+                          ),
+                        frequency: zod.literal('weekly'),
+                        weekday: zod
+                          .number()
+                          .min(
+                            getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleWeekdayMin
+                          )
+                          .max(
+                            getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleWeekdayMax
+                          ),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxOne
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('monthly'),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxTwo
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('quarterly'),
+                        quarter_phase_month: zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleQuarterPhaseMonthMax
+                          ),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxThree
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('yearly'),
+                        month_of_year: zod
+                          .number()
+                          .min(1)
+                          .max(
+                            getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleMonthOfYearMax
+                          ),
+                      }),
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            }),
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('installment'),
+              confirmed_fields: zod.array(
+                zod.enum([
+                  'recurring_type',
+                  'frequency',
+                  'amount_basis',
+                  'amount',
+                  'fee_basis',
+                  'fee_amount',
+                  'installments_total',
+                  'installments_paid',
+                ])
+              ),
+              details: zod.object({
+                name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                currency: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsCurrencyRegExpFour
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                frequency: zod
+                  .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+                  .optional(),
+                amount_basis: zod
+                  .union([
+                    zod.enum([
+                      'repayment_total',
+                      'repayment_per_period',
+                      'principal_total',
+                      'principal_per_period',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsAmountRegExpFour
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                fee_basis: zod
+                  .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+                  .optional(),
+                fee_amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsFeeAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                installments_total: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsInstallmentsTotalMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                installments_paid: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsInstallmentsPaidMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                start_date: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsStartDateRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            }),
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('not_recurring'),
+              confirmed_fields: zod.array(zod.literal('recurring_type')),
+              details: zod.object({}),
+            }),
+          ]),
+          zod.object({
+            kind: zod.literal('update_mapping'),
+            mapping: zod.record(zod.string(), zod.unknown()),
+            reanalyze: zod.boolean(),
+          }),
+          zod.object({
+            kind: zod.literal('confirm_entities'),
+            entity_kind: zod.enum(['account', 'category']),
+            assignments: zod
+              .array(
+                zod.object({
+                  row_id: zod.string().uuid(),
+                  field: zod.enum(['account', 'counter_account', 'category']),
+                  source_value: zod.string().min(1),
+                  entity: zod.union([
+                    zod.object({
+                      reference_kind: zod.literal('existing_account'),
+                      id: zod.string().min(1),
+                      name: zod.string().min(1),
+                      currency: zod.string(),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('pending_account'),
+                      proposal_key: zod.string().min(1),
+                      name: zod.string().min(1),
+                      currency: zod.string(),
+                      account_type: zod.enum(['asset', 'liability', 'credit_card']),
+                      card_last4: zod
+                        .union([
+                          zod
+                            .string()
+                            .regex(
+                              getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionAssignmentsItemEntityCardLast4RegExpOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      card_network: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      statement_day: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionAssignmentsItemEntityStatementDayMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      payment_due_day: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionAssignmentsItemEntityPaymentDueDayMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('existing_category'),
+                      id: zod.string().min(1),
+                      name: zod.string().min(1),
+                      path: zod.array(zod.string()).min(1),
+                      transaction_type: zod.enum(['expense', 'income']),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('pending_category'),
+                      proposal_key: zod.string().min(1),
+                      name: zod.string().min(1),
+                      path: zod.array(zod.string()).min(1),
+                      transaction_type: zod.enum(['expense', 'income']),
+                    }),
+                  ]),
+                })
+              )
+              .min(1),
+          }),
+          zod.null(),
+        ]),
+        required_input: zod.union([
+          zod.object({
+            reason_code: zod.string().min(1),
+            fields: zod.array(zod.string()),
+            prompt: zod.string().min(1),
+          }),
+          zod.null(),
+        ]),
+        basis: zod.object({
+          fingerprint: zod.string(),
+          snapshot: zod.record(zod.string(), zod.unknown()),
+        }),
+        contract_version: zod.literal('csv-review-action-v1'),
+        idempotency_key: zod.string(),
+        atomic_group_id: zod.union([zod.string(), zod.null()]),
+        source: zod.enum(['deterministic', 'resolution_agent']),
         provider: zod.union([zod.string(), zod.null()]).optional(),
         model: zod.union([zod.string(), zod.null()]).optional(),
         confidence: zod.union([zod.number(), zod.null()]),
@@ -17170,29 +21667,119 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
   })
 
 /**
- * @summary Accept Csv Review Resolution
+ * @summary Accept Csv Review Resolution Item
  */
-export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostParams =
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostParams =
   zod.object({
     session_id: zod.string().uuid(),
-    run_id: zod.string().uuid(),
+    item_id: zod.string().uuid(),
   })
 
-export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostHeader =
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostHeader =
   zod.object({
     authorization: zod.union([zod.string(), zod.null()]).optional(),
   })
 
-export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostBody =
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostBody =
   zod.object({
     version: zod.number().min(1),
   })
 
-export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponseSessionCountsToReviewDefault = 0
-export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponseSessionCountsPendingDefault = 0
-export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponseSessionMappingRequiresHistoricalFxInputDefault = false
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionCountsToReviewDefault = 0
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionCountsPendingDefault = 0
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionMappingRequiresHistoricalFxInputDefault = false
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
-export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponse =
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMax = 64
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleWeekdayMin = 0
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleWeekdayMax = 6
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxOne = 64
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxOne = 31
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxTwo = 64
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxFour = 31
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxThree = 64
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleMonthOfYearMax = 12
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsInstallmentsTotalMinOne = 2
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsInstallmentsPaidMinOne = 0
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionAssignmentsItemEntityCardLast4RegExpOne =
+  new RegExp('^\\d{4}$')
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionAssignmentsItemEntityStatementDayMaxOne = 31
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionAssignmentsItemEntityPaymentDueDayMaxOne = 31
+
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse =
   zod.object({
     session: zod.object({
       id: zod.string().uuid(),
@@ -17305,25 +21892,309 @@ export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdA
         })
       ),
       recurring_candidates: zod.array(
-        zod.object({
-          id: zod.string(),
-          detected_kind: zod.enum(['subscription', 'installment']),
-          review_status: zod.enum(['pending', 'confirmed']),
-          classification: zod.union([
-            zod.enum(['subscription', 'installment', 'not_recurring']),
-            zod.null(),
-          ]),
-          merchant: zod.string(),
-          cadence: zod.string(),
-          amount: zod.union([zod.number(), zod.null()]).optional(),
-          currency: zod.union([zod.string(), zod.null()]).optional(),
-          confidence: zod.number(),
-          occurrences: zod.number(),
-          row_numbers: zod.array(zod.number()),
-          details: zod.record(zod.string(), zod.unknown()),
-          confirmed_fields: zod.array(zod.string()),
-          required_fields: zod.array(zod.string()),
-        })
+        zod.union([
+          zod.object({
+            id: zod.string(),
+            detected_kind: zod.enum(['subscription', 'installment']),
+            review_status: zod.enum(['pending', 'confirmed']),
+            merchant: zod.string(),
+            cadence: zod.union([zod.string(), zod.null()]),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            currency: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod.number(),
+            occurrences: zod.number(),
+            row_numbers: zod.array(zod.number()),
+            confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+            required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+            classification: zod.enum(['subscription']),
+            details: zod.object({
+              name: zod.union([zod.string().min(1), zod.null()]).optional(),
+              currency: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsCurrencyRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              schedule: zod
+                .union([
+                  zod.union([
+                    zod.object({
+                      effective_from: zod.string().date(),
+                      timezone: zod
+                        .string()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMax
+                        ),
+                      frequency: zod.literal('weekly'),
+                      weekday: zod
+                        .number()
+                        .min(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleWeekdayMin
+                        )
+                        .max(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleWeekdayMax
+                        ),
+                    }),
+                    zod.object({
+                      effective_from: zod.string().date(),
+                      timezone: zod
+                        .string()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                        ),
+                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                      day_of_month: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      frequency: zod.literal('monthly'),
+                    }),
+                    zod.object({
+                      effective_from: zod.string().date(),
+                      timezone: zod
+                        .string()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                        ),
+                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                      day_of_month: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      frequency: zod.literal('quarterly'),
+                      quarter_phase_month: zod
+                        .number()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                        ),
+                    }),
+                    zod.object({
+                      effective_from: zod.string().date(),
+                      timezone: zod
+                        .string()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                        ),
+                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                      day_of_month: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      frequency: zod.literal('yearly'),
+                      month_of_year: zod
+                        .number()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                        ),
+                    }),
+                  ]),
+                  zod.null(),
+                ])
+                .optional(),
+            }),
+          }),
+          zod.object({
+            id: zod.string(),
+            detected_kind: zod.enum(['subscription', 'installment']),
+            review_status: zod.enum(['pending', 'confirmed']),
+            merchant: zod.string(),
+            cadence: zod.union([zod.string(), zod.null()]),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemAmountRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            currency: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod.number(),
+            occurrences: zod.number(),
+            row_numbers: zod.array(zod.number()),
+            confirmed_fields: zod.array(
+              zod.enum([
+                'recurring_type',
+                'frequency',
+                'amount_basis',
+                'amount',
+                'fee_basis',
+                'fee_amount',
+                'installments_total',
+                'installments_paid',
+              ])
+            ),
+            required_fields: zod.array(
+              zod.enum([
+                'recurring_type',
+                'frequency',
+                'amount_basis',
+                'amount',
+                'fee_basis',
+                'fee_amount',
+                'installments_total',
+                'installments_paid',
+              ])
+            ),
+            classification: zod.enum(['installment']),
+            details: zod.object({
+              name: zod.union([zod.string().min(1), zod.null()]).optional(),
+              currency: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsCurrencyRegExpFour
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              frequency: zod
+                .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+                .optional(),
+              amount_basis: zod
+                .union([
+                  zod.enum([
+                    'repayment_total',
+                    'repayment_per_period',
+                    'principal_total',
+                    'principal_per_period',
+                  ]),
+                  zod.null(),
+                ])
+                .optional(),
+              amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsAmountRegExpFour
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              fee_basis: zod
+                .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+                .optional(),
+              fee_amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              installments_total: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              installments_paid: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              start_date: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsStartDateRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            }),
+          }),
+          zod.object({
+            id: zod.string(),
+            detected_kind: zod.enum(['subscription', 'installment']),
+            review_status: zod.enum(['pending', 'confirmed']),
+            merchant: zod.string(),
+            cadence: zod.union([zod.string(), zod.null()]),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemAmountRegExpSeven
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            currency: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod.number(),
+            occurrences: zod.number(),
+            row_numbers: zod.array(zod.number()),
+            confirmed_fields: zod.array(zod.literal('recurring_type')),
+            required_fields: zod.array(zod.literal('recurring_type')),
+            classification: zod.enum(['not_recurring']),
+            details: zod.object({}),
+          }),
+        ])
       ),
       proposal_groups: zod.array(
         zod.object({
@@ -17355,15 +22226,12 @@ export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdA
       task_id: zod.union([zod.string(), zod.null()]),
       raw_expires_at: zod.string().datetime({}),
     }),
-    run: zod.object({
-      id: zod.string().uuid(),
+    result: zod.object({
+      event: zod.literal('resolution_result'),
+      contract_version: zod.literal('csv-review-action-v1'),
+      run_id: zod.string().uuid(),
       session_id: zod.string().uuid(),
-      base_session_version: zod.number(),
-      selection_hash: zod.string(),
-      selected_row_ids: zod.array(zod.string().uuid()),
-      status: zod.enum(['queued', 'working', 'ready', 'failed']),
-      provider: zod.union([zod.string(), zod.null()]),
-      model: zod.union([zod.string(), zod.null()]),
+      affected_row_ids: zod.array(zod.string().uuid()),
       row_statuses: zod.record(
         zod.string(),
         zod.enum([
@@ -17377,26 +22245,428 @@ export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdA
           'failed',
         ])
       ),
-      token_usage: zod.record(zod.string(), zod.number()),
-      trajectory: zod.array(zod.record(zod.string(), zod.unknown())),
-      prompt_version: zod.union([zod.string(), zod.null()]),
-      error: zod.union([zod.string(), zod.null()]),
       items: zod.array(
         zod.object({
           id: zod.string().uuid(),
           run_id: zod.string().uuid(),
-          row_id: zod.string().uuid(),
-          checklist_id: zod.string(),
-          field: zod.enum([
-            'currency',
-            'transaction_type',
+          row_id: zod.union([zod.string().uuid(), zod.null()]),
+          capability_id: zod.enum([
+            'mapping_parser',
+            'source_account_currency',
+            'type_semantic',
             'category',
-            'counter_account',
-            'settlement_confirmation',
-            'recurring_review',
+            'transfer_relationship',
+            'fx_settlement',
+            'duplicate',
+            'recurring',
+            'ledger_precision',
+            'unsupported_review_capability',
           ]),
-          proposed_value: zod.record(zod.string(), zod.unknown()),
-          source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
+          scope: zod.object({
+            kind: zod.enum([
+              'row',
+              'row_group',
+              'session',
+              'duplicate_match',
+              'recurring_candidate',
+            ]),
+            row_ids: zod.array(zod.string().uuid()),
+            target_id: zod.union([zod.string(), zod.null()]),
+          }),
+          action: zod.union([
+            zod.object({
+              kind: zod.literal('classify_row'),
+              transaction_type: zod.enum(['expense', 'income', 'transfer']),
+              source_account: zod
+                .union([
+                  zod.object({
+                    reference_kind: zod.literal('existing_account'),
+                    id: zod.string().min(1),
+                    name: zod.string().min(1),
+                    currency: zod.string(),
+                  }),
+                  zod.null(),
+                ])
+                .optional(),
+              category: zod
+                .union([
+                  zod.object({
+                    reference_kind: zod.literal('existing_category'),
+                    id: zod.string().min(1),
+                    name: zod.string().min(1),
+                    path: zod.array(zod.string()).min(1),
+                    transaction_type: zod.enum(['expense', 'income']),
+                  }),
+                  zod.null(),
+                ])
+                .optional(),
+              destination_account: zod
+                .union([
+                  zod.object({
+                    reference_kind: zod.literal('existing_account'),
+                    id: zod.string().min(1),
+                    name: zod.string().min(1),
+                    currency: zod.string(),
+                  }),
+                  zod.null(),
+                ])
+                .optional(),
+            }),
+            zod.object({
+              kind: zod.literal('set_disposition'),
+              decision: zod.enum(['include', 'exclude']),
+            }),
+            zod.object({
+              kind: zod.literal('set_currency'),
+              currency: zod.string(),
+            }),
+            zod.object({
+              kind: zod.literal('set_settlement'),
+              settled_amount: zod.string(),
+              settled_currency: zod.string(),
+              confirmed: zod.boolean(),
+            }),
+            zod.object({
+              kind: zod.literal('decide_duplicate'),
+              match_transaction_id: zod.string(),
+              decision: zod.enum(['confirmed_duplicate', 'not_duplicate']),
+            }),
+            zod.union([
+              zod.object({
+                kind: zod.literal('review_recurring'),
+                candidate_id: zod.string().min(1),
+                classification: zod.literal('subscription'),
+                confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+                details: zod.object({
+                  name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                  currency: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsCurrencyRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  amount: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsAmountRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  schedule: zod
+                    .union([
+                      zod.union([
+                        zod.object({
+                          effective_from: zod.string().date(),
+                          timezone: zod
+                            .string()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMax
+                            ),
+                          frequency: zod.literal('weekly'),
+                          weekday: zod
+                            .number()
+                            .min(
+                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleWeekdayMin
+                            )
+                            .max(
+                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleWeekdayMax
+                            ),
+                        }),
+                        zod.object({
+                          effective_from: zod.string().date(),
+                          timezone: zod
+                            .string()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxOne
+                            ),
+                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                          day_of_month: zod
+                            .union([
+                              zod
+                                .number()
+                                .min(1)
+                                .max(
+                                  acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxOne
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          frequency: zod.literal('monthly'),
+                        }),
+                        zod.object({
+                          effective_from: zod.string().date(),
+                          timezone: zod
+                            .string()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxTwo
+                            ),
+                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                          day_of_month: zod
+                            .union([
+                              zod
+                                .number()
+                                .min(1)
+                                .max(
+                                  acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxFour
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          frequency: zod.literal('quarterly'),
+                          quarter_phase_month: zod
+                            .number()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleQuarterPhaseMonthMax
+                            ),
+                        }),
+                        zod.object({
+                          effective_from: zod.string().date(),
+                          timezone: zod
+                            .string()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxThree
+                            ),
+                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                          day_of_month: zod
+                            .union([
+                              zod
+                                .number()
+                                .min(1)
+                                .max(
+                                  acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxSeven
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          frequency: zod.literal('yearly'),
+                          month_of_year: zod
+                            .number()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleMonthOfYearMax
+                            ),
+                        }),
+                      ]),
+                      zod.null(),
+                    ])
+                    .optional(),
+                }),
+              }),
+              zod.object({
+                kind: zod.literal('review_recurring'),
+                candidate_id: zod.string().min(1),
+                classification: zod.literal('installment'),
+                confirmed_fields: zod.array(
+                  zod.enum([
+                    'recurring_type',
+                    'frequency',
+                    'amount_basis',
+                    'amount',
+                    'fee_basis',
+                    'fee_amount',
+                    'installments_total',
+                    'installments_paid',
+                  ])
+                ),
+                details: zod.object({
+                  name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                  currency: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsCurrencyRegExpFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod
+                    .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+                    .optional(),
+                  amount_basis: zod
+                    .union([
+                      zod.enum([
+                        'repayment_total',
+                        'repayment_per_period',
+                        'principal_total',
+                        'principal_per_period',
+                      ]),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  amount: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsAmountRegExpFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  fee_basis: zod
+                    .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+                    .optional(),
+                  fee_amount: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsFeeAmountRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  installments_total: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsInstallmentsTotalMinOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  installments_paid: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsInstallmentsPaidMinOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  start_date: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsStartDateRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                }),
+              }),
+              zod.object({
+                kind: zod.literal('review_recurring'),
+                candidate_id: zod.string().min(1),
+                classification: zod.literal('not_recurring'),
+                confirmed_fields: zod.array(zod.literal('recurring_type')),
+                details: zod.object({}),
+              }),
+            ]),
+            zod.object({
+              kind: zod.literal('update_mapping'),
+              mapping: zod.record(zod.string(), zod.unknown()),
+              reanalyze: zod.boolean(),
+            }),
+            zod.object({
+              kind: zod.literal('confirm_entities'),
+              entity_kind: zod.enum(['account', 'category']),
+              assignments: zod
+                .array(
+                  zod.object({
+                    row_id: zod.string().uuid(),
+                    field: zod.enum(['account', 'counter_account', 'category']),
+                    source_value: zod.string().min(1),
+                    entity: zod.union([
+                      zod.object({
+                        reference_kind: zod.literal('existing_account'),
+                        id: zod.string().min(1),
+                        name: zod.string().min(1),
+                        currency: zod.string(),
+                      }),
+                      zod.object({
+                        reference_kind: zod.literal('pending_account'),
+                        proposal_key: zod.string().min(1),
+                        name: zod.string().min(1),
+                        currency: zod.string(),
+                        account_type: zod.enum(['asset', 'liability', 'credit_card']),
+                        card_last4: zod
+                          .union([
+                            zod
+                              .string()
+                              .regex(
+                                acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionAssignmentsItemEntityCardLast4RegExpOne
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        card_network: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        statement_day: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionAssignmentsItemEntityStatementDayMaxOne
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        payment_due_day: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionAssignmentsItemEntityPaymentDueDayMaxOne
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                      }),
+                      zod.object({
+                        reference_kind: zod.literal('existing_category'),
+                        id: zod.string().min(1),
+                        name: zod.string().min(1),
+                        path: zod.array(zod.string()).min(1),
+                        transaction_type: zod.enum(['expense', 'income']),
+                      }),
+                      zod.object({
+                        reference_kind: zod.literal('pending_category'),
+                        proposal_key: zod.string().min(1),
+                        name: zod.string().min(1),
+                        path: zod.array(zod.string()).min(1),
+                        transaction_type: zod.enum(['expense', 'income']),
+                      }),
+                    ]),
+                  })
+                )
+                .min(1),
+            }),
+            zod.null(),
+          ]),
+          required_input: zod.union([
+            zod.object({
+              reason_code: zod.string().min(1),
+              fields: zod.array(zod.string()),
+              prompt: zod.string().min(1),
+            }),
+            zod.null(),
+          ]),
+          basis: zod.object({
+            fingerprint: zod.string(),
+            snapshot: zod.record(zod.string(), zod.unknown()),
+          }),
+          contract_version: zod.literal('csv-review-action-v1'),
+          idempotency_key: zod.string(),
+          atomic_group_id: zod.union([zod.string(), zod.null()]),
+          source: zod.enum(['deterministic', 'resolution_agent']),
           provider: zod.union([zod.string(), zod.null()]).optional(),
           model: zod.union([zod.string(), zod.null()]).optional(),
           confidence: zod.union([zod.number(), zod.null()]),
@@ -17404,205 +22674,10 @@ export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdA
           status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
         })
       ),
-      created_at: zod.string().datetime({}),
-      updated_at: zod.string().datetime({}),
+      resolution_status_counts: zod.record(zod.string(), zod.number()),
+      persisted_at: zod.string().datetime({}),
+      published_at: zod.union([zod.string().datetime({}), zod.null()]),
     }),
-  })
-
-/**
- * @summary Accept Csv Review Resolution Rows
- */
-export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostParams =
-  zod.object({
-    session_id: zod.string().uuid(),
-  })
-
-export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostHeader =
-  zod.object({
-    authorization: zod.union([zod.string(), zod.null()]).optional(),
-  })
-
-export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostBodyRowIdsMax = 500
-
-export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostBody =
-  zod.object({
-    version: zod.number().min(1),
-    row_ids: zod
-      .array(zod.string().uuid())
-      .min(1)
-      .max(
-        acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostBodyRowIdsMax
-      ),
-  })
-
-export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponseSessionCountsToReviewDefault = 0
-export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponseSessionCountsPendingDefault = 0
-export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponseSessionMappingRequiresHistoricalFxInputDefault = false
-
-export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponse =
-  zod.object({
-    session: zod.object({
-      id: zod.string().uuid(),
-      status: zod.enum([
-        'uploaded',
-        'queued',
-        'parsing',
-        'analyzing',
-        'needs_input',
-        'ready',
-        'committing',
-        'committed',
-        'failed',
-      ]),
-      version: zod.number(),
-      ai_enabled: zod.boolean(),
-      ai_used: zod.boolean(),
-      filename: zod.string(),
-      file_size: zod.number(),
-      row_count: zod.union([zod.number(), zod.null()]),
-      date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
-      currencies: zod.array(zod.string()),
-      counts: zod.object({
-        total: zod.number(),
-        importable: zod.number(),
-        included: zod.number(),
-        excluded: zod.number(),
-        duplicates: zod.number(),
-        exceptions: zod.number(),
-        to_review: zod.number().optional(),
-        pending: zod.number().optional(),
-        committed: zod.union([zod.number(), zod.null()]).optional(),
-      }),
-      progress: zod.object({
-        stage: zod.enum([
-          'upload',
-          'parse',
-          'profile',
-          'analyze',
-          'resolve',
-          'validate',
-          'commit',
-          'complete',
-        ]),
-        completed: zod.number(),
-        total: zod.number(),
-        percent: zod.number(),
-        message: zod.union([zod.string(), zod.null()]).optional(),
-      }),
-      mapping: zod.union([
-        zod.object({
-          fields: zod.array(
-            zod.object({
-              canonical_field: zod.string(),
-              source_columns: zod.array(zod.string()),
-              transformation: zod.union([zod.string(), zod.null()]).optional(),
-              confidence: zod.union([zod.number(), zod.null()]).optional(),
-            })
-          ),
-          date_format: zod.union([zod.string(), zod.null()]).optional(),
-          decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
-          amount_direction: zod.union([zod.string(), zod.null()]).optional(),
-          default_currency: zod.union([zod.string(), zod.null()]).optional(),
-          default_account_id: zod.union([zod.string(), zod.null()]).optional(),
-          answers: zod.record(zod.string(), zod.string()).optional(),
-          requires_historical_fx_input: zod.boolean().optional(),
-        }),
-        zod.null(),
-      ]),
-      account_matches: zod.array(
-        zod.object({
-          source_value: zod.string(),
-          entity_id: zod.union([zod.string(), zod.null()]).optional(),
-          entity_name: zod.union([zod.string(), zod.null()]).optional(),
-          path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-          resolution: zod.enum(['reuse', 'create', 'unresolved']),
-          confidence: zod.union([zod.number(), zod.null()]).optional(),
-          proposal_key: zod.union([zod.string(), zod.null()]).optional(),
-          entity_type: zod.union([zod.string(), zod.null()]).optional(),
-          currency: zod.union([zod.string(), zod.null()]).optional(),
-          transaction_count: zod.union([zod.number(), zod.null()]).optional(),
-        })
-      ),
-      category_matches: zod.array(
-        zod.object({
-          source_value: zod.string(),
-          entity_id: zod.union([zod.string(), zod.null()]).optional(),
-          entity_name: zod.union([zod.string(), zod.null()]).optional(),
-          path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-          resolution: zod.enum(['reuse', 'create', 'unresolved']),
-          confidence: zod.union([zod.number(), zod.null()]).optional(),
-          proposal_key: zod.union([zod.string(), zod.null()]).optional(),
-          entity_type: zod.union([zod.string(), zod.null()]).optional(),
-          currency: zod.union([zod.string(), zod.null()]).optional(),
-          transaction_count: zod.union([zod.number(), zod.null()]).optional(),
-        })
-      ),
-      entity_setup: zod.object({
-        mapping_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
-        accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
-        categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
-        category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
-        strategy_id: zod.union([zod.string(), zod.null()]).optional(),
-      }),
-      questions: zod.array(
-        zod.object({
-          id: zod.string(),
-          prompt: zod.string(),
-          options: zod.array(zod.record(zod.string(), zod.string())).optional(),
-        })
-      ),
-      recurring_candidates: zod.array(
-        zod.object({
-          id: zod.string(),
-          detected_kind: zod.enum(['subscription', 'installment']),
-          review_status: zod.enum(['pending', 'confirmed']),
-          classification: zod.union([
-            zod.enum(['subscription', 'installment', 'not_recurring']),
-            zod.null(),
-          ]),
-          merchant: zod.string(),
-          cadence: zod.string(),
-          amount: zod.union([zod.number(), zod.null()]).optional(),
-          currency: zod.union([zod.string(), zod.null()]).optional(),
-          confidence: zod.number(),
-          occurrences: zod.number(),
-          row_numbers: zod.array(zod.number()),
-          details: zod.record(zod.string(), zod.unknown()),
-          confirmed_fields: zod.array(zod.string()),
-          required_fields: zod.array(zod.string()),
-        })
-      ),
-      proposal_groups: zod.array(
-        zod.object({
-          group_id: zod.string(),
-          kind: zod.string(),
-          title: zod.string(),
-          status: zod.string(),
-          item_count: zod.number(),
-        })
-      ),
-      proposal_warnings: zod.array(zod.string()),
-      reconciliation_accounts: zod.array(
-        zod.object({
-          account_id: zod.string(),
-          name: zod.string(),
-        })
-      ),
-      allowed_actions: zod.array(zod.string()),
-      error: zod.union([zod.string(), zod.null()]),
-      failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-      created_at: zod.string().datetime({}),
-      updated_at: zod.string().datetime({}),
-      content_type: zod.union([zod.string(), zod.null()]),
-      file_sha256: zod.string(),
-      schema_fingerprint: zod.union([zod.string(), zod.null()]),
-      encoding: zod.union([zod.string(), zod.null()]),
-      delimiter: zod.union([zod.string(), zod.null()]),
-      header_row: zod.union([zod.number(), zod.null()]),
-      task_id: zod.union([zod.string(), zod.null()]),
-      raw_expires_at: zod.string().datetime({}),
-    }),
-    accepted_item_count: zod.number(),
   })
 
 /**
@@ -17619,27 +22694,497 @@ export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
     authorization: zod.union([zod.string(), zod.null()]).optional(),
   })
 
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMax = 64
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleWeekdayMin = 0
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleWeekdayMax = 6
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxOne = 64
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne = 31
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxTwo = 64
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour = 31
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxThree = 64
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleMonthOfYearMax = 12
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsInstallmentsTotalMinOne = 2
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsInstallmentsPaidMinOne = 0
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionAssignmentsItemEntityCardLast4RegExpOne =
+  new RegExp('^\\d{4}$')
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionAssignmentsItemEntityStatementDayMaxOne = 31
+
+export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionAssignmentsItemEntityPaymentDueDayMaxOne = 31
+
 export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponse =
   zod.object({
-    id: zod.string().uuid(),
+    event: zod.literal('resolution_result'),
+    contract_version: zod.literal('csv-review-action-v1'),
     run_id: zod.string().uuid(),
-    row_id: zod.string().uuid(),
-    checklist_id: zod.string(),
-    field: zod.enum([
-      'currency',
-      'transaction_type',
-      'category',
-      'counter_account',
-      'settlement_confirmation',
-      'recurring_review',
-    ]),
-    proposed_value: zod.record(zod.string(), zod.unknown()),
-    source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
-    provider: zod.union([zod.string(), zod.null()]).optional(),
-    model: zod.union([zod.string(), zod.null()]).optional(),
-    confidence: zod.union([zod.number(), zod.null()]),
-    evidence: zod.union([zod.string(), zod.null()]),
-    status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
+    session_id: zod.string().uuid(),
+    affected_row_ids: zod.array(zod.string().uuid()),
+    row_statuses: zod.record(
+      zod.string(),
+      zod.enum([
+        'unprocessed',
+        'queued',
+        'working',
+        'ready',
+        'needs_user',
+        'accepted',
+        'stale',
+        'failed',
+      ])
+    ),
+    items: zod.array(
+      zod.object({
+        id: zod.string().uuid(),
+        run_id: zod.string().uuid(),
+        row_id: zod.union([zod.string().uuid(), zod.null()]),
+        capability_id: zod.enum([
+          'mapping_parser',
+          'source_account_currency',
+          'type_semantic',
+          'category',
+          'transfer_relationship',
+          'fx_settlement',
+          'duplicate',
+          'recurring',
+          'ledger_precision',
+          'unsupported_review_capability',
+        ]),
+        scope: zod.object({
+          kind: zod.enum(['row', 'row_group', 'session', 'duplicate_match', 'recurring_candidate']),
+          row_ids: zod.array(zod.string().uuid()),
+          target_id: zod.union([zod.string(), zod.null()]),
+        }),
+        action: zod.union([
+          zod.object({
+            kind: zod.literal('classify_row'),
+            transaction_type: zod.enum(['expense', 'income', 'transfer']),
+            source_account: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_account'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  currency: zod.string(),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+            category: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_category'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  path: zod.array(zod.string()).min(1),
+                  transaction_type: zod.enum(['expense', 'income']),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+            destination_account: zod
+              .union([
+                zod.object({
+                  reference_kind: zod.literal('existing_account'),
+                  id: zod.string().min(1),
+                  name: zod.string().min(1),
+                  currency: zod.string(),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          zod.object({
+            kind: zod.literal('set_disposition'),
+            decision: zod.enum(['include', 'exclude']),
+          }),
+          zod.object({
+            kind: zod.literal('set_currency'),
+            currency: zod.string(),
+          }),
+          zod.object({
+            kind: zod.literal('set_settlement'),
+            settled_amount: zod.string(),
+            settled_currency: zod.string(),
+            confirmed: zod.boolean(),
+          }),
+          zod.object({
+            kind: zod.literal('decide_duplicate'),
+            match_transaction_id: zod.string(),
+            decision: zod.enum(['confirmed_duplicate', 'not_duplicate']),
+          }),
+          zod.union([
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('subscription'),
+              confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+              details: zod.object({
+                name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                currency: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsCurrencyRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                schedule: zod
+                  .union([
+                    zod.union([
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMax
+                          ),
+                        frequency: zod.literal('weekly'),
+                        weekday: zod
+                          .number()
+                          .min(
+                            rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleWeekdayMin
+                          )
+                          .max(
+                            rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleWeekdayMax
+                          ),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxOne
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('monthly'),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxTwo
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('quarterly'),
+                        quarter_phase_month: zod
+                          .number()
+                          .min(1)
+                          .max(
+                            rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleQuarterPhaseMonthMax
+                          ),
+                      }),
+                      zod.object({
+                        effective_from: zod.string().date(),
+                        timezone: zod
+                          .string()
+                          .min(1)
+                          .max(
+                            rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxThree
+                          ),
+                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                        day_of_month: zod
+                          .union([
+                            zod
+                              .number()
+                              .min(1)
+                              .max(
+                                rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven
+                              ),
+                            zod.null(),
+                          ])
+                          .optional(),
+                        frequency: zod.literal('yearly'),
+                        month_of_year: zod
+                          .number()
+                          .min(1)
+                          .max(
+                            rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleMonthOfYearMax
+                          ),
+                      }),
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            }),
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('installment'),
+              confirmed_fields: zod.array(
+                zod.enum([
+                  'recurring_type',
+                  'frequency',
+                  'amount_basis',
+                  'amount',
+                  'fee_basis',
+                  'fee_amount',
+                  'installments_total',
+                  'installments_paid',
+                ])
+              ),
+              details: zod.object({
+                name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                currency: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsCurrencyRegExpFour
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                frequency: zod
+                  .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+                  .optional(),
+                amount_basis: zod
+                  .union([
+                    zod.enum([
+                      'repayment_total',
+                      'repayment_per_period',
+                      'principal_total',
+                      'principal_per_period',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsAmountRegExpFour
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                fee_basis: zod
+                  .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+                  .optional(),
+                fee_amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsFeeAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                installments_total: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsInstallmentsTotalMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                installments_paid: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsInstallmentsPaidMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                start_date: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsStartDateRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            }),
+            zod.object({
+              kind: zod.literal('review_recurring'),
+              candidate_id: zod.string().min(1),
+              classification: zod.literal('not_recurring'),
+              confirmed_fields: zod.array(zod.literal('recurring_type')),
+              details: zod.object({}),
+            }),
+          ]),
+          zod.object({
+            kind: zod.literal('update_mapping'),
+            mapping: zod.record(zod.string(), zod.unknown()),
+            reanalyze: zod.boolean(),
+          }),
+          zod.object({
+            kind: zod.literal('confirm_entities'),
+            entity_kind: zod.enum(['account', 'category']),
+            assignments: zod
+              .array(
+                zod.object({
+                  row_id: zod.string().uuid(),
+                  field: zod.enum(['account', 'counter_account', 'category']),
+                  source_value: zod.string().min(1),
+                  entity: zod.union([
+                    zod.object({
+                      reference_kind: zod.literal('existing_account'),
+                      id: zod.string().min(1),
+                      name: zod.string().min(1),
+                      currency: zod.string(),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('pending_account'),
+                      proposal_key: zod.string().min(1),
+                      name: zod.string().min(1),
+                      currency: zod.string(),
+                      account_type: zod.enum(['asset', 'liability', 'credit_card']),
+                      card_last4: zod
+                        .union([
+                          zod
+                            .string()
+                            .regex(
+                              rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionAssignmentsItemEntityCardLast4RegExpOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      card_network: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      statement_day: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionAssignmentsItemEntityStatementDayMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      payment_due_day: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionAssignmentsItemEntityPaymentDueDayMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('existing_category'),
+                      id: zod.string().min(1),
+                      name: zod.string().min(1),
+                      path: zod.array(zod.string()).min(1),
+                      transaction_type: zod.enum(['expense', 'income']),
+                    }),
+                    zod.object({
+                      reference_kind: zod.literal('pending_category'),
+                      proposal_key: zod.string().min(1),
+                      name: zod.string().min(1),
+                      path: zod.array(zod.string()).min(1),
+                      transaction_type: zod.enum(['expense', 'income']),
+                    }),
+                  ]),
+                })
+              )
+              .min(1),
+          }),
+          zod.null(),
+        ]),
+        required_input: zod.union([
+          zod.object({
+            reason_code: zod.string().min(1),
+            fields: zod.array(zod.string()),
+            prompt: zod.string().min(1),
+          }),
+          zod.null(),
+        ]),
+        basis: zod.object({
+          fingerprint: zod.string(),
+          snapshot: zod.record(zod.string(), zod.unknown()),
+        }),
+        contract_version: zod.literal('csv-review-action-v1'),
+        idempotency_key: zod.string(),
+        atomic_group_id: zod.union([zod.string(), zod.null()]),
+        source: zod.enum(['deterministic', 'resolution_agent']),
+        provider: zod.union([zod.string(), zod.null()]).optional(),
+        model: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.union([zod.number(), zod.null()]),
+        evidence: zod.union([zod.string(), zod.null()]),
+        status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
+      })
+    ),
+    resolution_status_counts: zod.record(zod.string(), zod.number()),
+    persisted_at: zod.string().datetime({}),
+    published_at: zod.union([zod.string().datetime({}), zod.null()]),
   })
 
 /**
@@ -17671,6 +23216,51 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchBody =
 export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseCountsToReviewDefault = 0
 export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseCountsPendingDefault = 0
 export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseMappingRequiresHistoricalFxInputDefault = false
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponse = zod.object({
   id: zod.string().uuid(),
@@ -17783,25 +23373,305 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
     })
   ),
   recurring_candidates: zod.array(
-    zod.object({
-      id: zod.string(),
-      detected_kind: zod.enum(['subscription', 'installment']),
-      review_status: zod.enum(['pending', 'confirmed']),
-      classification: zod.union([
-        zod.enum(['subscription', 'installment', 'not_recurring']),
-        zod.null(),
-      ]),
-      merchant: zod.string(),
-      cadence: zod.string(),
-      amount: zod.union([zod.number(), zod.null()]).optional(),
-      currency: zod.union([zod.string(), zod.null()]).optional(),
-      confidence: zod.number(),
-      occurrences: zod.number(),
-      row_numbers: zod.array(zod.number()),
-      details: zod.record(zod.string(), zod.unknown()),
-      confirmed_fields: zod.array(zod.string()),
-      required_fields: zod.array(zod.string()),
-    })
+    zod.union([
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemAmountRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        classification: zod.enum(['subscription']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          schedule: zod
+            .union([
+              zod.union([
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                    ),
+                  frequency: zod.literal('weekly'),
+                  weekday: zod
+                    .number()
+                    .min(
+                      updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                    )
+                    .max(
+                      updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('monthly'),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('quarterly'),
+                  quarter_phase_month: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('yearly'),
+                  month_of_year: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                    ),
+                }),
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemAmountRegExpFour
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        required_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        classification: zod.enum(['installment']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+          amount_basis: zod
+            .union([
+              zod.enum([
+                'repayment_total',
+                'repayment_per_period',
+                'principal_total',
+                'principal_per_period',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          fee_basis: zod.union([zod.enum(['none', 'total', 'per_period']), zod.null()]).optional(),
+          fee_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_total: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_paid: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          start_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemAmountRegExpSeven
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.literal('recurring_type')),
+        required_fields: zod.array(zod.literal('recurring_type')),
+        classification: zod.enum(['not_recurring']),
+        details: zod.object({}),
+      }),
+    ])
   ),
   proposal_groups: zod.array(
     zod.object({
@@ -17866,6 +23736,51 @@ export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
 export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseCountsToReviewDefault = 0
 export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseCountsPendingDefault = 0
 export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseMappingRequiresHistoricalFxInputDefault = false
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponse =
   zod.object({
@@ -17979,25 +23894,309 @@ export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
       })
     ),
     recurring_candidates: zod.array(
-      zod.object({
-        id: zod.string(),
-        detected_kind: zod.enum(['subscription', 'installment']),
-        review_status: zod.enum(['pending', 'confirmed']),
-        classification: zod.union([
-          zod.enum(['subscription', 'installment', 'not_recurring']),
-          zod.null(),
-        ]),
-        merchant: zod.string(),
-        cadence: zod.string(),
-        amount: zod.union([zod.number(), zod.null()]).optional(),
-        currency: zod.union([zod.string(), zod.null()]).optional(),
-        confidence: zod.number(),
-        occurrences: zod.number(),
-        row_numbers: zod.array(zod.number()),
-        details: zod.record(zod.string(), zod.unknown()),
-        confirmed_fields: zod.array(zod.string()),
-        required_fields: zod.array(zod.string()),
-      })
+      zod.union([
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+          required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+          classification: zod.enum(['subscription']),
+          details: zod.object({
+            name: zod.union([zod.string().min(1), zod.null()]).optional(),
+            currency: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            schedule: zod
+              .union([
+                zod.union([
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                      ),
+                    frequency: zod.literal('weekly'),
+                    weekday: zod
+                      .number()
+                      .min(
+                        updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                      )
+                      .max(
+                        updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                      ),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('monthly'),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('quarterly'),
+                    quarter_phase_month: zod
+                      .number()
+                      .min(1)
+                      .max(
+                        updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                      ),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('yearly'),
+                    month_of_year: zod
+                      .number()
+                      .min(1)
+                      .max(
+                        updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                      ),
+                  }),
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        }),
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(
+            zod.enum([
+              'recurring_type',
+              'frequency',
+              'amount_basis',
+              'amount',
+              'fee_basis',
+              'fee_amount',
+              'installments_total',
+              'installments_paid',
+            ])
+          ),
+          required_fields: zod.array(
+            zod.enum([
+              'recurring_type',
+              'frequency',
+              'amount_basis',
+              'amount',
+              'fee_basis',
+              'fee_amount',
+              'installments_total',
+              'installments_paid',
+            ])
+          ),
+          classification: zod.enum(['installment']),
+          details: zod.object({
+            name: zod.union([zod.string().min(1), zod.null()]).optional(),
+            currency: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            frequency: zod
+              .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+              .optional(),
+            amount_basis: zod
+              .union([
+                zod.enum([
+                  'repayment_total',
+                  'repayment_per_period',
+                  'principal_total',
+                  'principal_per_period',
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            fee_basis: zod
+              .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+              .optional(),
+            fee_amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            installments_total: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            installments_paid: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            start_date: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        }),
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemAmountRegExpSeven
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(zod.literal('recurring_type')),
+          required_fields: zod.array(zod.literal('recurring_type')),
+          classification: zod.enum(['not_recurring']),
+          details: zod.object({}),
+        }),
+      ])
     ),
     proposal_groups: zod.array(
       zod.object({
@@ -18067,6 +24266,51 @@ export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchBody = zod.o
 export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseCountsToReviewDefault = 0
 export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseCountsPendingDefault = 0
 export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseMappingRequiresHistoricalFxInputDefault = false
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = zod.object({
   id: zod.string().uuid(),
@@ -18179,25 +24423,305 @@ export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = z
     })
   ),
   recurring_candidates: zod.array(
-    zod.object({
-      id: zod.string(),
-      detected_kind: zod.enum(['subscription', 'installment']),
-      review_status: zod.enum(['pending', 'confirmed']),
-      classification: zod.union([
-        zod.enum(['subscription', 'installment', 'not_recurring']),
-        zod.null(),
-      ]),
-      merchant: zod.string(),
-      cadence: zod.string(),
-      amount: zod.union([zod.number(), zod.null()]).optional(),
-      currency: zod.union([zod.string(), zod.null()]).optional(),
-      confidence: zod.number(),
-      occurrences: zod.number(),
-      row_numbers: zod.array(zod.number()),
-      details: zod.record(zod.string(), zod.unknown()),
-      confirmed_fields: zod.array(zod.string()),
-      required_fields: zod.array(zod.string()),
-    })
+    zod.union([
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemAmountRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        classification: zod.enum(['subscription']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          schedule: zod
+            .union([
+              zod.union([
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                    ),
+                  frequency: zod.literal('weekly'),
+                  weekday: zod
+                    .number()
+                    .min(
+                      assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                    )
+                    .max(
+                      assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('monthly'),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('quarterly'),
+                  quarter_phase_month: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('yearly'),
+                  month_of_year: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                    ),
+                }),
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemAmountRegExpFour
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        required_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        classification: zod.enum(['installment']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+          amount_basis: zod
+            .union([
+              zod.enum([
+                'repayment_total',
+                'repayment_per_period',
+                'principal_total',
+                'principal_per_period',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          fee_basis: zod.union([zod.enum(['none', 'total', 'per_period']), zod.null()]).optional(),
+          fee_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_total: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_paid: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          start_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemAmountRegExpSeven
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.literal('recurring_type')),
+        required_fields: zod.array(zod.literal('recurring_type')),
+        classification: zod.enum(['not_recurring']),
+        details: zod.object({}),
+      }),
+    ])
   ),
   proposal_groups: zod.array(
     zod.object({
@@ -18274,6 +24798,51 @@ export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
 export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseCountsToReviewDefault = 0
 export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseCountsPendingDefault = 0
 export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseMappingRequiresHistoricalFxInputDefault = false
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponse =
   zod.object({
@@ -18387,25 +24956,309 @@ export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
       })
     ),
     recurring_candidates: zod.array(
-      zod.object({
-        id: zod.string(),
-        detected_kind: zod.enum(['subscription', 'installment']),
-        review_status: zod.enum(['pending', 'confirmed']),
-        classification: zod.union([
-          zod.enum(['subscription', 'installment', 'not_recurring']),
-          zod.null(),
-        ]),
-        merchant: zod.string(),
-        cadence: zod.string(),
-        amount: zod.union([zod.number(), zod.null()]).optional(),
-        currency: zod.union([zod.string(), zod.null()]).optional(),
-        confidence: zod.number(),
-        occurrences: zod.number(),
-        row_numbers: zod.array(zod.number()),
-        details: zod.record(zod.string(), zod.unknown()),
-        confirmed_fields: zod.array(zod.string()),
-        required_fields: zod.array(zod.string()),
-      })
+      zod.union([
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+          required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+          classification: zod.enum(['subscription']),
+          details: zod.object({
+            name: zod.union([zod.string().min(1), zod.null()]).optional(),
+            currency: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            schedule: zod
+              .union([
+                zod.union([
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                      ),
+                    frequency: zod.literal('weekly'),
+                    weekday: zod
+                      .number()
+                      .min(
+                        updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                      )
+                      .max(
+                        updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                      ),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('monthly'),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('quarterly'),
+                    quarter_phase_month: zod
+                      .number()
+                      .min(1)
+                      .max(
+                        updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                      ),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('yearly'),
+                    month_of_year: zod
+                      .number()
+                      .min(1)
+                      .max(
+                        updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                      ),
+                  }),
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        }),
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(
+            zod.enum([
+              'recurring_type',
+              'frequency',
+              'amount_basis',
+              'amount',
+              'fee_basis',
+              'fee_amount',
+              'installments_total',
+              'installments_paid',
+            ])
+          ),
+          required_fields: zod.array(
+            zod.enum([
+              'recurring_type',
+              'frequency',
+              'amount_basis',
+              'amount',
+              'fee_basis',
+              'fee_amount',
+              'installments_total',
+              'installments_paid',
+            ])
+          ),
+          classification: zod.enum(['installment']),
+          details: zod.object({
+            name: zod.union([zod.string().min(1), zod.null()]).optional(),
+            currency: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            frequency: zod
+              .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+              .optional(),
+            amount_basis: zod
+              .union([
+                zod.enum([
+                  'repayment_total',
+                  'repayment_per_period',
+                  'principal_total',
+                  'principal_per_period',
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            fee_basis: zod
+              .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+              .optional(),
+            fee_amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            installments_total: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            installments_paid: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            start_date: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        }),
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemAmountRegExpSeven
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(zod.literal('recurring_type')),
+          required_fields: zod.array(zod.literal('recurring_type')),
+          classification: zod.enum(['not_recurring']),
+          details: zod.object({}),
+        }),
+      ])
     ),
     proposal_groups: zod.array(
       zod.object({
@@ -18468,6 +25321,51 @@ export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchBod
 export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseCountsToReviewDefault = 0
 export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseCountsPendingDefault = 0
 export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseMappingRequiresHistoricalFxInputDefault = false
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponse = zod.object({
   id: zod.string().uuid(),
@@ -18580,25 +25478,305 @@ export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchRes
     })
   ),
   recurring_candidates: zod.array(
-    zod.object({
-      id: zod.string(),
-      detected_kind: zod.enum(['subscription', 'installment']),
-      review_status: zod.enum(['pending', 'confirmed']),
-      classification: zod.union([
-        zod.enum(['subscription', 'installment', 'not_recurring']),
-        zod.null(),
-      ]),
-      merchant: zod.string(),
-      cadence: zod.string(),
-      amount: zod.union([zod.number(), zod.null()]).optional(),
-      currency: zod.union([zod.string(), zod.null()]).optional(),
-      confidence: zod.number(),
-      occurrences: zod.number(),
-      row_numbers: zod.array(zod.number()),
-      details: zod.record(zod.string(), zod.unknown()),
-      confirmed_fields: zod.array(zod.string()),
-      required_fields: zod.array(zod.string()),
-    })
+    zod.union([
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemAmountRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        classification: zod.enum(['subscription']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          schedule: zod
+            .union([
+              zod.union([
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                    ),
+                  frequency: zod.literal('weekly'),
+                  weekday: zod
+                    .number()
+                    .min(
+                      updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                    )
+                    .max(
+                      updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('monthly'),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('quarterly'),
+                  quarter_phase_month: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('yearly'),
+                  month_of_year: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                    ),
+                }),
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemAmountRegExpFour
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        required_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        classification: zod.enum(['installment']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+          amount_basis: zod
+            .union([
+              zod.enum([
+                'repayment_total',
+                'repayment_per_period',
+                'principal_total',
+                'principal_per_period',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          fee_basis: zod.union([zod.enum(['none', 'total', 'per_period']), zod.null()]).optional(),
+          fee_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_total: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_paid: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          start_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemAmountRegExpSeven
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.literal('recurring_type')),
+        required_fields: zod.array(zod.literal('recurring_type')),
+        classification: zod.enum(['not_recurring']),
+        details: zod.object({}),
+      }),
+    ])
   ),
   proposal_groups: zod.array(
     zod.object({
@@ -18802,6 +25980,51 @@ export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBody = z
 export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseCountsToReviewDefault = 0
 export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseCountsPendingDefault = 0
 export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseMappingRequiresHistoricalFxInputDefault = false
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse = zod.object({
   id: zod.string().uuid(),
@@ -18914,25 +26137,305 @@ export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse
     })
   ),
   recurring_candidates: zod.array(
-    zod.object({
-      id: zod.string(),
-      detected_kind: zod.enum(['subscription', 'installment']),
-      review_status: zod.enum(['pending', 'confirmed']),
-      classification: zod.union([
-        zod.enum(['subscription', 'installment', 'not_recurring']),
-        zod.null(),
-      ]),
-      merchant: zod.string(),
-      cadence: zod.string(),
-      amount: zod.union([zod.number(), zod.null()]).optional(),
-      currency: zod.union([zod.string(), zod.null()]).optional(),
-      confidence: zod.number(),
-      occurrences: zod.number(),
-      row_numbers: zod.array(zod.number()),
-      details: zod.record(zod.string(), zod.unknown()),
-      confirmed_fields: zod.array(zod.string()),
-      required_fields: zod.array(zod.string()),
-    })
+    zod.union([
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemAmountRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        classification: zod.enum(['subscription']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          schedule: zod
+            .union([
+              zod.union([
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                    ),
+                  frequency: zod.literal('weekly'),
+                  weekday: zod
+                    .number()
+                    .min(
+                      confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                    )
+                    .max(
+                      confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('monthly'),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('quarterly'),
+                  quarter_phase_month: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('yearly'),
+                  month_of_year: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                    ),
+                }),
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemAmountRegExpFour
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        required_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        classification: zod.enum(['installment']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+          amount_basis: zod
+            .union([
+              zod.enum([
+                'repayment_total',
+                'repayment_per_period',
+                'principal_total',
+                'principal_per_period',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          fee_basis: zod.union([zod.enum(['none', 'total', 'per_period']), zod.null()]).optional(),
+          fee_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_total: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_paid: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          start_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemAmountRegExpSeven
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.literal('recurring_type')),
+        required_fields: zod.array(zod.literal('recurring_type')),
+        classification: zod.enum(['not_recurring']),
+        details: zod.object({}),
+      }),
+    ])
   ),
   proposal_groups: zod.array(
     zod.object({
@@ -19027,6 +26530,51 @@ export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBody
 export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseCountsToReviewDefault = 0
 export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseCountsPendingDefault = 0
 export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseMappingRequiresHistoricalFxInputDefault = false
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponse = zod.object({
   id: zod.string().uuid(),
@@ -19139,25 +26687,305 @@ export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResp
     })
   ),
   recurring_candidates: zod.array(
-    zod.object({
-      id: zod.string(),
-      detected_kind: zod.enum(['subscription', 'installment']),
-      review_status: zod.enum(['pending', 'confirmed']),
-      classification: zod.union([
-        zod.enum(['subscription', 'installment', 'not_recurring']),
-        zod.null(),
-      ]),
-      merchant: zod.string(),
-      cadence: zod.string(),
-      amount: zod.union([zod.number(), zod.null()]).optional(),
-      currency: zod.union([zod.string(), zod.null()]).optional(),
-      confidence: zod.number(),
-      occurrences: zod.number(),
-      row_numbers: zod.array(zod.number()),
-      details: zod.record(zod.string(), zod.unknown()),
-      confirmed_fields: zod.array(zod.string()),
-      required_fields: zod.array(zod.string()),
-    })
+    zod.union([
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemAmountRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        classification: zod.enum(['subscription']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          schedule: zod
+            .union([
+              zod.union([
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                    ),
+                  frequency: zod.literal('weekly'),
+                  weekday: zod
+                    .number()
+                    .min(
+                      confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                    )
+                    .max(
+                      confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('monthly'),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('quarterly'),
+                  quarter_phase_month: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('yearly'),
+                  month_of_year: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                    ),
+                }),
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemAmountRegExpFour
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        required_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        classification: zod.enum(['installment']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+          amount_basis: zod
+            .union([
+              zod.enum([
+                'repayment_total',
+                'repayment_per_period',
+                'principal_total',
+                'principal_per_period',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          fee_basis: zod.union([zod.enum(['none', 'total', 'per_period']), zod.null()]).optional(),
+          fee_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_total: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_paid: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          start_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemAmountRegExpSeven
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.literal('recurring_type')),
+        required_fields: zod.array(zod.literal('recurring_type')),
+        classification: zod.enum(['not_recurring']),
+        details: zod.object({}),
+      }),
+    ])
   ),
   proposal_groups: zod.array(
     zod.object({
@@ -19209,6 +27037,51 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchBody = zod.object
 export const updateCsvImportMappingImportsSessionIdMappingPatchResponseCountsToReviewDefault = 0
 export const updateCsvImportMappingImportsSessionIdMappingPatchResponseCountsPendingDefault = 0
 export const updateCsvImportMappingImportsSessionIdMappingPatchResponseMappingRequiresHistoricalFxInputDefault = false
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.object({
   id: zod.string().uuid(),
@@ -19321,25 +27194,305 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
     })
   ),
   recurring_candidates: zod.array(
-    zod.object({
-      id: zod.string(),
-      detected_kind: zod.enum(['subscription', 'installment']),
-      review_status: zod.enum(['pending', 'confirmed']),
-      classification: zod.union([
-        zod.enum(['subscription', 'installment', 'not_recurring']),
-        zod.null(),
-      ]),
-      merchant: zod.string(),
-      cadence: zod.string(),
-      amount: zod.union([zod.number(), zod.null()]).optional(),
-      currency: zod.union([zod.string(), zod.null()]).optional(),
-      confidence: zod.number(),
-      occurrences: zod.number(),
-      row_numbers: zod.array(zod.number()),
-      details: zod.record(zod.string(), zod.unknown()),
-      confirmed_fields: zod.array(zod.string()),
-      required_fields: zod.array(zod.string()),
-    })
+    zod.union([
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemAmountRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+        classification: zod.enum(['subscription']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          schedule: zod
+            .union([
+              zod.union([
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                    ),
+                  frequency: zod.literal('weekly'),
+                  weekday: zod
+                    .number()
+                    .min(
+                      updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                    )
+                    .max(
+                      updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('monthly'),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('quarterly'),
+                  quarter_phase_month: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('yearly'),
+                  month_of_year: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                    ),
+                }),
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemAmountRegExpFour
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        required_fields: zod.array(
+          zod.enum([
+            'recurring_type',
+            'frequency',
+            'amount_basis',
+            'amount',
+            'fee_basis',
+            'fee_amount',
+            'installments_total',
+            'installments_paid',
+          ])
+        ),
+        classification: zod.enum(['installment']),
+        details: zod.object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+          amount_basis: zod
+            .union([
+              zod.enum([
+                'repayment_total',
+                'repayment_per_period',
+                'principal_total',
+                'principal_per_period',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          fee_basis: zod.union([zod.enum(['none', 'total', 'per_period']), zod.null()]).optional(),
+          fee_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_total: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_paid: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          start_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+      }),
+      zod.object({
+        id: zod.string(),
+        detected_kind: zod.enum(['subscription', 'installment']),
+        review_status: zod.enum(['pending', 'confirmed']),
+        merchant: zod.string(),
+        cadence: zod.union([zod.string(), zod.null()]),
+        amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemAmountRegExpSeven
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        currency: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        occurrences: zod.number(),
+        row_numbers: zod.array(zod.number()),
+        confirmed_fields: zod.array(zod.literal('recurring_type')),
+        required_fields: zod.array(zod.literal('recurring_type')),
+        classification: zod.enum(['not_recurring']),
+        details: zod.object({}),
+      }),
+    ])
   ),
   proposal_groups: zod.array(
     zod.object({
@@ -19386,17 +27539,329 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
     authorization: zod.union([zod.string(), zod.null()]).optional(),
   })
 
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMax = 64
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleWeekdayMin = 0
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleWeekdayMax = 6
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxOne = 64
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxOne = 31
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxTwo = 64
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxFour = 31
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxThree = 64
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleMonthOfYearMax = 12
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsInstallmentsTotalMinOne = 2
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsInstallmentsPaidMinOne = 0
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody =
-  zod.object({
-    version: zod.number().min(1),
-    classification: zod.enum(['subscription', 'installment', 'not_recurring']),
-    details: zod.record(zod.string(), zod.unknown()).optional(),
-    confirmed_fields: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-  })
+  zod.union([
+    zod.object({
+      version: zod.number().min(1),
+      classification: zod.literal('subscription'),
+      confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+      details: zod
+        .object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsCurrencyRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          schedule: zod
+            .union([
+              zod.union([
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMax
+                    ),
+                  frequency: zod.literal('weekly'),
+                  weekday: zod
+                    .number()
+                    .min(
+                      reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleWeekdayMin
+                    )
+                    .max(
+                      reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleWeekdayMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxOne
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('monthly'),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxTwo
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxFour
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('quarterly'),
+                  quarter_phase_month: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleQuarterPhaseMonthMax
+                    ),
+                }),
+                zod.object({
+                  effective_from: zod.string().date(),
+                  timezone: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxThree
+                    ),
+                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                  day_of_month: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxSeven
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  frequency: zod.literal('yearly'),
+                  month_of_year: zod
+                    .number()
+                    .min(1)
+                    .max(
+                      reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleMonthOfYearMax
+                    ),
+                }),
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+        })
+        .optional(),
+    }),
+    zod.object({
+      version: zod.number().min(1),
+      classification: zod.literal('installment'),
+      confirmed_fields: zod.array(
+        zod.enum([
+          'recurring_type',
+          'frequency',
+          'amount_basis',
+          'amount',
+          'fee_basis',
+          'fee_amount',
+          'installments_total',
+          'installments_paid',
+        ])
+      ),
+      details: zod
+        .object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsCurrencyRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+          amount_basis: zod
+            .union([
+              zod.enum([
+                'repayment_total',
+                'repayment_per_period',
+                'principal_total',
+                'principal_per_period',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          fee_basis: zod.union([zod.enum(['none', 'total', 'per_period']), zod.null()]).optional(),
+          fee_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsFeeAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_total: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsInstallmentsTotalMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_paid: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsInstallmentsPaidMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          start_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsStartDateRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        })
+        .optional(),
+    }),
+    zod.object({
+      version: zod.number().min(1),
+      classification: zod.literal('not_recurring'),
+      confirmed_fields: zod.array(zod.literal('recurring_type')),
+      details: zod.object({}).optional(),
+    }),
+  ])
 
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseCountsToReviewDefault = 0
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseCountsPendingDefault = 0
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseMappingRequiresHistoricalFxInputDefault = false
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse =
   zod.object({
@@ -19510,25 +27975,309 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
       })
     ),
     recurring_candidates: zod.array(
-      zod.object({
-        id: zod.string(),
-        detected_kind: zod.enum(['subscription', 'installment']),
-        review_status: zod.enum(['pending', 'confirmed']),
-        classification: zod.union([
-          zod.enum(['subscription', 'installment', 'not_recurring']),
-          zod.null(),
-        ]),
-        merchant: zod.string(),
-        cadence: zod.string(),
-        amount: zod.union([zod.number(), zod.null()]).optional(),
-        currency: zod.union([zod.string(), zod.null()]).optional(),
-        confidence: zod.number(),
-        occurrences: zod.number(),
-        row_numbers: zod.array(zod.number()),
-        details: zod.record(zod.string(), zod.unknown()),
-        confirmed_fields: zod.array(zod.string()),
-        required_fields: zod.array(zod.string()),
-      })
+      zod.union([
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+          required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+          classification: zod.enum(['subscription']),
+          details: zod.object({
+            name: zod.union([zod.string().min(1), zod.null()]).optional(),
+            currency: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            schedule: zod
+              .union([
+                zod.union([
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMax
+                      ),
+                    frequency: zod.literal('weekly'),
+                    weekday: zod
+                      .number()
+                      .min(
+                        reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMin
+                      )
+                      .max(
+                        reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleWeekdayMax
+                      ),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('monthly'),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('quarterly'),
+                    quarter_phase_month: zod
+                      .number()
+                      .min(1)
+                      .max(
+                        reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                      ),
+                  }),
+                  zod.object({
+                    effective_from: zod.string().date(),
+                    timezone: zod
+                      .string()
+                      .min(1)
+                      .max(
+                        reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                      ),
+                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                    day_of_month: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    frequency: zod.literal('yearly'),
+                    month_of_year: zod
+                      .number()
+                      .min(1)
+                      .max(
+                        reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                      ),
+                  }),
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        }),
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemAmountRegExpFour
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(
+            zod.enum([
+              'recurring_type',
+              'frequency',
+              'amount_basis',
+              'amount',
+              'fee_basis',
+              'fee_amount',
+              'installments_total',
+              'installments_paid',
+            ])
+          ),
+          required_fields: zod.array(
+            zod.enum([
+              'recurring_type',
+              'frequency',
+              'amount_basis',
+              'amount',
+              'fee_basis',
+              'fee_amount',
+              'installments_total',
+              'installments_paid',
+            ])
+          ),
+          classification: zod.enum(['installment']),
+          details: zod.object({
+            name: zod.union([zod.string().min(1), zod.null()]).optional(),
+            currency: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsCurrencyRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            frequency: zod
+              .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+              .optional(),
+            amount_basis: zod
+              .union([
+                zod.enum([
+                  'repayment_total',
+                  'repayment_per_period',
+                  'principal_total',
+                  'principal_per_period',
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsAmountRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            fee_basis: zod
+              .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+              .optional(),
+            fee_amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            installments_total: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            installments_paid: zod
+              .union([
+                zod
+                  .number()
+                  .min(
+                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            start_date: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsStartDateRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        }),
+        zod.object({
+          id: zod.string(),
+          detected_kind: zod.enum(['subscription', 'installment']),
+          review_status: zod.enum(['pending', 'confirmed']),
+          merchant: zod.string(),
+          cadence: zod.union([zod.string(), zod.null()]),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemAmountRegExpSeven
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          occurrences: zod.number(),
+          row_numbers: zod.array(zod.number()),
+          confirmed_fields: zod.array(zod.literal('recurring_type')),
+          required_fields: zod.array(zod.literal('recurring_type')),
+          classification: zod.enum(['not_recurring']),
+          details: zod.object({}),
+        }),
+      ])
     ),
     proposal_groups: zod.array(
       zod.object({

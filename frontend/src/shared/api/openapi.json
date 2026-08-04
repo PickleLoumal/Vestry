@@ -16244,13 +16244,13 @@
         }
       }
     },
-    "/imports/{session_id}/review-resolution-runs/{run_id}/accept": {
+    "/imports/{session_id}/review-resolution-items/{item_id}/accept": {
       "post": {
         "tags": [
           "Imports"
         ],
-        "summary": "Accept Csv Review Resolution",
-        "operationId": "accept_csv_review_resolution_imports__session_id__review_resolution_runs__run_id__accept_post",
+        "summary": "Accept Csv Review Resolution Item",
+        "operationId": "accept_csv_review_resolution_item_imports__session_id__review_resolution_items__item_id__accept_post",
         "parameters": [
           {
             "name": "session_id",
@@ -16263,13 +16263,13 @@
             }
           },
           {
-            "name": "run_id",
+            "name": "item_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Run Id"
+              "title": "Item Id"
             }
           },
           {
@@ -16321,92 +16321,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CsvReviewResolutionAcceptResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/imports/{session_id}/review-resolution-rows/accept": {
-      "post": {
-        "tags": [
-          "Imports"
-        ],
-        "summary": "Accept Csv Review Resolution Rows",
-        "operationId": "accept_csv_review_resolution_rows_imports__session_id__review_resolution_rows_accept_post",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Session Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CsvReviewResolutionRowsAcceptRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CsvReviewResolutionRowsAcceptResponse"
+                  "$ref": "#/components/schemas/CsvReviewResolutionItemAcceptResponse"
                 }
               }
             }
@@ -16491,7 +16406,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CsvReviewResolutionItemResponse"
+                  "$ref": "#/components/schemas/CsvReviewResolutionResultResponse"
                 }
               }
             }
@@ -17353,7 +17268,26 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CsvImportRecurringReviewRequest"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CsvImportSubscriptionRecurringReviewRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CsvImportInstallmentRecurringReviewRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CsvImportNotRecurringReviewRequest"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "classification",
+                  "mapping": {
+                    "subscription": "#/components/schemas/CsvImportSubscriptionRecurringReviewRequest",
+                    "installment": "#/components/schemas/CsvImportInstallmentRecurringReviewRequest",
+                    "not_recurring": "#/components/schemas/CsvImportNotRecurringReviewRequest"
+                  }
+                },
+                "title": "Request"
               }
             }
           }
@@ -18357,6 +18291,38 @@
         ],
         "title": "AccountPreviewTransaction",
         "description": "Small transaction row used in account mention hover previews."
+      },
+      "AccountReference": {
+        "properties": {
+          "reference_kind": {
+            "type": "string",
+            "const": "existing_account",
+            "title": "Reference Kind"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reference_kind",
+          "id",
+          "name",
+          "currency"
+        ],
+        "title": "AccountReference"
       },
       "AccountResponse": {
         "properties": {
@@ -22736,6 +22702,51 @@
         "title": "CategoryMatrixRow",
         "description": "One category row in the Accounts overview matrix (subtree rollup)."
       },
+      "CategoryReference": {
+        "properties": {
+          "reference_kind": {
+            "type": "string",
+            "const": "existing_category",
+            "title": "Reference Kind"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Path"
+          },
+          "transaction_type": {
+            "type": "string",
+            "enum": [
+              "expense",
+              "income"
+            ],
+            "title": "Transaction Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reference_kind",
+          "id",
+          "name",
+          "path",
+          "transaction_type"
+        ],
+        "title": "CategoryReference"
+      },
       "CategoryReorderItem": {
         "properties": {
           "id": {
@@ -23151,6 +23162,94 @@
           "support_relation"
         ],
         "title": "ClaimEvaluation"
+      },
+      "ClassifyRowAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "classify_row",
+            "title": "Kind"
+          },
+          "transaction_type": {
+            "type": "string",
+            "enum": [
+              "expense",
+              "income",
+              "transfer"
+            ],
+            "title": "Transaction Type"
+          },
+          "source_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CategoryReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destination_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "transaction_type"
+        ],
+        "title": "ClassifyRowAction"
+      },
+      "ConfirmEntitiesAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "confirm_entities",
+            "title": "Kind"
+          },
+          "entity_kind": {
+            "type": "string",
+            "enum": [
+              "account",
+              "category"
+            ],
+            "title": "Entity Kind"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/EntityAssignment"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Assignments"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "entity_kind",
+          "assignments"
+        ],
+        "title": "ConfirmEntitiesAction"
       },
       "CreateCuratedRequest": {
         "properties": {
@@ -24816,6 +24915,184 @@
         ],
         "title": "CsvImportFieldMappingResponse"
       },
+      "CsvImportInstallmentRecurringCandidateResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "detected_kind": {
+            "type": "string",
+            "enum": [
+              "subscription",
+              "installment"
+            ],
+            "title": "Detected Kind"
+          },
+          "review_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed"
+            ],
+            "title": "Review Status"
+          },
+          "merchant": {
+            "type": "string",
+            "title": "Merchant"
+          },
+          "cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cadence"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "occurrences": {
+            "type": "integer",
+            "title": "Occurrences"
+          },
+          "row_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Row Numbers"
+          },
+          "confirmed_fields": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "recurring_type",
+                "frequency",
+                "amount_basis",
+                "amount",
+                "fee_basis",
+                "fee_amount",
+                "installments_total",
+                "installments_paid"
+              ]
+            },
+            "type": "array",
+            "title": "Confirmed Fields"
+          },
+          "required_fields": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "recurring_type",
+                "frequency",
+                "amount_basis",
+                "amount",
+                "fee_basis",
+                "fee_amount",
+                "installments_total",
+                "installments_paid"
+              ]
+            },
+            "type": "array",
+            "title": "Required Fields"
+          },
+          "classification": {
+            "type": "string",
+            "const": "installment",
+            "title": "Classification"
+          },
+          "details": {
+            "$ref": "#/components/schemas/InstallmentRecurringReviewDetails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "detected_kind",
+          "review_status",
+          "merchant",
+          "cadence",
+          "confidence",
+          "occurrences",
+          "row_numbers",
+          "confirmed_fields",
+          "required_fields",
+          "classification",
+          "details"
+        ],
+        "title": "CsvImportInstallmentRecurringCandidateResponse"
+      },
+      "CsvImportInstallmentRecurringReviewRequest": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "classification": {
+            "type": "string",
+            "const": "installment",
+            "title": "Classification"
+          },
+          "confirmed_fields": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "recurring_type",
+                "frequency",
+                "amount_basis",
+                "amount",
+                "fee_basis",
+                "fee_amount",
+                "installments_total",
+                "installments_paid"
+              ]
+            },
+            "type": "array",
+            "title": "Confirmed Fields"
+          },
+          "details": {
+            "$ref": "#/components/schemas/InstallmentRecurringReviewDetails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "classification",
+          "confirmed_fields"
+        ],
+        "title": "CsvImportInstallmentRecurringReviewRequest"
+      },
       "CsvImportMappingResponse": {
         "properties": {
           "fields": {
@@ -24922,6 +25199,157 @@
           "mapping"
         ],
         "title": "CsvImportMappingUpdateRequest"
+      },
+      "CsvImportNotRecurringCandidateResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "detected_kind": {
+            "type": "string",
+            "enum": [
+              "subscription",
+              "installment"
+            ],
+            "title": "Detected Kind"
+          },
+          "review_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed"
+            ],
+            "title": "Review Status"
+          },
+          "merchant": {
+            "type": "string",
+            "title": "Merchant"
+          },
+          "cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cadence"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "occurrences": {
+            "type": "integer",
+            "title": "Occurrences"
+          },
+          "row_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Row Numbers"
+          },
+          "confirmed_fields": {
+            "items": {
+              "type": "string",
+              "const": "recurring_type"
+            },
+            "type": "array",
+            "title": "Confirmed Fields"
+          },
+          "required_fields": {
+            "items": {
+              "type": "string",
+              "const": "recurring_type"
+            },
+            "type": "array",
+            "title": "Required Fields"
+          },
+          "classification": {
+            "type": "string",
+            "const": "not_recurring",
+            "title": "Classification"
+          },
+          "details": {
+            "$ref": "#/components/schemas/NotRecurringReviewDetails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "detected_kind",
+          "review_status",
+          "merchant",
+          "cadence",
+          "confidence",
+          "occurrences",
+          "row_numbers",
+          "confirmed_fields",
+          "required_fields",
+          "classification",
+          "details"
+        ],
+        "title": "CsvImportNotRecurringCandidateResponse"
+      },
+      "CsvImportNotRecurringReviewRequest": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "classification": {
+            "type": "string",
+            "const": "not_recurring",
+            "title": "Classification"
+          },
+          "confirmed_fields": {
+            "items": {
+              "type": "string",
+              "const": "recurring_type"
+            },
+            "type": "array",
+            "title": "Confirmed Fields"
+          },
+          "details": {
+            "$ref": "#/components/schemas/NotRecurringReviewDetails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "classification",
+          "confirmed_fields"
+        ],
+        "title": "CsvImportNotRecurringReviewRequest"
       },
       "CsvImportProgressResponse": {
         "properties": {
@@ -25052,167 +25480,26 @@
         "title": "CsvImportReconciliationAccountResponse"
       },
       "CsvImportRecurringCandidateResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CsvImportSubscriptionRecurringCandidateResponse"
           },
-          "detected_kind": {
-            "type": "string",
-            "enum": [
-              "subscription",
-              "installment"
-            ],
-            "title": "Detected Kind"
+          {
+            "$ref": "#/components/schemas/CsvImportInstallmentRecurringCandidateResponse"
           },
-          "review_status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "confirmed"
-            ],
-            "title": "Review Status"
-          },
-          "classification": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "subscription",
-                  "installment",
-                  "not_recurring"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Classification"
-          },
-          "merchant": {
-            "type": "string",
-            "title": "Merchant"
-          },
-          "cadence": {
-            "type": "string",
-            "title": "Cadence"
-          },
-          "amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Amount"
-          },
-          "currency": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Currency"
-          },
-          "confidence": {
-            "type": "number",
-            "title": "Confidence"
-          },
-          "occurrences": {
-            "type": "integer",
-            "title": "Occurrences"
-          },
-          "row_numbers": {
-            "items": {
-              "type": "integer"
-            },
-            "type": "array",
-            "title": "Row Numbers"
-          },
-          "details": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Details"
-          },
-          "confirmed_fields": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Confirmed Fields"
-          },
-          "required_fields": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Required Fields"
+          {
+            "$ref": "#/components/schemas/CsvImportNotRecurringCandidateResponse"
           }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "detected_kind",
-          "review_status",
-          "classification",
-          "merchant",
-          "cadence",
-          "confidence",
-          "occurrences",
-          "row_numbers",
-          "details",
-          "confirmed_fields",
-          "required_fields"
         ],
-        "title": "CsvImportRecurringCandidateResponse"
-      },
-      "CsvImportRecurringReviewRequest": {
-        "properties": {
-          "version": {
-            "type": "integer",
-            "minimum": 1.0,
-            "title": "Version"
-          },
-          "classification": {
-            "type": "string",
-            "enum": [
-              "subscription",
-              "installment",
-              "not_recurring"
-            ],
-            "title": "Classification"
-          },
-          "details": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Details"
-          },
-          "confirmed_fields": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confirmed Fields"
+        "title": "CsvImportRecurringCandidateResponse",
+        "discriminator": {
+          "propertyName": "classification",
+          "mapping": {
+            "installment": "#/components/schemas/CsvImportInstallmentRecurringCandidateResponse",
+            "not_recurring": "#/components/schemas/CsvImportNotRecurringCandidateResponse",
+            "subscription": "#/components/schemas/CsvImportSubscriptionRecurringCandidateResponse"
           }
-        },
-        "type": "object",
-        "required": [
-          "version",
-          "classification"
-        ],
-        "title": "CsvImportRecurringReviewRequest"
+        }
       },
       "CsvImportRowCurrencyUpdateRequest": {
         "properties": {
@@ -25368,7 +25655,8 @@
           "amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -25462,7 +25750,61 @@
       "CsvImportRowIssueResponse": {
         "properties": {
           "code": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "incomplete_schema_plan",
+                  "invalid_date",
+                  "invalid_amount",
+                  "invalid_currency",
+                  "unresolved_account",
+                  "unresolved_account_currency",
+                  "unapproved_account",
+                  "currency_confirmation_required",
+                  "unsupported_currency",
+                  "neutral_transaction",
+                  "unknown_transaction_direction",
+                  "excluded_source_direction",
+                  "semantic_analysis_unresolved",
+                  "semantic_confirmation_required",
+                  "missing_category",
+                  "category_type_mismatch",
+                  "unapproved_counter_account",
+                  "same_transfer_account",
+                  "withdrawal_account_unresolved",
+                  "same_currency_transfer_amount_mismatch",
+                  "cross_currency_transfer_missing_settlement",
+                  "missing_historical_fx_rate",
+                  "settled_currency_mismatch",
+                  "invalid_settled_amount",
+                  "invalid_settled_currency",
+                  "invalid_executed_fx_rate",
+                  "settlement_confirmation_required",
+                  "possible_duplicate",
+                  "amount_precision",
+                  "ledger_rejected"
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "recurring_type",
+                  "recurring_schedule",
+                  "recurring_frequency",
+                  "recurring_amount_basis",
+                  "recurring_amount",
+                  "recurring_fee_basis",
+                  "recurring_fee_amount",
+                  "recurring_installments_total",
+                  "recurring_installments_paid"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "unsupported_review_capability"
+              }
+            ],
             "title": "Code"
           },
           "message": {
@@ -25549,7 +25891,38 @@
       "CsvImportRowReadinessBlockerResponse": {
         "properties": {
           "code": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "missing_date",
+                  "missing_amount",
+                  "missing_currency",
+                  "unresolved_account",
+                  "invalid_transaction_type",
+                  "unresolved_destination_account",
+                  "same_transfer_account",
+                  "missing_category",
+                  "category_type_mismatch",
+                  "fx_settlement",
+                  "ledger_rejected"
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "recurring_type",
+                  "recurring_schedule",
+                  "recurring_frequency",
+                  "recurring_amount_basis",
+                  "recurring_amount",
+                  "recurring_fee_basis",
+                  "recurring_fee_amount",
+                  "recurring_installments_total",
+                  "recurring_installments_paid"
+                ]
+              }
+            ],
             "title": "Code"
           },
           "label": {
@@ -25651,7 +26024,8 @@
           "amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -25673,7 +26047,8 @@
           "settled_amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -26395,6 +26770,166 @@
         ],
         "title": "CsvImportSessionResponse"
       },
+      "CsvImportSubscriptionRecurringCandidateResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "detected_kind": {
+            "type": "string",
+            "enum": [
+              "subscription",
+              "installment"
+            ],
+            "title": "Detected Kind"
+          },
+          "review_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed"
+            ],
+            "title": "Review Status"
+          },
+          "merchant": {
+            "type": "string",
+            "title": "Merchant"
+          },
+          "cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cadence"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "occurrences": {
+            "type": "integer",
+            "title": "Occurrences"
+          },
+          "row_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Row Numbers"
+          },
+          "confirmed_fields": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "recurring_type",
+                "schedule"
+              ]
+            },
+            "type": "array",
+            "title": "Confirmed Fields"
+          },
+          "required_fields": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "recurring_type",
+                "schedule"
+              ]
+            },
+            "type": "array",
+            "title": "Required Fields"
+          },
+          "classification": {
+            "type": "string",
+            "const": "subscription",
+            "title": "Classification"
+          },
+          "details": {
+            "$ref": "#/components/schemas/SubscriptionRecurringReviewDetails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "detected_kind",
+          "review_status",
+          "merchant",
+          "cadence",
+          "confidence",
+          "occurrences",
+          "row_numbers",
+          "confirmed_fields",
+          "required_fields",
+          "classification",
+          "details"
+        ],
+        "title": "CsvImportSubscriptionRecurringCandidateResponse"
+      },
+      "CsvImportSubscriptionRecurringReviewRequest": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "classification": {
+            "type": "string",
+            "const": "subscription",
+            "title": "Classification"
+          },
+          "confirmed_fields": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "recurring_type",
+                "schedule"
+              ]
+            },
+            "type": "array",
+            "title": "Confirmed Fields"
+          },
+          "details": {
+            "$ref": "#/components/schemas/SubscriptionRecurringReviewDetails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "classification",
+          "confirmed_fields"
+        ],
+        "title": "CsvImportSubscriptionRecurringReviewRequest"
+      },
       "CsvImportVersionRequest": {
         "properties": {
           "version": {
@@ -26409,21 +26944,21 @@
         ],
         "title": "CsvImportVersionRequest"
       },
-      "CsvReviewResolutionAcceptResponse": {
+      "CsvReviewResolutionItemAcceptResponse": {
         "properties": {
           "session": {
             "$ref": "#/components/schemas/CsvImportSessionResponse"
           },
-          "run": {
-            "$ref": "#/components/schemas/CsvReviewResolutionRunResponse"
+          "result": {
+            "$ref": "#/components/schemas/CsvReviewResolutionResultResponse"
           }
         },
         "type": "object",
         "required": [
           "session",
-          "run"
+          "result"
         ],
-        "title": "CsvReviewResolutionAcceptResponse"
+        "title": "CsvReviewResolutionItemAcceptResponse"
       },
       "CsvReviewResolutionItemResponse": {
         "properties": {
@@ -26438,36 +26973,123 @@
             "title": "Run Id"
           },
           "row_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Row Id"
           },
-          "checklist_id": {
-            "type": "string",
-            "title": "Checklist Id"
-          },
-          "field": {
+          "capability_id": {
             "type": "string",
             "enum": [
-              "currency",
-              "transaction_type",
+              "mapping_parser",
+              "source_account_currency",
+              "type_semantic",
               "category",
-              "counter_account",
-              "settlement_confirmation",
-              "recurring_review"
+              "transfer_relationship",
+              "fx_settlement",
+              "duplicate",
+              "recurring",
+              "ledger_precision",
+              "unsupported_review_capability"
             ],
-            "title": "Field"
+            "title": "Capability Id"
           },
-          "proposed_value": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Proposed Value"
+          "scope": {
+            "$ref": "#/components/schemas/ReviewScope"
+          },
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClassifyRowAction"
+              },
+              {
+                "$ref": "#/components/schemas/SetDispositionAction"
+              },
+              {
+                "$ref": "#/components/schemas/SetCurrencyAction"
+              },
+              {
+                "$ref": "#/components/schemas/SetSettlementAction"
+              },
+              {
+                "$ref": "#/components/schemas/DecideDuplicateAction"
+              },
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ReviewSubscriptionRecurringAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReviewInstallmentRecurringAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReviewNotRecurringAction"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "classification",
+                  "mapping": {
+                    "installment": "#/components/schemas/ReviewInstallmentRecurringAction",
+                    "not_recurring": "#/components/schemas/ReviewNotRecurringAction",
+                    "subscription": "#/components/schemas/ReviewSubscriptionRecurringAction"
+                  }
+                }
+              },
+              {
+                "$ref": "#/components/schemas/UpdateMappingAction"
+              },
+              {
+                "$ref": "#/components/schemas/ConfirmEntitiesAction"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "required_input": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewRequiredInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "basis": {
+            "$ref": "#/components/schemas/ReviewBasis"
+          },
+          "contract_version": {
+            "type": "string",
+            "const": "csv-review-action-v1",
+            "title": "Contract Version"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "title": "Idempotency Key"
+          },
+          "atomic_group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atomic Group Id"
           },
           "source": {
             "type": "string",
             "enum": [
               "deterministic",
-              "ai",
               "resolution_agent"
             ],
             "title": "Source"
@@ -26528,14 +27150,20 @@
             "title": "Status"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "id",
           "run_id",
           "row_id",
-          "checklist_id",
-          "field",
-          "proposed_value",
+          "capability_id",
+          "scope",
+          "action",
+          "required_input",
+          "basis",
+          "contract_version",
+          "idempotency_key",
+          "atomic_group_id",
           "source",
           "confidence",
           "evidence",
@@ -26543,47 +27171,100 @@
         ],
         "title": "CsvReviewResolutionItemResponse"
       },
-      "CsvReviewResolutionRowsAcceptRequest": {
+      "CsvReviewResolutionResultResponse": {
         "properties": {
-          "version": {
-            "type": "integer",
-            "minimum": 1.0,
-            "title": "Version"
+          "event": {
+            "type": "string",
+            "const": "resolution_result",
+            "title": "Event"
           },
-          "row_ids": {
+          "contract_version": {
+            "type": "string",
+            "const": "csv-review-action-v1",
+            "title": "Contract Version"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Id"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "affected_row_ids": {
             "items": {
               "type": "string",
               "format": "uuid"
             },
             "type": "array",
-            "maxItems": 500,
-            "minItems": 1,
-            "title": "Row Ids"
-          }
-        },
-        "type": "object",
-        "required": [
-          "version",
-          "row_ids"
-        ],
-        "title": "CsvReviewResolutionRowsAcceptRequest"
-      },
-      "CsvReviewResolutionRowsAcceptResponse": {
-        "properties": {
-          "session": {
-            "$ref": "#/components/schemas/CsvImportSessionResponse"
+            "title": "Affected Row Ids"
           },
-          "accepted_item_count": {
-            "type": "integer",
-            "title": "Accepted Item Count"
+          "row_statuses": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "unprocessed",
+                "queued",
+                "working",
+                "ready",
+                "needs_user",
+                "accepted",
+                "stale",
+                "failed"
+              ]
+            },
+            "type": "object",
+            "title": "Row Statuses"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CsvReviewResolutionItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "resolution_status_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Resolution Status Counts"
+          },
+          "persisted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Persisted At"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "session",
-          "accepted_item_count"
+          "event",
+          "contract_version",
+          "run_id",
+          "session_id",
+          "affected_row_ids",
+          "row_statuses",
+          "items",
+          "resolution_status_counts",
+          "persisted_at",
+          "published_at"
         ],
-        "title": "CsvReviewResolutionRowsAcceptResponse"
+        "title": "CsvReviewResolutionResultResponse"
       },
       "CsvReviewResolutionRunResponse": {
         "properties": {
@@ -26624,26 +27305,29 @@
             "title": "Status"
           },
           "provider": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Provider"
           },
           "model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Model"
+          },
+          "provider_mode": {
+            "type": "string",
+            "title": "Provider Mode"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "routing",
+              "model",
+              "persisting",
+              "ready",
+              "failed",
+              "transport_failed"
+            ],
+            "title": "Stage"
           },
           "row_statuses": {
             "additionalProperties": {
@@ -26662,6 +27346,13 @@
             "type": "object",
             "title": "Row Statuses"
           },
+          "resolution_status_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Resolution Status Counts"
+          },
           "token_usage": {
             "additionalProperties": {
               "type": "integer"
@@ -26678,14 +27369,7 @@
             "title": "Trajectory"
           },
           "prompt_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Prompt Version"
           },
           "error": {
@@ -26717,6 +27401,7 @@
             "title": "Updated At"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "id",
@@ -26727,7 +27412,10 @@
           "status",
           "provider",
           "model",
+          "provider_mode",
+          "stage",
           "row_statuses",
+          "resolution_status_counts",
           "token_usage",
           "trajectory",
           "prompt_version",
@@ -26928,6 +27616,35 @@
         ],
         "title": "CuratedUserSummary",
         "description": "Per-user roll-up surfaced in the user combobox."
+      },
+      "DecideDuplicateAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "decide_duplicate",
+            "title": "Kind"
+          },
+          "match_transaction_id": {
+            "type": "string",
+            "title": "Match Transaction Id"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "confirmed_duplicate",
+              "not_duplicate"
+            ],
+            "title": "Decision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "match_transaction_id",
+          "decision"
+        ],
+        "title": "DecideDuplicateAction"
       },
       "DerivationInputObservation": {
         "properties": {
@@ -27669,6 +28386,64 @@
         ],
         "title": "EditCuratedResponse",
         "description": "Response for ``PATCH /admin/memory/curated/{memory_id}``."
+      },
+      "EntityAssignment": {
+        "properties": {
+          "row_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Row Id"
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "account",
+              "counter_account",
+              "category"
+            ],
+            "title": "Field"
+          },
+          "source_value": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Source Value"
+          },
+          "entity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountReference"
+              },
+              {
+                "$ref": "#/components/schemas/PendingAccountReference"
+              },
+              {
+                "$ref": "#/components/schemas/CategoryReference"
+              },
+              {
+                "$ref": "#/components/schemas/PendingCategoryReference"
+              }
+            ],
+            "title": "Entity",
+            "discriminator": {
+              "propertyName": "reference_kind",
+              "mapping": {
+                "existing_account": "#/components/schemas/AccountReference",
+                "existing_category": "#/components/schemas/CategoryReference",
+                "pending_account": "#/components/schemas/PendingAccountReference",
+                "pending_category": "#/components/schemas/PendingCategoryReference"
+              }
+            }
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "row_id",
+          "field",
+          "source_value",
+          "entity"
+        ],
+        "title": "EntityAssignment"
       },
       "EvaluationFailure": {
         "properties": {
@@ -31520,6 +32295,146 @@
         ],
         "title": "InstallmentPreviewSummary"
       },
+      "InstallmentRecurringReviewDetails": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "frequency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "weekly",
+                  "monthly",
+                  "yearly"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequency"
+          },
+          "amount_basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "repayment_total",
+                  "repayment_per_period",
+                  "principal_total",
+                  "principal_per_period"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Basis"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+(?:\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "fee_basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "total",
+                  "per_period"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Basis"
+          },
+          "fee_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+(?:\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Amount"
+          },
+          "installments_total": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 2.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installments Total"
+          },
+          "installments_paid": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installments Paid"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "InstallmentRecurringReviewDetails"
+      },
       "InstallmentResponse": {
         "properties": {
           "id": {
@@ -35099,6 +36014,12 @@
         ],
         "title": "NetWorth"
       },
+      "NotRecurringReviewDetails": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object",
+        "title": "NotRecurringReviewDetails"
+      },
       "OnboardingCompleteRequest": {
         "properties": {
           "stage_versions": {
@@ -35598,6 +36519,143 @@
           "locale"
         ],
         "title": "OnboardingWelcomeRequest"
+      },
+      "PendingAccountReference": {
+        "properties": {
+          "reference_kind": {
+            "type": "string",
+            "const": "pending_account",
+            "title": "Reference Kind"
+          },
+          "proposal_key": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Proposal Key"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "account_type": {
+            "type": "string",
+            "enum": [
+              "asset",
+              "liability",
+              "credit_card"
+            ],
+            "title": "Account Type"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
+          },
+          "card_network": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Network"
+          },
+          "statement_day": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Day"
+          },
+          "payment_due_day": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Due Day"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reference_kind",
+          "proposal_key",
+          "name",
+          "currency",
+          "account_type"
+        ],
+        "title": "PendingAccountReference"
+      },
+      "PendingCategoryReference": {
+        "properties": {
+          "reference_kind": {
+            "type": "string",
+            "const": "pending_category",
+            "title": "Reference Kind"
+          },
+          "proposal_key": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Proposal Key"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Path"
+          },
+          "transaction_type": {
+            "type": "string",
+            "enum": [
+              "expense",
+              "income"
+            ],
+            "title": "Transaction Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reference_kind",
+          "proposal_key",
+          "name",
+          "path",
+          "transaction_type"
+        ],
+        "title": "PendingCategoryReference"
       },
       "PostHocCitationVerification": {
         "properties": {
@@ -38196,6 +39254,229 @@
         "title": "ResilienceFloor",
         "description": "Liquidity stress floor derived from necessary expenses and known near-term obligations."
       },
+      "ReviewBasis": {
+        "properties": {
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "snapshot": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Snapshot"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "fingerprint",
+          "snapshot"
+        ],
+        "title": "ReviewBasis"
+      },
+      "ReviewInstallmentRecurringAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "review_recurring",
+            "title": "Kind"
+          },
+          "candidate_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Candidate Id"
+          },
+          "classification": {
+            "type": "string",
+            "const": "installment",
+            "title": "Classification"
+          },
+          "confirmed_fields": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "recurring_type",
+                "frequency",
+                "amount_basis",
+                "amount",
+                "fee_basis",
+                "fee_amount",
+                "installments_total",
+                "installments_paid"
+              ]
+            },
+            "type": "array",
+            "title": "Confirmed Fields"
+          },
+          "details": {
+            "$ref": "#/components/schemas/InstallmentRecurringReviewDetails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "candidate_id",
+          "classification",
+          "confirmed_fields",
+          "details"
+        ],
+        "title": "ReviewInstallmentRecurringAction"
+      },
+      "ReviewNotRecurringAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "review_recurring",
+            "title": "Kind"
+          },
+          "candidate_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Candidate Id"
+          },
+          "classification": {
+            "type": "string",
+            "const": "not_recurring",
+            "title": "Classification"
+          },
+          "confirmed_fields": {
+            "items": {
+              "type": "string",
+              "const": "recurring_type"
+            },
+            "type": "array",
+            "title": "Confirmed Fields"
+          },
+          "details": {
+            "$ref": "#/components/schemas/NotRecurringReviewDetails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "candidate_id",
+          "classification",
+          "confirmed_fields",
+          "details"
+        ],
+        "title": "ReviewNotRecurringAction"
+      },
+      "ReviewRequiredInput": {
+        "properties": {
+          "reason_code": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Reason Code"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Prompt"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason_code",
+          "fields",
+          "prompt"
+        ],
+        "title": "ReviewRequiredInput"
+      },
+      "ReviewScope": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "row",
+              "row_group",
+              "session",
+              "duplicate_match",
+              "recurring_candidate"
+            ],
+            "title": "Kind"
+          },
+          "row_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Row Ids"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "row_ids",
+          "target_id"
+        ],
+        "title": "ReviewScope"
+      },
+      "ReviewSubscriptionRecurringAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "review_recurring",
+            "title": "Kind"
+          },
+          "candidate_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Candidate Id"
+          },
+          "classification": {
+            "type": "string",
+            "const": "subscription",
+            "title": "Classification"
+          },
+          "confirmed_fields": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "recurring_type",
+                "schedule"
+              ]
+            },
+            "type": "array",
+            "title": "Confirmed Fields"
+          },
+          "details": {
+            "$ref": "#/components/schemas/SubscriptionRecurringReviewDetails"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "candidate_id",
+          "classification",
+          "confirmed_fields",
+          "details"
+        ],
+        "title": "ReviewSubscriptionRecurringAction"
+      },
       "RunAccountingBarrierResponse": {
         "properties": {
           "contract_version": {
@@ -38806,6 +40087,81 @@
         ],
         "title": "SessionTitleUpdate",
         "description": "Request body for PATCH /agents/sessions/{session_id}."
+      },
+      "SetCurrencyAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "set_currency",
+            "title": "Kind"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "currency"
+        ],
+        "title": "SetCurrencyAction"
+      },
+      "SetDispositionAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "set_disposition",
+            "title": "Kind"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "include",
+              "exclude"
+            ],
+            "title": "Decision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "decision"
+        ],
+        "title": "SetDispositionAction"
+      },
+      "SetSettlementAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "set_settlement",
+            "title": "Kind"
+          },
+          "settled_amount": {
+            "type": "string",
+            "title": "Settled Amount"
+          },
+          "settled_currency": {
+            "type": "string",
+            "title": "Settled Currency"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "const": true,
+            "title": "Confirmed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "settled_amount",
+          "settled_currency",
+          "confirmed"
+        ],
+        "title": "SetSettlementAction"
       },
       "ShadowEvaluationResult": {
         "properties": {
@@ -39644,6 +41000,82 @@
           "effective_on"
         ],
         "title": "SubscriptionPauseRequest"
+      },
+      "SubscriptionRecurringReviewDetails": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+(?:\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WeeklyScheduleInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MonthlyScheduleInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/QuarterlyScheduleInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/YearlyScheduleInput"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "frequency",
+                  "mapping": {
+                    "monthly": "#/components/schemas/MonthlyScheduleInput",
+                    "quarterly": "#/components/schemas/QuarterlyScheduleInput",
+                    "weekly": "#/components/schemas/WeeklyScheduleInput",
+                    "yearly": "#/components/schemas/YearlyScheduleInput"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SubscriptionRecurringReviewDetails"
       },
       "SubscriptionResponse": {
         "properties": {
@@ -42306,6 +43738,33 @@
         ],
         "title": "UnresolvedDerivationObservation",
         "description": "Exact expression whose inputs are not yet attributable evidence."
+      },
+      "UpdateMappingAction": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "update_mapping",
+            "title": "Kind"
+          },
+          "mapping": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Mapping"
+          },
+          "reanalyze": {
+            "type": "boolean",
+            "const": true,
+            "title": "Reanalyze"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "mapping",
+          "reanalyze"
+        ],
+        "title": "UpdateMappingAction"
       },
       "UserLoginRequest": {
         "properties": {

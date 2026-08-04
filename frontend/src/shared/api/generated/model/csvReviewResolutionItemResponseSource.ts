@@ -12,6 +12,5 @@ export type CsvReviewResolutionItemResponseSource =
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const CsvReviewResolutionItemResponseSource = {
   deterministic: 'deterministic',
-  ai: 'ai',
   resolution_agent: 'resolution_agent',
 } as const

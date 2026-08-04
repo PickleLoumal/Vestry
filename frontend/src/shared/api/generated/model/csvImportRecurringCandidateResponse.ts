@@ -5,26 +5,11 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { CsvImportRecurringCandidateResponseDetectedKind } from './csvImportRecurringCandidateResponseDetectedKind'
-import type { CsvImportRecurringCandidateResponseReviewStatus } from './csvImportRecurringCandidateResponseReviewStatus'
-import type { CsvImportRecurringCandidateResponseClassification } from './csvImportRecurringCandidateResponseClassification'
-import type { CsvImportRecurringCandidateResponseAmount } from './csvImportRecurringCandidateResponseAmount'
-import type { CsvImportRecurringCandidateResponseCurrency } from './csvImportRecurringCandidateResponseCurrency'
-import type { CsvImportRecurringCandidateResponseDetails } from './csvImportRecurringCandidateResponseDetails'
+import type { CsvImportSubscriptionRecurringCandidateResponse } from './csvImportSubscriptionRecurringCandidateResponse'
+import type { CsvImportInstallmentRecurringCandidateResponse } from './csvImportInstallmentRecurringCandidateResponse'
+import type { CsvImportNotRecurringCandidateResponse } from './csvImportNotRecurringCandidateResponse'
 
-export interface CsvImportRecurringCandidateResponse {
-  id: string
-  detected_kind: CsvImportRecurringCandidateResponseDetectedKind
-  review_status: CsvImportRecurringCandidateResponseReviewStatus
-  classification: CsvImportRecurringCandidateResponseClassification
-  merchant: string
-  cadence: string
-  amount?: CsvImportRecurringCandidateResponseAmount
-  currency?: CsvImportRecurringCandidateResponseCurrency
-  confidence: number
-  occurrences: number
-  row_numbers: number[]
-  details: CsvImportRecurringCandidateResponseDetails
-  confirmed_fields: string[]
-  required_fields: string[]
-}
+export type CsvImportRecurringCandidateResponse =
+  | CsvImportSubscriptionRecurringCandidateResponse
+  | CsvImportInstallmentRecurringCandidateResponse
+  | CsvImportNotRecurringCandidateResponse

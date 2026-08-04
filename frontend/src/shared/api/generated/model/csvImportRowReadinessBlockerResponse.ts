@@ -5,8 +5,9 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CsvImportRowReadinessBlockerResponseCode } from './csvImportRowReadinessBlockerResponseCode'
 
 export interface CsvImportRowReadinessBlockerResponse {
-  code: string
+  code: (typeof CsvImportRowReadinessBlockerResponseCode)[keyof typeof CsvImportRowReadinessBlockerResponseCode]
   label: string
 }
