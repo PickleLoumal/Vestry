@@ -244,10 +244,24 @@ async def test_resolver_retries_only_omitted_rows_and_gates_low_confidence() -> 
                     {"row": "r1", "category": "c0", "confidence": 0.4},
                 ]
             },
+            {
+                "tool_calls": [
+                    {
+                        "call_id": "evidence-r1",
+                        "tool": "read_mapped_evidence",
+                        "row": "r1",
+                    }
+                ]
+            },
+            {
+                "decisions": [
+                    {"row": "r1", "category": "c0", "confidence": 0.92},
+                ]
+            },
         ]
     )
 
-    items, statuses = await resolve_selected_review_rows(
+    result = await resolve_selected_review_rows(
         run_id=UUID(int=1),
         session_id=UUID(int=2),
         rows=(first, second),
@@ -257,23 +271,166 @@ async def test_resolver_retries_only_omitted_rows_and_gates_low_confidence() -> 
         max_attempts=2,
         retry_base_delay_seconds=0,
     )
+    items, statuses = result
 
-    assert [[row["r"] for row in payload["rows"]] for payload in llm.payloads] == [
+    assert [[row["r"] for row in payload["rows"]] for payload in llm.payloads[:2]] == [
         ["r0", "r1"],
         ["r1"],
     ]
-    assert [item.row_id for item in items] == [first.id]
+    assert [payload.get("mode") for payload in llm.payloads[2:]] == [
+        "csv_resolution_agent",
+        "csv_resolution_agent",
+    ]
+    assert [item.row_id for item in items] == [first.id, second.id]
+    assert items[1].source == "resolution_agent"
     assert statuses[str(first.id)] == "ready"
-    assert statuses[str(second.id)] == "needs_user"
+    assert statuses[str(second.id)] == "ready"
+    assert any(event["kind"] == "tool_observation" for event in result.trajectory)
+
+
+async def test_resolution_agent_exhaustion_records_an_explicit_needs_user_reason() -> (
+    None
+):
+    row = _row(
+        1,
+        issues=({"code": "missing_category", "field": "category"},),
+    )
+    llm = SequencedResolverLlm(
+        [
+            {
+                "decisions": [
+                    {"row": "r0", "category": "c0", "confidence": 0.4},
+                ]
+            },
+            {
+                "tool_calls": [
+                    {
+                        "call_id": "evidence-r0",
+                        "tool": "read_mapped_evidence",
+                        "row": "r0",
+                    }
+                ]
+            },
+            {
+                "decisions": [
+                    {"row": "r0", "category": "c0", "confidence": 0.5},
+                ]
+            },
+            {},
+        ]
+    )
+
+    result = await resolve_selected_review_rows(
+        run_id=UUID(int=1),
+        session_id=UUID(int=2),
+        rows=(row,),
+        context=_context(),
+        llm=llm,
+        min_confidence=0.75,
+    )
+    items, statuses = result
+
+    assert items == ()
+    assert statuses[str(row.id)] == "needs_user"
+    assert result.trajectory[-1] == {
+        "kind": "needs_user",
+        "row": "r0",
+        "reason": "resolution_agent_returned_no_action",
+        "turns_used": 3,
+    }
+
+
+async def test_resolution_agent_repairs_transfer_group_with_mirrored_destinations() -> (
+    None
+):
+    first = replace(
+        _row(
+            1,
+            transaction_type="transfer",
+            issues=({"code": "unresolved_account", "field": "counter_account"},),
+        ),
+        relationship={"classification": "transfer", "related_row_numbers": [2]},
+    )
+    second = replace(
+        _row(
+            2,
+            transaction_type="transfer",
+            issues=({"code": "unresolved_account", "field": "counter_account"},),
+            extra={"account": {"id": "account-2", "name": "Savings"}},
+        ),
+        relationship={"classification": "transfer", "related_row_numbers": [1]},
+    )
+    llm = SequencedResolverLlm(
+        [
+            {
+                "decisions": [
+                    {
+                        "row": "r0",
+                        "destination_account": "a0",
+                        "confidence": 0.92,
+                    },
+                    {
+                        "row": "r1",
+                        "destination_account": "a0",
+                        "confidence": 0.92,
+                    },
+                ]
+            },
+            {
+                "tool_calls": [
+                    {
+                        "call_id": "group-r0",
+                        "tool": "inspect_transfer_group",
+                        "row": "r0",
+                    },
+                    {
+                        "call_id": "group-r1",
+                        "tool": "inspect_transfer_group",
+                        "row": "r1",
+                    },
+                ]
+            },
+            {
+                "decisions": [
+                    {
+                        "row": "r0",
+                        "destination_account": "a1",
+                        "confidence": 0.95,
+                    },
+                    {
+                        "row": "r1",
+                        "destination_account": "a0",
+                        "confidence": 0.95,
+                    },
+                ]
+            },
+        ]
+    )
+
+    result = await resolve_selected_review_rows(
+        run_id=UUID(int=1),
+        session_id=UUID(int=2),
+        rows=(first, second),
+        context=_context(),
+        llm=llm,
+    )
+    items, statuses = result
+
+    assert [
+        item.proposed_value["id"] for item in items if item.field == "counter_account"
+    ] == [
+        "account-2",
+        "account-1",
+    ]
+    assert {item.atomic_group_id for item in items} == {"transfer-rows:1:2"}
+    assert statuses == {str(first.id): "ready", str(second.id): "ready"}
 
 
 async def test_resolver_sends_only_allowlisted_active_mapping_evidence() -> None:
     row = replace(
         _row(
             1,
-            issues=(
-                {"code": "unknown_transaction_direction", "field": "direction"},
-            ),
+            issues=({"code": "unknown_transaction_direction", "field": "direction"},),
         ),
         raw_data={
             "direction": "支出",
@@ -319,9 +476,7 @@ async def test_resolver_sends_only_allowlisted_active_mapping_evidence() -> None
         "mapped_value": "expense",
         "amount_sign": "signed",
     }
-    assert evidence["amount"]["sources"] == [
-        {"column": "amount", "value": "-12.50"}
-    ]
+    assert evidence["amount"]["sources"] == [{"column": "amount", "value": "-12.50"}]
     assert "private_note" not in str(evidence)
 
 
@@ -514,6 +669,14 @@ async def test_accepting_a_run_applies_values_with_one_version_bump() -> None:
         provider="glm",
         model="glm-4.7-flash",
         token_usage={},
+        trajectory=(
+            {
+                "kind": "tool_observation",
+                "row": "r0",
+                "tool": "read_mapped_evidence",
+            },
+        ),
+        prompt_version="csv-resolution-agent-test-v1",
     )
 
     accepted_session, accepted_run = await store.accept_review_resolution_run(
@@ -529,6 +692,8 @@ async def test_accepting_a_run_applies_values_with_one_version_bump() -> None:
         == "category-expense"
     )
     assert accepted_run.items[0].status is CsvReviewResolutionItemStatus.ACCEPTED
+    assert accepted_run.trajectory[0]["tool"] == "read_mapped_evidence"
+    assert accepted_run.prompt_version == "csv-resolution-agent-test-v1"
 
 
 async def test_stale_selected_resolution_returns_row_to_unprocessed_for_rerun() -> None:

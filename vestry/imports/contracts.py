@@ -139,6 +139,8 @@ class CsvReviewResolutionRun:
     created_at: datetime
     updated_at: datetime
     items: tuple[CsvReviewResolutionItem, ...] = ()
+    trajectory: tuple[dict[str, Any], ...] = ()
+    prompt_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

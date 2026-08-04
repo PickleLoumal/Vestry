@@ -299,7 +299,7 @@ export interface CsvReviewResolutionItem {
   checklist_id: string
   field: CsvReviewResolutionField
   proposed_value: Record<string, unknown>
-  source: 'deterministic' | 'ai'
+  source: 'deterministic' | 'ai' | 'resolution_agent'
   provider?: string | null
   model?: string | null
   confidence?: number | null
@@ -317,6 +317,8 @@ export interface CsvReviewResolutionRun {
   model?: string | null
   row_statuses: Record<string, CsvReviewResolutionRowStatus>
   token_usage: Record<string, number>
+  trajectory?: Array<Record<string, unknown>>
+  prompt_version?: string | null
   error?: string | null
   items: CsvReviewResolutionItem[]
   created_at: string

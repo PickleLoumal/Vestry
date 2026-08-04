@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from vestry.imports import workflow as workflow_module
 from vestry.imports.contracts import CsvImportStatus
+from vestry.imports.review_resolver import CsvReviewResolutionResult
 from vestry.runtime.model_routing import (
     ModelSlot,
     SlotOverride,
@@ -67,7 +68,11 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
 
     async def resolve_rows(**kwargs):
         assert kwargs["llm"].model == "glm-5.1"
-        return (), {}
+        return CsvReviewResolutionResult(
+            items=(),
+            row_statuses={},
+            trajectory=({"kind": "tool_observation", "row": "r0", "tool": "read"},),
+        )
 
     @asynccontextmanager
     async def capacity(**kwargs):
@@ -134,6 +139,8 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
     assert completed_with["provider"] == "glm"
     assert completed_with["model"] == "glm-5.1"
     assert completed_with["token_usage"]["input_tokens"] == 12
+    assert completed_with["trajectory"][0]["kind"] == "tool_observation"
+    assert completed_with["prompt_version"]
 
 
 async def test_commit_workflow_constructs_writer_with_current_identity_contract(

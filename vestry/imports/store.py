@@ -1058,6 +1058,8 @@ class CsvImportStore(Protocol):
         provider: str,
         model: str,
         token_usage: dict[str, int],
+        trajectory: tuple[dict[str, Any], ...] = (),
+        prompt_version: str | None = None,
     ) -> CsvReviewResolutionRun: ...
 
     async def fail_review_resolution_run(
@@ -2079,6 +2081,8 @@ class InMemoryCsvImportStore:
         provider: str,
         model: str,
         token_usage: dict[str, int],
+        trajectory: tuple[dict[str, Any], ...] = (),
+        prompt_version: str | None = None,
     ) -> CsvReviewResolutionRun:
         run = self._review_resolution_runs.get(run_id)
         if run is None or run.owner_user_id != owner_user_id:
@@ -2102,6 +2106,8 @@ class InMemoryCsvImportStore:
             model=model,
             row_statuses=dict(row_statuses),
             token_usage=dict(token_usage),
+            trajectory=tuple(dict(event) for event in trajectory),
+            prompt_version=prompt_version,
             error=None,
             updated_at=datetime.now(timezone.utc),
         )
@@ -3320,6 +3326,8 @@ class PostgresCsvImportStore:
             created_at=row.created_at,
             updated_at=row.updated_at,
             items=items,
+            trajectory=tuple(dict(event) for event in (row.trajectory or [])),
+            prompt_version=row.prompt_version,
         )
 
     async def _loaded_resolution_run(
@@ -4186,6 +4194,8 @@ class PostgresCsvImportStore:
         provider: str,
         model: str,
         token_usage: dict[str, int],
+        trajectory: tuple[dict[str, Any], ...] = (),
+        prompt_version: str | None = None,
     ) -> CsvReviewResolutionRun:
         async with session_scope() as db:
             row = await db.scalar(
@@ -4246,6 +4256,8 @@ class PostgresCsvImportStore:
             row.provider = provider
             row.model = model
             row.token_usage = dict(token_usage)
+            row.trajectory = [dict(event) for event in trajectory]
+            row.prompt_version = prompt_version
             row.error = None
             for run_row_model in run_row_models:
                 run_row_model.status = row_statuses[str(run_row_model.row_id)]

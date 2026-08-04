@@ -325,7 +325,7 @@ async def run_csv_review_resolution(
                         provider=resolver.provider,
                         model=resolver.model,
                     ):
-                        items, row_statuses = await resolve_selected_review_rows(
+                        resolution = await resolve_selected_review_rows(
                             run_id=parsed_run_id,
                             session_id=parsed_session_id,
                             rows=rows,
@@ -335,6 +335,7 @@ async def run_csv_review_resolution(
                             category_matches=session.category_matches,
                             mapping=session.mapping,
                         )
+                        items, row_statuses = resolution
             finally:
                 await resolver.close()
             token_usage = await summarize_ai_usage_for_run(
@@ -353,6 +354,8 @@ async def run_csv_review_resolution(
                 provider=resolver.provider,
                 model=resolver.model,
                 token_usage=token_usage,
+                trajectory=resolution.trajectory,
+                prompt_version=resolution.prompt_version,
             )
     except Exception as exc:
         message = str(exc).strip() or type(exc).__name__

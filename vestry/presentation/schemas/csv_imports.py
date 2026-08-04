@@ -349,7 +349,7 @@ class CsvReviewResolutionItemResponse(BaseModel):
         "recurring_review",
     ]
     proposed_value: dict[str, Any]
-    source: Literal["deterministic", "ai"]
+    source: Literal["deterministic", "ai", "resolution_agent"]
     provider: str | None = None
     model: str | None = None
     confidence: float | None
@@ -406,6 +406,8 @@ class CsvReviewResolutionRunResponse(BaseModel):
     model: str | None
     row_statuses: dict[str, CsvReviewResolutionRowStatus]
     token_usage: dict[str, int]
+    trajectory: list[dict[str, Any]]
+    prompt_version: str | None
     error: str | None
     items: list[CsvReviewResolutionItemResponse]
     created_at: datetime
@@ -424,6 +426,8 @@ class CsvReviewResolutionRunResponse(BaseModel):
                 "model": run.model,
                 "row_statuses": run.row_statuses,
                 "token_usage": run.token_usage,
+                "trajectory": [dict(event) for event in run.trajectory],
+                "prompt_version": run.prompt_version,
                 "error": run.error,
                 "items": [
                     CsvReviewResolutionItemResponse.from_domain(
