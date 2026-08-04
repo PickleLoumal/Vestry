@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager, contextmanager
 from types import SimpleNamespace
+from uuid import UUID
 
 from vestry.imports import workflow as workflow_module
 from vestry.imports.contracts import CsvImportStatus
@@ -19,10 +20,16 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
 ) -> None:
     completed_with: dict = {}
     capacity_with: dict = {}
+    terminal_events: list[dict] = []
+    row_events: list[dict] = []
+    resolved_row_id = UUID("00000000-0000-0000-0000-000000000125")
 
     class RecordingStore:
         async def mark_review_resolution_working(self, **_kwargs):
-            return SimpleNamespace(base_session_version=4, selected_row_ids=())
+            return SimpleNamespace(
+                base_session_version=4,
+                selected_row_ids=(resolved_row_id,),
+            )
 
         async def get_session(self, **_kwargs):
             return SimpleNamespace(
@@ -35,6 +42,9 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
 
         async def get_rows_by_ids(self, **_kwargs):
             return {}
+
+        async def record_review_resolution_row(self, **kwargs):
+            row_events.append({"store": kwargs})
 
         async def complete_review_resolution_run(self, **kwargs):
             completed_with.update(kwargs)
@@ -67,11 +77,12 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
             return None
 
     async def resolve_rows(**kwargs):
-        assert kwargs["llm"].model == "glm-5.1"
+        assert kwargs["runtime"].model == "glm-5.1"
+        await kwargs["on_row_resolution"](resolved_row_id, (), "ready")
         return CsvReviewResolutionResult(
             items=(),
-            row_statuses={},
-            trajectory=({"kind": "tool_observation", "row": "r0", "tool": "read"},),
+            row_statuses={str(resolved_row_id): "ready"},
+            trajectory=({"kind": "decision_validation", "row": "r0", "valid": True},),
         )
 
     @asynccontextmanager
@@ -97,6 +108,20 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
         }
         return {"input_tokens": 12, "output_tokens": 4}
 
+    class RecordingEventBus:
+        async def publish_row(self, **kwargs):
+            row_events.append({"event": kwargs})
+
+        async def publish_terminal(self, **kwargs):
+            terminal_events.append(kwargs)
+            raise ConnectionError("transport unavailable after durable completion")
+
+    monkeypatch.setattr(
+        workflow_module,
+        "get_csv_review_resolution_event_bus",
+        lambda: RecordingEventBus(),
+    )
+
     monkeypatch.setattr(workflow_module, "PostgresCsvImportStore", RecordingStore)
     monkeypatch.setattr(
         workflow_module,
@@ -112,7 +137,7 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
     monkeypatch.setattr(workflow_module, "ledger_owner_scope", scope)
     monkeypatch.setattr(
         workflow_module,
-        "ConfiguredCsvReviewResolutionLLM",
+        "ConfiguredCsvResolutionRuntime",
         RecordingResolver,
     )
     monkeypatch.setattr(workflow_module, "_csv_review_resolver_capacity", capacity)
@@ -139,8 +164,18 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
     assert completed_with["provider"] == "glm"
     assert completed_with["model"] == "glm-5.1"
     assert completed_with["token_usage"]["input_tokens"] == 12
-    assert completed_with["trajectory"][0]["kind"] == "tool_observation"
+    assert completed_with["token_usage"]["resolved_rows"] == 1
+    assert completed_with["token_usage"]["first_row_resolution_ms"] >= 0
+    assert completed_with["trajectory"][0]["kind"] == "decision_validation"
     assert completed_with["prompt_version"]
+    assert terminal_events == [
+        {
+            "run_id": UUID("00000000-0000-0000-0000-000000000124"),
+            "session_id": UUID("00000000-0000-0000-0000-000000000123"),
+            "status": "ready",
+        }
+    ]
+    assert [next(iter(event)) for event in row_events] == ["store", "event"]
 
 
 async def test_commit_workflow_constructs_writer_with_current_identity_contract(

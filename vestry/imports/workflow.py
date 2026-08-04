@@ -33,8 +33,11 @@ from vestry.imports.recurring import (
     create_default_recurring_proposal_handlers,
     recurring_candidate_row_numbers,
 )
+from vestry.imports.review_resolution_events import (
+    get_csv_review_resolution_event_bus,
+)
 from vestry.imports.review_resolver import (
-    ConfiguredCsvReviewResolutionLLM,
+    ConfiguredCsvResolutionRuntime,
     resolve_selected_review_rows,
 )
 from vestry.imports.store import CsvImportStore, PostgresCsvImportStore
@@ -281,6 +284,7 @@ async def run_csv_review_resolution(
     store = PostgresCsvImportStore()
     parsed_run_id = UUID(run_id)
     parsed_session_id = UUID(session_id)
+    event_bus = get_csv_review_resolution_event_bus()
     workflow_started_at = time.perf_counter()
     model_preferences = await load_actor_model_preferences(owner_user_id)
     provider_credentials = await load_actor_provider_credentials(owner_user_id)
@@ -313,7 +317,44 @@ async def run_csv_review_resolution(
                 owner_user_id,
                 session.ledger_id,
             )
-            resolver = ConfiguredCsvReviewResolutionLLM()
+            resolver = ConfiguredCsvResolutionRuntime()
+            first_row_resolution_ms: int | None = None
+            resolved_row_ids: set[UUID] = set()
+
+            async def record_row_resolution(row_id, items, status):
+                nonlocal first_row_resolution_ms
+                await store.record_review_resolution_row(
+                    run_id=parsed_run_id,
+                    owner_user_id=owner_user_id,
+                    row_id=row_id,
+                    items=items,
+                    status=status,
+                )
+                resolved_row_ids.add(row_id)
+                if first_row_resolution_ms is None:
+                    first_row_resolution_ms = int(
+                        (time.perf_counter() - workflow_started_at) * 1000
+                    )
+                try:
+                    await event_bus.publish_row(
+                        run_id=parsed_run_id,
+                        session_id=parsed_session_id,
+                        row_id=row_id,
+                        status=status,
+                        items=items,
+                    )
+                except Exception as exc:
+                    # The database row is the durable projection. A transient
+                    # delivery failure must not turn a valid model result into
+                    # a failed resolution run; reconnect/heartbeat rehydrates it.
+                    logger.warning(
+                        "csv_review_resolution_row_publish_failed",
+                        run_id=run_id,
+                        session_id=session_id,
+                        row_id=str(row_id),
+                        error=type(exc).__name__,
+                    )
+
             try:
                 with ai_usage_scope(
                     user_id=owner_user_id,
@@ -330,10 +371,11 @@ async def run_csv_review_resolution(
                             session_id=parsed_session_id,
                             rows=rows,
                             context=context,
-                            llm=resolver,
+                            runtime=resolver,
                             account_matches=session.account_matches,
                             category_matches=session.category_matches,
                             mapping=session.mapping,
+                            on_row_resolution=record_row_resolution,
                         )
                         items, row_statuses = resolution
             finally:
@@ -346,6 +388,9 @@ async def run_csv_review_resolution(
             token_usage["workflow_duration_ms"] = int(
                 (time.perf_counter() - workflow_started_at) * 1000
             )
+            token_usage["resolved_rows"] = len(resolved_row_ids)
+            if first_row_resolution_ms is not None:
+                token_usage["first_row_resolution_ms"] = first_row_resolution_ms
             completed = await store.complete_review_resolution_run(
                 run_id=parsed_run_id,
                 owner_user_id=owner_user_id,
@@ -357,6 +402,20 @@ async def run_csv_review_resolution(
                 trajectory=resolution.trajectory,
                 prompt_version=resolution.prompt_version,
             )
+            try:
+                await event_bus.publish_terminal(
+                    run_id=parsed_run_id,
+                    session_id=parsed_session_id,
+                    status="ready",
+                )
+            except Exception as exc:
+                logger.warning(
+                    "csv_review_resolution_terminal_publish_failed",
+                    run_id=run_id,
+                    session_id=session_id,
+                    status="ready",
+                    error=type(exc).__name__,
+                )
     except Exception as exc:
         message = str(exc).strip() or type(exc).__name__
         with ledger_owner_scope(owner_user_id):
@@ -365,6 +424,18 @@ async def run_csv_review_resolution(
                 owner_user_id=owner_user_id,
                 error=message,
             )
+            try:
+                await event_bus.publish_terminal(
+                    run_id=parsed_run_id,
+                    session_id=parsed_session_id,
+                    status="failed",
+                )
+            except Exception:
+                logger.warning(
+                    "csv_review_resolution_terminal_publish_failed",
+                    run_id=run_id,
+                    session_id=session_id,
+                )
         logger.warning(
             "csv_review_resolution_failed",
             run_id=run_id,

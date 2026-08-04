@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -19,13 +20,14 @@ from vestry.imports.contracts import (
 from vestry.imports.errors import CsvImportStateError
 from vestry.imports.matching import ExistingAccount, ExistingCategory
 from vestry.imports.reconcile import reconcile_row_issues
+from vestry.imports.review_resolution_agent import ConfiguredCsvResolutionRuntime
 from vestry.imports.review_resolver import (
-    ConfiguredCsvReviewResolutionLLM,
     ReviewResolutionCapacityError,
     resolve_selected_review_rows,
     row_basis_fingerprint,
 )
 from vestry.imports.store import InMemoryCsvImportStore
+from vestry.runtime.loop.model_loop import RuntimeCompleted
 from vestry.runtime.model_routing import (
     ModelSlot,
     SlotOverride,
@@ -34,80 +36,103 @@ from vestry.runtime.model_routing import (
 )
 
 
-class RecordingResolverLlm:
+class ScriptedResolverRuntime:
+    provider = "test-provider"
+    model = "test-model"
+
     def __init__(self, decisions: list[dict[str, Any]]) -> None:
         self.decisions = decisions
-        self.payloads: list[dict[str, Any]] = []
+        self.requested_aliases: list[str] = []
+        self.rows: list[dict[str, Any]] = []
+        self.catalogs: dict[str, list[list[str]]] = {}
+        self.tool_names: set[str] = set()
 
-    async def complete(self, payload: dict[str, Any]) -> dict[str, Any]:
-        self.payloads.append(payload)
-        return {"decisions": self.decisions}
+    async def stream(self, *, input_items, tool_registry, **_kwargs):
+        request = json.loads(input_items[0]["content"])
+        self.requested_aliases = [item["row"] for item in request["rows"]]
+        self.tool_names = set(tool_registry.custom_tool_handlers)
+        self.rows = request["rows"]
+        self.catalogs = request["catalogs"]
+        if self.decisions:
+            if len(self.decisions) > 1 and all(
+                decision.get("destination_account") for decision in self.decisions
+            ):
+                await tool_registry.custom_tool_handlers["submit_csv_transfer_group"](
+                    {
+                        "decisions": [
+                            {**decision, "evidence": "test evidence"}
+                            for decision in self.decisions
+                        ]
+                    }
+                )
+            else:
+                for decision in self.decisions:
+                    await tool_registry.custom_tool_handlers["submit_csv_resolution"](
+                        {
+                            "decision": {
+                                **decision,
+                                "evidence": "test evidence",
+                            }
+                        }
+                    )
+        yield RuntimeCompleted(response_id="test", usage={})
 
 
-class SequencedResolverLlm:
-    def __init__(self, responses: list[dict[str, Any]]) -> None:
-        self.responses = list(responses)
-        self.payloads: list[dict[str, Any]] = []
-
-    async def complete(self, payload: dict[str, Any]) -> dict[str, Any]:
-        self.payloads.append(payload)
-        return self.responses.pop(0)
+class NoopResolverRuntime(ScriptedResolverRuntime):
+    def __init__(self) -> None:
+        super().__init__([])
 
 
+@pytest.mark.parametrize(
+    ("provider", "model", "mode"),
+    [
+        ("deepseek", "deepseek-v4-flash", "deepseek-v4-flash-effort-high"),
+        ("qwen", "Qwen3.6-27B", "qwen3.6-27b-thinking"),
+        ("glm", "glm-5.1", "glm-5.1-thinking"),
+    ],
+)
 async def test_configured_review_resolver_honors_csv_import_model_preference(
     monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    model: str,
+    mode: str,
 ) -> None:
-    calls: list[dict[str, Any]] = []
+    calls: list[tuple[Any, Any]] = []
 
-    class RecordingClient:
-        def __init__(
-            self,
-            *,
-            provider: str,
-            timeout: int,
-            provider_options: dict[str, Any] | None = None,
-        ) -> None:
-            calls.append(
-                {
-                    "provider": provider,
-                    "timeout": timeout,
-                    "provider_options": provider_options,
-                }
-            )
+    def resolve_client(slot, *, provider_registry):
+        from vestry.runtime.model_routing import resolve
 
-        async def chat(self, **kwargs: Any) -> str:
-            calls.append(kwargs)
-            return '{"decisions":[]}'
+        binding = resolve(slot)
+        calls.append((binding, provider_registry))
+        return object(), binding
 
-        async def close(self) -> None:
-            pass
-
+    registry = object()
     monkeypatch.setattr(
-        "vestry.runtime.model_routing.clients.AsyncLLMClient",
-        RecordingClient,
+        "vestry.imports.review_resolution_agent.resolve_provider_client",
+        resolve_client,
+    )
+    monkeypatch.setattr(
+        "vestry.imports.review_resolution_agent.get_runtime_provider_registry",
+        lambda: registry,
     )
     preferences = UserModelPreferences(
         overrides={
             ModelSlot.CSV_IMPORT: SlotOverride(
-                provider="glm",
-                model="glm-5.1",
+                provider=provider,
+                model=model,
                 enabled=True,
+                mode=mode,
             )
         }
     )
 
     with preferences_scope(preferences):
-        llm = ConfiguredCsvReviewResolutionLLM()
-        result = await llm.complete({"rows": []})
-        await llm.close()
+        runtime = ConfiguredCsvResolutionRuntime()
 
-    assert result == {"decisions": []}
-    assert calls[0] == {
-        "provider": "glm",
-        "timeout": 600,
-        "provider_options": {"thinking": False},
-    }
-    assert calls[1]["model"] == "glm-5.1"
+    assert runtime.provider == provider
+    assert runtime.model == model
+    assert calls[0][0].mode == mode
+    assert calls[0][1] is registry
 
 
 def _row(
@@ -172,18 +197,27 @@ async def test_resolver_sends_only_selected_unresolved_rows_and_chooses_leaf_id(
             "type": "expense",
         },
     )
-    llm = RecordingResolverLlm([{"row": "r0", "category": "c0", "confidence": 0.94}])
+    runtime = ScriptedResolverRuntime(
+        [{"row": "r0", "category": "c0", "confidence": 0.94}]
+    )
 
     items, statuses = await resolve_selected_review_rows(
         run_id=UUID(int=1),
         session_id=UUID(int=2),
         rows=(missing, complete),
         context=_context(),
-        llm=llm,
+        runtime=runtime,
     )
 
-    assert len(llm.payloads) == 1
-    assert [row["r"] for row in llm.payloads[0]["rows"]] == ["r0"]
+    assert runtime.requested_aliases == ["r0"]
+    assert set(runtime.tool_names) == {
+        "submit_csv_resolution",
+        "submit_csv_transfer_group",
+    }
+    assert runtime.catalogs["categories"] == [
+        ["c0", "Subscriptions", "expense"],
+        ["c1", "Salary", "income"],
+    ]
     assert len(items) == 1
     assert items[0].row_id == missing.id
     assert items[0].field == "category"
@@ -200,7 +234,7 @@ async def test_resolver_validates_type_before_category() -> None:
             {"code": "missing_category", "field": "category"},
         ),
     )
-    llm = RecordingResolverLlm(
+    runtime = ScriptedResolverRuntime(
         [
             {
                 "row": "r0",
@@ -216,14 +250,14 @@ async def test_resolver_validates_type_before_category() -> None:
         session_id=UUID(int=2),
         rows=(row,),
         context=_context(),
-        llm=llm,
+        runtime=runtime,
     )
 
     assert [item.field for item in items] == ["transaction_type", "category"]
     assert items[1].proposed_value["id"] == "category-income"
 
 
-async def test_resolver_retries_only_omitted_rows_and_gates_low_confidence() -> None:
+async def test_runtime_agent_gates_low_confidence_per_submitted_row() -> None:
     first = _row(
         1,
         issues=({"code": "missing_category", "field": "category"},),
@@ -232,31 +266,17 @@ async def test_resolver_retries_only_omitted_rows_and_gates_low_confidence() -> 
         2,
         issues=({"code": "missing_category", "field": "category"},),
     )
-    llm = SequencedResolverLlm(
+    runtime = ScriptedResolverRuntime(
         [
             {
-                "decisions": [
-                    {"row": "r0", "category": "c0", "confidence": 0.95},
-                ]
+                "row": "r0",
+                "category": "c0",
+                "confidence": 0.95,
             },
             {
-                "decisions": [
-                    {"row": "r1", "category": "c0", "confidence": 0.4},
-                ]
-            },
-            {
-                "tool_calls": [
-                    {
-                        "call_id": "evidence-r1",
-                        "tool": "read_mapped_evidence",
-                        "row": "r1",
-                    }
-                ]
-            },
-            {
-                "decisions": [
-                    {"row": "r1", "category": "c0", "confidence": 0.92},
-                ]
+                "row": "r1",
+                "category": "c0",
+                "confidence": 0.4,
             },
         ]
     )
@@ -266,26 +286,17 @@ async def test_resolver_retries_only_omitted_rows_and_gates_low_confidence() -> 
         session_id=UUID(int=2),
         rows=(first, second),
         context=_context(),
-        llm=llm,
+        runtime=runtime,
         min_confidence=0.75,
-        max_attempts=2,
-        retry_base_delay_seconds=0,
     )
     items, statuses = result
 
-    assert [[row["r"] for row in payload["rows"]] for payload in llm.payloads[:2]] == [
-        ["r0", "r1"],
-        ["r1"],
-    ]
-    assert [payload.get("mode") for payload in llm.payloads[2:]] == [
-        "csv_resolution_agent",
-        "csv_resolution_agent",
-    ]
-    assert [item.row_id for item in items] == [first.id, second.id]
-    assert items[1].source == "resolution_agent"
+    assert runtime.requested_aliases == ["r0", "r1"]
+    assert [item.row_id for item in items] == [first.id]
+    assert items[0].source == "resolution_agent"
     assert statuses[str(first.id)] == "ready"
-    assert statuses[str(second.id)] == "ready"
-    assert any(event["kind"] == "tool_observation" for event in result.trajectory)
+    assert statuses[str(second.id)] == "needs_user"
+    assert result.trajectory[-1]["reason"] == "confidence_below_threshold"
 
 
 async def test_resolution_agent_exhaustion_records_an_explicit_needs_user_reason() -> (
@@ -295,49 +306,23 @@ async def test_resolution_agent_exhaustion_records_an_explicit_needs_user_reason
         1,
         issues=({"code": "missing_category", "field": "category"},),
     )
-    llm = SequencedResolverLlm(
-        [
-            {
-                "decisions": [
-                    {"row": "r0", "category": "c0", "confidence": 0.4},
-                ]
-            },
-            {
-                "tool_calls": [
-                    {
-                        "call_id": "evidence-r0",
-                        "tool": "read_mapped_evidence",
-                        "row": "r0",
-                    }
-                ]
-            },
-            {
-                "decisions": [
-                    {"row": "r0", "category": "c0", "confidence": 0.5},
-                ]
-            },
-            {},
-        ]
-    )
+    runtime = NoopResolverRuntime()
 
     result = await resolve_selected_review_rows(
         run_id=UUID(int=1),
         session_id=UUID(int=2),
         rows=(row,),
         context=_context(),
-        llm=llm,
+        runtime=runtime,
         min_confidence=0.75,
     )
     items, statuses = result
 
     assert items == ()
     assert statuses[str(row.id)] == "needs_user"
-    assert result.trajectory[-1] == {
-        "kind": "needs_user",
-        "row": "r0",
-        "reason": "resolution_agent_returned_no_action",
-        "turns_used": 3,
-    }
+    assert result.trajectory[-1]["kind"] == "needs_user"
+    assert result.trajectory[-1]["row"] == "r0"
+    assert result.trajectory[-1]["reason"] == "review_resolution_requested"
 
 
 async def test_resolution_agent_repairs_transfer_group_with_mirrored_destinations() -> (
@@ -360,49 +345,17 @@ async def test_resolution_agent_repairs_transfer_group_with_mirrored_destination
         ),
         relationship={"classification": "transfer", "related_row_numbers": [1]},
     )
-    llm = SequencedResolverLlm(
+    runtime = ScriptedResolverRuntime(
         [
             {
-                "decisions": [
-                    {
-                        "row": "r0",
-                        "destination_account": "a0",
-                        "confidence": 0.92,
-                    },
-                    {
-                        "row": "r1",
-                        "destination_account": "a0",
-                        "confidence": 0.92,
-                    },
-                ]
+                "row": "r0",
+                "destination_account": "a1",
+                "confidence": 0.95,
             },
             {
-                "tool_calls": [
-                    {
-                        "call_id": "group-r0",
-                        "tool": "inspect_transfer_group",
-                        "row": "r0",
-                    },
-                    {
-                        "call_id": "group-r1",
-                        "tool": "inspect_transfer_group",
-                        "row": "r1",
-                    },
-                ]
-            },
-            {
-                "decisions": [
-                    {
-                        "row": "r0",
-                        "destination_account": "a1",
-                        "confidence": 0.95,
-                    },
-                    {
-                        "row": "r1",
-                        "destination_account": "a0",
-                        "confidence": 0.95,
-                    },
-                ]
+                "row": "r1",
+                "destination_account": "a0",
+                "confidence": 0.95,
             },
         ]
     )
@@ -412,7 +365,7 @@ async def test_resolution_agent_repairs_transfer_group_with_mirrored_destination
         session_id=UUID(int=2),
         rows=(first, second),
         context=_context(),
-        llm=llm,
+        runtime=runtime,
     )
     items, statuses = result
 
@@ -438,7 +391,7 @@ async def test_resolver_sends_only_allowlisted_active_mapping_evidence() -> None
             "private_note": "must not be sent",
         },
     )
-    llm = RecordingResolverLlm(
+    runtime = ScriptedResolverRuntime(
         [{"row": "r0", "transaction_type": "expense", "confidence": 0.9}]
     )
 
@@ -447,7 +400,7 @@ async def test_resolver_sends_only_allowlisted_active_mapping_evidence() -> None
         session_id=UUID(int=2),
         rows=(row,),
         context=_context(),
-        llm=llm,
+        runtime=runtime,
         mapping={
             "fields": [
                 {
@@ -469,7 +422,7 @@ async def test_resolver_sends_only_allowlisted_active_mapping_evidence() -> None
         },
     )
 
-    evidence = llm.payloads[0]["rows"][0]["mapped_evidence"]
+    evidence = runtime.rows[0]["mapped_evidence"]
     assert evidence["direction"] == {
         "column": "direction",
         "value": "支出",
@@ -498,14 +451,16 @@ async def test_resolver_exposes_upstream_category_evidence_for_type_mismatch() -
             },
         ),
     )
-    llm = RecordingResolverLlm([{"row": "r0", "category": "c1", "confidence": 0.93}])
+    runtime = ScriptedResolverRuntime(
+        [{"row": "r0", "category": "c1", "confidence": 0.93}]
+    )
 
     items, statuses = await resolve_selected_review_rows(
         run_id=UUID(int=1),
         session_id=UUID(int=2),
         rows=(row,),
         context=_context(),
-        llm=llm,
+        runtime=runtime,
         category_matches=(
             {
                 "source_value": "Transfer",
@@ -525,7 +480,7 @@ async def test_resolver_exposes_upstream_category_evidence_for_type_mismatch() -
         ),
     )
 
-    request = llm.payloads[0]["rows"][0]
+    request = runtime.rows[0]
     assert request["review"][0]["code"] == "category_type_mismatch"
     assert request["current_category"]["type"] == "expense"
     assert {hint["category"] for hint in request["category_hints"]} == {"c0", "c1"}
@@ -555,46 +510,43 @@ async def test_resolver_keeps_deterministic_settlement_confirmation_out_of_llm()
             "settled_currency": "HKD",
         },
     )
-    llm = RecordingResolverLlm([])
+    runtime = NoopResolverRuntime()
 
     items, statuses = await resolve_selected_review_rows(
         run_id=UUID(int=1),
         session_id=UUID(int=2),
         rows=(row,),
         context=_context(),
-        llm=llm,
+        runtime=runtime,
     )
 
-    assert llm.payloads == []
+    assert runtime.requested_aliases == []
     assert len(items) == 1
     assert items[0].source == "deterministic"
     assert items[0].field == "settlement_confirmation"
     assert statuses[str(row.id)] == "ready"
 
 
-async def test_resolver_rejects_a_selection_larger_than_one_model_request(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from vestry.imports import review_resolver
-
-    monkeypatch.setattr(review_resolver, "MAX_REVIEW_RESOLVER_ESTIMATED_TOKENS", 1)
-    row = _row(
-        1,
-        issues=({"code": "missing_category", "field": "category"},),
+async def test_resolver_rejects_more_than_the_product_selection_limit() -> None:
+    rows = tuple(
+        _row(
+            number,
+            issues=({"code": "missing_category", "field": "category"},),
+        )
+        for number in range(1, 502)
     )
 
     with pytest.raises(ReviewResolutionCapacityError):
         await resolve_selected_review_rows(
             run_id=UUID(int=1),
             session_id=UUID(int=2),
-            rows=(row,),
+            rows=rows,
             context=_context(),
-            llm=RecordingResolverLlm([]),
+            runtime=NoopResolverRuntime(),
         )
 
 
-async def test_resolution_dispatch_claim_is_idempotent_and_recovers_stale_local_task(
-) -> None:
+async def test_resolution_dispatch_is_idempotent_and_recovers_stale_task() -> None:
     now = datetime.now(timezone.utc)
     session = CsvImportSession(
         id=UUID(int=90),
@@ -759,6 +711,16 @@ async def test_accepting_a_run_applies_values_with_one_version_bump() -> None:
         created_at=now,
         updated_at=now,
     )
+    progress = await store.record_review_resolution_row(
+        run_id=run.id,
+        owner_user_id="owner",
+        row_id=row.id,
+        items=(item,),
+        status="ready",
+    )
+    assert progress.status.value == "working"
+    assert progress.row_statuses[str(row.id)] == "ready"
+    assert progress.items == (item,)
     await store.complete_review_resolution_run(
         run_id=run.id,
         owner_user_id="owner",
@@ -776,6 +738,13 @@ async def test_accepting_a_run_applies_values_with_one_version_bump() -> None:
         ),
         prompt_version="csv-resolution-agent-test-v1",
     )
+    completed = await store.get_review_resolution_run(
+        session_id=session.id,
+        run_id=run.id,
+        owner_user_id="owner",
+    )
+    assert completed is not None
+    assert completed.items == (item,)
 
     accepted_session, accepted_run = await store.accept_review_resolution_run(
         session_id=session.id,
@@ -988,18 +957,18 @@ async def test_intelligence_resolve_accepts_recurring_detector_prefill() -> None
             model="glm-4.7-flash",
         )
     ).run
-    llm = RecordingResolverLlm([])
+    runtime = NoopResolverRuntime()
 
     items, statuses = await resolve_selected_review_rows(
         run_id=run.id,
         session_id=session.id,
         rows=(row,),
         context=_context(),
-        llm=llm,
+        runtime=runtime,
         mapping=mapping,
     )
 
-    assert llm.payloads == []
+    assert runtime.requested_aliases == []
     assert len(items) == 1
     assert items[0].field == "recurring_review"
     assert items[0].source == "deterministic"

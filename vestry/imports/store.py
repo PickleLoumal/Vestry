@@ -100,9 +100,7 @@ _COMPLETED_RESOLUTION_ROW_STATUSES = frozenset({"ready", "needs_user"})
 _STALE_PROCESSING_ERROR = (
     "Background processing was interrupted. Retry this import to continue."
 )
-_STALE_RESOLUTION_ERROR = (
-    "AI review resolution was interrupted. Select the rows again."
-)
+_STALE_RESOLUTION_ERROR = "AI review resolution was interrupted. Select the rows again."
 _IN_PROGRESS_STATUSES = frozenset(
     {
         CsvImportStatus.QUEUED,
@@ -1071,6 +1069,16 @@ class CsvImportStore(Protocol):
         *,
         run_id: UUID,
         owner_user_id: str,
+    ) -> CsvReviewResolutionRun: ...
+
+    async def record_review_resolution_row(
+        self,
+        *,
+        run_id: UUID,
+        owner_user_id: str,
+        row_id: UUID,
+        items: tuple[CsvReviewResolutionItem, ...],
+        status: str,
     ) -> CsvReviewResolutionRun: ...
 
     async def complete_review_resolution_run(
@@ -2141,6 +2149,38 @@ class InMemoryCsvImportStore:
             self._review_resolution_runs[run_id] = run
         return self._resolution_run_with_items(run)
 
+    async def record_review_resolution_row(
+        self,
+        *,
+        run_id: UUID,
+        owner_user_id: str,
+        row_id: UUID,
+        items: tuple[CsvReviewResolutionItem, ...],
+        status: str,
+    ) -> CsvReviewResolutionRun:
+        run = self._review_resolution_runs.get(run_id)
+        if run is None or run.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(run_id)
+        if run.status is CsvReviewResolutionRunStatus.FAILED:
+            raise CsvImportStateError("Failed review resolution runs cannot progress")
+        if row_id not in run.selected_row_ids:
+            raise CsvImportStateError("Review resolution row is outside this run")
+        if status not in _COMPLETED_RESOLUTION_ROW_STATUSES:
+            raise CsvImportStateError("Invalid completed review resolution row status")
+        for item in items:
+            if item.run_id != run_id or item.row_id != row_id:
+                raise CsvImportStateError("Review resolution item is outside this row")
+            self._review_resolution_items[item.id] = item
+        next_statuses = dict(run.row_statuses)
+        next_statuses[str(row_id)] = status
+        run = replace(
+            run,
+            row_statuses=next_statuses,
+            updated_at=datetime.now(timezone.utc),
+        )
+        self._review_resolution_runs[run_id] = run
+        return self._resolution_run_with_items(run)
+
     async def complete_review_resolution_run(
         self,
         *,
@@ -2774,9 +2814,7 @@ class InMemoryCsvImportStore:
             self._review_resolution_runs[run_id] = replace(
                 run,
                 status=CsvReviewResolutionRunStatus.FAILED,
-                row_statuses={
-                    str(row_id): "failed" for row_id in run.selected_row_ids
-                },
+                row_statuses={str(row_id): "failed" for row_id in run.selected_row_ids},
                 error=_STALE_RESOLUTION_ERROR,
                 updated_at=datetime.now(tz=run.updated_at.tzinfo),
             )
@@ -3454,6 +3492,31 @@ class PostgresCsvImportStore:
         )
 
     @staticmethod
+    def _resolution_item_to_model(
+        item: CsvReviewResolutionItem,
+        *,
+        owner_user_id: str,
+    ) -> CsvReviewResolutionItemModel:
+        return CsvReviewResolutionItemModel(
+            id=item.id,
+            run_id=item.run_id,
+            session_id=item.session_id,
+            row_id=item.row_id,
+            owner_user_id=owner_user_id,
+            checklist_id=item.checklist_id,
+            field=item.field,
+            proposed_value=dict(item.proposed_value),
+            source=item.source,
+            confidence=item.confidence,
+            evidence=item.evidence,
+            basis_fingerprint=item.basis_fingerprint,
+            atomic_group_id=item.atomic_group_id,
+            status=item.status.value,
+            created_at=item.created_at,
+            updated_at=item.updated_at,
+        )
+
+    @staticmethod
     def _resolution_run_to_domain(
         row: CsvReviewResolutionRunModel,
         *,
@@ -3937,9 +4000,7 @@ class PostgresCsvImportStore:
                 )
             if recurring_only:
                 filters.append(
-                    CsvImportRowModel.row_number.in_(
-                        recurring_representatives or (-1,)
-                    )
+                    CsvImportRowModel.row_number.in_(recurring_representatives or (-1,))
                 )
 
             resolution_count_filters = list(filters)
@@ -4226,11 +4287,13 @@ class PostgresCsvImportStore:
                         )
                     ).scalars()
                 )
-                reusable = candidate_statuses and all(
-                    status != "unprocessed" for status in candidate_statuses
-                ) and (
-                    candidate.status == CsvReviewResolutionRunStatus.READY.value
-                    or candidate.task_id is not None
+                reusable = (
+                    candidate_statuses
+                    and all(status != "unprocessed" for status in candidate_statuses)
+                    and (
+                        candidate.status == CsvReviewResolutionRunStatus.READY.value
+                        or candidate.task_id is not None
+                    )
                 )
                 if reusable:
                     return CsvReviewResolutionDispatchClaim(
@@ -4270,6 +4333,7 @@ class PostgresCsvImportStore:
                 task_id=str(run_id),
             )
             db.add(run_row)
+            await db.flush()
             db.add_all(
                 [
                     CsvReviewResolutionRowModel(
@@ -4334,6 +4398,84 @@ class PostgresCsvImportStore:
                 await db.refresh(row)
             return await self._loaded_resolution_run(db, row)
 
+    async def record_review_resolution_row(
+        self,
+        *,
+        run_id: UUID,
+        owner_user_id: str,
+        row_id: UUID,
+        items: tuple[CsvReviewResolutionItem, ...],
+        status: str,
+    ) -> CsvReviewResolutionRun:
+        if status not in _COMPLETED_RESOLUTION_ROW_STATUSES:
+            raise CsvImportStateError("Invalid completed review resolution row status")
+        async with session_scope() as db:
+            run_row = await db.scalar(
+                select(CsvReviewResolutionRunModel)
+                .where(
+                    CsvReviewResolutionRunModel.id == run_id,
+                    CsvReviewResolutionRunModel.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if run_row is None:
+                raise CsvImportNotFoundError(run_id)
+            if run_row.status == CsvReviewResolutionRunStatus.FAILED.value:
+                raise CsvImportStateError(
+                    "Failed review resolution runs cannot progress"
+                )
+            resolution_row = await db.scalar(
+                select(CsvReviewResolutionRowModel)
+                .where(
+                    CsvReviewResolutionRowModel.run_id == run_id,
+                    CsvReviewResolutionRowModel.row_id == row_id,
+                )
+                .with_for_update()
+            )
+            if resolution_row is None:
+                raise CsvImportStateError("Review resolution row is outside this run")
+            for item in items:
+                if item.run_id != run_id or item.row_id != row_id:
+                    raise CsvImportStateError(
+                        "Review resolution item is outside this row"
+                    )
+            existing_ids = set(
+                (
+                    await db.execute(
+                        select(CsvReviewResolutionItemModel.id).where(
+                            CsvReviewResolutionItemModel.id.in_(
+                                tuple(item.id for item in items)
+                            )
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            db.add_all(
+                [
+                    self._resolution_item_to_model(
+                        item,
+                        owner_user_id=owner_user_id,
+                    )
+                    for item in items
+                    if item.id not in existing_ids
+                ]
+            )
+            resolution_row.status = status
+            run_row.updated_at = datetime.now(timezone.utc)
+            await db.execute(
+                update(CsvImportRowModel)
+                .where(
+                    CsvImportRowModel.ai_resolution_run_id == run_id,
+                    CsvImportRowModel.id == row_id,
+                )
+                .values(ai_resolution_status=status)
+            )
+            await db.flush()
+            await db.refresh(run_row)
+            return await self._loaded_resolution_run(db, run_row)
+
     async def complete_review_resolution_run(
         self,
         *,
@@ -4377,31 +4519,29 @@ class PostgresCsvImportStore:
             )
             selected_ids = {value.row_id for value in run_row_models}
             _validate_completed_resolution_row_statuses(selected_ids, row_statuses)
+            existing_item_ids = set(
+                (
+                    await db.execute(
+                        select(CsvReviewResolutionItemModel.id).where(
+                            CsvReviewResolutionItemModel.run_id == run_id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
             for item in items:
                 if item.run_id != run_id or item.row_id not in selected_ids:
                     raise CsvImportStateError(
                         "Review resolution item is outside this run"
                     )
-                db.add(
-                    CsvReviewResolutionItemModel(
-                        id=item.id,
-                        run_id=item.run_id,
-                        session_id=item.session_id,
-                        row_id=item.row_id,
-                        owner_user_id=owner_user_id,
-                        checklist_id=item.checklist_id,
-                        field=item.field,
-                        proposed_value=dict(item.proposed_value),
-                        source=item.source,
-                        confidence=item.confidence,
-                        evidence=item.evidence,
-                        basis_fingerprint=item.basis_fingerprint,
-                        atomic_group_id=item.atomic_group_id,
-                        status=item.status.value,
-                        created_at=item.created_at,
-                        updated_at=item.updated_at,
+                if item.id not in existing_item_ids:
+                    db.add(
+                        self._resolution_item_to_model(
+                            item,
+                            owner_user_id=owner_user_id,
+                        )
                     )
-                )
             row.status = CsvReviewResolutionRunStatus.READY.value
             row.provider = provider
             row.model = model
@@ -5334,9 +5474,7 @@ class PostgresCsvImportStore:
             if resolution_run_ids:
                 await db.execute(
                     update(CsvReviewResolutionRowModel)
-                    .where(
-                        CsvReviewResolutionRowModel.run_id.in_(resolution_run_ids)
-                    )
+                    .where(CsvReviewResolutionRowModel.run_id.in_(resolution_run_ids))
                     .values(status="failed")
                 )
                 await db.execute(

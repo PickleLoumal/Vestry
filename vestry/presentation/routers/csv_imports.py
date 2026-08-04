@@ -14,6 +14,8 @@ from fastapi import (
     HTTPException,
     Query,
     UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
     status,
 )
 
@@ -25,10 +27,14 @@ from vestry.imports.errors import (
     CsvImportStateError,
     CsvImportVersionConflictError,
 )
+from vestry.imports.review_resolution_events import (
+    get_csv_review_resolution_event_bus,
+)
 from vestry.imports.service import CsvImportService, CsvImportValidationError
 from vestry.imports.store import PostgresCsvImportStore
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.ledger import (
     AccountRepositoryDep,
@@ -59,6 +65,12 @@ from vestry.presentation.schemas.csv_imports import (
     CsvReviewResolutionRowsAcceptResponse,
     CsvReviewResolutionRunResponse,
     CsvReviewResolutionStartRequest,
+)
+from vestry.presentation.websocket_auth import (
+    accepted_ws_subprotocol,
+    authorize_ws,
+    has_legacy_bearer_subprotocol,
+    ws_origin_allowed,
 )
 
 router = APIRouter(prefix="/imports", tags=["Imports"])
@@ -395,6 +407,128 @@ async def get_csv_review_resolution(
     if run is None:
         raise HTTPException(status_code=404, detail="AI review resolution not found")
     return CsvReviewResolutionRunResponse.from_domain(run)
+
+
+@router.websocket("/{session_id}/review-resolution-runs/{run_id}/ws")
+async def stream_csv_review_resolution(
+    websocket: WebSocket,
+    session_id: UUID,
+    run_id: UUID,
+) -> None:
+    """Stream durable row-resolution projections over the shared Redis bus."""
+
+    if has_legacy_bearer_subprotocol(websocket):
+        await websocket.close(code=4401)
+        return
+    if not ws_origin_allowed(websocket):
+        await websocket.close(code=4403)
+        return
+    await websocket.accept(subprotocol=accepted_ws_subprotocol(websocket))
+
+    try:
+        first = await websocket.receive_json()
+        if not isinstance(first, dict) or first.get("op") != "subscribe":
+            await websocket.send_json(
+                {"type": "error", "detail": "First op must be 'subscribe'"}
+            )
+            await websocket.close(code=4400)
+            return
+        access_token = first.get("access_token")
+        if access_token is not None and not isinstance(access_token, str):
+            await websocket.close(code=4400)
+            return
+        authorized, actor = await authorize_ws(
+            websocket,
+            access_token=access_token,
+        )
+        if not authorized:
+            await websocket.send_json({"type": "error", "detail": "Unauthorized"})
+            await websocket.close(code=4401)
+            return
+
+        service = get_csv_import_service()
+        event_bus = get_csv_review_resolution_event_bus()
+        async with event_bus.subscribe(run_id) as subscription:
+            with ledger_owner_scope(actor):
+                run = await service.get_review_resolution(
+                    owner_user_id=actor,
+                    session_id=session_id,
+                    run_id=run_id,
+                )
+            if run is None:
+                await websocket.send_json(
+                    {"type": "error", "detail": "AI review resolution not found"}
+                )
+                await websocket.close(code=4404)
+                return
+            await websocket.send_json(
+                {
+                    "type": "snapshot",
+                    "run": CsvReviewResolutionRunResponse.from_domain(run).model_dump(
+                        mode="json"
+                    ),
+                }
+            )
+            if run.status.value in {"ready", "failed"}:
+                await websocket.close(code=1000)
+                return
+
+            while True:
+                event = await event_bus.receive(subscription)
+                if event is None:
+                    # Pub/sub is low-latency delivery; the run table is the
+                    # authority. Reconcile on the existing heartbeat cadence so
+                    # a lost terminal event cannot leave a client working forever.
+                    with ledger_owner_scope(actor):
+                        heartbeat_run = await service.get_review_resolution(
+                            owner_user_id=actor,
+                            session_id=session_id,
+                            run_id=run_id,
+                        )
+                    if heartbeat_run is None:
+                        await websocket.close(code=4404)
+                        return
+                    if heartbeat_run.status.value in {"ready", "failed"}:
+                        await websocket.send_json(
+                            {
+                                "type": "snapshot",
+                                "run": CsvReviewResolutionRunResponse.from_domain(
+                                    heartbeat_run
+                                ).model_dump(mode="json"),
+                            }
+                        )
+                        await websocket.close(code=1000)
+                        return
+                    await websocket.send_json({"type": "heartbeat"})
+                    continue
+                if event.get("run_id") != str(run_id) or event.get("session_id") != str(
+                    session_id
+                ):
+                    continue
+                if event.get("event") == "row_resolved":
+                    await websocket.send_json({"type": "event", "data": event})
+                    continue
+                if event.get("event") != "run_terminal":
+                    continue
+                with ledger_owner_scope(actor):
+                    terminal = await service.get_review_resolution(
+                        owner_user_id=actor,
+                        session_id=session_id,
+                        run_id=run_id,
+                    )
+                if terminal is not None:
+                    await websocket.send_json(
+                        {
+                            "type": "snapshot",
+                            "run": CsvReviewResolutionRunResponse.from_domain(
+                                terminal
+                            ).model_dump(mode="json"),
+                        }
+                    )
+                await websocket.close(code=1000)
+                return
+    except WebSocketDisconnect:
+        return
 
 
 @router.post(
