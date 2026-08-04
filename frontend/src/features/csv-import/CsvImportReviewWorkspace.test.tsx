@@ -47,6 +47,14 @@ const toast = vi.hoisted(() => ({ error: vi.fn() }))
 const accountsQueryMocks = vi.hoisted(() => ({
   useListAccountsAccountsGet: vi.fn(),
 }))
+const resolutionStreamMocks = vi.hoisted(() => ({
+  handlers: null as null | {
+    onSnapshot: (run: unknown) => void
+    onRow: (event: unknown) => void
+    onProtocolError?: (error: Error) => void
+  },
+  subscribe: vi.fn(),
+}))
 
 vi.mock('sonner', () => ({ toast }))
 
@@ -90,6 +98,10 @@ vi.mock('./api', () => ({
   updateCsvImportRowCurrency: vi.fn(),
   updateCsvImportRowDecisions: vi.fn(),
   updateCsvImportRowSettlement: vi.fn(),
+}))
+
+vi.mock('./reviewResolutionStream', () => ({
+  subscribeCsvReviewResolution: resolutionStreamMocks.subscribe,
 }))
 
 vi.mock('@/features/categories/hooks', () => ({
@@ -356,6 +368,11 @@ function makeProposalGroup(
 describe('CsvImportReviewWorkspace', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    resolutionStreamMocks.handlers = null
+    resolutionStreamMocks.subscribe.mockImplementation((_sessionId, _runId, handlers) => {
+      resolutionStreamMocks.handlers = handlers
+      return vi.fn()
+    })
     toast.error.mockReset()
     vi.mocked(getCsvImport).mockReset()
     vi.mocked(getCsvImportProposalGroup).mockReset()
@@ -625,8 +642,8 @@ describe('CsvImportReviewWorkspace', () => {
     expect(screen.getByText(/glm-4\.7-flash is resolving 1 selected row/)).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Accept 1 fixes' })).toBeInTheDocument()
     expect(
-      await screen.findByLabelText('Accept AI category Salary and the other fixes in this run')
-    ).toBeInTheDocument()
+      await screen.findAllByLabelText('Accept AI category Salary and the other fixes in this run')
+    ).not.toHaveLength(0)
 
     fireEvent.click(screen.getByRole('button', { name: 'Accept 1 fixes' }))
     await waitFor(() =>
@@ -695,7 +712,7 @@ describe('CsvImportReviewWorkspace', () => {
     expect(screen.getByRole('button', { name: 'Intelligence Resolve' })).toBeEnabled()
   })
 
-  it('keeps one polling owner while a resolution run remains working', async () => {
+  it('uses one live stream and projects row events while a run remains working', async () => {
     const row = makeRow({
       category: null,
       ai_resolution_status: 'unprocessed',
@@ -722,17 +739,45 @@ describe('CsvImportReviewWorkspace', () => {
     }
     vi.mocked(getCsvImportRows).mockResolvedValue(page([row]))
     vi.mocked(startCsvReviewResolution).mockResolvedValue(workingRun)
-    vi.mocked(getCsvReviewResolution).mockResolvedValue(workingRun)
 
     render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
     fireEvent.click(await screen.findByLabelText('Select row 1: Coffee'))
     fireEvent.click(screen.getByRole('button', { name: 'Intelligence Resolve' }))
 
-    await waitFor(() => expect(getCsvReviewResolution).toHaveBeenCalledTimes(1))
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 50))
+    await waitFor(() =>
+      expect(resolutionStreamMocks.subscribe).toHaveBeenCalledWith(
+        'import-1',
+        'run-working',
+        expect.any(Object)
+      )
+    )
+    act(() => {
+      resolutionStreamMocks.handlers?.onRow({
+        event: 'row_resolved',
+        run_id: 'run-working',
+        session_id: 'import-1',
+        row_id: row.id,
+        row_status: 'ready',
+        items: [
+          {
+            id: 'suggestion-live',
+            run_id: 'run-working',
+            row_id: row.id,
+            checklist_id: 'category',
+            field: 'category',
+            proposed_value: { id: 'category-income', name: 'Salary', type: 'income' },
+            source: 'resolution_agent',
+            confidence: 0.94,
+            evidence: 'Validated leaf category.',
+            status: 'resolved',
+          },
+        ],
+      })
     })
-    expect(getCsvReviewResolution).toHaveBeenCalledTimes(1)
+    expect(
+      await screen.findAllByLabelText('Accept AI category Salary and the other fixes in this run')
+    ).not.toHaveLength(0)
+    expect(getCsvReviewResolution).not.toHaveBeenCalled()
   })
 
   it('restores the latest ready resolution and its selection after remount', async () => {
@@ -1115,6 +1160,10 @@ describe('CsvImportReviewWorkspace', () => {
         expect.anything()
       )
     )
+    const appliedRequest = vi
+      .mocked(getCsvImportRows)
+      .mock.calls.find(([, filters]) => filters?.resolution_status === 'applied')
+    expect(appliedRequest?.[1]).not.toHaveProperty('attention')
     expect(await screen.findByLabelText('Select row 32: Already applied')).toBeInTheDocument()
     expect(screen.queryByLabelText('Select row 31: Ready to accept')).not.toBeInTheDocument()
     expect(screen.getByLabelText('AI fixes applied')).toBeInTheDocument()

@@ -23,6 +23,7 @@ import {
   DashedAddPill,
   DetailPropertyRow,
   MetaFilledPill,
+  MetaSuggestionPill,
   TransactionReviewDetailEmpty,
   TransactionReviewDetailShell,
   metaPillClassName,
@@ -56,7 +57,6 @@ import {
   ArrowDownLeft01Icon,
   ArrowUpRight01Icon,
   Calendar03Icon,
-  Cancel01Icon,
   Cash01Icon,
   CheckmarkCircle01Icon,
   CheckmarkCircle02Icon,
@@ -122,7 +122,9 @@ import {
   updateCsvImportRowSettlement,
 } from './api'
 import { subcategoryRefineOptions } from './categoryRefine'
+import { subscribeCsvReviewResolution } from './reviewResolutionStream'
 import { rowReadiness } from './rowReadiness'
+import { resolvedRowSuggestion, suggestedString } from './rowResolutionMeta'
 import type {
   CsvImportAccountConfirmation,
   CsvImportAssignmentField,
@@ -717,49 +719,7 @@ function proposalAssignmentOptions(matches: CsvImportEntityMatch[]): CsvImportAs
   return options
 }
 
-function PrefillPill({
-  children,
-  confirmLabel,
-  dismissLabel,
-  disabled,
-  onConfirm,
-  onDismiss,
-}: {
-  children: ReactNode
-  confirmLabel: string
-  dismissLabel: string
-  disabled?: boolean
-  onConfirm: () => void
-  onDismiss: () => void
-}) {
-  return (
-    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-dashed border-zinc-300 bg-white pl-2.5 pr-1 text-[12px] font-medium text-zinc-700">
-      {children}
-      <span className="ml-0.5 flex items-center">
-        <button
-          type="button"
-          aria-label={confirmLabel}
-          title={confirmLabel}
-          disabled={disabled}
-          onClick={onConfirm}
-          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
-        >
-          <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2} aria-hidden />
-        </button>
-        <button
-          type="button"
-          aria-label={dismissLabel}
-          title={dismissLabel}
-          disabled={disabled}
-          onClick={onDismiss}
-          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
-        >
-          <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} aria-hidden />
-        </button>
-      </span>
-    </span>
-  )
-}
+const PrefillPill = MetaSuggestionPill
 
 const RECURRING_TYPE_OPTIONS: Array<{
   value: CsvImportRecurringClassification
@@ -1430,6 +1390,7 @@ function RowDetail({
   onDuplicateDecision,
   onAcceptSuggestionRun,
   onRejectSuggestion,
+  suggestionActionsDisabled = false,
   recurringPending = false,
   onReviewRecurring,
 }: {
@@ -1452,6 +1413,7 @@ function RowDetail({
   ) => void
   onAcceptSuggestionRun: (runId: string) => void
   onRejectSuggestion: (itemId: string) => void
+  suggestionActionsDisabled?: boolean
   recurringPending?: boolean
   onReviewRecurring: (
     candidateId: string,
@@ -1460,6 +1422,7 @@ function RowDetail({
     confirmedFields: CsvImportRecurringReviewField[]
   ) => void
 }) {
+  const aiSuggestionDisabled = pending || suggestionActionsDisabled
   const [settlementEditing, setSettlementEditing] = useState(false)
   const [settlementAmount, setSettlementAmount] = useState('')
   const [settlementCurrency, setSettlementCurrency] = useState('')
@@ -1501,26 +1464,12 @@ function RowDetail({
   const needsRowCurrency =
     !row.currency || currencyNeedsChange || reasons.some((reason) => reason.field === 'currency')
   const categoryPresent = Boolean(row.category)
-  const categorySuggestion = row.suggestions?.find(
-    (suggestion) => suggestion.field === 'category' && suggestion.status === 'resolved'
-  )
-  const typeSuggestion = row.suggestions?.find(
-    (suggestion) => suggestion.field === 'transaction_type' && suggestion.status === 'resolved'
-  )
-  const destinationSuggestion = row.suggestions?.find(
-    (suggestion) => suggestion.field === 'counter_account' && suggestion.status === 'resolved'
-  )
-  const currencySuggestion = row.suggestions?.find(
-    (suggestion) => suggestion.field === 'currency' && suggestion.status === 'resolved'
-  )
-  const settlementSuggestion = row.suggestions?.find(
-    (suggestion) =>
-      suggestion.field === 'settlement_confirmation' && suggestion.status === 'resolved'
-  )
-  const suggestedCategoryName =
-    typeof categorySuggestion?.proposed_value.name === 'string'
-      ? categorySuggestion.proposed_value.name
-      : null
+  const categorySuggestion = resolvedRowSuggestion(row, 'category')
+  const typeSuggestion = resolvedRowSuggestion(row, 'transaction_type')
+  const destinationSuggestion = resolvedRowSuggestion(row, 'counter_account')
+  const currencySuggestion = resolvedRowSuggestion(row, 'currency')
+  const settlementSuggestion = resolvedRowSuggestion(row, 'settlement_confirmation')
+  const suggestedCategoryName = suggestedString(categorySuggestion, 'name')
   const proposedTransactionType = typeSuggestion?.proposed_value.value
   const suggestedTransactionType =
     proposedTransactionType === 'expense' ||
@@ -1533,18 +1482,9 @@ function RowDetail({
         (option) => option.value === suggestedTransactionType
       )?.label ?? suggestedTransactionType)
     : null
-  const suggestedDestinationName =
-    typeof destinationSuggestion?.proposed_value.name === 'string'
-      ? destinationSuggestion.proposed_value.name
-      : null
-  const suggestedDestinationId =
-    typeof destinationSuggestion?.proposed_value.id === 'string'
-      ? destinationSuggestion.proposed_value.id
-      : null
-  const suggestedDestinationCurrency =
-    typeof destinationSuggestion?.proposed_value.currency === 'string'
-      ? destinationSuggestion.proposed_value.currency
-      : null
+  const suggestedDestinationName = suggestedString(destinationSuggestion, 'name')
+  const suggestedDestinationId = suggestedString(destinationSuggestion, 'id')
+  const suggestedDestinationCurrency = suggestedString(destinationSuggestion, 'currency')
   const proposedCurrency = currencySuggestion?.proposed_value.value
   const suggestedCurrency = typeof proposedCurrency === 'string' ? proposedCurrency : null
   const currencyIssue = fieldFlag(reasons, readinessBlockers, 'currency')
@@ -1600,7 +1540,7 @@ function RowDetail({
       <PrefillPill
         confirmLabel={`Accept suggested currency ${suggestedCurrency} and the other fixes in this run`}
         dismissLabel={`Reject suggested currency ${suggestedCurrency}`}
-        disabled={pending}
+        disabled={aiSuggestionDisabled}
         onConfirm={() => onAcceptSuggestionRun(currencySuggestion.run_id)}
         onDismiss={() => onRejectSuggestion(currencySuggestion.id)}
       >
@@ -1746,7 +1686,7 @@ function RowDetail({
                           ? `Reject suggested received amount for row ${row.row_number}`
                           : `Clear suggested received amount for row ${row.row_number}`
                       }
-                      disabled={pending}
+                      disabled={settlementSuggestion ? aiSuggestionDisabled : pending}
                       onConfirm={() => {
                         if (settlementSuggestion) {
                           onAcceptSuggestionRun(settlementSuggestion.run_id)
@@ -1952,7 +1892,7 @@ function RowDetail({
                   <PrefillPill
                     confirmLabel={`Accept AI destination account ${suggestedDestinationName} and the other fixes in this run`}
                     dismissLabel={`Reject AI destination account ${suggestedDestinationName}`}
-                    disabled={pending}
+                    disabled={aiSuggestionDisabled}
                     onConfirm={() => onAcceptSuggestionRun(destinationSuggestion.run_id)}
                     onDismiss={() => onRejectSuggestion(destinationSuggestion.id)}
                   >
@@ -2019,7 +1959,7 @@ function RowDetail({
                 <PrefillPill
                   confirmLabel={`Accept AI transaction type ${suggestedTransactionTypeLabel} and the other fixes in this run`}
                   dismissLabel={`Reject AI transaction type ${suggestedTransactionTypeLabel}`}
-                  disabled={pending}
+                  disabled={aiSuggestionDisabled}
                   onConfirm={() => onAcceptSuggestionRun(typeSuggestion.run_id)}
                   onDismiss={() => onRejectSuggestion(typeSuggestion.id)}
                 >
@@ -2055,7 +1995,7 @@ function RowDetail({
               <PrefillPill
                 confirmLabel={`Accept AI category ${suggestedCategoryName} and the other fixes in this run`}
                 dismissLabel={`Reject AI category ${suggestedCategoryName}`}
-                disabled={pending}
+                disabled={aiSuggestionDisabled}
                 onConfirm={() => onAcceptSuggestionRun(categorySuggestion.run_id)}
                 onDismiss={() => onRejectSuggestion(categorySuggestion.id)}
               >
@@ -3887,18 +3827,9 @@ export function CsvImportReviewWorkspace({
 
   useEffect(() => {
     if (!activeResolutionRunId) return
-    const controller = new AbortController()
-    let timeout: number | undefined
-    const poll = async () => {
-      try {
-        const latest = await getCsvReviewResolution(
-          session.id,
-          activeResolutionRunId,
-          controller.signal
-        )
-        if (controller.signal.aborted || resolutionRunRef.current?.id !== activeResolutionRunId) {
-          return
-        }
+    return subscribeCsvReviewResolution(session.id, activeResolutionRunId, {
+      onSnapshot: (latest) => {
+        if (resolutionRunRef.current?.id !== activeResolutionRunId) return
         resolutionRunRef.current = latest
         setResolutionRun(latest)
         patchResolutionRows(latest)
@@ -3926,21 +3857,25 @@ export function CsvImportReviewWorkspace({
         } else if (latest.status === 'failed') {
           setRequestError(latest.error || 'AI could not resolve the selected reviews')
           setCheckedRowIds(new Set())
-        } else {
-          timeout = window.setTimeout(poll, 1000)
         }
-      } catch (error: unknown) {
-        if (!controller.signal.aborted) {
-          setRequestError(error instanceof Error ? error.message : 'Unable to check AI progress')
-          timeout = window.setTimeout(poll, 1000)
+      },
+      onRow: (event) => {
+        const current = resolutionRunRef.current
+        if (!current || current.id !== activeResolutionRunId) return
+        const latest = {
+          ...current,
+          row_statuses: {
+            ...current.row_statuses,
+            [event.row_id]: event.row_status,
+          },
+          items: [...current.items.filter((item) => item.row_id !== event.row_id), ...event.items],
         }
-      }
-    }
-    void poll()
-    return () => {
-      controller.abort()
-      if (timeout !== undefined) window.clearTimeout(timeout)
-    }
+        resolutionRunRef.current = latest
+        setResolutionRun(latest)
+        patchResolutionRows(latest)
+      },
+      onProtocolError: (error) => setRequestError(error.message),
+    })
   }, [activeResolutionRunId, patchResolutionRows, requestRowsRefresh, session.id])
 
   useEffect(() => {
@@ -5252,6 +5187,9 @@ export function CsvImportReviewWorkspace({
                       count={count}
                       selected={selected}
                       onClick={() => {
+                        // Resolution lifecycle filters span complete and incomplete
+                        // rows; combining them with To review makes Applied empty.
+                        setRowFilter('all')
                         setResolutionFilter((current) =>
                           current === option.value ? null : option.value
                         )
@@ -5355,12 +5293,15 @@ export function CsvImportReviewWorkspace({
                       selectedIds={checkedRowIds}
                       dimmedRowIds={dimmedRowIds}
                       refreshing={refreshing}
+                      suggestionActionsDisabled={resolverWorking || bulkPending}
                       onActivate={activateRow}
                       onUpdateDescription={handleDescriptionUpdate}
                       onAssignEntity={handleRowAssignment}
                       onUpdateTransactionType={(rowId, transactionType) =>
                         void handleTransactionTypeUpdate(rowId, transactionType)
                       }
+                      onAcceptSuggestionRun={(runId) => void handleAcceptSuggestionRun(runId)}
+                      onRejectSuggestion={(itemId) => void handleRejectSuggestion(itemId)}
                       onToggleSelect={toggleCheckedRow}
                       onToggleSelectAll={toggleCheckedAll}
                       buttonRefs={queueButtonRefs}
@@ -5485,6 +5426,7 @@ export function CsvImportReviewWorkspace({
                       }
                       onAcceptSuggestionRun={(runId) => void handleAcceptSuggestionRun(runId)}
                       onRejectSuggestion={(itemId) => void handleRejectSuggestion(itemId)}
+                      suggestionActionsDisabled={resolverWorking || bulkPending}
                       onReviewRecurring={handleRecurringReview}
                     />
                   ) : (

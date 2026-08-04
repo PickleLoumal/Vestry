@@ -326,6 +326,15 @@ export interface CsvReviewResolutionRun {
   updated_at: string
 }
 
+export interface CsvReviewResolutionRowEvent {
+  event: 'row_resolved'
+  run_id: string
+  session_id: string
+  row_id: string
+  row_status: CsvReviewResolutionRowStatus
+  items: CsvReviewResolutionItem[]
+}
+
 export interface CsvReviewResolutionAcceptResponse {
   session: CsvImportSession
   run: CsvReviewResolutionRun
