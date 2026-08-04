@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest'
 import {
   collectDevProxyPrefixes,
   collectOpenApiProxyPrefixes,
+  devApiProxyTransportOptions,
   mergeDesktopStartupCookie,
 } from '../../vite.api-proxy'
 import openApiContract from '../shared/api/openapi.json'
 
 describe('Vite API proxy', () => {
+  it('forwards websocket upgrades for CSV import streams', () => {
+    expect(devApiProxyTransportOptions()).toMatchObject({ ws: true })
+  })
+
   it('derives one proxy key per API root from the backend contract', () => {
     expect(
       collectOpenApiProxyPrefixes([

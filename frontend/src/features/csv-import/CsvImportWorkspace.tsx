@@ -1,3 +1,4 @@
+import { moneyDisplayString } from '@/components/common/MoneyParts'
 import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { ToolPermissionCard } from '@/components/tool-permission/ToolPermissionCard'
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
@@ -57,8 +58,12 @@ const FIELD_LABELS: Record<CsvImportCanonicalField, string> = {
   date: 'Date',
   description: 'Description',
   amount: 'Amount',
+  settled_amount: 'Settled amount',
+  settled_currency: 'Settled currency',
+  executed_fx_rate: 'Executed FX rate',
   debit: 'Debit',
   credit: 'Credit',
+  direction: 'Direction',
   currency: 'Currency',
   account: 'Account',
   category: 'Category',
@@ -92,19 +97,12 @@ function formatRowDate(value?: string | null): string {
   }).format(date)
 }
 
-function formatAmount(amount?: number | null, currency?: string | null): string {
+function formatAmount(amount?: string | null, currency?: string | null): string {
   if (amount === null || amount === undefined) return '—'
-  try {
-    return new Intl.NumberFormat('en-HK', {
-      style: currency ? 'currency' : 'decimal',
-      currency: currency || undefined,
-      currencyDisplay: 'narrowSymbol',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(amount)
-  } catch {
-    return `${currency ? `${currency} ` : ''}${amount.toFixed(2)}`
-  }
+  return moneyDisplayString(amount, currency, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
 }
 
 function createApprovalKey(sessionId: string, version: number): string {

@@ -19,9 +19,9 @@ import type {
   CsvImportRowsAssignmentUpdate,
   CsvImportRowsResponse,
   CsvImportSession,
-  CsvReviewResolutionAcceptResponse,
-  CsvReviewResolutionItem,
-  CsvReviewResolutionRowsAcceptResponse,
+  CsvReviewResolutionItemAcceptRequest,
+  CsvReviewResolutionItemAcceptResponse,
+  CsvReviewResolutionResultEvent,
   CsvReviewResolutionRun,
 } from './types'
 
@@ -114,18 +114,6 @@ export function startCsvReviewResolution(
   )
 }
 
-export function getCsvReviewResolution(
-  id: string,
-  runId: string,
-  signal?: AbortSignal
-): Promise<CsvReviewResolutionRun> {
-  return customFetch<CsvReviewResolutionRun>(
-    `/imports/${encodeURIComponent(id)}/review-resolution-runs/${encodeURIComponent(runId)}`,
-    { method: 'GET' },
-    signal
-  )
-}
-
 export function getLatestActiveCsvReviewResolution(
   id: string,
   signal?: AbortSignal
@@ -137,33 +125,22 @@ export function getLatestActiveCsvReviewResolution(
   )
 }
 
-export function acceptCsvReviewResolution(
+export function acceptCsvReviewResolutionItem(
   id: string,
-  runId: string,
-  version: number
-): Promise<CsvReviewResolutionAcceptResponse> {
-  return customFetch<CsvReviewResolutionAcceptResponse>(
-    `/imports/${encodeURIComponent(id)}/review-resolution-runs/${encodeURIComponent(runId)}/accept`,
-    { method: 'POST', body: { version } }
-  )
-}
-
-export function acceptCsvReviewResolutionRows(
-  id: string,
-  version: number,
-  rowIds: string[]
-): Promise<CsvReviewResolutionRowsAcceptResponse> {
-  return customFetch<CsvReviewResolutionRowsAcceptResponse>(
-    `/imports/${encodeURIComponent(id)}/review-resolution-rows/accept`,
-    { method: 'POST', body: { version, row_ids: rowIds } }
+  itemId: string,
+  body: CsvReviewResolutionItemAcceptRequest
+): Promise<CsvReviewResolutionItemAcceptResponse> {
+  return customFetch<CsvReviewResolutionItemAcceptResponse>(
+    `/imports/${encodeURIComponent(id)}/review-resolution-items/${encodeURIComponent(itemId)}/accept`,
+    { method: 'POST', body }
   )
 }
 
 export function rejectCsvReviewResolutionItem(
   id: string,
   itemId: string
-): Promise<CsvReviewResolutionItem> {
-  return customFetch<CsvReviewResolutionItem>(
+): Promise<CsvReviewResolutionResultEvent> {
+  return customFetch<CsvReviewResolutionResultEvent>(
     `/imports/${encodeURIComponent(id)}/review-resolution-items/${encodeURIComponent(itemId)}/reject`,
     { method: 'POST' }
   )
@@ -287,9 +264,7 @@ export async function listCsvImportAccountOptions(): Promise<CsvImportAssignment
 
 /** Ledger account identities (card meta + balance) so row pills and pickers
  * render exactly like the system account pill / transaction-add picker. */
-export function csvImportLedgerAccountsFromResponse(
-  payload: unknown
-): CsvImportLedgerAccount[] {
+export function csvImportLedgerAccountsFromResponse(payload: unknown): CsvImportLedgerAccount[] {
   const rows =
     payload && typeof payload === 'object' && Array.isArray((payload as { data?: unknown }).data)
       ? ((payload as { data: unknown[] }).data ?? [])

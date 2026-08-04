@@ -146,7 +146,10 @@ export function VestrySelectionMenuOption({
   onSelect: MouseEventHandler<HTMLButtonElement>
   onMouseEnter?: ComponentProps<'button'>['onMouseEnter']
   className?: string
-} & Omit<ComponentProps<'button'>, 'type' | 'onClick' | 'onSelect' | 'children' | 'onMouseEnter'>) {
+} & Omit<
+  ComponentProps<'button'>,
+  'type' | 'value' | 'onClick' | 'onSelect' | 'children' | 'onMouseEnter'
+>) {
   return (
     <button
       type="button"

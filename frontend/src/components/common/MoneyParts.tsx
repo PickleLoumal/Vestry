@@ -84,13 +84,24 @@ function getMoneyNumberFormat(minFD: number, maxFD: number): Intl.NumberFormat {
 }
 
 export function moneyDisplayString(
-  amount: number,
+  amount: number | string,
   currency: string | null | undefined,
   options?: FormatCurrencyOptions,
   sign = ''
 ): string {
   const minFD = options?.minimumFractionDigits ?? 0
   const maxFD = options?.maximumFractionDigits ?? minFD
+  if (typeof amount === 'string') {
+    const trimmed = amount.trim()
+    const match = trimmed.match(/^([+\-−]?)(\d+)(?:\.(\d+))?$/)
+    const normalizedCurrency = normalizeMoneyCurrency(currency)
+    if (!match) return normalizedCurrency ? `${trimmed} ${normalizedCurrency}` : trimmed
+    const [, sourceSign, integer, sourceFraction = ''] = match
+    const integerWithGrouping = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+    const fraction = sourceFraction.padEnd(minFD, '0')
+    const value = `${sign || sourceSign}${integerWithGrouping}${fraction ? `.${fraction}` : ''}`
+    return normalizedCurrency ? `${value} ${normalizedCurrency}` : value
+  }
   const value = normalizeMoneyValue(sign ? Math.abs(amount) : amount, maxFD)
   const number = getMoneyNumberFormat(minFD, maxFD).format(value)
   const normalizedCurrency = normalizeMoneyCurrency(currency)
@@ -171,7 +182,7 @@ export function MoneyParts({
   lineThroughClassName,
   animated = false,
 }: {
-  amount: number
+  amount: number | string
   currency: string | null | undefined
   sign?: string
   options?: FormatCurrencyOptions
@@ -188,7 +199,7 @@ export function MoneyParts({
    */
   animated?: boolean
 }) {
-  if (animated && !lineThrough) {
+  if (animated && !lineThrough && typeof amount === 'number') {
     const minFD = options?.minimumFractionDigits ?? 0
     const maxFD = options?.maximumFractionDigits ?? minFD
     const value = normalizeMoneyValue(sign ? Math.abs(amount) : amount, maxFD)

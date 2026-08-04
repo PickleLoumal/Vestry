@@ -22,6 +22,16 @@ describe('MoneyParts', () => {
     expect(moneyDisplayString(2167.8, 'hkd', { minimumFractionDigits: 2 })).toBe('2,167.80 HKD')
   })
 
+  it('formats Decimal strings without numeric conversion, rounding, or precision loss', () => {
+    expect(
+      moneyDisplayString('12345678901234567890.123400', 'USD', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })
+    ).toBe('12,345,678,901,234,567,890.123400 USD')
+    expect(moneyDisplayString('-7', 'HKD', { minimumFractionDigits: 2 })).toBe('-7.00 HKD')
+  })
+
   it('renders the split value with one accessible money label', () => {
     render(<MoneyParts amount={475.25} currency="HK$" options={{ minimumFractionDigits: 2 }} />)
 
