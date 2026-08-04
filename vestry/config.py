@@ -694,6 +694,68 @@ class Settings(BaseSettings):
         ),
         description="Maximum exponential cooldown between semantic-analysis retries.",
     )
+    csv_review_resolution_min_confidence: float = Field(
+        default=0.75,
+        ge=0.0,
+        le=1.0,
+        validation_alias=AliasChoices(
+            "csv_review_resolution_min_confidence",
+            "CSV_REVIEW_RESOLUTION_MIN_CONFIDENCE",
+        ),
+        description=(
+            "Minimum model confidence required before a CSV review proposal can "
+            "be marked resolved. Lower-confidence rows remain needs_user."
+        ),
+    )
+    csv_review_resolution_max_attempts: int = Field(
+        default=3,
+        ge=1,
+        le=5,
+        validation_alias=AliasChoices(
+            "csv_review_resolution_max_attempts",
+            "CSV_REVIEW_RESOLUTION_MAX_ATTEMPTS",
+        ),
+        description=(
+            "Maximum attempts for one CSV review model batch, including targeted "
+            "retries for missing or invalid row decisions."
+        ),
+    )
+    csv_review_resolution_retry_base_delay_seconds: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=30.0,
+        validation_alias=AliasChoices(
+            "csv_review_resolution_retry_base_delay_seconds",
+            "CSV_REVIEW_RESOLUTION_RETRY_BASE_DELAY_SECONDS",
+        ),
+        description="Initial bounded delay between CSV review resolver attempts.",
+    )
+    csv_review_resolution_global_concurrency: int = Field(
+        default=2,
+        ge=1,
+        le=8,
+        validation_alias=AliasChoices(
+            "csv_review_resolution_global_concurrency",
+            "CSV_REVIEW_RESOLUTION_GLOBAL_CONCURRENCY",
+        ),
+        description=(
+            "Maximum concurrent CSV review runs per provider and model across "
+            "workers."
+        ),
+    )
+    csv_review_resolution_batch_concurrency: int = Field(
+        default=2,
+        ge=1,
+        le=5,
+        validation_alias=AliasChoices(
+            "csv_review_resolution_batch_concurrency",
+            "CSV_REVIEW_RESOLUTION_BATCH_CONCURRENCY",
+        ),
+        description=(
+            "Maximum model batches processed concurrently inside one CSV review "
+            "resolution run."
+        ),
+    )
 
     # =====================================================
     # Ledger PostgreSQL Configuration

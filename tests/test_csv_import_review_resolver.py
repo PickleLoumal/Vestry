@@ -44,6 +44,16 @@ class RecordingResolverLlm:
         return {"decisions": self.decisions}
 
 
+class SequencedResolverLlm:
+    def __init__(self, responses: list[dict[str, Any]]) -> None:
+        self.responses = list(responses)
+        self.payloads: list[dict[str, Any]] = []
+
+    async def complete(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.payloads.append(payload)
+        return self.responses.pop(0)
+
+
 async def test_configured_review_resolver_honors_csv_import_model_preference(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -89,6 +99,7 @@ async def test_configured_review_resolver_honors_csv_import_model_preference(
     with preferences_scope(preferences):
         llm = ConfiguredCsvReviewResolutionLLM()
         result = await llm.complete({"rows": []})
+        await llm.close()
 
     assert result == {"decisions": []}
     assert calls[0] == {
@@ -210,6 +221,108 @@ async def test_resolver_validates_type_before_category() -> None:
 
     assert [item.field for item in items] == ["transaction_type", "category"]
     assert items[1].proposed_value["id"] == "category-income"
+
+
+async def test_resolver_retries_only_omitted_rows_and_gates_low_confidence() -> None:
+    first = _row(
+        1,
+        issues=({"code": "missing_category", "field": "category"},),
+    )
+    second = _row(
+        2,
+        issues=({"code": "missing_category", "field": "category"},),
+    )
+    llm = SequencedResolverLlm(
+        [
+            {
+                "decisions": [
+                    {"row": "r0", "category": "c0", "confidence": 0.95},
+                ]
+            },
+            {
+                "decisions": [
+                    {"row": "r1", "category": "c0", "confidence": 0.4},
+                ]
+            },
+        ]
+    )
+
+    items, statuses = await resolve_selected_review_rows(
+        run_id=UUID(int=1),
+        session_id=UUID(int=2),
+        rows=(first, second),
+        context=_context(),
+        llm=llm,
+        min_confidence=0.75,
+        max_attempts=2,
+        retry_base_delay_seconds=0,
+    )
+
+    assert [[row["r"] for row in payload["rows"]] for payload in llm.payloads] == [
+        ["r0", "r1"],
+        ["r1"],
+    ]
+    assert [item.row_id for item in items] == [first.id]
+    assert statuses[str(first.id)] == "ready"
+    assert statuses[str(second.id)] == "needs_user"
+
+
+async def test_resolver_sends_only_allowlisted_active_mapping_evidence() -> None:
+    row = replace(
+        _row(
+            1,
+            issues=(
+                {"code": "unknown_transaction_direction", "field": "direction"},
+            ),
+        ),
+        raw_data={
+            "direction": "支出",
+            "amount": "-12.50",
+            "private_note": "must not be sent",
+        },
+    )
+    llm = RecordingResolverLlm(
+        [{"row": "r0", "transaction_type": "expense", "confidence": 0.9}]
+    )
+
+    await resolve_selected_review_rows(
+        run_id=UUID(int=1),
+        session_id=UUID(int=2),
+        rows=(row,),
+        context=_context(),
+        llm=llm,
+        mapping={
+            "fields": [
+                {
+                    "canonical_field": "transaction_type",
+                    "source_columns": ["direction"],
+                    "strategy": "identity",
+                },
+                {
+                    "canonical_field": "amount",
+                    "source_columns": ["amount"],
+                    "strategy": "signed_amount",
+                },
+            ],
+            "direction": {
+                "column": "direction",
+                "values": {"支出": "expense"},
+                "amount_sign": "signed",
+            },
+        },
+    )
+
+    evidence = llm.payloads[0]["rows"][0]["mapped_evidence"]
+    assert evidence["direction"] == {
+        "column": "direction",
+        "value": "支出",
+        "mapped_value": "expense",
+        "amount_sign": "signed",
+    }
+    assert evidence["amount"]["sources"] == [
+        {"column": "amount", "value": "-12.50"}
+    ]
+    assert "private_note" not in str(evidence)
 
 
 async def test_resolver_exposes_upstream_category_evidence_for_type_mismatch() -> None:

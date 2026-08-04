@@ -377,6 +377,69 @@ def ai_usage_scope(
         _usage_context.reset(token)
 
 
+async def summarize_ai_usage_for_run(
+    *,
+    user_id: str,
+    run_id: str,
+    session_id: str | None = None,
+) -> dict[str, int]:
+    """Aggregate durable provider usage for one background workflow run."""
+
+    params: dict[str, Any] = {"user_id": user_id, "run_id": run_id}
+    session_filter = ""
+    if session_id is not None:
+        params["session_id"] = session_id
+        session_filter = " AND usage.session_id = :session_id"
+    with (
+        ledger_owner_scope(user_id),
+        ledger_database_role_scope("credit_runtime"),
+    ):
+        async with session_scope() as session:
+            row = (
+                (
+                    await session.execute(
+                        text(
+                            f"""
+                            SELECT
+                                COUNT(usage.id)::bigint AS requests,
+                                COALESCE(SUM(usage.input_tokens), 0)::bigint
+                                    AS input_tokens,
+                                COALESCE(SUM(usage.cached_input_tokens), 0)::bigint
+                                    AS cached_input_tokens,
+                                COALESCE(SUM(usage.output_tokens), 0)::bigint
+                                    AS output_tokens,
+                                COALESCE(SUM(usage.reasoning_tokens), 0)::bigint
+                                    AS reasoning_tokens,
+                                COALESCE(SUM(usage.total_tokens), 0)::bigint
+                                    AS total_tokens,
+                                COALESCE(SUM(usage.duration_ms), 0)::bigint
+                                    AS provider_duration_ms
+                            FROM ai_usage_events AS usage
+                            WHERE usage.user_id = :user_id
+                              AND usage.run_id = :run_id
+                              {session_filter}
+                            """
+                        ),
+                        params,
+                    )
+                )
+                .mappings()
+                .one()
+            )
+    return {
+        key: int(row[key] or 0)
+        for key in (
+            "requests",
+            "input_tokens",
+            "cached_input_tokens",
+            "output_tokens",
+            "reasoning_tokens",
+            "total_tokens",
+            "provider_duration_ms",
+        )
+    }
+
+
 def _metadata_text(metadata: Mapping[str, Any], *keys: str) -> str | None:
     for key in keys:
         value = metadata.get(key)

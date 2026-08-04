@@ -40,6 +40,9 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
             return SimpleNamespace(
                 status=SimpleNamespace(value="ready"),
                 items=(),
+                provider=kwargs["provider"],
+                model=kwargs["model"],
+                token_usage=kwargs["token_usage"],
             )
 
     async def load_preferences(_owner_user_id: str) -> UserModelPreferences:
@@ -59,6 +62,9 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
             self.provider = binding.provider
             self.model = binding.model
 
+        async def close(self) -> None:
+            return None
+
     async def resolve_rows(**kwargs):
         assert kwargs["llm"].model == "glm-5.1"
         return (), {}
@@ -73,10 +79,18 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
         yield
 
     async def load_credentials(_owner_user_id: str):
-        return None
+        return {}
 
     async def load_context(_owner_user_id: str, _ledger_id):
         return None
+
+    async def summarize_usage(**kwargs):
+        assert kwargs == {
+            "user_id": "owner-7",
+            "run_id": "00000000-0000-0000-0000-000000000124",
+            "session_id": "00000000-0000-0000-0000-000000000123",
+        }
+        return {"input_tokens": 12, "output_tokens": 4}
 
     monkeypatch.setattr(workflow_module, "PostgresCsvImportStore", RecordingStore)
     monkeypatch.setattr(
@@ -103,6 +117,11 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
         "load_csv_import_analysis_context",
         load_context,
     )
+    monkeypatch.setattr(
+        workflow_module,
+        "summarize_ai_usage_for_run",
+        summarize_usage,
+    )
 
     result = await workflow_module.run_csv_review_resolution(
         run_id="00000000-0000-0000-0000-000000000124",
@@ -114,6 +133,7 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
     assert capacity_with == {"provider": "glm", "model": "glm-5.1"}
     assert completed_with["provider"] == "glm"
     assert completed_with["model"] == "glm-5.1"
+    assert completed_with["token_usage"]["input_tokens"] == 12
 
 
 async def test_commit_workflow_constructs_writer_with_current_identity_contract(
@@ -266,7 +286,23 @@ async def test_analysis_workflow_persists_unexpected_worker_failure(
         async def analyze_import(self, **_kwargs):
             raise RuntimeError("unexpected analysis failure")
 
+    async def load_preferences(_owner_user_id: str) -> UserModelPreferences:
+        return UserModelPreferences()
+
+    async def load_credentials(_owner_user_id: str):
+        return {}
+
     monkeypatch.setattr(workflow_module, "PostgresCsvImportStore", RecordingStore)
+    monkeypatch.setattr(
+        workflow_module,
+        "load_actor_model_preferences",
+        load_preferences,
+    )
+    monkeypatch.setattr(
+        workflow_module,
+        "load_actor_provider_credentials",
+        load_credentials,
+    )
     monkeypatch.setattr(
         workflow_module,
         "CsvImportAnalysisService",

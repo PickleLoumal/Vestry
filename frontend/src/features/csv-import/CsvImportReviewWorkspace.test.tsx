@@ -24,6 +24,7 @@ import {
   getCsvImportProposalGroup,
   getCsvImportRow,
   getCsvImportRows,
+  getCsvReviewResolution,
   listCsvImportAccountOptions,
   listCsvImportCategoryOptions,
   reanalyzeCsvImport,
@@ -682,6 +683,45 @@ describe('CsvImportReviewWorkspace', () => {
     await waitFor(() => expect(getCsvImportRows).toHaveBeenCalledTimes(3))
     expect(screen.queryByRole('button', { name: 'Accept 1 fixes' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Intelligence Resolve' })).toBeEnabled()
+  })
+
+  it('keeps one polling owner while a resolution run remains working', async () => {
+    const row = makeRow({
+      category: null,
+      ai_resolution_status: 'unprocessed',
+      issues: ['Choose a category.'],
+      issue_details: [
+        { code: 'missing_category', message: 'Choose a category.', field: 'category' },
+      ],
+    })
+    const workingRun = {
+      id: 'run-working',
+      session_id: 'import-1',
+      base_session_version: 4,
+      selected_row_ids: [row.id],
+      status: 'working' as const,
+      provider: 'glm',
+      model: 'glm-4.7-flash',
+      row_statuses: { [row.id]: 'working' },
+      token_usage: {},
+      error: null,
+      items: [],
+      created_at: '2026-07-18T10:00:00Z',
+      updated_at: '2026-07-18T10:00:01Z',
+    }
+    vi.mocked(getCsvImportRows).mockResolvedValue(page([row]))
+    vi.mocked(startCsvReviewResolution).mockResolvedValue(workingRun)
+    vi.mocked(getCsvReviewResolution).mockResolvedValue(workingRun)
+
+    render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
+    fireEvent.click(await screen.findByLabelText('Select row 1: Coffee'))
+    fireEvent.click(screen.getByRole('button', { name: 'Intelligence Resolve' }))
+
+    await waitFor(() => expect(getCsvReviewResolution).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 50))
+    })
+    expect(getCsvReviewResolution).toHaveBeenCalledTimes(1)
   })
 
   it('accepts ready AI fixes when the selection also contains rows that need the user', async () => {

@@ -8,6 +8,7 @@ commit behavior lives here so both runtimes execute the same code path.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import UUID
@@ -37,6 +38,7 @@ from vestry.imports.review_resolver import (
     resolve_selected_review_rows,
 )
 from vestry.imports.store import CsvImportStore, PostgresCsvImportStore
+from vestry.infrastructure.ai_usage import ai_usage_scope, summarize_ai_usage_for_run
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.runtime.model_routing import (
     load_actor_model_preferences,
@@ -48,7 +50,11 @@ from vestry.runtime.provider_credentials import (
 )
 
 logger = structlog.get_logger(__name__)
-_local_csv_review_resolver_capacity = asyncio.Semaphore(1)
+_local_csv_review_resolver_capacities: dict[str, asyncio.Semaphore] = {}
+
+
+class _CsvReviewResolverCapacityBusy(TimeoutError):
+    pass
 
 
 @asynccontextmanager
@@ -57,12 +63,22 @@ async def _csv_review_resolver_capacity(
     provider: str,
     model: str,
 ) -> AsyncIterator[None]:
-    """Serialize resolver calls across workers, with a local-runtime fallback."""
+    """Bound concurrent resolver runs in the active desktop or server runtime."""
 
     from vestry.config import settings
 
     redis_client = None
     redis_lock = None
+    capacity = settings.csv_review_resolution_global_concurrency
+    capacity_key = f"{provider}:{model}"
+    local_capacity = _local_csv_review_resolver_capacities.setdefault(
+        capacity_key,
+        asyncio.Semaphore(capacity),
+    )
+    if settings.is_local_app_runtime:
+        async with local_capacity:
+            yield
+        return
     try:
         from redis.asyncio import Redis
 
@@ -71,30 +87,26 @@ async def _csv_review_resolver_capacity(
             socket_connect_timeout=1,
             socket_timeout=2,
         )
-        redis_lock = redis_client.lock(
-            f"vestry:csv-review-resolver:{provider}:{model}",
-            # One user run can contain five bounded calls for 500 rows.
-            # Keep the distributed lease alive for the full sequential run.
-            timeout=3600,
-            blocking_timeout=3600,
-        )
-        if not await redis_lock.acquire():
-            raise TimeoutError("AI resolver capacity is busy; try a smaller selection")
-    except Exception as exc:
-        if isinstance(exc, TimeoutError):
-            if redis_client is not None:
-                await redis_client.aclose()
-            raise
-        logger.info(
-            "csv_review_resolver_redis_capacity_unavailable",
-            error=str(exc),
-        )
-        redis_lock = None
-        async with _local_csv_review_resolver_capacity:
-            yield
+        deadline = time.monotonic() + 600
+        while redis_lock is None and time.monotonic() < deadline:
+            for slot in range(capacity):
+                candidate = redis_client.lock(
+                    f"vestry:csv-review-resolver:{provider}:{model}:{slot}",
+                    timeout=3600,
+                )
+                if await candidate.acquire(blocking=False):
+                    redis_lock = candidate
+                    break
+            if redis_lock is None:
+                await asyncio.sleep(0.25)
+        if redis_lock is None:
+            raise _CsvReviewResolverCapacityBusy(
+                "AI resolver capacity is busy; try a smaller selection"
+            )
+    except Exception:
         if redis_client is not None:
             await redis_client.aclose()
-        return
+        raise
     try:
         yield
     finally:
@@ -269,6 +281,7 @@ async def run_csv_review_resolution(
     store = PostgresCsvImportStore()
     parsed_run_id = UUID(run_id)
     parsed_session_id = UUID(session_id)
+    workflow_started_at = time.perf_counter()
     model_preferences = await load_actor_model_preferences(owner_user_id)
     provider_credentials = await load_actor_provider_credentials(owner_user_id)
     try:
@@ -301,20 +314,37 @@ async def run_csv_review_resolution(
                 session.ledger_id,
             )
             resolver = ConfiguredCsvReviewResolutionLLM()
-            async with _csv_review_resolver_capacity(
-                provider=resolver.provider,
-                model=resolver.model,
-            ):
-                items, row_statuses = await resolve_selected_review_rows(
-                    run_id=parsed_run_id,
-                    session_id=parsed_session_id,
-                    rows=rows,
-                    context=context,
-                    llm=resolver,
-                    account_matches=session.account_matches,
-                    category_matches=session.category_matches,
-                    mapping=session.mapping,
-                )
+            try:
+                with ai_usage_scope(
+                    user_id=owner_user_id,
+                    scenario="csv_import",
+                    run_id=run_id,
+                    session_id=session_id,
+                ):
+                    async with _csv_review_resolver_capacity(
+                        provider=resolver.provider,
+                        model=resolver.model,
+                    ):
+                        items, row_statuses = await resolve_selected_review_rows(
+                            run_id=parsed_run_id,
+                            session_id=parsed_session_id,
+                            rows=rows,
+                            context=context,
+                            llm=resolver,
+                            account_matches=session.account_matches,
+                            category_matches=session.category_matches,
+                            mapping=session.mapping,
+                        )
+            finally:
+                await resolver.close()
+            token_usage = await summarize_ai_usage_for_run(
+                user_id=owner_user_id,
+                run_id=run_id,
+                session_id=session_id,
+            )
+            token_usage["workflow_duration_ms"] = int(
+                (time.perf_counter() - workflow_started_at) * 1000
+            )
             completed = await store.complete_review_resolution_run(
                 run_id=parsed_run_id,
                 owner_user_id=owner_user_id,
@@ -322,7 +352,7 @@ async def run_csv_review_resolution(
                 row_statuses=row_statuses,
                 provider=resolver.provider,
                 model=resolver.model,
-                token_usage={},
+                token_usage=token_usage,
             )
     except Exception as exc:
         message = str(exc).strip() or type(exc).__name__
@@ -344,6 +374,14 @@ async def run_csv_review_resolution(
             "status": failed.status.value,
             "error": message,
         }
+    logger.info(
+        "csv_review_resolution_completed",
+        run_id=run_id,
+        session_id=session_id,
+        provider=completed.provider,
+        model=completed.model,
+        token_usage=completed.token_usage,
+    )
     return {
         "run_id": run_id,
         "session_id": session_id,

@@ -3849,60 +3849,70 @@ export function CsvImportReviewWorkspace({
     }
   }, [onSessionChange, session.id, session.status])
 
+  const activeResolutionRunId =
+    resolutionRun && ['queued', 'working'].includes(resolutionRun.status)
+      ? resolutionRun.id
+      : null
+
   useEffect(() => {
-    if (!resolutionRun || !['queued', 'working'].includes(resolutionRun.status)) return
+    if (!activeResolutionRunId) return
     const controller = new AbortController()
-    let polling = false
-    const poll = () => {
-      if (polling) return
-      polling = true
-      getCsvReviewResolution(session.id, resolutionRun.id, controller.signal)
-        .then((latest) => {
-          if (controller.signal.aborted) return
-          setResolutionRun(latest)
-          patchResolutionRows(latest)
-          if (latest.status === 'ready') {
-            const readyRowIds = new Set(
-              Object.entries(latest.row_statuses)
-                .filter(([, status]) => status === 'ready')
-                .map(([rowId]) => rowId)
-            )
-            const readyFixCount = latest.items.filter(
-              (item) => item.status === 'resolved' && readyRowIds.has(item.row_id)
-            ).length
-            const needsUserCount = Object.values(latest.row_statuses).filter(
-              (status) => status === 'needs_user'
-            ).length
-            setActionAnnouncement(
-              readyFixCount > 0
-                ? `AI prepared ${readyFixCount.toLocaleString()} ${readyFixCount === 1 ? 'fix' : 'fixes'} for ${readyRowIds.size.toLocaleString()} ${readyRowIds.size === 1 ? 'row' : 'rows'}.${needsUserCount > 0 ? ` ${needsUserCount.toLocaleString()} ${needsUserCount === 1 ? 'row still needs' : 'rows still need'} your input.` : ''}`
-                : 'AI found no safe fixes in the selected rows.'
-            )
-            if (readyFixCount === 0) {
-              setCheckedRowIds(new Set())
-            }
-            requestRowsRefresh({ silent: true })
-          } else if (latest.status === 'failed') {
-            setRequestError(latest.error || 'AI could not resolve the selected reviews')
+    let timeout: number | undefined
+    const poll = async () => {
+      try {
+        const latest = await getCsvReviewResolution(
+          session.id,
+          activeResolutionRunId,
+          controller.signal
+        )
+        if (controller.signal.aborted) return
+        setResolutionRun(latest)
+        patchResolutionRows(latest)
+        if (latest.status === 'ready') {
+          const readyRowIds = new Set(
+            Object.entries(latest.row_statuses)
+              .filter(([, status]) => status === 'ready')
+              .map(([rowId]) => rowId)
+          )
+          const readyFixCount = latest.items.filter(
+            (item) => item.status === 'resolved' && readyRowIds.has(item.row_id)
+          ).length
+          const needsUserCount = Object.values(latest.row_statuses).filter(
+            (status) => status === 'needs_user'
+          ).length
+          setActionAnnouncement(
+            readyFixCount > 0
+              ? `AI prepared ${readyFixCount.toLocaleString()} ${readyFixCount === 1 ? 'fix' : 'fixes'} for ${readyRowIds.size.toLocaleString()} ${readyRowIds.size === 1 ? 'row' : 'rows'}.${needsUserCount > 0 ? ` ${needsUserCount.toLocaleString()} ${needsUserCount === 1 ? 'row still needs' : 'rows still need'} your input.` : ''}`
+              : 'AI found no safe fixes in the selected rows.'
+          )
+          if (readyFixCount === 0) {
             setCheckedRowIds(new Set())
           }
-        })
-        .catch((error: unknown) => {
-          if (!controller.signal.aborted) {
-            setRequestError(error instanceof Error ? error.message : 'Unable to check AI progress')
-          }
-        })
-        .finally(() => {
-          polling = false
-        })
+          requestRowsRefresh({ silent: true })
+        } else if (latest.status === 'failed') {
+          setRequestError(latest.error || 'AI could not resolve the selected reviews')
+          setCheckedRowIds(new Set())
+        } else {
+          timeout = window.setTimeout(poll, 1000)
+        }
+      } catch (error: unknown) {
+        if (!controller.signal.aborted) {
+          setRequestError(error instanceof Error ? error.message : 'Unable to check AI progress')
+          timeout = window.setTimeout(poll, 1000)
+        }
+      }
     }
-    poll()
-    const timer = window.setInterval(poll, 1000)
+    void poll()
     return () => {
       controller.abort()
-      window.clearInterval(timer)
+      if (timeout !== undefined) window.clearTimeout(timeout)
     }
-  }, [patchResolutionRows, requestRowsRefresh, resolutionRun, session.id])
+  }, [
+    activeResolutionRunId,
+    patchResolutionRows,
+    requestRowsRefresh,
+    session.id,
+  ])
 
   useEffect(() => {
     if (!REVIEW_STATUSES.has(session.status)) return
