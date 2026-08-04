@@ -126,6 +126,17 @@ export function getCsvReviewResolution(
   )
 }
 
+export function getLatestActiveCsvReviewResolution(
+  id: string,
+  signal?: AbortSignal
+): Promise<CsvReviewResolutionRun | null> {
+  return customFetch<CsvReviewResolutionRun | null>(
+    `/imports/${encodeURIComponent(id)}/review-resolution-runs/active`,
+    { method: 'GET' },
+    signal
+  )
+}
+
 export function acceptCsvReviewResolution(
   id: string,
   runId: string,

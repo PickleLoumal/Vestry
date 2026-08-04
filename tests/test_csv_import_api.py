@@ -38,7 +38,7 @@ class RecordingTaskDispatcher:
     def __init__(self) -> None:
         self.analysis_jobs: list[tuple[str, int, str]] = []
         self.commit_jobs: list[tuple[str, int, str, str]] = []
-        self.review_resolution_jobs: list[tuple[str, str, str]] = []
+        self.review_resolution_jobs: list[tuple[str, str, str, str]] = []
 
     async def enqueue_analysis(
         self,
@@ -64,9 +64,10 @@ class RecordingTaskDispatcher:
         run_id: str,
         session_id: str,
         owner_user_id: str,
+        task_id: str,
     ) -> str:
-        self.review_resolution_jobs.append((run_id, session_id, owner_user_id))
-        return "task-review-resolution-1"
+        self.review_resolution_jobs.append((run_id, session_id, owner_user_id, task_id))
+        return task_id
 
 
 async def _resolve_ledger_id(_user_id: str) -> UUID:
@@ -1513,9 +1514,21 @@ def test_selected_review_rows_enqueue_one_ai_resolution_run() -> None:
     run = started.json()
     assert run["status"] == "queued"
     assert run["selected_row_ids"] == [row["id"]]
+    assert len(run["selection_hash"]) == 64
+    assert run["provider"]
+    assert run["model"]
+    repeated = client.post(
+        f"/imports/{created['id']}/review-resolution-runs",
+        json={"version": confirmed["version"], "row_ids": [row["id"]]},
+    )
+    assert repeated.status_code == 202, repeated.text
+    assert repeated.json()["id"] == run["id"]
     assert dispatcher.review_resolution_jobs == [
-        (run["id"], created["id"], str(USER_ID))
+        (run["id"], created["id"], str(USER_ID), run["id"])
     ]
+    active = client.get(f"/imports/{created['id']}/review-resolution-runs/active")
+    assert active.status_code == 200, active.text
+    assert active.json()["id"] == run["id"]
     overlay = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
     assert overlay["ai_resolution_status"] == "queued"
 

@@ -593,6 +593,94 @@ async def test_resolver_rejects_a_selection_larger_than_one_model_request(
         )
 
 
+async def test_resolution_dispatch_claim_is_idempotent_and_recovers_stale_local_task(
+) -> None:
+    now = datetime.now(timezone.utc)
+    session = CsvImportSession(
+        id=UUID(int=90),
+        owner_user_id="owner",
+        ledger_id=UUID(int=2),
+        status=CsvImportStatus.NEEDS_INPUT,
+        filename="rows.csv",
+        content_type="text/csv",
+        file_size_bytes=1,
+        file_sha256="a" * 64,
+        schema_fingerprint=None,
+        encoding="utf-8",
+        delimiter=",",
+        header_row=1,
+        version=4,
+        progress=CsvImportProgress("needs_input", 1, 1),
+        task_id=None,
+        counts={"total": 1, "included": 1, "excluded": 0},
+        mapping={},
+        account_matches=(),
+        category_matches=(),
+        allowed_actions=("view",),
+        last_error=None,
+        raw_expires_at=now + timedelta(days=1),
+        created_at=now,
+        updated_at=now,
+        entity_setup={
+            "accounts_confirmed_at": now.isoformat(),
+            "categories_confirmed_at": now.isoformat(),
+        },
+    )
+    row = _row(90, issues=({"code": "missing_category", "field": "category"},))
+    store = InMemoryCsvImportStore()
+    await store.create_session(session, raw_bytes=b"x")
+    store._rows[session.id] = [row]
+
+    first = await store.begin_review_resolution_run(
+        session_id=session.id,
+        owner_user_id="owner",
+        version=4,
+        row_ids=(row.id,),
+        provider="glm",
+        model="glm-4.7-flash",
+    )
+    repeated = await store.begin_review_resolution_run(
+        session_id=session.id,
+        owner_user_id="owner",
+        version=4,
+        row_ids=(row.id,),
+        provider="glm",
+        model="glm-4.7-flash",
+    )
+
+    assert first.should_dispatch is True
+    assert first.run.task_id == str(first.run.id)
+    assert repeated.should_dispatch is False
+    assert repeated.run.id == first.run.id
+
+    await store.mark_review_resolution_working(
+        run_id=first.run.id,
+        owner_user_id="owner",
+    )
+    recovered = await store.fail_stale_in_progress(
+        stale_before=now + timedelta(seconds=1)
+    )
+
+    assert recovered == 1
+    assert (
+        await store.get_latest_active_review_resolution_run(
+            session_id=session.id,
+            owner_user_id="owner",
+        )
+        is None
+    )
+    retry = await store.begin_review_resolution_run(
+        session_id=session.id,
+        owner_user_id="owner",
+        version=4,
+        row_ids=(row.id,),
+        provider="glm",
+        model="glm-4.7-flash",
+    )
+    assert retry.should_dispatch is True
+    assert retry.run.id != first.run.id
+
+
 async def test_accepting_a_run_applies_values_with_one_version_bump() -> None:
     now = datetime.now(timezone.utc)
     session = CsvImportSession(
@@ -632,12 +720,22 @@ async def test_accepting_a_run_applies_values_with_one_version_bump() -> None:
     store = InMemoryCsvImportStore()
     await store.create_session(session, raw_bytes=b"x")
     store._rows[session.id] = [row]
-    run = await store.create_review_resolution_run(
-        session_id=session.id,
+    run = (
+        await store.begin_review_resolution_run(
+            session_id=session.id,
+            owner_user_id="owner",
+            version=4,
+            row_ids=(row.id,),
+            provider="glm",
+            model="glm-4.7-flash",
+        )
+    ).run
+    working = await store.mark_review_resolution_working(
+        run_id=run.id,
         owner_user_id="owner",
-        version=4,
-        row_ids=(row.id,),
     )
+    assert working.status.value == "working"
+    assert working.task_id == str(run.id)
     item = CsvReviewResolutionItem(
         id=UUID(int=9),
         run_id=run.id,
@@ -735,12 +833,16 @@ async def test_stale_selected_resolution_returns_row_to_unprocessed_for_rerun() 
     store = InMemoryCsvImportStore()
     await store.create_session(session, raw_bytes=b"x")
     store._rows[session.id] = [row]
-    run = await store.create_review_resolution_run(
-        session_id=session.id,
-        owner_user_id="owner",
-        version=4,
-        row_ids=(row.id,),
-    )
+    run = (
+        await store.begin_review_resolution_run(
+            session_id=session.id,
+            owner_user_id="owner",
+            version=4,
+            row_ids=(row.id,),
+            provider="glm",
+            model="glm-4.7-flash",
+        )
+    ).run
     item = CsvReviewResolutionItem(
         id=UUID(int=19),
         run_id=run.id,
@@ -799,12 +901,16 @@ async def test_stale_selected_resolution_returns_row_to_unprocessed_for_rerun() 
     assert statuses[row.id] == "unprocessed"
     assert suggestions == {}
 
-    rerun = await store.create_review_resolution_run(
-        session_id=session.id,
-        owner_user_id="owner",
-        version=4,
-        row_ids=(row.id,),
-    )
+    rerun = (
+        await store.begin_review_resolution_run(
+            session_id=session.id,
+            owner_user_id="owner",
+            version=4,
+            row_ids=(row.id,),
+            provider="glm",
+            model="glm-4.7-flash",
+        )
+    ).run
     assert rerun.id != run.id
     assert rerun.row_statuses[str(row.id)] == "queued"
 
@@ -872,12 +978,16 @@ async def test_intelligence_resolve_accepts_recurring_detector_prefill() -> None
     store = InMemoryCsvImportStore()
     await store.create_session(session, raw_bytes=b"x")
     store._rows[session.id] = [row]
-    run = await store.create_review_resolution_run(
-        session_id=session.id,
-        owner_user_id="owner",
-        version=4,
-        row_ids=(row.id,),
-    )
+    run = (
+        await store.begin_review_resolution_run(
+            session_id=session.id,
+            owner_user_id="owner",
+            version=4,
+            row_ids=(row.id,),
+            provider="glm",
+            model="glm-4.7-flash",
+        )
+    ).run
     llm = RecordingResolverLlm([])
 
     items, statuses = await resolve_selected_review_rows(

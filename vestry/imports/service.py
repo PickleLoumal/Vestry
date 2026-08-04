@@ -19,11 +19,17 @@ from vestry.imports.contracts import (
     CsvImportTaskDispatcher,
     CsvReviewResolutionItem,
     CsvReviewResolutionRun,
-    CsvReviewResolutionRunStatus,
 )
+from vestry.imports.errors import CsvImportStateError
 from vestry.imports.recurring import pending_recurring_review_count
 from vestry.imports.store import CsvImportStore
 from vestry.imports.workflow import finalize_csv_import_post_commit
+from vestry.runtime.model_routing import (
+    ModelSlot,
+    load_actor_model_preferences,
+    preferences_scope,
+    resolve,
+)
 
 
 class CsvImportValidationError(ValueError):
@@ -258,22 +264,30 @@ class CsvImportService:
         row_ids: tuple[uuid.UUID, ...],
     ) -> CsvReviewResolutionRun:
         await self._ensure_dispatcher_ready()
-        run = await self._store.create_review_resolution_run(
+        model_preferences = await load_actor_model_preferences(owner_user_id)
+        with preferences_scope(model_preferences):
+            binding = resolve(ModelSlot.CSV_IMPORT)
+        if not binding.enabled:
+            raise CsvImportStateError("CSV import AI is disabled")
+        claim = await self._store.begin_review_resolution_run(
             session_id=session_id,
             owner_user_id=owner_user_id,
             version=version,
             row_ids=row_ids,
+            provider=binding.provider,
+            model=binding.model,
         )
-        if (
-            run.status is not CsvReviewResolutionRunStatus.QUEUED
-            or run.task_id is not None
-        ):
+        run = claim.run
+        if not claim.should_dispatch:
             return run
+        if run.task_id is None:
+            raise RuntimeError("Review resolution dispatch claim is missing a task id")
         try:
             task_id = await self._task_dispatcher.enqueue_review_resolution(
                 str(run.id),
                 str(session_id),
                 owner_user_id,
+                run.task_id,
             )
         except BaseException as exc:
             failure = self._store.fail_review_resolution_run(
@@ -289,11 +303,14 @@ class CsvImportService:
                 raise
             await failure
             raise
-        return await self._store.set_review_resolution_task_id(
-            run_id=run.id,
-            owner_user_id=owner_user_id,
-            task_id=task_id,
-        )
+        if task_id != run.task_id:
+            await self._store.fail_review_resolution_run(
+                run_id=run.id,
+                owner_user_id=owner_user_id,
+                error="Task dispatcher returned a different resolution task id.",
+            )
+            raise RuntimeError("Review resolution task identity mismatch")
+        return run
 
     async def get_review_resolution(
         self,
@@ -305,6 +322,17 @@ class CsvImportService:
         return await self._store.get_review_resolution_run(
             session_id=session_id,
             run_id=run_id,
+            owner_user_id=owner_user_id,
+        )
+
+    async def get_latest_active_review_resolution(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+    ) -> CsvReviewResolutionRun | None:
+        return await self._store.get_latest_active_review_resolution_run(
+            session_id=session_id,
             owner_user_id=owner_user_id,
         )
 

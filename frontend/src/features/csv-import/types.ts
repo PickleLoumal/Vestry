@@ -311,13 +311,14 @@ export interface CsvReviewResolutionRun {
   id: string
   session_id: string
   base_session_version: number
+  selection_hash: string
   selected_row_ids: string[]
   status: CsvReviewResolutionRunStatus
   provider?: string | null
   model?: string | null
   row_statuses: Record<string, CsvReviewResolutionRowStatus>
   token_usage: Record<string, number>
-  trajectory?: Array<Record<string, unknown>>
+  trajectory?: Record<string, unknown>[]
   prompt_version?: string | null
   error?: string | null
   items: CsvReviewResolutionItem[]

@@ -18,10 +18,12 @@ from vestry.imports.contracts import (
     CsvImportRowPage,
     CsvImportSession,
     CsvImportStatus,
+    CsvReviewResolutionDispatchClaim,
     CsvReviewResolutionItem,
     CsvReviewResolutionItemStatus,
     CsvReviewResolutionRun,
     CsvReviewResolutionRunStatus,
+    csv_review_resolution_selection_hash,
 )
 from vestry.imports.errors import (
     CsvImportNotFoundError,
@@ -89,6 +91,9 @@ _RESOLUTION_FILTER_STATUSES = {
 _COMPLETED_RESOLUTION_ROW_STATUSES = frozenset({"ready", "needs_user"})
 _STALE_PROCESSING_ERROR = (
     "Background processing was interrupted. Retry this import to continue."
+)
+_STALE_RESOLUTION_ERROR = (
+    "AI review resolution was interrupted. Select the rows again."
 )
 _IN_PROGRESS_STATUSES = frozenset(
     {
@@ -1024,22 +1029,16 @@ class CsvImportStore(Protocol):
         row_ids: set[UUID],
     ) -> tuple[CsvImportRow, ...]: ...
 
-    async def create_review_resolution_run(
+    async def begin_review_resolution_run(
         self,
         *,
         session_id: UUID,
         owner_user_id: str,
         version: int,
         row_ids: tuple[UUID, ...],
-    ) -> CsvReviewResolutionRun: ...
-
-    async def set_review_resolution_task_id(
-        self,
-        *,
-        run_id: UUID,
-        owner_user_id: str,
-        task_id: str,
-    ) -> CsvReviewResolutionRun: ...
+        provider: str,
+        model: str,
+    ) -> CsvReviewResolutionDispatchClaim: ...
 
     async def mark_review_resolution_working(
         self,
@@ -1075,6 +1074,13 @@ class CsvImportStore(Protocol):
         *,
         session_id: UUID,
         run_id: UUID,
+        owner_user_id: str,
+    ) -> CsvReviewResolutionRun | None: ...
+
+    async def get_latest_active_review_resolution_run(
+        self,
+        *,
+        session_id: UUID,
         owner_user_id: str,
     ) -> CsvReviewResolutionRun | None: ...
 
@@ -1952,14 +1958,16 @@ class InMemoryCsvImportStore:
         )
         return replace(run, items=items)
 
-    async def create_review_resolution_run(
+    async def begin_review_resolution_run(
         self,
         *,
         session_id: UUID,
         owner_user_id: str,
         version: int,
         row_ids: tuple[UUID, ...],
-    ) -> CsvReviewResolutionRun:
+        provider: str,
+        model: str,
+    ) -> CsvReviewResolutionDispatchClaim:
         current = self._editable_session(
             session_id=session_id,
             owner_user_id=owner_user_id,
@@ -1977,7 +1985,14 @@ class InMemoryCsvImportStore:
             row_ids=set(row_ids),
         )
         ordered_ids = tuple(sorted(row_ids, key=str))
-        reusable = next(
+        selection_hash = csv_review_resolution_selection_hash(
+            session_id=session_id,
+            version=version,
+            row_ids=ordered_ids,
+            provider=provider,
+            model=model,
+        )
+        candidate = next(
             (
                 run
                 for run in sorted(
@@ -1987,36 +2002,54 @@ class InMemoryCsvImportStore:
                 )
                 if run.session_id == session_id
                 and run.owner_user_id == owner_user_id
-                and run.base_session_version == version
-                and tuple(sorted(run.selected_row_ids, key=str)) == ordered_ids
+                and run.selection_hash == selection_hash
                 and run.status
                 in {
                     CsvReviewResolutionRunStatus.QUEUED,
                     CsvReviewResolutionRunStatus.WORKING,
                     CsvReviewResolutionRunStatus.READY,
                 }
-                and all(
-                    run.row_statuses.get(str(row_id)) not in {None, "unprocessed"}
-                    for row_id in ordered_ids
-                )
             ),
             None,
         )
-        if reusable is not None:
-            return self._resolution_run_with_items(reusable)
+        if candidate is not None:
+            reusable = all(
+                candidate.row_statuses.get(str(row_id)) not in {None, "unprocessed"}
+                for row_id in ordered_ids
+            ) and (
+                candidate.status is CsvReviewResolutionRunStatus.READY
+                or candidate.task_id is not None
+            )
+            if reusable:
+                return CsvReviewResolutionDispatchClaim(
+                    self._resolution_run_with_items(candidate),
+                    should_dispatch=False,
+                )
+            now = datetime.now(timezone.utc)
+            self._review_resolution_runs[candidate.id] = replace(
+                candidate,
+                status=CsvReviewResolutionRunStatus.FAILED,
+                row_statuses={
+                    str(row_id): "failed" for row_id in candidate.selected_row_ids
+                },
+                error="The prior resolution can no longer be resumed.",
+                updated_at=now,
+            )
         now = datetime.now(timezone.utc)
+        run_id = uuid.uuid4()
         run = CsvReviewResolutionRun(
-            id=uuid.uuid4(),
+            id=run_id,
             session_id=session_id,
             owner_user_id=owner_user_id,
             base_session_version=version,
+            selection_hash=selection_hash,
             selected_row_ids=ordered_ids,
             status=CsvReviewResolutionRunStatus.QUEUED,
-            provider=None,
-            model=None,
+            provider=provider,
+            model=model,
             row_statuses={str(row_id): "queued" for row_id in ordered_ids},
             token_usage={},
-            task_id=None,
+            task_id=str(run_id),
             error=None,
             created_at=now,
             updated_at=now,
@@ -2033,22 +2066,7 @@ class InMemoryCsvImportStore:
                     updated_at=now,
                 )
         self._review_resolution_runs[run.id] = run
-        return run
-
-    async def set_review_resolution_task_id(
-        self,
-        *,
-        run_id: UUID,
-        owner_user_id: str,
-        task_id: str,
-    ) -> CsvReviewResolutionRun:
-        run = self._review_resolution_runs.get(run_id)
-        if run is None or run.owner_user_id != owner_user_id:
-            raise CsvImportNotFoundError(run_id)
-        if run.status is CsvReviewResolutionRunStatus.QUEUED:
-            run = replace(run, task_id=task_id, updated_at=datetime.now(timezone.utc))
-            self._review_resolution_runs[run_id] = run
-        return self._resolution_run_with_items(run)
+        return CsvReviewResolutionDispatchClaim(run, should_dispatch=True)
 
     async def mark_review_resolution_working(
         self,
@@ -2150,6 +2168,44 @@ class InMemoryCsvImportStore:
         ):
             return None
         return self._resolution_run_with_items(run)
+
+    async def get_latest_active_review_resolution_run(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> CsvReviewResolutionRun | None:
+        session = await self.get_session(
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+        )
+        if session is None:
+            raise CsvImportNotFoundError(session_id)
+        active = next(
+            (
+                run
+                for run in sorted(
+                    self._review_resolution_runs.values(),
+                    key=lambda value: value.created_at,
+                    reverse=True,
+                )
+                if run.session_id == session_id
+                and run.owner_user_id == owner_user_id
+                and run.base_session_version == session.version
+                and run.status
+                in {
+                    CsvReviewResolutionRunStatus.QUEUED,
+                    CsvReviewResolutionRunStatus.WORKING,
+                    CsvReviewResolutionRunStatus.READY,
+                }
+                and any(
+                    status in {"queued", "working", "ready", "needs_user"}
+                    for status in run.row_statuses.values()
+                )
+            ),
+            None,
+        )
+        return self._resolution_run_with_items(active) if active is not None else None
 
     async def get_review_resolution_overlay(
         self,
@@ -2638,6 +2694,26 @@ class InMemoryCsvImportStore:
                 last_error=_STALE_PROCESSING_ERROR,
                 allowed_actions=("retry", "delete_raw_data"),
                 updated_at=datetime.now(tz=current.updated_at.tzinfo),
+            )
+            recovered += 1
+        for run_id, run in tuple(self._review_resolution_runs.items()):
+            if (
+                run.status
+                not in {
+                    CsvReviewResolutionRunStatus.QUEUED,
+                    CsvReviewResolutionRunStatus.WORKING,
+                }
+                or run.updated_at > stale_before
+            ):
+                continue
+            self._review_resolution_runs[run_id] = replace(
+                run,
+                status=CsvReviewResolutionRunStatus.FAILED,
+                row_statuses={
+                    str(row_id): "failed" for row_id in run.selected_row_ids
+                },
+                error=_STALE_RESOLUTION_ERROR,
+                updated_at=datetime.now(tz=run.updated_at.tzinfo),
             )
             recovered += 1
         return recovered
@@ -3313,6 +3389,7 @@ class PostgresCsvImportStore:
             session_id=row.session_id,
             owner_user_id=row.owner_user_id,
             base_session_version=row.base_session_version,
+            selection_hash=row.selection_hash,
             selected_row_ids=tuple(value.row_id for value in run_rows),
             status=CsvReviewResolutionRunStatus(row.status),
             provider=row.provider,
@@ -3986,17 +4063,26 @@ class PostgresCsvImportStore:
                 for row in row_models
             )
 
-    async def create_review_resolution_run(
+    async def begin_review_resolution_run(
         self,
         *,
         session_id: UUID,
         owner_user_id: str,
         version: int,
         row_ids: tuple[UUID, ...],
-    ) -> CsvReviewResolutionRun:
+        provider: str,
+        model: str,
+    ) -> CsvReviewResolutionDispatchClaim:
         if not row_ids or len(row_ids) != len(set(row_ids)):
             raise CsvImportStateError("Select one or more distinct CSV rows")
         ordered_ids = tuple(sorted(row_ids, key=str))
+        selection_hash = csv_review_resolution_selection_hash(
+            session_id=session_id,
+            version=version,
+            row_ids=ordered_ids,
+            provider=provider,
+            model=model,
+        )
         async with session_scope() as db:
             session_row = await self._editable_session_row(
                 db,
@@ -4009,6 +4095,11 @@ class PostgresCsvImportStore:
                 raise CsvImportStateError("Confirm accounts before resolving reviews")
             if not setup.get("categories_confirmed_at"):
                 raise CsvImportStateError("Confirm categories before resolving reviews")
+            await db.execute(
+                select(
+                    func.pg_advisory_xact_lock(func.hashtextextended(selection_hash, 0))
+                )
+            )
             known_ids = set(
                 (
                     await db.execute(
@@ -4022,63 +4113,51 @@ class PostgresCsvImportStore:
             )
             if known_ids != set(ordered_ids):
                 raise CsvImportNotFoundError("CSV import row not found")
-            candidates = (
-                (
-                    await db.execute(
-                        select(CsvReviewResolutionRunModel)
-                        .where(
-                            CsvReviewResolutionRunModel.session_id == session_id,
-                            CsvReviewResolutionRunModel.owner_user_id == owner_user_id,
-                            CsvReviewResolutionRunModel.base_session_version == version,
-                            CsvReviewResolutionRunModel.status.in_(
-                                [
-                                    CsvReviewResolutionRunStatus.QUEUED.value,
-                                    CsvReviewResolutionRunStatus.WORKING.value,
-                                    CsvReviewResolutionRunStatus.READY.value,
-                                ]
-                            ),
-                        )
-                        .order_by(CsvReviewResolutionRunModel.created_at.desc())
-                    )
+            candidate = await db.scalar(
+                select(CsvReviewResolutionRunModel)
+                .where(
+                    CsvReviewResolutionRunModel.session_id == session_id,
+                    CsvReviewResolutionRunModel.owner_user_id == owner_user_id,
+                    CsvReviewResolutionRunModel.selection_hash == selection_hash,
+                    CsvReviewResolutionRunModel.status.in_(
+                        [
+                            CsvReviewResolutionRunStatus.QUEUED.value,
+                            CsvReviewResolutionRunStatus.WORKING.value,
+                            CsvReviewResolutionRunStatus.READY.value,
+                        ]
+                    ),
                 )
-                .scalars()
-                .all()
+                .with_for_update()
             )
-            candidate_rows: dict[UUID, list[CsvReviewResolutionRowModel]] = {
-                row.id: [] for row in candidates
-            }
-            if candidates:
-                for candidate_row in (
+            if candidate is not None:
+                candidate_statuses = tuple(
                     (
                         await db.execute(
-                            select(CsvReviewResolutionRowModel)
-                            .where(
-                                CsvReviewResolutionRowModel.run_id.in_(
-                                    tuple(candidate_rows)
-                                )
+                            select(CsvReviewResolutionRowModel.status).where(
+                                CsvReviewResolutionRowModel.run_id == candidate.id
                             )
-                            .order_by(CsvReviewResolutionRowModel.position)
                         )
+                    ).scalars()
+                )
+                reusable = candidate_statuses and all(
+                    status != "unprocessed" for status in candidate_statuses
+                ) and (
+                    candidate.status == CsvReviewResolutionRunStatus.READY.value
+                    or candidate.task_id is not None
+                )
+                if reusable:
+                    return CsvReviewResolutionDispatchClaim(
+                        await self._loaded_resolution_run(db, candidate),
+                        should_dispatch=False,
                     )
-                    .scalars()
-                    .all()
-                ):
-                    candidate_rows[candidate_row.run_id].append(candidate_row)
-            reusable = next(
-                (
-                    row
-                    for row in candidates
-                    if tuple(value.row_id for value in candidate_rows[row.id])
-                    == ordered_ids
-                    and all(
-                        value.status != "unprocessed"
-                        for value in candidate_rows[row.id]
-                    )
-                ),
-                None,
-            )
-            if reusable is not None:
-                return await self._loaded_resolution_run(db, reusable)
+                candidate.status = CsvReviewResolutionRunStatus.FAILED.value
+                candidate.error = "The prior resolution can no longer be resumed."
+                await db.execute(
+                    update(CsvReviewResolutionRowModel)
+                    .where(CsvReviewResolutionRowModel.run_id == candidate.id)
+                    .values(status="failed")
+                )
+                await db.flush()
 
             await db.execute(
                 update(CsvReviewResolutionItemModel)
@@ -4090,13 +4169,18 @@ class PostgresCsvImportStore:
                 )
                 .values(status=CsvReviewResolutionItemStatus.STALE.value)
             )
+            run_id = uuid.uuid4()
             run_row = CsvReviewResolutionRunModel(
-                id=uuid.uuid4(),
+                id=run_id,
                 session_id=session_id,
                 owner_user_id=owner_user_id,
                 base_session_version=version,
+                selection_hash=selection_hash,
                 status=CsvReviewResolutionRunStatus.QUEUED.value,
+                provider=provider,
+                model=model,
                 token_usage={},
+                task_id=str(run_id),
             )
             db.add(run_row)
             db.add_all(
@@ -4125,31 +4209,10 @@ class PostgresCsvImportStore:
             )
             await db.flush()
             await db.refresh(run_row)
-            return await self._loaded_resolution_run(db, run_row)
-
-    async def set_review_resolution_task_id(
-        self,
-        *,
-        run_id: UUID,
-        owner_user_id: str,
-        task_id: str,
-    ) -> CsvReviewResolutionRun:
-        async with session_scope() as db:
-            row = await db.scalar(
-                select(CsvReviewResolutionRunModel)
-                .where(
-                    CsvReviewResolutionRunModel.id == run_id,
-                    CsvReviewResolutionRunModel.owner_user_id == owner_user_id,
-                )
-                .with_for_update()
+            return CsvReviewResolutionDispatchClaim(
+                await self._loaded_resolution_run(db, run_row),
+                should_dispatch=True,
             )
-            if row is None:
-                raise CsvImportNotFoundError(run_id)
-            if row.status == CsvReviewResolutionRunStatus.QUEUED.value:
-                row.task_id = task_id
-                await db.flush()
-                await db.refresh(row)
-            return await self._loaded_resolution_run(db, row)
 
     async def mark_review_resolution_working(
         self,
@@ -4333,6 +4396,52 @@ class PostgresCsvImportStore:
             if row is None:
                 return None
             return await self._loaded_resolution_run(db, row)
+
+    async def get_latest_active_review_resolution_run(
+        self,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> CsvReviewResolutionRun | None:
+        async with session_scope() as db:
+            session_version = await db.scalar(
+                select(CsvImportSessionModel.version).where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+            )
+            if session_version is None:
+                raise CsvImportNotFoundError(session_id)
+            active_row_exists = (
+                select(CsvReviewResolutionRowModel.run_id)
+                .where(
+                    CsvReviewResolutionRowModel.run_id
+                    == CsvReviewResolutionRunModel.id,
+                    CsvReviewResolutionRowModel.status.in_(
+                        ["queued", "working", "ready", "needs_user"]
+                    ),
+                )
+                .exists()
+            )
+            row = await db.scalar(
+                select(CsvReviewResolutionRunModel)
+                .where(
+                    CsvReviewResolutionRunModel.session_id == session_id,
+                    CsvReviewResolutionRunModel.owner_user_id == owner_user_id,
+                    CsvReviewResolutionRunModel.base_session_version == session_version,
+                    CsvReviewResolutionRunModel.status.in_(
+                        [
+                            CsvReviewResolutionRunStatus.QUEUED.value,
+                            CsvReviewResolutionRunStatus.WORKING.value,
+                            CsvReviewResolutionRunStatus.READY.value,
+                        ]
+                    ),
+                    active_row_exists,
+                )
+                .order_by(CsvReviewResolutionRunModel.created_at.desc())
+                .limit(1)
+            )
+            return await self._loaded_resolution_run(db, row) if row else None
 
     async def get_review_resolution_overlay(
         self,
@@ -5105,7 +5214,46 @@ class PostgresCsvImportStore:
                 row.last_error = _STALE_PROCESSING_ERROR
                 row.allowed_actions = ["retry", "delete_raw_data"]
                 row.updated_at = datetime.now(timezone.utc)
-            return len(rows)
+            resolution_rows = list(
+                (
+                    await db.execute(
+                        select(CsvReviewResolutionRunModel)
+                        .where(
+                            CsvReviewResolutionRunModel.status.in_(
+                                [
+                                    CsvReviewResolutionRunStatus.QUEUED.value,
+                                    CsvReviewResolutionRunStatus.WORKING.value,
+                                ]
+                            ),
+                            CsvReviewResolutionRunModel.updated_at <= stale_before,
+                        )
+                        .with_for_update()
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            resolution_run_ids = [row.id for row in resolution_rows]
+            if resolution_run_ids:
+                await db.execute(
+                    update(CsvReviewResolutionRowModel)
+                    .where(
+                        CsvReviewResolutionRowModel.run_id.in_(resolution_run_ids)
+                    )
+                    .values(status="failed")
+                )
+                await db.execute(
+                    update(CsvImportRowModel)
+                    .where(
+                        CsvImportRowModel.ai_resolution_run_id.in_(resolution_run_ids)
+                    )
+                    .values(ai_resolution_status="failed")
+                )
+                for resolution_row in resolution_rows:
+                    resolution_row.status = CsvReviewResolutionRunStatus.FAILED.value
+                    resolution_row.error = _STALE_RESOLUTION_ERROR
+                    resolution_row.updated_at = datetime.now(timezone.utc)
+            return len(rows) + len(resolution_rows)
 
     async def purge_expired_raw_data(self, *, now: datetime) -> int:
         async with session_scope() as db:

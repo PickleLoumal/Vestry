@@ -26,6 +26,7 @@ import {
   getCsvImportRows,
   getCsvImportRowsBatch,
   getCsvReviewResolution,
+  getLatestActiveCsvReviewResolution,
   listCsvImportAccountOptions,
   listCsvImportCategoryOptions,
   reanalyzeCsvImport,
@@ -72,6 +73,7 @@ vi.mock('./api', () => ({
   getCsvImportRow: vi.fn(),
   getCsvImportRows: vi.fn(),
   getCsvImportRowsBatch: vi.fn(),
+  getLatestActiveCsvReviewResolution: vi.fn(),
   getCsvReviewResolution: vi.fn(),
   listCsvImportAccountOptions: vi.fn(),
   listCsvImportCategoryOptions: vi.fn(),
@@ -359,6 +361,7 @@ describe('CsvImportReviewWorkspace', () => {
     vi.mocked(getCsvImportProposalGroup).mockReset()
     vi.mocked(getCsvImportRow).mockRejectedValue(new Error('row not configured'))
     vi.mocked(getCsvImportRowsBatch).mockRejectedValue(new Error('rows not configured'))
+    vi.mocked(getLatestActiveCsvReviewResolution).mockResolvedValue(null)
     vi.mocked(approveCsvImportProposalGroup).mockReset()
     vi.mocked(rejectCsvImportProposalGroup).mockReset()
     vi.mocked(listCsvImportAccountOptions).mockResolvedValue([])
@@ -577,6 +580,7 @@ describe('CsvImportReviewWorkspace', () => {
       id: 'run-1',
       session_id: 'import-1',
       base_session_version: 4,
+      selection_hash: 'selection-run-1',
       selected_row_ids: [row.id],
       status: 'ready' as const,
       provider: 'glm',
@@ -618,6 +622,7 @@ describe('CsvImportReviewWorkspace', () => {
         row_ids: [row.id],
       })
     )
+    expect(screen.getByText(/glm-4\.7-flash is resolving 1 selected row/)).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Accept 1 fixes' })).toBeInTheDocument()
     expect(
       await screen.findByLabelText('Accept AI category Salary and the other fixes in this run')
@@ -654,6 +659,7 @@ describe('CsvImportReviewWorkspace', () => {
       id: 'run-stale',
       session_id: 'import-1',
       base_session_version: 4,
+      selection_hash: 'selection-run-stale',
       selected_row_ids: [row.id],
       status: 'ready' as const,
       provider: 'glm',
@@ -702,6 +708,7 @@ describe('CsvImportReviewWorkspace', () => {
       id: 'run-working',
       session_id: 'import-1',
       base_session_version: 4,
+      selection_hash: 'selection-run-working',
       selected_row_ids: [row.id],
       status: 'working' as const,
       provider: 'glm',
@@ -726,6 +733,60 @@ describe('CsvImportReviewWorkspace', () => {
       await new Promise((resolve) => window.setTimeout(resolve, 50))
     })
     expect(getCsvReviewResolution).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores the latest ready resolution and its selection after remount', async () => {
+    const row = makeRow({
+      category: null,
+      ai_resolution_status: 'unprocessed',
+      issues: ['Choose a category.'],
+      issue_details: [
+        { code: 'missing_category', message: 'Choose a category.', field: 'category' },
+      ],
+    })
+    const suggestion = {
+      id: 'suggestion-restored',
+      run_id: 'run-restored',
+      row_id: row.id,
+      checklist_id: 'category',
+      field: 'category' as const,
+      proposed_value: { id: 'category-1', name: 'Dining', type: 'expense' },
+      source: 'resolution_agent' as const,
+      provider: 'openai',
+      model: 'gpt-5.4-mini',
+      confidence: 0.92,
+      evidence: 'Validated leaf category.',
+      status: 'resolved' as const,
+    }
+    const restoredRun = {
+      id: 'run-restored',
+      session_id: 'import-1',
+      base_session_version: 4,
+      selection_hash: 'selection-restored',
+      selected_row_ids: [row.id],
+      status: 'ready' as const,
+      provider: 'openai',
+      model: 'gpt-5.4-mini',
+      row_statuses: { [row.id]: 'ready' },
+      token_usage: {},
+      trajectory: [],
+      prompt_version: 'csv-resolution-agent-test-v1',
+      error: null,
+      items: [suggestion],
+      created_at: '2026-08-04T10:00:00Z',
+      updated_at: '2026-08-04T10:00:01Z',
+    }
+    vi.mocked(getCsvImportRows).mockResolvedValue(page([row]))
+    vi.mocked(getLatestActiveCsvReviewResolution).mockResolvedValue(restoredRun)
+
+    render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
+
+    expect(await screen.findByRole('button', { name: 'Accept 1 fixes' })).toBeEnabled()
+    expect(screen.getByLabelText('Select row 1: Coffee')).toHaveAttribute('aria-checked', 'true')
+    expect(getLatestActiveCsvReviewResolution).toHaveBeenCalledWith(
+      'import-1',
+      expect.any(AbortSignal)
+    )
   })
 
   it('accepts ready AI fixes when the selection also contains rows that need the user', async () => {
@@ -768,6 +829,7 @@ describe('CsvImportReviewWorkspace', () => {
       id: 'run-mixed',
       session_id: 'import-1',
       base_session_version: 4,
+      selection_hash: 'selection-run-mixed',
       selected_row_ids: [readyRow.id, needsUserRow.id],
       status: 'ready' as const,
       provider: 'glm',
@@ -855,6 +917,7 @@ describe('CsvImportReviewWorkspace', () => {
       id: 'run-pin',
       session_id: 'import-1',
       base_session_version: 4,
+      selection_hash: 'selection-run-pin',
       selected_row_ids: [row.id],
       status: 'ready' as const,
       provider: 'glm',

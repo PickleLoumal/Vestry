@@ -359,6 +359,25 @@ async def start_csv_review_resolution(
 
 
 @router.get(
+    "/{session_id}/review-resolution-runs/active",
+    response_model=CsvReviewResolutionRunResponse | None,
+)
+async def get_latest_active_csv_review_resolution(
+    session_id: UUID,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvReviewResolutionRunResponse | None:
+    try:
+        run = await service.get_latest_active_review_resolution(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+        )
+    except CsvImportNotFoundError as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvReviewResolutionRunResponse.from_domain(run) if run is not None else None
+
+
+@router.get(
     "/{session_id}/review-resolution-runs/{run_id}",
     response_model=CsvReviewResolutionRunResponse,
 )

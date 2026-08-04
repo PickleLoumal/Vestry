@@ -107,6 +107,7 @@ import {
   getCsvImportRows,
   getCsvImportRowsBatch,
   getCsvReviewResolution,
+  getLatestActiveCsvReviewResolution,
   reanalyzeCsvImport,
   rejectCsvImportProposalGroup,
   rejectCsvReviewResolutionItem,
@@ -3343,6 +3344,8 @@ export function CsvImportReviewWorkspace({
   )
   const [bulkPending, setBulkPending] = useState(false)
   const [resolutionRun, setResolutionRun] = useState<CsvReviewResolutionRun | null>(null)
+  const resolutionRunRef = useRef<CsvReviewResolutionRun | null>(null)
+  const resolutionRequestEpochRef = useRef(0)
   const [resolverPending, setResolverPending] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
   const [requestNotice, setRequestNotice] = useState<string | null>(null)
@@ -3380,6 +3383,10 @@ export function CsvImportReviewWorkspace({
   useEffect(() => {
     activeRowRef.current = activeRow
   }, [activeRow])
+
+  useEffect(() => {
+    resolutionRunRef.current = resolutionRun
+  }, [resolutionRun])
 
   useEffect(() => {
     retainedSelectedRowsRef.current = retainedSelectedRows
@@ -3680,6 +3687,8 @@ export function CsvImportReviewWorkspace({
   // last to-review issue flips needs_input → ready via onSessionChange; that
   // must NOT clear activeRow or the sticky sidebar unmounts mid-edit.
   useEffect(() => {
+    resolutionRequestEpochRef.current += 1
+    resolutionRunRef.current = null
     setData(null)
     hasLoadedRowsRef.current = false
     setPage(1)
@@ -3706,6 +3715,29 @@ export function CsvImportReviewWorkspace({
     // session.status / questions are read for the *initial* filter only.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- session.id is the reset key
   }, [session.id, setShowSetup])
+
+  useEffect(() => {
+    if (!REVIEW_STATUSES.has(session.status)) return
+    const controller = new AbortController()
+    const requestEpoch = ++resolutionRequestEpochRef.current
+    void getLatestActiveCsvReviewResolution(session.id, controller.signal)
+      .then((run) => {
+        if (
+          controller.signal.aborted ||
+          requestEpoch !== resolutionRequestEpochRef.current ||
+          run === null ||
+          resolutionRunRef.current !== null
+        ) {
+          return
+        }
+        resolutionRunRef.current = run
+        setResolutionRun(run)
+        setCheckedRowIds(new Set(run.selected_row_ids))
+        patchResolutionRows(run)
+      })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [patchResolutionRows, session.id, session.status])
 
   // Analysis can finish without changing the session id. Route to the one
   // unified review queue when its authoritative count becomes non-zero.
@@ -3851,9 +3883,7 @@ export function CsvImportReviewWorkspace({
   }, [onSessionChange, session.id, session.status])
 
   const activeResolutionRunId =
-    resolutionRun && ['queued', 'working'].includes(resolutionRun.status)
-      ? resolutionRun.id
-      : null
+    resolutionRun && ['queued', 'working'].includes(resolutionRun.status) ? resolutionRun.id : null
 
   useEffect(() => {
     if (!activeResolutionRunId) return
@@ -3866,7 +3896,10 @@ export function CsvImportReviewWorkspace({
           activeResolutionRunId,
           controller.signal
         )
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || resolutionRunRef.current?.id !== activeResolutionRunId) {
+          return
+        }
+        resolutionRunRef.current = latest
         setResolutionRun(latest)
         patchResolutionRows(latest)
         if (latest.status === 'ready') {
@@ -3908,12 +3941,7 @@ export function CsvImportReviewWorkspace({
       controller.abort()
       if (timeout !== undefined) window.clearTimeout(timeout)
     }
-  }, [
-    activeResolutionRunId,
-    patchResolutionRows,
-    requestRowsRefresh,
-    session.id,
-  ])
+  }, [activeResolutionRunId, patchResolutionRows, requestRowsRefresh, session.id])
 
   useEffect(() => {
     if (!REVIEW_STATUSES.has(session.status)) return
@@ -4350,6 +4378,7 @@ export function CsvImportReviewWorkspace({
       return
     }
     const rowIds = [...checkedRowIds]
+    const requestEpoch = ++resolutionRequestEpochRef.current
     setResolverPending(true)
     setRequestError(null)
     setRequestNotice(null)
@@ -4358,13 +4387,16 @@ export function CsvImportReviewWorkspace({
         version: currentVersion,
         row_ids: rowIds,
       })
+      if (requestEpoch !== resolutionRequestEpochRef.current) return
+      resolutionRunRef.current = run
       setResolutionRun(run)
       patchResolutionRows(run)
       setActionAnnouncement(
-        `GLM 4.7 is resolving ${rowIds.length.toLocaleString()} selected ${rowIds.length === 1 ? 'row' : 'rows'}.`
+        `${run.model || run.provider || 'AI'} is resolving ${rowIds.length.toLocaleString()} selected ${rowIds.length === 1 ? 'row' : 'rows'}.`
       )
       if (run.status === 'ready') requestRowsRefresh({ silent: true })
     } catch (error: unknown) {
+      if (requestEpoch !== resolutionRequestEpochRef.current) return
       if (!(await synchronizeAfterConflict(error))) {
         setRequestError(
           error instanceof Error ? error.message : 'Unable to start AI review resolution'

@@ -400,6 +400,7 @@ class CsvReviewResolutionRunResponse(BaseModel):
     id: UUID
     session_id: UUID
     base_session_version: int
+    selection_hash: str
     selected_row_ids: list[UUID]
     status: Literal["queued", "working", "ready", "failed"]
     provider: str | None
@@ -420,6 +421,7 @@ class CsvReviewResolutionRunResponse(BaseModel):
                 "id": run.id,
                 "session_id": run.session_id,
                 "base_session_version": run.base_session_version,
+                "selection_hash": run.selection_hash,
                 "selected_row_ids": list(run.selected_row_ids),
                 "status": run.status.value,
                 "provider": run.provider,

@@ -215,6 +215,14 @@ class CsvReviewResolutionRunModel(Base):
             name="uq_csv_review_resolution_runs_identity",
         ),
         Index("ix_csv_review_resolution_runs_session_status", "session_id", "status"),
+        Index(
+            "uq_csv_review_resolution_runs_active_selection",
+            "session_id",
+            "owner_user_id",
+            "selection_hash",
+            unique=True,
+            postgresql_where=text("status IN ('queued', 'working', 'ready')"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -227,6 +235,7 @@ class CsvReviewResolutionRunModel(Base):
     )
     owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     base_session_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    selection_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     model: Mapped[str | None] = mapped_column(String(128), nullable=True)

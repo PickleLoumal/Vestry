@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -11,6 +13,26 @@ from typing import Any, Protocol
 MAX_CSV_IMPORT_BYTES = 25 * 1024 * 1024
 MAX_CSV_IMPORT_ROWS = 100_000
 MAX_CSV_REVIEW_RESOLUTION_ROWS = 500
+
+
+def csv_review_resolution_selection_hash(
+    *,
+    session_id: uuid.UUID,
+    version: int,
+    row_ids: tuple[uuid.UUID, ...],
+    provider: str,
+    model: str,
+) -> str:
+    payload = {
+        "session_id": str(session_id),
+        "version": version,
+        "row_ids": sorted(str(row_id) for row_id in row_ids),
+        "provider": provider,
+        "model": model,
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
 
 
 class CsvImportStatus(str, Enum):
@@ -141,11 +163,18 @@ class CsvReviewResolutionRun:
     items: tuple[CsvReviewResolutionItem, ...] = ()
     trajectory: tuple[dict[str, Any], ...] = ()
     prompt_version: str | None = None
+    selection_hash: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class CsvImportCommitClaim:
     session: CsvImportSession
+    should_dispatch: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CsvReviewResolutionDispatchClaim:
+    run: CsvReviewResolutionRun
     should_dispatch: bool
 
 
@@ -172,4 +201,5 @@ class CsvImportTaskDispatcher(Protocol):
         run_id: str,
         session_id: str,
         owner_user_id: str,
+        task_id: str,
     ) -> str: ...
