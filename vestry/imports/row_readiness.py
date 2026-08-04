@@ -12,8 +12,15 @@ from __future__ import annotations
 from typing import Any
 
 from vestry.imports.contracts import CsvImportRow
+from vestry.imports.review_capabilities import (
+    CSV_REVIEW_CAPABILITY_REGISTRY,
+    ReviewCapabilityId,
+)
 
 _VALID_TYPES = frozenset({"expense", "income", "transfer"})
+
+REVIEW_ISSUE_CODES = CSV_REVIEW_CAPABILITY_REGISTRY.supported_issue_codes
+READINESS_BLOCKER_CODES = CSV_REVIEW_CAPABILITY_REGISTRY.supported_blocker_codes
 
 _DATE_ISSUE_CODES = frozenset({"invalid_date"})
 _AMOUNT_ISSUE_CODES = frozenset({"invalid_amount", "amount_precision"})
@@ -37,26 +44,21 @@ _DESTINATION_ISSUE_CODES = frozenset(
         "same_transfer_account",
     }
 )
-_TYPE_ISSUE_CODES = frozenset(
-    {
-        "neutral_transaction",
-        "unknown_transaction_direction",
-        "excluded_source_direction",
-    }
+_TYPE_ISSUE_CODES = CSV_REVIEW_CAPABILITY_REGISTRY.issue_codes_for(
+    ReviewCapabilityId.TYPE_SEMANTIC
 )
-_CATEGORY_ISSUE_CODES = frozenset({"missing_category", "category_type_mismatch"})
-FX_ISSUE_CODES = frozenset(
-    {
-        "cross_currency_transfer_missing_settlement",
-        "missing_historical_fx_rate",
-        "settled_currency_mismatch",
-        "invalid_settled_amount",
-        "invalid_settled_currency",
-        "settlement_confirmation_required",
-    }
+_CATEGORY_ISSUE_CODES = CSV_REVIEW_CAPABILITY_REGISTRY.issue_codes_for(
+    ReviewCapabilityId.CATEGORY
 )
-_LEDGER_ISSUE_CODES = frozenset({"ledger_rejected"})
-_DUPLICATE_ISSUE_CODES = frozenset({"possible_duplicate"})
+FX_ISSUE_CODES = CSV_REVIEW_CAPABILITY_REGISTRY.issue_codes_for(
+    ReviewCapabilityId.FX_SETTLEMENT
+)
+_LEDGER_ISSUE_CODES = CSV_REVIEW_CAPABILITY_REGISTRY.blocker_codes_for(
+    ReviewCapabilityId.LEDGER_PRECISION
+)
+_DUPLICATE_ISSUE_CODES = CSV_REVIEW_CAPABILITY_REGISTRY.issue_codes_for(
+    ReviewCapabilityId.DUPLICATE
+)
 
 _CLAIMED_ISSUE_CODES = (
     _DATE_ISSUE_CODES
@@ -413,6 +415,8 @@ def count_rows_to_review(
 
 __all__ = [
     "FX_ISSUE_CODES",
+    "READINESS_BLOCKER_CODES",
+    "REVIEW_ISSUE_CODES",
     "compute_row_readiness",
     "count_rows_to_review",
     "duplicate_decision",

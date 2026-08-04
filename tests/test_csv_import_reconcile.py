@@ -821,6 +821,7 @@ async def test_confirm_accounts_clears_unresolved_account_issue() -> None:
                 "source_value": "招商银行",
                 "name": "招商银行",
                 "proposal_key": "acct-1",
+                "currency": "CNY",
             }
         ],
     )
@@ -926,7 +927,7 @@ def test_same_currency_transfer_prefills_settlement_for_confirmation() -> None:
 
     reconciled = reconcile_row_issues(row, accounts=accounts)
 
-    assert reconciled.normalized_data["settled_amount"] == 294.79
+    assert reconciled.normalized_data["settled_amount"] == "294.79"
     assert reconciled.normalized_data["settled_currency"] == "CNY"
     assert reconciled.normalized_data["settlement_confirmed"] is False
     assert any(

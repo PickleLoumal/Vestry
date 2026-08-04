@@ -2323,11 +2323,7 @@ def _apply_deterministic_metadata_relationships(
                 issue
                 for issue in source.issues
                 if not isinstance(issue, dict)
-                or issue.get("code")
-                not in {
-                    "semantic_confirmation_required",
-                    "cross_currency_transfer_requires_confirmation",
-                }
+                or issue.get("code") != "semantic_confirmation_required"
             )
             relationship_reason = (
                 "Mutual source metadata supplies both sides and both amounts "
@@ -2359,11 +2355,7 @@ def _apply_deterministic_metadata_relationships(
                     issue
                     for issue in destination.issues
                     if not isinstance(issue, dict)
-                    or issue.get("code")
-                    not in {
-                        "semantic_confirmation_required",
-                        "cross_currency_transfer_requires_confirmation",
-                    }
+                    or issue.get("code") != "semantic_confirmation_required"
                 ),
                 relationship={
                     **relationship,

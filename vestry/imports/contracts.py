@@ -8,7 +8,22 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Protocol
+from typing import Any, NotRequired, Protocol, TypedDict
+
+from vestry.imports.review_actions import (
+    CSV_REVIEW_ACTION_CONTRACT_VERSION,
+    CsvReviewAction,
+    ReviewBasis,
+    ReviewRequiredInput,
+    ReviewScope,
+    parse_csv_review_action,
+)
+from vestry.imports.review_signal_contracts import (
+    CSV_REVIEW_CAPABILITY_VALUES,
+    CsvRecurringReviewSignalCode,
+    CsvReviewCapabilityValue,
+    CsvReviewIssueCode,
+)
 
 MAX_CSV_IMPORT_BYTES = 25 * 1024 * 1024
 MAX_CSV_IMPORT_ROWS = 100_000
@@ -22,6 +37,8 @@ def csv_review_resolution_selection_hash(
     row_ids: tuple[uuid.UUID, ...],
     provider: str,
     model: str,
+    provider_mode: str,
+    prompt_version: str,
 ) -> str:
     payload = {
         "session_id": str(session_id),
@@ -29,6 +46,8 @@ def csv_review_resolution_selection_hash(
         "row_ids": sorted(str(row_id) for row_id in row_ids),
         "provider": provider,
         "model": model,
+        "provider_mode": provider_mode,
+        "prompt_version": prompt_version,
     }
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -69,6 +88,16 @@ class CsvImportProgress:
     total: int
 
 
+class CsvImportRowIssue(TypedDict):
+    """Structured issue carried by a staged row and routed by code."""
+
+    code: CsvReviewIssueCode | CsvRecurringReviewSignalCode
+    message: str
+    field: NotRequired[str]
+    owner: NotRequired[str]
+    reason_code: NotRequired[str]
+
+
 @dataclass(frozen=True, slots=True)
 class CsvImportSession:
     id: uuid.UUID
@@ -106,7 +135,7 @@ class CsvImportRow:
     normalized_data: dict[str, Any]
     confidence: float | None
     decision: str
-    issues: tuple[dict[str, Any], ...]
+    issues: tuple[CsvImportRowIssue, ...]
     duplicate: dict[str, Any] | None
     relationship: dict[str, Any] | None
     fingerprint: str | None
@@ -130,18 +159,58 @@ class CsvReviewResolutionItem:
     id: uuid.UUID
     run_id: uuid.UUID
     session_id: uuid.UUID
-    row_id: uuid.UUID
-    checklist_id: str
-    field: str
-    proposed_value: dict[str, Any]
+    row_id: uuid.UUID | None
+    capability_id: CsvReviewCapabilityValue
+    scope: ReviewScope
+    action: CsvReviewAction | None
+    required_input: ReviewRequiredInput | None
     source: str
     confidence: float | None
     evidence: str | None
-    basis_fingerprint: str
+    basis: ReviewBasis
+    contract_version: str
+    idempotency_key: str
     atomic_group_id: str | None
     status: CsvReviewResolutionItemStatus
     created_at: datetime
     updated_at: datetime
+
+    def __post_init__(self) -> None:
+        if self.capability_id not in CSV_REVIEW_CAPABILITY_VALUES:
+            raise ValueError(
+                f"Unsupported CSV review capability: {self.capability_id!r}"
+            )
+        if self.contract_version != CSV_REVIEW_ACTION_CONTRACT_VERSION:
+            raise ValueError(
+                "Unsupported CSV review action contract version: "
+                f"{self.contract_version!r}"
+            )
+        if (self.action is None) == (self.required_input is None):
+            raise ValueError(
+                "CSV review outcomes require exactly one action or required input"
+            )
+        if self.action is not None:
+            parsed_action = parse_csv_review_action(self.action)
+            if parsed_action is not self.action:
+                raise TypeError(
+                    "CSV review actions must be constructed as typed action models"
+                )
+        if self.required_input is not None and not isinstance(
+            self.required_input,
+            ReviewRequiredInput,
+        ):
+            raise TypeError("CSV review required input must use its typed model")
+        if not isinstance(self.scope, ReviewScope):
+            raise TypeError("CSV review scope must use its typed model")
+        if not isinstance(self.basis, ReviewBasis):
+            raise TypeError("CSV review basis must use its typed model")
+        if (self.scope.kind == "session") != (self.row_id is None):
+            raise ValueError(
+                "Session review outcomes must not identify a row; all other "
+                "review outcomes must identify one"
+            )
+        if self.source not in {"deterministic", "resolution_agent"}:
+            raise ValueError("Unsupported CSV review resolution source")
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,11 +219,16 @@ class CsvReviewResolutionRun:
     session_id: uuid.UUID
     owner_user_id: str
     base_session_version: int
+    selection_hash: str
     selected_row_ids: tuple[uuid.UUID, ...]
     status: CsvReviewResolutionRunStatus
-    provider: str | None
-    model: str | None
+    provider: str
+    model: str
+    provider_mode: str
+    prompt_version: str
+    stage: str
     row_statuses: dict[str, str]
+    resolution_status_counts: dict[str, int]
     token_usage: dict[str, int]
     task_id: str | None
     error: str | None
@@ -162,8 +236,52 @@ class CsvReviewResolutionRun:
     updated_at: datetime
     items: tuple[CsvReviewResolutionItem, ...] = ()
     trajectory: tuple[dict[str, Any], ...] = ()
-    prompt_version: str | None = None
-    selection_hash: str | None = None
+    lease_owner: str | None = None
+    lease_expires_at: datetime | None = None
+    heartbeat_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        pinned_model = {
+            "provider": self.provider,
+            "model": self.model,
+            "provider_mode": self.provider_mode,
+            "prompt_version": self.prompt_version,
+        }
+        blank_fields = [
+            name
+            for name, value in pinned_model.items()
+            if not isinstance(value, str) or not value.strip()
+        ]
+        if blank_fields:
+            raise ValueError(
+                "CSV review resolution runs require pinned model fields: "
+                + ", ".join(blank_fields)
+            )
+        if self.stage not in {
+            "queued",
+            "routing",
+            "model",
+            "persisting",
+            "ready",
+            "failed",
+            "transport_failed",
+        }:
+            raise ValueError(f"Unsupported CSV review resolution stage: {self.stage!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class CsvReviewResolutionUpdate:
+    """Durable incremental result published after its transaction commits."""
+
+    run_id: uuid.UUID
+    session_id: uuid.UUID
+    affected_row_ids: tuple[uuid.UUID, ...]
+    items: tuple[CsvReviewResolutionItem, ...]
+    row_statuses: dict[str, str]
+    resolution_status_counts: dict[str, int]
+    provider: str
+    model: str
+    persisted_at: datetime
 
 
 @dataclass(frozen=True, slots=True)

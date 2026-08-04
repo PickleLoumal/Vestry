@@ -15,3 +15,7 @@ class CsvImportVersionConflictError(RuntimeError):
 
 class CsvImportStateError(RuntimeError):
     pass
+
+
+class CsvReviewResolutionLeaseConflict(CsvImportStateError):
+    """Another physical delivery already owns this logical review run."""

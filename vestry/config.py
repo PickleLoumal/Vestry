@@ -707,56 +707,19 @@ class Settings(BaseSettings):
             "be marked resolved. Lower-confidence rows remain needs_user."
         ),
     )
-    csv_review_resolution_max_attempts: int = Field(
+    csv_review_resolution_max_provider_turns: int = Field(
         default=3,
         ge=1,
         le=5,
         validation_alias=AliasChoices(
-            "csv_review_resolution_max_attempts",
-            "CSV_REVIEW_RESOLUTION_MAX_ATTEMPTS",
+            "csv_review_resolution_max_provider_turns",
+            "CSV_REVIEW_RESOLUTION_MAX_PROVIDER_TURNS",
         ),
         description=(
-            "Maximum attempts for one CSV review model batch, including targeted "
-            "retries for missing or invalid row decisions."
+            "Maximum provider turns for one CSV Review stream when a proposal is "
+            "rejected by the typed validator."
         ),
     )
-    csv_review_resolution_retry_base_delay_seconds: float = Field(
-        default=0.5,
-        ge=0.0,
-        le=30.0,
-        validation_alias=AliasChoices(
-            "csv_review_resolution_retry_base_delay_seconds",
-            "CSV_REVIEW_RESOLUTION_RETRY_BASE_DELAY_SECONDS",
-        ),
-        description="Initial bounded delay between CSV review resolver attempts.",
-    )
-    csv_review_resolution_global_concurrency: int = Field(
-        default=2,
-        ge=1,
-        le=8,
-        validation_alias=AliasChoices(
-            "csv_review_resolution_global_concurrency",
-            "CSV_REVIEW_RESOLUTION_GLOBAL_CONCURRENCY",
-        ),
-        description=(
-            "Maximum concurrent CSV review runs per provider and model across "
-            "workers."
-        ),
-    )
-    csv_review_resolution_batch_concurrency: int = Field(
-        default=2,
-        ge=1,
-        le=5,
-        validation_alias=AliasChoices(
-            "csv_review_resolution_batch_concurrency",
-            "CSV_REVIEW_RESOLUTION_BATCH_CONCURRENCY",
-        ),
-        description=(
-            "Maximum model batches processed concurrently inside one CSV review "
-            "resolution run."
-        ),
-    )
-
     # =====================================================
     # Ledger PostgreSQL Configuration
     # =====================================================

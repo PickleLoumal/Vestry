@@ -9,7 +9,7 @@ handled by per-row failure isolation in the commit loop.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -37,12 +37,189 @@ _AMOUNT_FIELDS: tuple[tuple[str, str, str], ...] = (
 )
 
 
-def ledger_rejected_issue(message: str) -> dict[str, Any]:
-    detail = message.strip() or "The ledger could not post this transaction."
+@dataclass(frozen=True, slots=True)
+class LedgerRejectionClassification:
+    """Stable Review routing metadata for one failed Ledger write."""
+
+    reason_code: str
+    field: str
+    owner: str
+
+
+_UNKNOWN_LEDGER_REJECTION = LedgerRejectionClassification(
+    reason_code="ledger_rejected_unknown",
+    field="commit",
+    owner="ledger_precision",
+)
+
+
+def classify_ledger_rejection(
+    error: BaseException | str,
+) -> LedgerRejectionClassification:
+    """Classify a write failure without depending on mutable display prose.
+
+    The writer currently exposes domain failures as exceptions/messages.  This
+    ordered mapping converts those known contracts to stable reason codes and
+    their real Review owner.  Unknown infrastructure/database failures remain
+    owned by Ledger/Precision and are never guessed into another domain.
+    """
+
+    detail = str(error).strip()
+    normalized = " ".join(detail.casefold().split())
+    exception_names = (
+        {item.__name__ for item in type(error).__mro__}
+        if isinstance(error, BaseException)
+        else set()
+    )
+
+    if "MissingFxRatesError" in exception_names or "missing fx rate" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="missing_historical_fx_rate",
+            field="executed_fx_rate",
+            owner="fx_settlement",
+        )
+    if "executed_fx_rate is required" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="executed_fx_rate_required",
+            field="executed_fx_rate",
+            owner="fx_settlement",
+        )
+    if any(
+        phrase in normalized
+        for phrase in (
+            "requires the actual received amount",
+            "requires explicit settlement fields",
+            "settled_amount and settled_currency are required",
+            "settled_money is required",
+        )
+    ):
+        return LedgerRejectionClassification(
+            reason_code="exact_settlement_required",
+            field="settled_amount",
+            owner="fx_settlement",
+        )
+    if "received amount must equal the sent amount" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="same_currency_transfer_amount_mismatch",
+            field="settled_amount",
+            owner="transfer_relationship",
+        )
+    if "source_account_id and destination_account_id are required" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="destination_account_required",
+            field="counter_account",
+            owner="transfer_relationship",
+        )
+    if "transfer source and destination must be different" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="same_transfer_account",
+            field="counter_account",
+            owner="transfer_relationship",
+        )
+    if "source_account_id is required" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="source_account_required",
+            field="account",
+            owner="source_account_currency",
+        )
+    if "account not found" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="account_not_found",
+            field="account",
+            owner="source_account_currency",
+        )
+    if any(
+        phrase in normalized
+        for phrase in (
+            "system accounts cannot be used",
+            "goal savings accounts must be moved",
+            "goal savings accounts only support transfers",
+        )
+    ):
+        return LedgerRejectionClassification(
+            reason_code="account_not_writable",
+            field="account",
+            owner="source_account_currency",
+        )
+    if "category type does not match transaction type" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="category_type_mismatch",
+            field="category",
+            owner="category",
+        )
+    if "category not found" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="category_not_found",
+            field="category",
+            owner="category",
+        )
+    if "category_id must be a valid uuid" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="invalid_category_reference",
+            field="category",
+            owner="category",
+        )
+    if "unsupported entry_kind" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="invalid_transaction_type",
+            field="transaction_type",
+            owner="type_semantic",
+        )
+    if any(
+        phrase in normalized
+        for phrase in (
+            "posting currency must match the account default currency",
+            "missing default currency for account",
+        )
+    ):
+        return LedgerRejectionClassification(
+            reason_code="account_currency_mismatch",
+            field="currency",
+            owner="source_account_currency",
+        )
+    if any(
+        phrase in normalized
+        for phrase in (
+            "currency code must be",
+            "unsupported currency code",
+        )
+    ):
+        return LedgerRejectionClassification(
+            reason_code="invalid_currency",
+            field="currency",
+            owner="source_account_currency",
+        )
+    if any(
+        phrase in normalized
+        for phrase in (
+            "minor units",
+            "amount must be finite",
+            "amount is outside the supported range",
+        )
+    ):
+        return LedgerRejectionClassification(
+            reason_code="amount_precision",
+            field="amount",
+            owner="ledger_precision",
+        )
+    if "IntegrityError" in exception_names:
+        return LedgerRejectionClassification(
+            reason_code="ledger_integrity_conflict",
+            field="commit",
+            owner="ledger_precision",
+        )
+    return _UNKNOWN_LEDGER_REJECTION
+
+
+def ledger_rejected_issue(error: BaseException | str) -> dict[str, Any]:
+    detail = str(error).strip() or "The ledger could not post this transaction."
+    classification = classify_ledger_rejection(error)
     return {
         "code": LEDGER_REJECTED_CODE,
         "message": f"Import failed for this row: {detail} Fix it and approve again.",
-        "field": "commit",
+        "field": classification.field,
+        "reason_code": classification.reason_code,
+        "owner": classification.owner,
     }
 
 
@@ -177,7 +354,9 @@ def apply_ledger_precheck(
 __all__ = [
     "LEDGER_PRECHECK_CODES",
     "LEDGER_REJECTED_CODE",
+    "LedgerRejectionClassification",
     "apply_ledger_precheck",
+    "classify_ledger_rejection",
     "ledger_precheck_issues",
     "ledger_rejected_issue",
     "refresh_ledger_precheck_issues",

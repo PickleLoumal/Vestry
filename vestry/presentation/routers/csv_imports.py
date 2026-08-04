@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import suppress
+from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -18,6 +21,7 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
+from pydantic import ValidationError
 
 from vestry.imports.category_strategies import category_strategy_presets
 from vestry.imports.contracts import MAX_CSV_IMPORT_BYTES, CsvImportRowPage
@@ -28,6 +32,9 @@ from vestry.imports.errors import (
     CsvImportVersionConflictError,
 )
 from vestry.imports.review_resolution_events import (
+    RESOLUTION_LEASE_SIGNAL_EVENT,
+    CsvReviewResolutionLeaseSignal,
+    CsvReviewResolutionTransportError,
     get_csv_review_resolution_event_bus,
 )
 from vestry.imports.service import CsvImportService, CsvImportValidationError
@@ -59,10 +66,8 @@ from vestry.presentation.schemas.csv_imports import (
     CsvImportRowUpdateRequest,
     CsvImportSessionResponse,
     CsvImportVersionRequest,
-    CsvReviewResolutionAcceptResponse,
-    CsvReviewResolutionItemResponse,
-    CsvReviewResolutionRowsAcceptRequest,
-    CsvReviewResolutionRowsAcceptResponse,
+    CsvReviewResolutionItemAcceptResponse,
+    CsvReviewResolutionResultResponse,
     CsvReviewResolutionRunResponse,
     CsvReviewResolutionStartRequest,
 )
@@ -74,6 +79,99 @@ from vestry.presentation.websocket_auth import (
 )
 
 router = APIRouter(prefix="/imports", tags=["Imports"])
+
+_TERMINAL_REVIEW_ROW_STATUSES = frozenset(
+    {"ready", "needs_user", "accepted", "stale", "failed"}
+)
+_MAX_RESOLUTION_EVENT_WAIT_SECONDS = 1.0
+
+
+async def _send_ws_error_and_close(
+    websocket: WebSocket,
+    *,
+    code: int,
+    error_code: str,
+    detail: str,
+) -> None:
+    await websocket.send_json(
+        {
+            "type": "error",
+            "code": error_code,
+            "detail": detail,
+        }
+    )
+    await websocket.close(code=code, reason=detail)
+
+
+def _selected_resolution_rows_are_terminal(
+    selected_row_ids: tuple[UUID, ...],
+    row_statuses: dict[str, str],
+) -> bool:
+    return bool(selected_row_ids) and all(
+        row_statuses.get(str(row_id)) in _TERMINAL_REVIEW_ROW_STATUSES
+        for row_id in selected_row_ids
+    )
+
+
+def _resolution_result_contract_error(
+    event: dict[str, Any],
+    *,
+    run_id: UUID,
+    session_id: UUID,
+) -> str | None:
+    if event.get("event") != "resolution_result":
+        return "CSV review resolution transport emitted an unsupported event"
+    try:
+        result = CsvReviewResolutionResultResponse.model_validate(
+            event,
+            strict=False,
+        )
+    except ValidationError:
+        return "CSV review resolution transport emitted an invalid result contract"
+    if result.run_id != run_id or result.session_id != session_id:
+        return "CSV review resolution transport emitted an event for another run"
+    return None
+
+
+def _parse_resolution_lease_signal(
+    event: dict[str, Any],
+    *,
+    run_id: UUID,
+    session_id: UUID,
+) -> tuple[CsvReviewResolutionLeaseSignal | None, str | None]:
+    try:
+        signal = CsvReviewResolutionLeaseSignal.model_validate(event)
+    except ValidationError:
+        return None, "CSV review resolution transport emitted an invalid lease signal"
+    if signal.run_id != run_id or signal.session_id != session_id:
+        return None, "CSV review resolution transport emitted a lease for another run"
+    return signal, None
+
+
+def _resolution_lease_seconds_remaining(
+    lease_expires_at: datetime | None,
+    *,
+    now: datetime | None = None,
+) -> float:
+    if (
+        lease_expires_at is None
+        or lease_expires_at.tzinfo is None
+        or lease_expires_at.utcoffset() is None
+    ):
+        return 0.0
+    current = now or datetime.now(UTC)
+    return max(0.0, (lease_expires_at - current).total_seconds())
+
+
+async def _cancel_task(task: asyncio.Task[Any]) -> None:
+    if not task.done():
+        task.cancel()
+    with suppress(
+        asyncio.CancelledError,
+        WebSocketDisconnect,
+        CsvReviewResolutionTransportError,
+    ):
+        await task
 
 
 async def _resolve_ledger_id(owner_user_id: str) -> UUID:
@@ -418,32 +516,60 @@ async def stream_csv_review_resolution(
     """Stream durable row-resolution projections over the shared Redis bus."""
 
     if has_legacy_bearer_subprotocol(websocket):
-        await websocket.close(code=4401)
+        await websocket.close(
+            code=4401,
+            reason="Bearer tokens are not accepted as WebSocket subprotocols",
+        )
         return
     if not ws_origin_allowed(websocket):
-        await websocket.close(code=4403)
+        await websocket.close(code=4403, reason="WebSocket origin is not allowed")
         return
     await websocket.accept(subprotocol=accepted_ws_subprotocol(websocket))
 
+    socket_closed = False
     try:
-        first = await websocket.receive_json()
-        if not isinstance(first, dict) or first.get("op") != "subscribe":
-            await websocket.send_json(
-                {"type": "error", "detail": "First op must be 'subscribe'"}
+        try:
+            first = await websocket.receive_json()
+        except ValueError:
+            socket_closed = True
+            await _send_ws_error_and_close(
+                websocket,
+                code=4400,
+                error_code="invalid_subscription",
+                detail="First WebSocket frame must be valid JSON",
             )
-            await websocket.close(code=4400)
+            return
+        if not isinstance(first, dict) or first.get("op") != "subscribe":
+            socket_closed = True
+            await _send_ws_error_and_close(
+                websocket,
+                code=4400,
+                error_code="invalid_subscription",
+                detail="First op must be 'subscribe'",
+            )
             return
         access_token = first.get("access_token")
         if access_token is not None and not isinstance(access_token, str):
-            await websocket.close(code=4400)
+            socket_closed = True
+            await _send_ws_error_and_close(
+                websocket,
+                code=4400,
+                error_code="invalid_access_token",
+                detail="access_token must be a string",
+            )
             return
         authorized, actor = await authorize_ws(
             websocket,
             access_token=access_token,
         )
         if not authorized:
-            await websocket.send_json({"type": "error", "detail": "Unauthorized"})
-            await websocket.close(code=4401)
+            socket_closed = True
+            await _send_ws_error_and_close(
+                websocket,
+                code=4401,
+                error_code="unauthorized",
+                detail="Unauthorized",
+            )
             return
 
         service = get_csv_import_service()
@@ -456,10 +582,13 @@ async def stream_csv_review_resolution(
                     run_id=run_id,
                 )
             if run is None:
-                await websocket.send_json(
-                    {"type": "error", "detail": "AI review resolution not found"}
+                socket_closed = True
+                await _send_ws_error_and_close(
+                    websocket,
+                    code=4404,
+                    error_code="resolution_not_found",
+                    detail="AI review resolution not found",
                 )
-                await websocket.close(code=4404)
                 return
             await websocket.send_json(
                 {
@@ -469,84 +598,144 @@ async def stream_csv_review_resolution(
                     ),
                 }
             )
-            if run.status.value in {"ready", "failed"}:
-                await websocket.close(code=1000)
+            row_statuses = dict(run.row_statuses)
+            if run.status.value in {"ready", "failed"} or (
+                _selected_resolution_rows_are_terminal(
+                    run.selected_row_ids,
+                    row_statuses,
+                )
+            ):
+                socket_closed = True
+                await websocket.close(
+                    code=1000,
+                    reason="CSV review resolution stream is complete",
+                )
                 return
 
-            while True:
-                event = await event_bus.receive(subscription)
-                if event is None:
-                    # Pub/sub is low-latency delivery; the run table is the
-                    # authority. Reconcile on the existing heartbeat cadence so
-                    # a lost terminal event cannot leave a client working forever.
-                    with ledger_owner_scope(actor):
-                        heartbeat_run = await service.get_review_resolution(
-                            owner_user_id=actor,
-                            session_id=session_id,
+            lease_expires_at = run.lease_expires_at
+            disconnect = asyncio.create_task(websocket.receive())
+            try:
+                while True:
+                    lease_seconds_remaining = _resolution_lease_seconds_remaining(
+                        lease_expires_at
+                    )
+                    if lease_seconds_remaining <= 0:
+                        socket_closed = True
+                        await websocket.close(
+                            code=1011,
+                            reason="CSV review resolution stream stalled",
+                        )
+                        return
+                    result = asyncio.create_task(
+                        event_bus.receive(
+                            subscription,
+                            timeout=min(
+                                _MAX_RESOLUTION_EVENT_WAIT_SECONDS,
+                                lease_seconds_remaining,
+                            ),
+                        )
+                    )
+                    done, _pending = await asyncio.wait(
+                        {disconnect, result},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    if disconnect in done:
+                        await _cancel_task(result)
+                        client_message = disconnect.result()
+                        if client_message.get("type") == "websocket.disconnect":
+                            socket_closed = True
+                            return
+                        socket_closed = True
+                        await _send_ws_error_and_close(
+                            websocket,
+                            code=4400,
+                            error_code="unexpected_client_operation",
+                            detail="No client operations are accepted after subscribe",
+                        )
+                        return
+
+                    event = result.result()
+                    if event is None:
+                        continue
+                    if event.get("event") == RESOLUTION_LEASE_SIGNAL_EVENT:
+                        signal, signal_error = _parse_resolution_lease_signal(
+                            event,
                             run_id=run_id,
+                            session_id=session_id,
                         )
-                    if heartbeat_run is None:
-                        await websocket.close(code=4404)
-                        return
-                    if heartbeat_run.status.value in {"ready", "failed"}:
-                        await websocket.send_json(
-                            {
-                                "type": "snapshot",
-                                "run": CsvReviewResolutionRunResponse.from_domain(
-                                    heartbeat_run
-                                ).model_dump(mode="json"),
-                            }
-                        )
-                        await websocket.close(code=1000)
-                        return
-                    await websocket.send_json({"type": "heartbeat"})
-                    continue
-                if event.get("run_id") != str(run_id) or event.get("session_id") != str(
-                    session_id
-                ):
-                    continue
-                if event.get("event") == "row_resolved":
-                    await websocket.send_json({"type": "event", "data": event})
-                    continue
-                if event.get("event") != "run_terminal":
-                    continue
-                with ledger_owner_scope(actor):
-                    terminal = await service.get_review_resolution(
-                        owner_user_id=actor,
-                        session_id=session_id,
+                        if signal_error is not None or signal is None:
+                            socket_closed = True
+                            await _send_ws_error_and_close(
+                                websocket,
+                                code=4402,
+                                error_code="resolution_transport_contract_error",
+                                detail=signal_error
+                                or "CSV review resolution lease signal is invalid",
+                            )
+                            return
+                        if (
+                            lease_expires_at is None
+                            or signal.lease_expires_at > lease_expires_at
+                        ):
+                            lease_expires_at = signal.lease_expires_at
+                        continue
+                    contract_error = _resolution_result_contract_error(
+                        event,
                         run_id=run_id,
+                        session_id=session_id,
                     )
-                if terminal is not None:
-                    await websocket.send_json(
-                        {
-                            "type": "snapshot",
-                            "run": CsvReviewResolutionRunResponse.from_domain(
-                                terminal
-                            ).model_dump(mode="json"),
-                        }
-                    )
-                await websocket.close(code=1000)
-                return
+                    if contract_error is not None:
+                        socket_closed = True
+                        await _send_ws_error_and_close(
+                            websocket,
+                            code=4402,
+                            error_code="resolution_transport_contract_error",
+                            detail=contract_error,
+                        )
+                        return
+
+                    await websocket.send_json({"type": "event", "data": event})
+                    row_statuses.update(event["row_statuses"])
+                    if _selected_resolution_rows_are_terminal(
+                        run.selected_row_ids,
+                        row_statuses,
+                    ):
+                        socket_closed = True
+                        await websocket.close(
+                            code=1000,
+                            reason="CSV review resolution stream is complete",
+                        )
+                        return
+            finally:
+                await _cancel_task(disconnect)
     except WebSocketDisconnect:
         return
+    except CsvReviewResolutionTransportError:
+        if socket_closed:
+            return
+        with suppress(WebSocketDisconnect, RuntimeError):
+            await websocket.close(
+                code=1011,
+                reason="CSV review resolution transport is unavailable",
+            )
 
 
 @router.post(
-    "/{session_id}/review-resolution-runs/{run_id}/accept",
-    response_model=CsvReviewResolutionAcceptResponse,
+    "/{session_id}/review-resolution-items/{item_id}/accept",
+    response_model=CsvReviewResolutionItemAcceptResponse,
 )
-async def accept_csv_review_resolution(
+async def accept_csv_review_resolution_item(
     session_id: UUID,
-    run_id: UUID,
+    item_id: UUID,
     request: CsvImportVersionRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[CsvImportService, Depends(get_csv_import_service)],
-) -> CsvReviewResolutionAcceptResponse:
+) -> CsvReviewResolutionItemAcceptResponse:
     try:
-        session, run = await service.accept_review_resolution(
+        session, update = await service.accept_review_resolution_item(
             owner_user_id=current_user.actor,
             session_id=session_id,
-            run_id=run_id,
+            item_id=item_id,
             version=request.version,
         )
     except (
@@ -555,53 +744,24 @@ async def accept_csv_review_resolution(
         CsvImportStateError,
     ) as exc:
         _raise_csv_import_state_error(exc)
-    return CsvReviewResolutionAcceptResponse(
+    return CsvReviewResolutionItemAcceptResponse(
         session=CsvImportSessionResponse.from_domain(session),
-        run=CsvReviewResolutionRunResponse.from_domain(run),
-    )
-
-
-@router.post(
-    "/{session_id}/review-resolution-rows/accept",
-    response_model=CsvReviewResolutionRowsAcceptResponse,
-)
-async def accept_csv_review_resolution_rows(
-    session_id: UUID,
-    request: CsvReviewResolutionRowsAcceptRequest,
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
-) -> CsvReviewResolutionRowsAcceptResponse:
-    try:
-        session, accepted_item_count = await service.accept_review_resolution_rows(
-            owner_user_id=current_user.actor,
-            session_id=session_id,
-            row_ids=tuple(request.row_ids),
-            version=request.version,
-        )
-    except (
-        CsvImportNotFoundError,
-        CsvImportVersionConflictError,
-        CsvImportStateError,
-    ) as exc:
-        _raise_csv_import_state_error(exc)
-    return CsvReviewResolutionRowsAcceptResponse(
-        session=CsvImportSessionResponse.from_domain(session),
-        accepted_item_count=accepted_item_count,
+        result=CsvReviewResolutionResultResponse.from_domain(update),
     )
 
 
 @router.post(
     "/{session_id}/review-resolution-items/{item_id}/reject",
-    response_model=CsvReviewResolutionItemResponse,
+    response_model=CsvReviewResolutionResultResponse,
 )
 async def reject_csv_review_resolution_item(
     session_id: UUID,
     item_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[CsvImportService, Depends(get_csv_import_service)],
-) -> CsvReviewResolutionItemResponse:
+) -> CsvReviewResolutionResultResponse:
     try:
-        item = await service.reject_review_resolution_item(
+        update = await service.reject_review_resolution_item(
             owner_user_id=current_user.actor,
             session_id=session_id,
             item_id=item_id,
@@ -611,7 +771,9 @@ async def reject_csv_review_resolution_item(
             status_code=404,
             detail="AI review suggestion not found",
         ) from exc
-    return CsvReviewResolutionItemResponse.from_domain(item)
+    except CsvImportStateError as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvReviewResolutionResultResponse.from_domain(update)
 
 
 @router.patch(
@@ -1024,8 +1186,8 @@ async def review_csv_import_recurring_candidate(
             version=request.version,
             candidate_id=candidate_id,
             classification=request.classification,
-            details=request.details,
-            confirmed_fields=request.confirmed_fields,
+            details=request.details.model_dump(mode="json", exclude_none=True),
+            confirmed_fields=list(request.confirmed_fields),
         )
     except (
         CsvImportNotFoundError,

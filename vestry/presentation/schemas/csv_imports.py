@@ -5,12 +5,19 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from copy import deepcopy
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, TypeAlias, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    field_validator,
+    model_validator,
+)
 
 from vestry.imports.contracts import (
     MAX_CSV_REVIEW_RESOLUTION_ROWS,
@@ -18,14 +25,40 @@ from vestry.imports.contracts import (
     CsvImportSession,
     CsvReviewResolutionItem,
     CsvReviewResolutionRun,
+    CsvReviewResolutionUpdate,
 )
 from vestry.imports.reconcile import reconcile_row_issues
 from vestry.imports.recurring import (
     pending_recurring_review_count,
     recurring_candidate_entries,
+    recurring_candidate_review_defaults,
     recurring_review_confirmed_fields,
     recurring_review_is_complete,
     recurring_review_required_fields,
+)
+from vestry.imports.review_actions import (
+    CsvReviewAction,
+    InstallmentRecurringReviewDetails,
+    InstallmentRecurringReviewField,
+    NotRecurringReviewDetails,
+    NotRecurringReviewField,
+    RecurringClassification,
+    RecurringReviewField,
+    ReviewBasis,
+    ReviewRequiredInput,
+    ReviewScope,
+    SubscriptionRecurringReviewDetails,
+    SubscriptionRecurringReviewField,
+    validate_recurring_confirmed_fields,
+)
+from vestry.imports.review_resolution_events import project_resolution_result
+from vestry.imports.review_signal_contracts import (
+    CSV_RECURRING_REVIEW_SIGNAL_CODES,
+    CSV_REVIEW_ISSUE_CODES,
+    CsvReadinessBlockerCode,
+    CsvRecurringReviewSignalCode,
+    CsvReviewCapabilityValue,
+    CsvReviewIssueCode,
 )
 from vestry.imports.row_readiness import compute_row_readiness, duplicate_decision
 
@@ -119,23 +152,69 @@ class CsvImportProposalGroupReferenceResponse(BaseModel):
     item_count: int
 
 
-class CsvImportRecurringCandidateResponse(BaseModel):
-    model_config = ConfigDict(strict=True)
+class _CsvImportRecurringCandidateResponse(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
 
     id: str
     detected_kind: Literal["subscription", "installment"]
     review_status: Literal["pending", "confirmed"]
-    classification: Literal["subscription", "installment", "not_recurring"] | None
     merchant: str
-    cadence: str
-    amount: float | None = None
+    cadence: str | None
+    amount: Decimal | None = None
     currency: str | None = None
     confidence: float
     occurrences: int
     row_numbers: list[int]
-    details: dict[str, Any]
-    confirmed_fields: list[str]
-    required_fields: list[str]
+    confirmed_fields: list[RecurringReviewField]
+    required_fields: list[RecurringReviewField]
+
+    @field_validator("confirmed_fields", "required_fields")
+    @classmethod
+    def _review_fields_are_unique(
+        cls,
+        value: list[RecurringReviewField],
+    ) -> list[RecurringReviewField]:
+        if len(value) != len(set(value)):
+            raise ValueError("Recurring review fields must be unique")
+        return value
+
+
+class CsvImportSubscriptionRecurringCandidateResponse(
+    _CsvImportRecurringCandidateResponse
+):
+    classification: Literal["subscription"]
+    details: SubscriptionRecurringReviewDetails
+    confirmed_fields: list[SubscriptionRecurringReviewField]
+    required_fields: list[SubscriptionRecurringReviewField]
+
+
+class CsvImportInstallmentRecurringCandidateResponse(
+    _CsvImportRecurringCandidateResponse
+):
+    classification: Literal["installment"]
+    details: InstallmentRecurringReviewDetails
+    confirmed_fields: list[InstallmentRecurringReviewField]
+    required_fields: list[InstallmentRecurringReviewField]
+
+
+class CsvImportNotRecurringCandidateResponse(_CsvImportRecurringCandidateResponse):
+    classification: Literal["not_recurring"]
+    details: NotRecurringReviewDetails
+    confirmed_fields: list[NotRecurringReviewField]
+    required_fields: list[NotRecurringReviewField]
+
+
+class CsvImportRecurringCandidateResponse(
+    RootModel[
+        Annotated[
+            CsvImportSubscriptionRecurringCandidateResponse
+            | CsvImportInstallmentRecurringCandidateResponse
+            | CsvImportNotRecurringCandidateResponse,
+            Field(discriminator="classification"),
+        ]
+    ]
+):
+    pass
 
 
 class CsvImportReconciliationAccountResponse(BaseModel):
@@ -293,7 +372,7 @@ class CsvImportRowDuplicateMatchResponse(BaseModel):
     confidence: float
     description: str | None = None
     date: str | None = None
-    amount: float | None = None
+    amount: Decimal | None = None
     currency: str | None = None
     decision: Literal["none", "not_duplicate", "confirmed_duplicate"] = "none"
 
@@ -303,7 +382,11 @@ class CsvImportRowIssueResponse(BaseModel):
 
     model_config = ConfigDict(strict=True)
 
-    code: str
+    code: (
+        CsvReviewIssueCode
+        | CsvRecurringReviewSignalCode
+        | Literal["unsupported_review_capability"]
+    )
     message: str
     field: str | None = None
 
@@ -311,7 +394,7 @@ class CsvImportRowIssueResponse(BaseModel):
 class CsvImportRowReadinessBlockerResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    code: str
+    code: CsvReadinessBlockerCode | CsvRecurringReviewSignalCode
     label: str
 
 
@@ -334,27 +417,38 @@ class CsvImportRowReadinessResponse(BaseModel):
 
 
 class CsvReviewResolutionItemResponse(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, extra="forbid")
 
     id: UUID
     run_id: UUID
-    row_id: UUID
-    checklist_id: str
-    field: Literal[
-        "currency",
-        "transaction_type",
-        "category",
-        "counter_account",
-        "settlement_confirmation",
-        "recurring_review",
-    ]
-    proposed_value: dict[str, Any]
-    source: Literal["deterministic", "ai", "resolution_agent"]
+    row_id: UUID | None
+    capability_id: CsvReviewCapabilityValue
+    scope: ReviewScope
+    action: CsvReviewAction | None
+    required_input: ReviewRequiredInput | None
+    basis: ReviewBasis
+    contract_version: Literal["csv-review-action-v1"]
+    idempotency_key: str
+    atomic_group_id: str | None
+    source: Literal["deterministic", "resolution_agent"]
     provider: str | None = None
     model: str | None = None
     confidence: float | None
     evidence: str | None
     status: Literal["resolved", "needs_user", "accepted", "rejected", "stale"]
+
+    @model_validator(mode="after")
+    def _validate_outcome_contract(self) -> CsvReviewResolutionItemResponse:
+        if (self.action is None) == (self.required_input is None):
+            raise ValueError(
+                "CSV review outcomes require exactly one action or required input"
+            )
+        if (self.scope.kind == "session") != (self.row_id is None):
+            raise ValueError(
+                "Session review outcomes must not identify a row; all other "
+                "review outcomes must identify one"
+            )
+        return self
 
     @classmethod
     def from_domain(
@@ -369,9 +463,14 @@ class CsvReviewResolutionItemResponse(BaseModel):
                 "id": item.id,
                 "run_id": item.run_id,
                 "row_id": item.row_id,
-                "checklist_id": item.checklist_id,
-                "field": item.field,
-                "proposed_value": item.proposed_value,
+                "capability_id": item.capability_id,
+                "scope": item.scope,
+                "action": item.action,
+                "required_input": item.required_input,
+                "basis": item.basis,
+                "contract_version": item.contract_version,
+                "idempotency_key": item.idempotency_key,
+                "atomic_group_id": item.atomic_group_id,
                 "source": item.source,
                 "provider": provider,
                 "model": model,
@@ -394,8 +493,33 @@ CsvReviewResolutionRowStatus = Literal[
 ]
 
 
+class CsvReviewResolutionResultResponse(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    event: Literal["resolution_result"]
+    contract_version: Literal["csv-review-action-v1"]
+    run_id: UUID
+    session_id: UUID
+    affected_row_ids: list[UUID]
+    row_statuses: dict[str, CsvReviewResolutionRowStatus]
+    items: list[CsvReviewResolutionItemResponse]
+    resolution_status_counts: dict[str, int]
+    persisted_at: datetime
+    published_at: datetime | None
+
+    @classmethod
+    def from_domain(
+        cls,
+        update: CsvReviewResolutionUpdate,
+    ) -> CsvReviewResolutionResultResponse:
+        return cls.model_validate(
+            project_resolution_result(update),
+            strict=False,
+        )
+
+
 class CsvReviewResolutionRunResponse(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, extra="forbid")
 
     id: UUID
     session_id: UUID
@@ -403,16 +527,34 @@ class CsvReviewResolutionRunResponse(BaseModel):
     selection_hash: str
     selected_row_ids: list[UUID]
     status: Literal["queued", "working", "ready", "failed"]
-    provider: str | None
-    model: str | None
+    provider: str
+    model: str
+    provider_mode: str
+    stage: Literal[
+        "queued",
+        "routing",
+        "model",
+        "persisting",
+        "ready",
+        "failed",
+        "transport_failed",
+    ]
     row_statuses: dict[str, CsvReviewResolutionRowStatus]
+    resolution_status_counts: dict[str, int]
     token_usage: dict[str, int]
     trajectory: list[dict[str, Any]]
-    prompt_version: str | None
+    prompt_version: str
     error: str | None
     items: list[CsvReviewResolutionItemResponse]
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("provider", "model", "provider_mode", "prompt_version")
+    @classmethod
+    def _pinned_model_field_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Pinned CSV review model fields must not be blank")
+        return value
 
     @classmethod
     def from_domain(cls, run: CsvReviewResolutionRun) -> CsvReviewResolutionRunResponse:
@@ -426,7 +568,10 @@ class CsvReviewResolutionRunResponse(BaseModel):
                 "status": run.status.value,
                 "provider": run.provider,
                 "model": run.model,
+                "provider_mode": run.provider_mode,
+                "stage": run.stage,
                 "row_statuses": run.row_statuses,
+                "resolution_status_counts": run.resolution_status_counts,
                 "token_usage": run.token_usage,
                 "trajectory": [dict(event) for event in run.trajectory],
                 "prompt_version": run.prompt_version,
@@ -452,9 +597,9 @@ class CsvImportRowResponse(BaseModel):
     row_number: int
     date: str | None
     description: str | None
-    amount: float | None
+    amount: Decimal | None
     currency: str | None
-    settled_amount: float | None
+    settled_amount: Decimal | None
     settled_currency: str | None
     account: CsvImportRowEntityResponse | None
     counter_account: CsvImportRowEntityResponse | None
@@ -563,14 +708,10 @@ class CsvImportRowPageResponse(BaseModel):
                                 "date": _string_or_none(
                                     match.get("date") or hydrated.get("date")
                                 ),
-                                "amount": (
-                                    float(match["amount"])
+                                "amount": _decimal_from_any(
+                                    match.get("amount")
                                     if match.get("amount") is not None
-                                    else (
-                                        float(hydrated["amount"])
-                                        if hydrated.get("amount") is not None
-                                        else None
-                                    )
+                                    else hydrated.get("amount")
                                 ),
                                 "currency": _string_or_none(
                                     match.get("currency") or hydrated.get("currency")
@@ -595,13 +736,17 @@ class CsvImportRowPageResponse(BaseModel):
                     or _mapped_value(raw, mapping, "date"),
                     "description": normalized.get("description")
                     or _mapped_value(raw, mapping, "description"),
-                    "amount": normalized.get("amount")
+                    "amount": _decimal_from_any(normalized.get("amount"))
                     if normalized.get("amount") is not None
                     else _mapped_amount(raw, mapping),
                     "currency": normalized.get("currency")
                     or _mapped_value(raw, mapping, "currency")
                     or mapping.get("default_currency"),
-                    "settled_amount": normalized.get("settled_amount"),
+                    "settled_amount": (
+                        Decimal(str(normalized["settled_amount"]))
+                        if normalized.get("settled_amount") is not None
+                        else None
+                    ),
                     "settled_currency": normalized.get("settled_currency"),
                     "account": _row_entity(normalized.get("account")),
                     "counter_account": _row_entity(normalized.get("counter_account")),
@@ -1036,13 +1181,54 @@ class CsvImportVersionRequest(BaseModel):
     version: int = Field(ge=1)
 
 
-class CsvImportRecurringReviewRequest(BaseModel):
-    model_config = ConfigDict(strict=False)
+class _CsvImportRecurringReviewRequest(BaseModel):
+    model_config = ConfigDict(strict=False, extra="forbid")
 
     version: int = Field(ge=1)
-    classification: Literal["subscription", "installment", "not_recurring"]
-    details: dict[str, Any] = Field(default_factory=dict)
-    confirmed_fields: list[str] | None = None
+    classification: RecurringClassification
+    confirmed_fields: list[RecurringReviewField]
+
+    @model_validator(mode="after")
+    def _confirmed_fields_are_explicit_and_unique(
+        self,
+    ) -> _CsvImportRecurringReviewRequest:
+        validate_recurring_confirmed_fields(
+            self.confirmed_fields,
+            classification=self.classification,
+        )
+        return self
+
+
+class CsvImportSubscriptionRecurringReviewRequest(_CsvImportRecurringReviewRequest):
+    classification: Literal["subscription"]
+    confirmed_fields: list[SubscriptionRecurringReviewField]
+    details: SubscriptionRecurringReviewDetails = Field(
+        default_factory=SubscriptionRecurringReviewDetails
+    )
+
+
+class CsvImportInstallmentRecurringReviewRequest(_CsvImportRecurringReviewRequest):
+    classification: Literal["installment"]
+    confirmed_fields: list[InstallmentRecurringReviewField]
+    details: InstallmentRecurringReviewDetails = Field(
+        default_factory=InstallmentRecurringReviewDetails
+    )
+
+
+class CsvImportNotRecurringReviewRequest(_CsvImportRecurringReviewRequest):
+    classification: Literal["not_recurring"]
+    confirmed_fields: list[NotRecurringReviewField]
+    details: NotRecurringReviewDetails = Field(
+        default_factory=NotRecurringReviewDetails
+    )
+
+
+CsvImportRecurringReviewRequest: TypeAlias = Annotated[
+    CsvImportSubscriptionRecurringReviewRequest
+    | CsvImportInstallmentRecurringReviewRequest
+    | CsvImportNotRecurringReviewRequest,
+    Field(discriminator="classification"),
+]
 
 
 class CsvReviewResolutionStartRequest(BaseModel):
@@ -1078,35 +1264,11 @@ class CsvImportRowsBatchRequest(BaseModel):
         return value
 
 
-class CsvReviewResolutionRowsAcceptRequest(BaseModel):
-    model_config = ConfigDict(strict=False)
-
-    version: int = Field(ge=1)
-    row_ids: list[UUID] = Field(
-        min_length=1,
-        max_length=MAX_CSV_REVIEW_RESOLUTION_ROWS,
-    )
-
-    @field_validator("row_ids")
-    @classmethod
-    def _unique_row_ids(cls, value: list[UUID]) -> list[UUID]:
-        if len(value) != len(set(value)):
-            raise ValueError("row_ids must be unique")
-        return value
-
-
-class CsvReviewResolutionAcceptResponse(BaseModel):
+class CsvReviewResolutionItemAcceptResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     session: CsvImportSessionResponse
-    run: CsvReviewResolutionRunResponse
-
-
-class CsvReviewResolutionRowsAcceptResponse(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    session: CsvImportSessionResponse
-    accepted_item_count: int
+    result: CsvReviewResolutionResultResponse
 
 
 class CsvImportApproveRequest(BaseModel):
@@ -1181,17 +1343,19 @@ def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]
         review_details = review.get("details") if isinstance(review, Mapping) else None
         review_details = review_details if isinstance(review_details, Mapping) else {}
         merchant = str(value.get("merchant") or "").strip()
-        cadence = (
-            str(
-                value.get("cadence")
-                or value.get("frequency")
-                or review_details.get("frequency")
-                or "monthly"
-            )
-            .strip()
-            .casefold()
+        classification = (
+            str(review.get("classification"))
+            if isinstance(review, Mapping) and review.get("classification")
+            else None
         )
-        if not merchant or not cadence:
+        effective_classification = classification or kind
+        cadence_value = (
+            value.get("cadence")
+            or value.get("frequency")
+            or review_details.get("frequency")
+        )
+        cadence = str(cadence_value).strip().casefold() if cadence_value else None
+        if not merchant:
             continue
         row_numbers: list[int] = []
         for raw_index in value.get("row_indexes", []):
@@ -1205,7 +1369,7 @@ def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]
             continue
         raw_amount = value.get("amount") or value.get("payment_amount")
         try:
-            amount = float(Decimal(str(raw_amount))) if raw_amount is not None else None
+            amount = Decimal(str(raw_amount)) if raw_amount is not None else None
         except (InvalidOperation, ValueError):
             amount = None
         evidence = value.get("evidence")
@@ -1214,71 +1378,11 @@ def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]
             if isinstance(evidence, dict)
             else len(row_numbers)
         )
-        default_details: dict[str, Any] = {
-            "name": merchant,
-            "currency": str(value.get("currency") or "").strip().upper(),
-        }
-        if kind == "subscription":
-            default_details["amount"] = str(value.get("amount") or "")
-            if isinstance(evidence, Mapping) and evidence.get("first_import_date"):
-                from vestry.application.services.subscription_schedule_contract import (
-                    schedule_from_occurrence_date,
-                )
-                from vestry.ledger.business_date import (
-                    get_actor_timezone,
-                    normalize_timezone_name,
-                )
-
-                default_details["schedule"] = schedule_from_occurrence_date(
-                    frequency=cadence,
-                    effective_from=date.fromisoformat(
-                        str(evidence["first_import_date"])
-                    ),
-                    timezone=normalize_timezone_name(get_actor_timezone()),
-                )
-        else:
-            default_details["frequency"] = cadence
-            raw_total = value.get("installment_count")
-            try:
-                installments_total = max(2, int(raw_total))
-            except (TypeError, ValueError):
-                installments_total = 12
-            raw_paid = value.get("installments_paid")
-            try:
-                installments_paid = int(raw_paid)
-            except (TypeError, ValueError):
-                installments_paid = min(max(0, occurrences), installments_total - 1)
-            default_details.update(
-                {
-                    "amount_basis": "repayment_per_period",
-                    "amount": str(
-                        value.get("payment_amount") or value.get("amount") or ""
-                    ),
-                    "fee_basis": (
-                        "per_period"
-                        if value.get("fee_per_period") is not None
-                        else "total"
-                        if value.get("fee_total") is not None
-                        else "none"
-                    ),
-                    "fee_amount": (
-                        value.get("fee_per_period")
-                        if value.get("fee_per_period") is not None
-                        else value.get("fee_total")
-                    ),
-                    "installments_total": installments_total,
-                    "installments_paid": installments_paid,
-                }
-            )
-            if isinstance(evidence, Mapping) and evidence.get("first_date"):
-                default_details["start_date"] = str(evidence["first_date"])
-        default_details.update(review_details)
-        classification = (
-            str(review.get("classification"))
-            if isinstance(review, Mapping) and review.get("classification")
-            else None
+        default_details = recurring_candidate_review_defaults(
+            effective_classification,
+            value,
         )
-        effective_classification = classification or kind
+        default_details.update(review_details)
         confirmed_fields = list(recurring_review_confirmed_fields(review))
         required_fields = list(
             recurring_review_required_fields(effective_classification)
@@ -1290,7 +1394,7 @@ def _public_recurring_candidates(mapping: dict[str, Any]) -> list[dict[str, Any]
                 "review_status": (
                     "confirmed" if recurring_review_is_complete(review) else "pending"
                 ),
-                "classification": classification,
+                "classification": effective_classification,
                 "merchant": merchant,
                 "cadence": cadence,
                 "amount": amount,
@@ -1331,7 +1435,7 @@ def _with_recurring_readiness(
         done = field in confirmed
         checklist.append(
             {
-                "id": f"recurring_{field}",
+                "id": _recurring_signal_code(field),
                 "label": labels.get(field, field.replace("_", " ").title()),
                 "done": done,
             }
@@ -1339,7 +1443,7 @@ def _with_recurring_readiness(
         if not done:
             blockers.append(
                 {
-                    "code": f"recurring_{field}",
+                    "code": _recurring_signal_code(field),
                     "label": labels.get(field, field.replace("_", " ").title()),
                 }
             )
@@ -1359,7 +1463,9 @@ def _recurring_review_issue_details(
         "recurring_type": "Confirm recurring type.",
         "frequency": "Confirm how often this recurring series is charged.",
         "schedule": "Confirm the effective recurring schedule.",
-        "amount_basis": "Confirm whether the amount is repayment or principal, total or per period.",
+        "amount_basis": (
+            "Confirm whether the amount is repayment or principal, total or per period."
+        ),
         "amount": "Confirm the installment amount.",
         "fee_basis": "Confirm whether the fee is absent, total, or per period.",
         "fee_amount": "Confirm the fee amount.",
@@ -1369,7 +1475,7 @@ def _recurring_review_issue_details(
     confirmed = {str(value) for value in candidate.get("confirmed_fields", [])}
     return [
         {
-            "code": f"recurring_{field}",
+            "code": _recurring_signal_code(field),
             "field": field,
             "message": messages.get(
                 field,
@@ -1379,6 +1485,13 @@ def _recurring_review_issue_details(
         for field in (str(value) for value in candidate.get("required_fields", []))
         if field not in confirmed
     ]
+
+
+def _recurring_signal_code(field: str) -> CsvRecurringReviewSignalCode:
+    value = field if field == "recurring_type" else f"recurring_{field}"
+    if value not in CSV_RECURRING_REVIEW_SIGNAL_CODES:
+        raise ValueError(f"Unsupported recurring Review field: {field}")
+    return cast(CsvRecurringReviewSignalCode, value)
 
 
 def _public_mapping(mapping: dict[str, Any]) -> dict[str, Any] | None:
@@ -1535,7 +1648,9 @@ def _mapped_value(
     return raw.get(str(rule["column"]))
 
 
-def _mapped_amount(raw: dict[str, str | None], mapping: dict[str, Any]) -> float | None:
+def _mapped_amount(
+    raw: dict[str, str | None], mapping: dict[str, Any]
+) -> Decimal | None:
     rule = mapping.get("amount")
     if not isinstance(rule, dict):
         return None
@@ -1545,7 +1660,18 @@ def _mapped_amount(raw: dict[str, str | None], mapping: dict[str, Any]) -> float
         value = credit if credit is not None else debit
     else:
         value = _decimal_value(raw.get(str(rule.get("column", ""))))
-    return float(value) if value is not None else None
+    return value
+
+
+def _decimal_from_any(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    if isinstance(value, Decimal):
+        return value
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
 
 
 def _decimal_value(value: str | None) -> Decimal | None:
@@ -1587,12 +1713,26 @@ def _issue_message(value: Any) -> str:
 def _issue_detail(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
         field = str(value.get("field") or "") or None
+        raw_code = str(value.get("code") or "").strip()
+        code = (
+            raw_code
+            if raw_code
+            in (CSV_REVIEW_ISSUE_CODES | CSV_RECURRING_REVIEW_SIGNAL_CODES)
+            else "unsupported_review_capability"
+        )
+        message = _issue_message(value)
+        if code == "unsupported_review_capability" and raw_code:
+            message = f"{message} (unregistered Review code: {raw_code})"
         return {
-            "code": str(value.get("code") or "unknown"),
-            "message": _issue_message(value),
+            "code": code,
+            "message": message,
             "field": field,
         }
-    return {"code": "unknown", "message": str(value), "field": None}
+    return {
+        "code": "unsupported_review_capability",
+        "message": str(value),
+        "field": None,
+    }
 
 
 def _string_or_none(value: Any) -> str | None:

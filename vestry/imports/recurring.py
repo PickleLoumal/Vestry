@@ -7,6 +7,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -23,6 +24,13 @@ from vestry.application.services.subscription_schedule_contract import (
 )
 from vestry.imports.contracts import CsvImportRow, CsvImportSession
 from vestry.imports.matching import ExistingTransaction
+from vestry.imports.review_actions import (
+    CANONICAL_RECURRING_REVIEW_FIELDS,
+    RecurringClassification,
+    RecurringReviewField,
+    parse_recurring_review_details,
+    validate_recurring_confirmed_fields,
+)
 from vestry.ledger.business_date import (
     get_actor_timezone,
     ledger_business_date,
@@ -154,19 +162,23 @@ def recurring_review_confirmed_fields(
         return ()
     values = review.get("confirmed_fields")
     if not isinstance(values, (list, tuple, set, frozenset)):
-        # Reviews written before field-level confirmation were atomic and are
-        # therefore fully confirmed by definition.
-        return recurring_review_required_fields(str(review.get("classification") or ""))
-    allowed = {
-        *_RECURRING_COMMON_REVIEW_FIELDS,
-        *_RECURRING_SUBSCRIPTION_REVIEW_FIELDS,
-        *_RECURRING_INSTALLMENT_REVIEW_FIELDS,
-    }
-    return tuple(
-        field
-        for field in dict.fromkeys(str(value).strip() for value in values)
-        if field in allowed
-    )
+        return ()
+    fields = tuple(str(value).strip() for value in values)
+    if len(fields) != len(set(fields)) or any(
+        field not in CANONICAL_RECURRING_REVIEW_FIELDS for field in fields
+    ):
+        return ()
+    classification = str(review.get("classification") or "").strip().casefold()
+    if classification not in _RECURRING_CLASSIFICATIONS:
+        return ()
+    try:
+        validate_recurring_confirmed_fields(
+            fields,  # type: ignore[arg-type]
+            classification=classification,  # type: ignore[arg-type]
+        )
+    except ValueError:
+        return ()
+    return fields
 
 
 def recurring_review_is_complete(review: Mapping[str, Any] | None) -> bool:
@@ -183,13 +195,9 @@ def suggested_recurring_review(
     mapping: Mapping[str, Any],
     *,
     candidate_id: str,
+    classification: RecurringClassification | None = None,
 ) -> dict[str, Any]:
-    """Confirm every detector prefill that is already concrete and valid.
-
-    Intelligence Resolve is explicitly user-triggered, so a detected recurring
-    candidate does not need a second AI-confidence gate. Fields the detector
-    cannot supply (notably installment total repayment) remain unconfirmed.
-    """
+    """Project every concrete detector fact for one proposed classification."""
 
     entry = next(
         (
@@ -201,97 +209,151 @@ def suggested_recurring_review(
     )
     if entry is None:
         raise ValueError("Recurring candidate was not found")
-    _entry_id, detected_kind, _candidate, previous_review = entry
-    classification = (
+    _entry_id, detected_kind, candidate, previous_review = entry
+    requested_classification = str(classification or "").strip().casefold()
+    if requested_classification and requested_classification not in (
+        _RECURRING_CLASSIFICATIONS
+    ):
+        raise ValueError("Unsupported recurring classification")
+    normalized_classification = requested_classification or (
         str(previous_review.get("classification") or "").strip().casefold()
         if isinstance(previous_review, Mapping)
         else ""
     ) or detected_kind
+    previous_classification = (
+        str(previous_review.get("classification") or "").strip().casefold()
+        if isinstance(previous_review, Mapping)
+        else ""
+    )
+    reuse_previous = previous_classification == normalized_classification
     previous_details = (
-        previous_review.get("details") if isinstance(previous_review, Mapping) else None
+        previous_review.get("details")
+        if reuse_previous and isinstance(previous_review, Mapping)
+        else None
     )
     draft = normalize_recurring_review(
         mapping=mapping,
         candidate_id=candidate_id,
-        classification=classification,
+        classification=normalized_classification,
         details=previous_details if isinstance(previous_details, Mapping) else {},
-        confirmed_fields=recurring_review_confirmed_fields(previous_review),
+        confirmed_fields=(
+            recurring_review_confirmed_fields(previous_review)
+            if reuse_previous
+            else ()
+        ),
     )
     confirmed = set(recurring_review_confirmed_fields(draft))
     confirmed.add("recurring_type")
     details = draft.get("details")
     details = details if isinstance(details, Mapping) else {}
-    for field in recurring_review_required_fields(classification):
-        if field == "recurring_type":
-            continue
-        value = details.get(field)
-        if value is not None and value != "":
-            confirmed.add(field)
+    evidence = candidate.get("evidence")
+    evidence = evidence if isinstance(evidence, Mapping) else {}
+    if normalized_classification == "subscription":
+        if (
+            (candidate.get("frequency") or candidate.get("cadence"))
+            and evidence.get("first_import_date")
+            and details.get("schedule")
+        ):
+            confirmed.add("schedule")
+    elif normalized_classification == "installment":
+        if candidate.get("frequency") or candidate.get("cadence"):
+            confirmed.add("frequency")
+        if candidate.get("payment_amount") not in (
+            None,
+            "",
+        ) or candidate.get("amount") not in (None, "") or candidate.get(
+            "total_amount"
+        ) not in (None, ""):
+            confirmed.update({"amount_basis", "amount"})
+        if candidate.get("fee_basis") in {"none", "total", "per_period"}:
+            confirmed.add("fee_basis")
+            if candidate.get("fee_basis") != "none" and candidate.get(
+                "fee_amount"
+            ) not in (None, ""):
+                confirmed.add("fee_amount")
+        if candidate.get("installment_count") not in (None, ""):
+            confirmed.add("installments_total")
+        if candidate.get("installments_paid") not in (None, ""):
+            confirmed.add("installments_paid")
     return normalize_recurring_review(
         mapping=mapping,
         candidate_id=candidate_id,
-        classification=classification,
+        classification=normalized_classification,
         details=details,
         confirmed_fields=confirmed,
     )
 
 
-def _candidate_review_defaults(
+def recurring_candidate_review_defaults(
     kind: str,
     candidate: Mapping[str, Any],
 ) -> dict[str, Any]:
+    """Project only detector-backed facts into the editable review draft."""
+
+    if kind == "not_recurring":
+        return {}
     evidence = candidate.get("evidence")
     evidence = evidence if isinstance(evidence, Mapping) else {}
-    cadence = (
-        _frequency(candidate.get("frequency") or candidate.get("cadence")) or "monthly"
-    )
-    occurrences = int(
-        evidence.get("occurrences") or len(candidate.get("row_indexes") or [])
-    )
+    cadence = _frequency(candidate.get("frequency") or candidate.get("cadence"))
     currency = str(candidate.get("currency") or "").strip().upper()
     amount = candidate.get("payment_amount") or candidate.get("amount")
-    defaults: dict[str, Any] = {
-        # These values belong to the transaction itself, not to a second
-        # recurring editor. They remain available for proposal generation.
-        "name": str(candidate.get("merchant") or "").strip(),
-        "currency": currency,
-    }
+    defaults: dict[str, Any] = {}
+    name = str(candidate.get("merchant") or "").strip()
+    if name:
+        defaults["name"] = name
+    if currency:
+        defaults["currency"] = currency
     if kind == "subscription":
-        defaults["amount"] = str(amount or "")
+        if amount not in (None, ""):
+            defaults["amount"] = str(amount)
         first_import_date = str(evidence.get("first_import_date") or "").strip()
-        if first_import_date:
+        if first_import_date and cadence is not None:
             defaults["schedule"] = schedule_from_occurrence_date(
                 frequency=cadence,  # type: ignore[arg-type]
                 effective_from=date.fromisoformat(first_import_date),
                 timezone=normalize_timezone_name(get_actor_timezone()),
             )
         return defaults
-    defaults["frequency"] = cadence
+    if cadence in {"weekly", "monthly", "yearly"}:
+        defaults["frequency"] = cadence
 
     raw_total = candidate.get("installment_count")
-    try:
-        installments_total = max(2, int(raw_total))
-    except (TypeError, ValueError):
-        # The previous review UI used a twelve-period preselection when the
-        # detector could identify a monthly plan but not its tenor. Preserve
-        # that useful inference as an editable suggestion, not a silent fact.
-        installments_total = 12
+    if raw_total not in (None, ""):
+        with suppress(TypeError, ValueError):
+            defaults["installments_total"] = validate_installment_tenor(
+                int(raw_total)
+            )
     raw_paid = candidate.get("installments_paid")
-    try:
-        installments_paid = int(raw_paid)
-    except (TypeError, ValueError):
-        installments_paid = min(max(0, occurrences), installments_total - 1)
-    defaults.update(
-        {
-            "installment_amount": str(amount or ""),
-            "installments_total": installments_total,
-            "installments_paid": installments_paid,
-            # Total repayment cannot be derived safely from a partial series.
-            # It intentionally stays blank until the user supplies it.
-            "total_amount": "",
-            "start_date": str(evidence.get("first_date") or "").strip(),
-        }
-    )
+    if raw_paid not in (None, ""):
+        with suppress(TypeError, ValueError):
+            defaults["installments_paid"] = int(raw_paid)
+    per_period_amount = candidate.get("payment_amount")
+    if per_period_amount in (None, ""):
+        per_period_amount = candidate.get("amount")
+    if per_period_amount not in (None, ""):
+        defaults.update(
+            {
+                "amount_basis": "repayment_per_period",
+                "amount": str(per_period_amount),
+            }
+        )
+    elif candidate.get("total_amount") not in (None, ""):
+        # total_amount is detector evidence only; the review write contract is
+        # always the canonical amount_basis + amount pair.
+        defaults.update(
+            {
+                "amount_basis": "repayment_total",
+                "amount": str(candidate["total_amount"]),
+            }
+        )
+    fee_basis = candidate.get("fee_basis")
+    if fee_basis in {"none", "total", "per_period"}:
+        defaults["fee_basis"] = fee_basis
+        if fee_basis != "none" and candidate.get("fee_amount") not in (None, ""):
+            defaults["fee_amount"] = str(candidate["fee_amount"])
+    start_date = str(evidence.get("first_date") or "").strip()
+    if start_date:
+        defaults["start_date"] = start_date
     return defaults
 
 
@@ -311,7 +373,7 @@ def normalize_recurring_review(
     candidate_id: str,
     classification: str,
     details: Mapping[str, Any],
-    confirmed_fields: Iterable[str] | None = None,
+    confirmed_fields: Iterable[RecurringReviewField],
 ) -> dict[str, Any]:
     """Validate and persist a field-level recurring review draft."""
 
@@ -329,43 +391,58 @@ def normalize_recurring_review(
     normalized_classification = str(classification).strip().casefold()
     if normalized_classification not in _RECURRING_CLASSIFICATIONS:
         raise ValueError("Unsupported recurring classification")
+    raw_confirmed = tuple(str(field).strip() for field in confirmed_fields)
+    noncanonical = tuple(
+        field
+        for field in raw_confirmed
+        if field not in CANONICAL_RECURRING_REVIEW_FIELDS
+    )
+    if noncanonical:
+        raise ValueError(
+            "confirmed_fields must use canonical recurring fields: "
+            + ", ".join(noncanonical)
+        )
+    confirmed = set(
+        validate_recurring_confirmed_fields(
+            raw_confirmed,  # type: ignore[arg-type]
+            classification=normalized_classification,  # type: ignore[arg-type]
+        )
+    )
     if normalized_classification == "not_recurring":
         return {
             "classification": normalized_classification,
             "details": {},
-            "confirmed_fields": ["recurring_type"],
+            "confirmed_fields": sorted(confirmed),
         }
 
+    parsed_details = parse_recurring_review_details(
+        normalized_classification,  # type: ignore[arg-type]
+        dict(details),
+    )
     previous_details = (
         previous_review.get("details") if isinstance(previous_review, Mapping) else None
     )
-    normalized = _candidate_review_defaults(normalized_classification, candidate)
-    if isinstance(previous_details, Mapping):
-        normalized.update(previous_details)
-    normalized.update(details)
-
+    normalized = recurring_candidate_review_defaults(
+        normalized_classification,
+        candidate,
+    )
     previous_classification = (
         str(previous_review.get("classification") or "").strip().casefold()
         if isinstance(previous_review, Mapping)
         else ""
     )
-    if confirmed_fields is None:
-        # Backwards compatibility for the old atomic review request.
-        confirmed = set(recurring_review_required_fields(normalized_classification))
-    else:
-        confirmed = {
-            str(field).strip() for field in confirmed_fields if str(field).strip()
-        }
-        if previous_classification == normalized_classification:
-            confirmed.update(recurring_review_confirmed_fields(previous_review))
-        elif previous_classification:
-            # A type change keeps only common confirmations; installment-only
-            # flags must be reviewed in the newly revealed branch.
-            confirmed.intersection_update(_RECURRING_COMMON_REVIEW_FIELDS)
-            confirmed.add("recurring_type")
-
-    allowed_confirmed = set(recurring_review_required_fields(normalized_classification))
-    confirmed.intersection_update(allowed_confirmed)
+    if (
+        previous_classification == normalized_classification
+        and isinstance(previous_details, Mapping)
+    ):
+        parsed_previous = parse_recurring_review_details(
+            normalized_classification,  # type: ignore[arg-type]
+            dict(previous_details),
+        )
+        normalized.update(
+            parsed_previous.model_dump(mode="json", exclude_none=True)
+        )
+    normalized.update(parsed_details.model_dump(mode="json", exclude_none=True))
 
     name = str(normalized.get("name") or candidate.get("merchant") or "").strip()
     currency = (
@@ -393,9 +470,13 @@ def normalize_recurring_review(
             ).model_dump(mode="json")
         elif "schedule" in confirmed:
             raise ValueError("schedule is required")
+        canonical_details = parse_recurring_review_details(
+            "subscription",
+            normalized,
+        ).model_dump(mode="json", exclude_none=True)
         return {
             "classification": normalized_classification,
-            "details": normalized,
+            "details": canonical_details,
             "confirmed_fields": sorted(confirmed),
         }
 
@@ -422,45 +503,40 @@ def normalize_recurring_review(
         normalized["installments_paid"] = paid
     elif "installments_paid" in confirmed:
         raise ValueError("installments_paid is required")
-    if normalized.get("amount_basis") is None:
-        if normalized.get("total_amount") not in {None, ""}:
-            normalized["amount_basis"] = "repayment_total"
-            normalized["amount"] = normalized["total_amount"]
-        elif normalized.get("installment_amount") not in {None, ""}:
-            normalized["amount_basis"] = "repayment_per_period"
-            normalized["amount"] = normalized["installment_amount"]
-    if normalized.get("fee_basis") is None:
-        if normalized.get("fee_per_period") not in {None, ""}:
-            normalized["fee_basis"] = "per_period"
-            normalized["fee_amount"] = normalized["fee_per_period"]
-        elif normalized.get("fee_total") not in {None, ""}:
-            normalized["fee_basis"] = "total"
-            normalized["fee_amount"] = normalized["fee_total"]
-        else:
-            normalized["fee_basis"] = "none"
-    if normalized.get("amount_basis") not in {
+    amount_basis = normalized.get("amount_basis")
+    if amount_basis is None:
+        if "amount_basis" in confirmed:
+            raise ValueError("amount_basis is required")
+    elif amount_basis not in {
         "repayment_total",
         "repayment_per_period",
         "principal_total",
         "principal_per_period",
     }:
         raise ValueError("amount_basis is required")
-    normalized["amount"] = str(_positive_decimal(normalized, "amount"))
-    if normalized.get("fee_basis") not in {"none", "total", "per_period"}:
+    if normalized.get("amount") in {None, ""}:
+        if "amount" in confirmed:
+            raise ValueError("amount is required")
+        normalized.pop("amount", None)
+    else:
+        normalized["amount"] = str(_positive_decimal(normalized, "amount"))
+    fee_basis = normalized.get("fee_basis")
+    if fee_basis is None:
+        if "fee_basis" in confirmed:
+            raise ValueError("fee_basis is required")
+        normalized.pop("fee_amount", None)
+    elif fee_basis not in {"none", "total", "per_period"}:
         raise ValueError("fee_basis is required")
-    if normalized["fee_basis"] == "none":
+    elif fee_basis == "none":
         normalized.pop("fee_amount", None)
     else:
-        fee_amount = _positive_decimal(normalized, "fee_amount")
-        normalized["fee_amount"] = str(fee_amount)
-    for legacy_field in (
-        "installment_amount",
-        "total_amount",
-        "original_amount",
-        "fee_total",
-        "fee_per_period",
-    ):
-        normalized.pop(legacy_field, None)
+        if normalized.get("fee_amount") in {None, ""}:
+            if "fee_amount" in confirmed:
+                raise ValueError("fee_amount is required")
+            normalized.pop("fee_amount", None)
+        else:
+            fee_amount = _positive_decimal(normalized, "fee_amount")
+            normalized["fee_amount"] = str(fee_amount)
     for field in ("start_date",):
         raw_date = str(normalized.get(field) or "").strip()
         if not raw_date:
@@ -471,9 +547,13 @@ def normalize_recurring_review(
         except ValueError as exc:
             raise ValueError(f"{field} must be a valid date") from exc
         normalized[field] = raw_date
+    canonical_details = parse_recurring_review_details(
+        "installment",
+        normalized,
+    ).model_dump(mode="json", exclude_none=True)
     return {
         "classification": normalized_classification,
-        "details": normalized,
+        "details": canonical_details,
         "confirmed_fields": sorted(confirmed),
     }
 
@@ -484,7 +564,7 @@ def with_recurring_review(
     candidate_id: str,
     classification: str,
     details: Mapping[str, Any],
-    confirmed_fields: Iterable[str] | None = None,
+    confirmed_fields: Iterable[RecurringReviewField],
 ) -> dict[str, Any]:
     review = normalize_recurring_review(
         mapping=mapping,
@@ -1061,7 +1141,7 @@ async def create_csv_recurring_proposals(
                 {
                     "action": "create",
                     "name": name,
-                    "amount": float(amount),
+                    "amount": str(Decimal(str(amount))),
                     "currency": str(currency),
                     "schedule": dict(schedule),
                     "occurrence_bindings": _candidate_occurrence_bindings(
@@ -1112,6 +1192,7 @@ async def create_csv_recurring_proposals(
         if (
             installment_handler is None
             or not isinstance(candidate, dict)
+            or not recurring_review_is_complete(review)
             or float(candidate.get("confidence") or 0) < 0.7
         ):
             continue
@@ -1209,6 +1290,7 @@ __all__ = [
     "pending_recurring_review_count",
     "recurring_candidate_entries",
     "recurring_candidate_id",
+    "recurring_candidate_review_defaults",
     "recurring_candidate_row_groups_from_mapping",
     "recurring_candidate_row_numbers",
     "recurring_candidate_row_numbers_from_mapping",

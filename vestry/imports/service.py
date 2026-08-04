@@ -7,6 +7,7 @@ import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import PurePath
 
 from vestry.imports.contracts import (
@@ -18,10 +19,20 @@ from vestry.imports.contracts import (
     CsvImportStatus,
     CsvImportTaskDispatcher,
     CsvReviewResolutionItem,
+    CsvReviewResolutionItemStatus,
     CsvReviewResolutionRun,
+    CsvReviewResolutionUpdate,
 )
 from vestry.imports.errors import CsvImportStateError
 from vestry.imports.recurring import pending_recurring_review_count
+from vestry.imports.review_actions import (
+    RecurringClassification,
+    RecurringReviewField,
+    UpdateMappingAction,
+)
+from vestry.imports.review_resolution_agent import (
+    CSV_RESOLUTION_AGENT_PROMPT_VERSION,
+)
 from vestry.imports.store import CsvImportStore
 from vestry.imports.workflow import finalize_csv_import_post_commit
 from vestry.runtime.model_routing import (
@@ -276,6 +287,8 @@ class CsvImportService:
             row_ids=row_ids,
             provider=binding.provider,
             model=binding.model,
+            provider_mode=binding.mode or "direct",
+            prompt_version=CSV_RESOLUTION_AGENT_PROMPT_VERSION,
         )
         run = claim.run
         if not claim.should_dispatch:
@@ -352,35 +365,38 @@ class CsvImportService:
             row_ids=row_ids,
         )
 
-    async def accept_review_resolution(
+    async def accept_review_resolution_item(
         self,
         *,
         owner_user_id: str,
         session_id: uuid.UUID,
-        run_id: uuid.UUID,
+        item_id: uuid.UUID,
         version: int,
-    ) -> tuple[CsvImportSession, CsvReviewResolutionRun]:
-        return await self._store.accept_review_resolution_run(
-            session_id=session_id,
-            run_id=run_id,
-            owner_user_id=owner_user_id,
-            version=version,
+    ) -> tuple[CsvImportSession, CsvReviewResolutionUpdate]:
+        session, update, newly_accepted = (
+            await self._store.accept_review_resolution_item(
+                session_id=session_id,
+                item_id=item_id,
+                owner_user_id=owner_user_id,
+                version=version,
+            )
         )
-
-    async def accept_review_resolution_rows(
-        self,
-        *,
-        owner_user_id: str,
-        session_id: uuid.UUID,
-        row_ids: tuple[uuid.UUID, ...],
-        version: int,
-    ) -> tuple[CsvImportSession, int]:
-        return await self._store.accept_review_resolution_rows(
-            session_id=session_id,
-            row_ids=row_ids,
-            owner_user_id=owner_user_id,
-            version=version,
+        mapping_accepted = newly_accepted and any(
+            item.status is CsvReviewResolutionItemStatus.ACCEPTED
+            and isinstance(item.action, UpdateMappingAction)
+            for item in update.items
         )
+        if mapping_accepted and session.status not in {
+            CsvImportStatus.QUEUED,
+            CsvImportStatus.PARSING,
+            CsvImportStatus.ANALYZING,
+        }:
+            session = await self.reanalyze(
+                owner_user_id=owner_user_id,
+                session_id=session_id,
+                version=session.version,
+            )
+        return session, update
 
     async def reject_review_resolution_item(
         self,
@@ -388,7 +404,7 @@ class CsvImportService:
         owner_user_id: str,
         session_id: uuid.UUID,
         item_id: uuid.UUID,
-    ) -> CsvReviewResolutionItem:
+    ) -> CsvReviewResolutionUpdate:
         return await self._store.reject_review_resolution_item(
             session_id=session_id,
             item_id=item_id,
@@ -523,7 +539,7 @@ class CsvImportService:
         owner_user_id: str,
         version: int,
         row_id: uuid.UUID,
-        settled_amount: float,
+        settled_amount: Decimal,
         settled_currency: str,
     ) -> CsvImportSession:
         return await self._store.update_row_settlement(
@@ -658,9 +674,9 @@ class CsvImportService:
         session_id: uuid.UUID,
         version: int,
         candidate_id: str,
-        classification: str,
+        classification: RecurringClassification,
         details: dict,
-        confirmed_fields: list[str] | None = None,
+        confirmed_fields: list[RecurringReviewField],
     ) -> CsvImportSession:
         return await self._store.review_recurring_candidate(
             session_id=session_id,
