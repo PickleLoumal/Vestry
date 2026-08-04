@@ -46,6 +46,14 @@ from vestry.imports.models import (
     CsvReviewResolutionRowModel,
     CsvReviewResolutionRunModel,
 )
+from vestry.imports.normalization import (
+    CURRENCY_PROVENANCE_ACCOUNT,
+    CURRENCY_PROVENANCE_CSV_AMOUNT,
+    CURRENCY_PROVENANCE_CSV_COLUMN,
+    CURRENCY_PROVENANCE_REVIEW,
+    CURRENCY_PROVENANCE_USER,
+    explicit_currency_from_csv,
+)
 from vestry.imports.reconcile import reconcile_row_issues
 from vestry.imports.recurring import (
     pending_recurring_review_count,
@@ -328,17 +336,33 @@ def _apply_confirmed_account_currency(
     row: CsvImportRow,
     *,
     account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]],
+    mapping: Mapping[str, Any] | None = None,
 ) -> CsvImportRow:
-    """Replace a system-currency placeholder with confirmed account facts.
+    """Replace provisional currency with the confirmed account's native currency.
 
-    This applies only when normalization explicitly recorded that the source
-    file had no currency.  A mapped/source currency always wins and is never
-    overwritten by an account's native currency.
+    Currency carried by the CSV itself (a mapped column or an amount marker)
+    always wins.  Reporting/mapping fallback is only a preview placeholder and
+    must yield to the account selected in Accounts confirmation.  ``mapping``
+    lets persisted rows from before provenance tracking follow the same rule.
     """
 
-    if not _needs_currency_confirmation(row.issues):
-        return row
     data = dict(row.normalized_data)
+    provenance = str(data.get("_currency_provenance") or "")
+    if provenance in {
+        CURRENCY_PROVENANCE_CSV_COLUMN,
+        CURRENCY_PROVENANCE_CSV_AMOUNT,
+    }:
+        return row
+    if not provenance:
+        if (
+            mapping is not None
+            and explicit_currency_from_csv(dict(mapping), row.raw_data) is not None
+        ):
+            return row
+        if mapping is None and not _needs_currency_confirmation(row.issues):
+            # Read-time hydration has no mapping to prove that a legacy row's
+            # currency was fallback.  Confirmation writes always pass mapping.
+            return row
     source_currency = _confirmed_account_currency(
         data.get("account"), account_matches=account_matches
     )
@@ -347,6 +371,7 @@ def _apply_confirmed_account_currency(
 
     data["currency"] = source_currency
     data["currency_confirmed"] = True
+    data["_currency_provenance"] = CURRENCY_PROVENANCE_ACCOUNT
 
     # FX preflight may have built a same-currency settlement from the old
     # system placeholder before account confirmation.  That suggestion has no
@@ -738,6 +763,7 @@ def _apply_resolution_items_to_rows(
             if len(value) == 3:
                 data["currency"] = value
                 data["currency_confirmed"] = True
+                data["_currency_provenance"] = CURRENCY_PROVENANCE_REVIEW
                 accepted = True
         elif item.field == "transaction_type":
             value = str(item.proposed_value.get("value") or "")
@@ -1471,8 +1497,17 @@ class InMemoryCsvImportStore:
             return current
         if current.status is not CsvImportStatus.COMMITTING:
             raise CsvImportStateError("CSV import is not being committed")
+        prepared_rows = [
+            _apply_confirmed_account_currency(
+                row,
+                account_matches=current.account_matches,
+                mapping=current.mapping,
+            )
+            for row in self._rows.get(session_id, [])
+        ]
+        self._rows[session_id] = prepared_rows
         guarded_rows, blocked = _guard_cross_currency_transfers(
-            self._rows.get(session_id, []),
+            prepared_rows,
             account_matches=current.account_matches,
         )
         guarded_rows, precheck_blocked = apply_ledger_precheck(guarded_rows)
@@ -1870,7 +1905,12 @@ class InMemoryCsvImportStore:
         matches = tuple(session.account_matches)
         return CsvImportRowPage(
             items=tuple(
-                _present_row(row, account_matches=matches) for row in page_rows
+                _present_row(
+                    row,
+                    account_matches=matches,
+                    mapping=session.mapping,
+                )
+                for row in page_rows
             ),
             page=page,
             page_size=page_size,
@@ -1900,7 +1940,11 @@ class InMemoryCsvImportStore:
         )
         if row is None:
             return None
-        return _present_row(row, account_matches=session.account_matches)
+        return _present_row(
+            row,
+            account_matches=session.account_matches,
+            mapping=session.mapping,
+        )
 
     async def get_rows_by_numbers(
         self,
@@ -1917,7 +1961,11 @@ class InMemoryCsvImportStore:
             raise CsvImportNotFoundError(session_id)
         matches = tuple(session.account_matches)
         return {
-            row.row_number: _present_row(row, account_matches=matches)
+            row.row_number: _present_row(
+                row,
+                account_matches=matches,
+                mapping=session.mapping,
+            )
             for row in self._rows.get(session_id, [])
             if row.row_number in row_numbers
         }
@@ -1939,7 +1987,11 @@ class InMemoryCsvImportStore:
         if len(rows) != len(row_ids):
             raise CsvImportNotFoundError("CSV import row not found")
         return tuple(
-            _present_row(row, account_matches=session.account_matches)
+            _present_row(
+                row,
+                account_matches=session.account_matches,
+                mapping=session.mapping,
+            )
             for row in sorted(rows, key=lambda value: value.row_number)
         )
 
@@ -2281,7 +2333,12 @@ class InMemoryCsvImportStore:
             if item.run_id == run_id
         )
         presented_rows = [
-            _present_row(row, account_matches=current.account_matches) for row in rows
+            _present_row(
+                row,
+                account_matches=current.account_matches,
+                mapping=current.mapping,
+            )
+            for row in rows
         ]
         next_mapping, mapped_items, recurring_changed_ids = (
             _apply_recurring_resolution_items(
@@ -2389,7 +2446,11 @@ class InMemoryCsvImportStore:
                     )
 
         target_rows = [
-            _present_row(rows_by_id[row_id], account_matches=current.account_matches)
+            _present_row(
+                rows_by_id[row_id],
+                account_matches=current.account_matches,
+                mapping=current.mapping,
+            )
             for row_id in selected_ids
         ]
         next_mapping, mapped_items, recurring_changed_ids = (
@@ -2638,7 +2699,11 @@ class InMemoryCsvImportStore:
         mapping = dict(current.mapping)
         mapping.pop("failed_operation", None)
         rows = [
-            _present_row(row, account_matches=current.account_matches)
+            _present_row(
+                row,
+                account_matches=current.account_matches,
+                mapping=current.mapping,
+            )
             for row in self._rows.get(session_id, [])
         ]
         self._rows[session_id] = rows
@@ -2829,6 +2894,7 @@ class InMemoryCsvImportStore:
                         **row.normalized_data,
                         "currency": currency,
                         "currency_confirmed": True,
+                        "_currency_provenance": CURRENCY_PROVENANCE_USER,
                     },
                 ),
                 account_matches=current.account_matches,
@@ -3007,21 +3073,30 @@ class InMemoryCsvImportStore:
             raise CsvImportNotFoundError("CSV import row not found")
         _ensure_rows_are_unposted(selected)
         _validate_row_assignment(selected, field=field, entity=entity)
-        next_rows = [
-            reconcile_row_issues(
-                replace(
-                    row,
-                    normalized_data={
-                        **row.normalized_data,
-                        field: dict(entity),
-                    },
-                ),
-                account_matches=current.account_matches,
+        next_rows: list[CsvImportRow] = []
+        for row in rows:
+            if row.id not in row_ids:
+                next_rows.append(row)
+                continue
+            assigned = replace(
+                row,
+                normalized_data={
+                    **row.normalized_data,
+                    field: dict(entity),
+                },
             )
-            if row.id in row_ids
-            else row
-            for row in rows
-        ]
+            if field == "account":
+                assigned = _apply_confirmed_account_currency(
+                    assigned,
+                    account_matches=current.account_matches,
+                    mapping=current.mapping,
+                )
+            next_rows.append(
+                reconcile_row_issues(
+                    assigned,
+                    account_matches=current.account_matches,
+                )
+            )
         self._rows[session_id] = next_rows
         updated = _apply_review_session_state(current, next_rows)
         self._sessions[session_id] = updated
@@ -3115,6 +3190,7 @@ class InMemoryCsvImportStore:
                 _apply_confirmed_account_currency(
                     row,
                     account_matches=tuple(account_matches),
+                    mapping=current.mapping,
                 ),
                 account_matches=tuple(account_matches),
             )
@@ -3944,7 +4020,11 @@ class PostgresCsvImportStore:
             )
             return CsvImportRowPage(
                 items=tuple(
-                    _present_row(_row_to_domain(row), account_matches=account_matches)
+                    _present_row(
+                        _row_to_domain(row),
+                        account_matches=account_matches,
+                        mapping=row_mapping,
+                    )
                     for row in rows
                 ),
                 page=page,
@@ -3983,6 +4063,7 @@ class PostgresCsvImportStore:
             return _present_row(
                 _row_to_domain(row_model),
                 account_matches=tuple(session_row.account_matches or []),
+                mapping=dict(session_row.mapping or {}),
             )
 
     async def get_rows_by_numbers(
@@ -4018,7 +4099,9 @@ class PostgresCsvImportStore:
             )
             return {
                 row.row_number: _present_row(
-                    _row_to_domain(row), account_matches=account_matches
+                    _row_to_domain(row),
+                    account_matches=account_matches,
+                    mapping=dict(session_row.mapping or {}),
                 )
                 for row in rows
             }
@@ -4059,7 +4142,11 @@ class PostgresCsvImportStore:
                 raise CsvImportNotFoundError("CSV import row not found")
             account_matches = tuple(session_row.account_matches or [])
             return tuple(
-                _present_row(_row_to_domain(row), account_matches=account_matches)
+                _present_row(
+                    _row_to_domain(row),
+                    account_matches=account_matches,
+                    mapping=dict(session_row.mapping or {}),
+                )
                 for row in row_models
             )
 
@@ -4588,7 +4675,11 @@ class PostgresCsvImportStore:
             )
             account_matches = tuple(session_row.account_matches or [])
             target_rows = [
-                _present_row(_row_to_domain(row), account_matches=account_matches)
+                _present_row(
+                    _row_to_domain(row),
+                    account_matches=account_matches,
+                    mapping=session_row.mapping or {},
+                )
                 for row in target_models
             ]
             next_mapping, mapped_items, recurring_changed_ids = (
@@ -4787,7 +4878,11 @@ class PostgresCsvImportStore:
                 raise CsvImportNotFoundError("CSV import row not found")
             account_matches = tuple(session_row.account_matches or [])
             target_rows = [
-                _present_row(_row_to_domain(row), account_matches=account_matches)
+                _present_row(
+                    _row_to_domain(row),
+                    account_matches=account_matches,
+                    mapping=session_row.mapping or {},
+                )
                 for row in target_models
             ]
             domain_items = tuple(
@@ -5126,7 +5221,9 @@ class PostgresCsvImportStore:
             matches = tuple(session_row.account_matches or [])
             for row_model in row_models:
                 presented = _present_row(
-                    _row_to_domain(row_model), account_matches=matches
+                    _row_to_domain(row_model),
+                    account_matches=matches,
+                    mapping=session_row.mapping or {},
                 )
                 row_model.normalized_data = dict(presented.normalized_data)
                 row_model.issues = list(presented.issues)
@@ -5456,6 +5553,7 @@ class PostgresCsvImportStore:
                 **row.normalized_data,
                 "currency": currency,
                 "currency_confirmed": True,
+                "_currency_provenance": CURRENCY_PROVENANCE_USER,
             }
             _reconcile_row_model(row, account_matches=account_matches)
             if propagate:
@@ -5479,6 +5577,7 @@ class PostgresCsvImportStore:
                         **sibling.normalized_data,
                         "currency": currency,
                         "currency_confirmed": True,
+                        "_currency_provenance": CURRENCY_PROVENANCE_USER,
                     }
                     _reconcile_row_model(sibling, account_matches=account_matches)
                 mapping = dict(session_row.mapping or {})
@@ -5775,6 +5874,13 @@ class PostgresCsvImportStore:
                     **row.normalized_data,
                     field: dict(entity),
                 }
+                if field == "account":
+                    assigned = _apply_confirmed_account_currency(
+                        _row_to_domain(row),
+                        account_matches=account_matches,
+                        mapping=session_row.mapping or {},
+                    )
+                    row.normalized_data = dict(assigned.normalized_data)
                 _reconcile_row_model(row, account_matches=account_matches)
             all_rows = (
                 (
@@ -5855,6 +5961,7 @@ class PostgresCsvImportStore:
             currency_rewritten = _apply_confirmed_account_currency(
                 _row_to_domain(row),
                 account_matches=account_matches,
+                mapping=session_row.mapping or {},
             )
             if dict(currency_rewritten.normalized_data) != dict(
                 row.normalized_data or {}
@@ -6292,9 +6399,21 @@ class PostgresCsvImportStore:
                     else ()
                 )
             )
+            account_matches = tuple(session_row.account_matches)
+            mapping = dict(session_row.mapping or {})
+            prepared_rows = [
+                _apply_confirmed_account_currency(
+                    _row_to_domain(row),
+                    account_matches=account_matches,
+                    mapping=mapping,
+                )
+                for row in rows
+            ]
+            for row, prepared in zip(rows, prepared_rows, strict=True):
+                row.normalized_data = dict(prepared.normalized_data)
             guarded_rows, blocked = _guard_cross_currency_transfers(
-                [_row_to_domain(row) for row in rows],
-                account_matches=tuple(session_row.account_matches),
+                prepared_rows,
+                account_matches=account_matches,
                 accounts=existing_accounts,
             )
             guarded_rows, precheck_blocked = apply_ledger_precheck(guarded_rows)
@@ -6302,6 +6421,11 @@ class PostgresCsvImportStore:
             for row, guarded in zip(rows, guarded_rows, strict=True):
                 row.decision = guarded.decision
                 row.issues = list(guarded.issues)
+                row.review_complete = row_readiness_complete(
+                    guarded,
+                    account_matches=account_matches,
+                )
+                row.review_transaction_type = _row_transaction_type(guarded)
             if blocked:
                 counts = _with_to_review_count(
                     dict(session_row.counts),
@@ -6950,6 +7074,7 @@ def _present_row(
     row: CsvImportRow,
     *,
     account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
+    mapping: Mapping[str, Any] | None = None,
 ) -> CsvImportRow:
     """Hydrate a row for API/Review: collapse stale overlapping gate issues.
 
@@ -6961,6 +7086,7 @@ def _present_row(
     row = _apply_confirmed_account_currency(
         row,
         account_matches=account_matches,
+        mapping=mapping,
     )
     return reconcile_row_issues(row, account_matches=account_matches, edited=False)
 

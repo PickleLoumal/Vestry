@@ -13,6 +13,42 @@ from decimal import Decimal, InvalidOperation
 from enum import Enum
 from typing import Any
 
+from vestry.ledger.currencies import supported_currency_codes
+
+CURRENCY_PROVENANCE_CSV_COLUMN = "csv_column"
+CURRENCY_PROVENANCE_CSV_AMOUNT = "csv_amount"
+CURRENCY_PROVENANCE_FALLBACK = "fallback"
+CURRENCY_PROVENANCE_ACCOUNT = "account"
+CURRENCY_PROVENANCE_USER = "user"
+CURRENCY_PROVENANCE_REVIEW = "review_resolution"
+
+_SUPPORTED_CURRENCY_CODES = frozenset(supported_currency_codes())
+_AMOUNT_CURRENCY_SYMBOLS = {
+    "HK$": "HKD",
+    "CN¥": "CNY",
+    "RMB": "CNY",
+    "人民币": "CNY",
+    "US$": "USD",
+    "S$": "SGD",
+    "A$": "AUD",
+    "C$": "CAD",
+    "€": "EUR",
+    "£": "GBP",
+    "₹": "INR",
+    "₩": "KRW",
+    "₽": "RUB",
+}
+_AMOUNT_CURRENCY_SYMBOLS_CASEFOLDED = {
+    marker.casefold(): code for marker, code in _AMOUNT_CURRENCY_SYMBOLS.items()
+}
+_AMOUNT_CURRENCY_MARKER_PATTERN = re.compile(
+    "|".join(
+        re.escape(marker)
+        for marker in sorted(_AMOUNT_CURRENCY_SYMBOLS, key=len, reverse=True)
+    ),
+    re.IGNORECASE,
+)
+
 
 class CsvTransactionDirection(str, Enum):
     EXPENSE = "expense"
@@ -33,6 +69,7 @@ class CsvTransactionDraft:
     amount: Decimal
     direction: CsvTransactionDirection | None
     currency: str
+    currency_provenance: str
     description: str
     counterparty: str | None
     external_id: str | None
@@ -116,6 +153,140 @@ def _mapped_value(
         ).strip()
         if normalized_default:
             return normalized_default
+    return None
+
+
+def currency_from_amount_text(value: object) -> str | None:
+    """Extract one explicit ISO currency from an amount cell, if present."""
+
+    normalized = unicodedata.normalize("NFKC", str(value or "")).strip()
+    if not normalized:
+        return None
+    observed = {
+        _AMOUNT_CURRENCY_SYMBOLS_CASEFOLDED[match.group(0).casefold()]
+        for match in _AMOUNT_CURRENCY_MARKER_PATTERN.finditer(normalized)
+    }
+    observed.update(
+        code
+        for code in re.findall(r"(?<![A-Z])([A-Z]{3})(?![A-Z])", normalized.upper())
+        if code in _SUPPORTED_CURRENCY_CODES
+    )
+    return next(iter(observed)) if len(observed) == 1 else None
+
+
+def currency_from_mapped_column(
+    mapping: dict[str, Any], row: dict[str, Any]
+) -> str | None:
+    """Return one supported currency explicitly present in a mapped CSV column."""
+
+    rule = mapping.get("currency")
+    if not isinstance(rule, dict):
+        return None
+    columns = [str(value) for value in rule.get("columns") or ()]
+    if not columns:
+        columns = [str(value) for value in rule.get("source_columns") or ()]
+    if not columns and rule.get("column"):
+        columns = [str(rule["column"])]
+    placeholders = {
+        unicodedata.normalize("NFKC", str(value)).strip().casefold()
+        for value in rule.get("placeholders") or ()
+    }
+    placeholders.update({"/", "-", "--", "n/a", "null"})
+    value_aliases = {
+        unicodedata.normalize("NFKC", str(key)).strip().casefold(): str(value)
+        for key, value in dict(rule.get("value_aliases") or {}).items()
+    }
+    currency_aliases = {
+        unicodedata.normalize("NFKC", str(key)).strip().casefold(): str(value)
+        for key, value in dict(mapping.get("currency_aliases") or {}).items()
+    }
+    observed: set[str] = set()
+    for column in columns:
+        raw_value = row.get(column)
+        if raw_value is None:
+            continue
+        normalized = unicodedata.normalize("NFKC", str(raw_value)).strip()
+        if not normalized or normalized.casefold() in placeholders:
+            continue
+        aliased = value_aliases.get(normalized.casefold(), normalized)
+        aliased = currency_aliases.get(aliased.casefold(), aliased)
+        currency = currency_from_amount_text(aliased)
+        if currency is None:
+            candidate = aliased.strip().upper()
+            currency = candidate if candidate in _SUPPORTED_CURRENCY_CODES else None
+        if currency is not None:
+            observed.add(currency)
+    return next(iter(observed)) if len(observed) == 1 else None
+
+
+def _amount_values(mapping: dict[str, Any], row: dict[str, Any]) -> tuple[object, ...]:
+    rule = mapping.get("amount")
+    if not isinstance(rule, dict):
+        return ()
+    if rule.get("mode") == "debit_credit":
+        return tuple(
+            row.get(column)
+            for column in (rule.get("debit_column"), rule.get("credit_column"))
+            if column
+        )
+    columns = [
+        *[str(value) for value in rule.get("columns") or ()],
+        *[str(value) for value in rule.get("source_columns") or ()],
+    ]
+    if rule.get("column"):
+        columns.append(str(rule["column"]))
+    return tuple(row.get(column) for column in dict.fromkeys(columns))
+
+
+def currency_from_amount_fields(
+    mapping: dict[str, Any], row: dict[str, Any]
+) -> str | None:
+    """Extract a single explicit currency across mapped amount fields."""
+
+    observed = {
+        currency
+        for value in _amount_values(mapping, row)
+        if (currency := currency_from_amount_text(value)) is not None
+    }
+    return next(iter(observed)) if len(observed) == 1 else None
+
+
+def amount_fields_have_currency_marker(
+    mapping: dict[str, Any], row: dict[str, Any]
+) -> bool:
+    """Whether mapped amount text visibly carries currency information.
+
+    Bare ``¥`` is intentionally only a marker here: analysis uses the file
+    headers to disambiguate CNY from JPY before supplying ``default_currency``.
+    """
+
+    for value in _amount_values(mapping, row):
+        normalized = unicodedata.normalize("NFKC", str(value or ""))
+        if "¥" in normalized or currency_from_amount_text(normalized) is not None:
+            return True
+    return False
+
+
+def explicit_currency_from_csv(
+    mapping: dict[str, Any], row: dict[str, Any]
+) -> str | None:
+    """Return currency evidence carried by this CSV row itself."""
+
+    source_currency = currency_from_mapped_column(mapping, row)
+    if source_currency:
+        return source_currency
+    amount_currency = currency_from_amount_fields(mapping, row)
+    if amount_currency is not None:
+        return amount_currency
+    if (
+        mapping.get("currency_inference") == "unambiguous_amount_symbol"
+        and amount_fields_have_currency_marker(mapping, row)
+    ):
+        inferred = str(mapping.get("default_currency") or "").strip().upper()
+        # Only bare yen needs file-level disambiguation. Other symbols/codes
+        # were already extracted per row above; never spread (for example) a
+        # USD marker from one row onto a different ambiguous ``¥`` row.
+        return inferred if inferred in {"CNY", "JPY"} else None
     return None
 
 
@@ -327,24 +498,31 @@ def normalize_csv_row(
         direction, direction_issue = _mapped_direction(mapping, raw_row, signed_amount)
         if direction_issue is not None:
             issues.append(direction_issue)
-    source_currency = _mapped_value(mapping, raw_row, "currency")
-    aliases = {
-        str(key).strip().casefold(): str(value).upper()
-        for key, value in dict(mapping.get("currency_aliases") or {}).items()
-    }
-    currency = (
-        (aliases.get(source_currency.casefold()) if source_currency else None)
-        or source_currency
-        or str(mapping.get("default_currency") or defaults.currency or "")
+    source_currency = currency_from_mapped_column(mapping, raw_row)
+    explicit_currency = explicit_currency_from_csv(mapping, raw_row)
+    currency = explicit_currency or str(
+        mapping.get("default_currency") or defaults.currency or ""
     )
     currency = currency.upper()
+    currency_provenance = (
+        CURRENCY_PROVENANCE_CSV_COLUMN
+        if source_currency
+        else (
+            CURRENCY_PROVENANCE_CSV_AMOUNT
+            if explicit_currency is not None
+            else CURRENCY_PROVENANCE_FALLBACK
+        )
+    )
     if len(currency) != 3:
         issues.append(
             CsvNormalizationIssue(
                 "invalid_currency", "A three-letter currency is required.", "currency"
             )
         )
-    elif mapping.get("currency_requires_confirmation") and not source_currency:
+    elif (
+        mapping.get("currency_requires_confirmation")
+        and currency_provenance == CURRENCY_PROVENANCE_FALLBACK
+    ):
         issues.append(
             CsvNormalizationIssue(
                 "currency_confirmation_required",
@@ -370,6 +548,10 @@ def normalize_csv_row(
     elif settled_amount is not None:
         settled_amount = abs(settled_amount)
 
+    aliases = {
+        str(key).strip().casefold(): str(value).upper()
+        for key, value in dict(mapping.get("currency_aliases") or {}).items()
+    }
     raw_settled_currency = _mapped_value(mapping, raw_row, "settled_currency")
     settled_currency = (
         aliases.get(raw_settled_currency.casefold())
@@ -413,6 +595,7 @@ def normalize_csv_row(
             amount=abs(signed_amount),
             direction=direction,
             currency=currency,
+            currency_provenance=currency_provenance,
             description=_mapped_value(mapping, raw_row, "description") or "",
             counterparty=_mapped_value(mapping, raw_row, "counterparty"),
             external_id=_mapped_value(mapping, raw_row, "external_id"),

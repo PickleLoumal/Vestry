@@ -1153,6 +1153,111 @@ async def test_single_currency_source_uses_that_currency_as_native() -> None:
     )
 
 
+async def test_account_confirmation_replaces_fallback_but_preserves_csv_amount_currency(
+) -> None:
+    store, session = await _seed_import(
+        (
+            "交易时间,商品,收/支,金额,币种,支付方式\n"
+            "2026-07-01 10:00:00,咖啡,支出,24.90,,零钱\n"
+            "2026-07-01 11:00:00,车票,支出,20.00 US$,,旅行卡\n"
+            "2026-07-01 12:00:00,午餐,支出,10.00,N/A,\n"
+            "2026-07-01 13:00:00,酒店,支出,30.00,EUR,旅行卡\n"
+        ).encode()
+    )
+
+    analyzed = await CsvImportAnalysisService(store=store).analyze_import(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=session.version,
+    )
+    before = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+    assert before is not None
+    assert [row.normalized_data["_currency_provenance"] for row in before.items] == [
+        "fallback",
+        "csv_amount",
+        "fallback",
+        "csv_column",
+    ]
+
+    assignments = [
+        {
+            "source_value": match["source_value"],
+            "proposal_key": match["proposal_key"],
+            "name": match["entity_name"],
+            "account_type": "asset",
+            "currency": "CNY",
+        }
+        for match in analyzed.account_matches
+    ]
+    confirmed = await store.confirm_accounts(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=analyzed.version,
+        assignments=assignments,
+    )
+    after = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+
+    assert after is not None
+    assert [row.normalized_data["currency"] for row in after.items] == [
+        "CNY",
+        "USD",
+        "HKD",
+        "EUR",
+    ]
+    assert [row.normalized_data["_currency_provenance"] for row in after.items] == [
+        "account",
+        "csv_amount",
+        "fallback",
+        "csv_column",
+    ]
+
+    assigned = await store.assign_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=confirmed.version,
+        row_ids={after.items[2].id},
+        field="account",
+        entity=dict(after.items[0].normalized_data["account"]),
+    )
+    assigned_row = await store.get_row(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        row_id=after.items[2].id,
+    )
+    assert assigned.version > confirmed.version
+    assert assigned_row is not None
+    assert assigned_row.normalized_data["currency"] == "CNY"
+    assert assigned_row.normalized_data["_currency_provenance"] == "account"
+
+    # Open imports created before provenance tracking hydrate by the same
+    # mapping/account contract instead of retaining their reporting fallback.
+    legacy_data = dict(store._rows[session.id][0].normalized_data)
+    legacy_data.pop("_currency_provenance")
+    legacy_data["currency"] = "HKD"
+    store._rows[session.id][0] = replace(
+        store._rows[session.id][0],
+        normalized_data=legacy_data,
+    )
+    legacy = await store.get_row(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        row_id=store._rows[session.id][0].id,
+    )
+    assert legacy is not None
+    assert legacy.normalized_data["currency"] == "CNY"
+    assert legacy.normalized_data["_currency_provenance"] == "account"
+
+
 async def test_same_name_ledger_accounts_require_one_file_setup_choice() -> None:
     store, session = await _seed_import(
         b"Date,Description,Amount,Currency,Account\n"
