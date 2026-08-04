@@ -85,6 +85,10 @@ class ToolSemanticsSpec:
     is_enabled: ToolBoolFn | None = None
     inputs_equivalent: InputComparator | None = None
     is_read_only: ToolBoolFn = always_true
+    # Explicitly permits a completed tool call to execute while the provider
+    # response is still streaming. Reserve this for idempotent, run-owned
+    # checkpoint materialization; external actions remain sealed by default.
+    can_execute_online: ToolBoolFn | None = None
     is_destructive: ToolBoolFn | None = None
     interrupt_behavior: Literal["cancel", "block"] = "block"
     deadline_seconds: float | None = None

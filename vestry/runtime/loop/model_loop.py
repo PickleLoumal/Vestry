@@ -201,6 +201,22 @@ def _tool_call_is_read_only(call: BufferedToolCall) -> bool:
         return False
 
 
+def _tool_call_can_execute_online(call: BufferedToolCall) -> bool:
+    """Return whether one complete call may run before response completion."""
+
+    if _tool_call_is_read_only(call):
+        return True
+    tool_def = call.tool_def
+    checker = tool_def.semantics.can_execute_online if tool_def is not None else None
+    if checker is None:
+        return False
+    try:
+        return bool(checker(dict(call.arguments)))
+    except Exception:
+        # A broken opt-in must preserve the sealed write boundary.
+        return False
+
+
 class _ResourceClaimLease:
     def __init__(
         self, coordinator: _ResourceClaimCoordinator, claims: tuple[ResourceClaim, ...]
@@ -657,9 +673,7 @@ class ResponsesLoopState:
                 payload.get("repeated_frontier_count")
             ),
             catalog_seen_evidence_ids=catalog_seen_evidence_ids,
-            catalog_delivered_risk_evidence_ids=(
-                catalog_delivered_risk_evidence_ids
-            ),
+            catalog_delivered_risk_evidence_ids=(catalog_delivered_risk_evidence_ids),
         )
 
     def to_payload(self) -> dict[str, Any]:
@@ -1388,9 +1402,8 @@ class ModelToolLoop:
                 "summary": "Tool result fetch failed: missing reference_id.",
             }
         reference_id = reference_id.strip()
-        if (
-            reference_id.startswith("e_")
-            or MODEL_EVIDENCE_REFERENCE_RE.fullmatch(reference_id)
+        if reference_id.startswith("e_") or MODEL_EVIDENCE_REFERENCE_RE.fullmatch(
+            reference_id
         ):
             return {
                 "error": True,
@@ -1524,6 +1537,7 @@ class ModelToolLoop:
         frontier_checkpoint_sink: FrontierCheckpointSink | None = None,
         frontier_guard: FrontierGuard | None = None,
         frontier_compactor: FrontierCompactor | None = None,
+        tool_goal_complete: Callable[[], bool] | None = None,
         fresh_chain_fallback_models: tuple[str, ...] = (),
         extra_body: dict[str, Any] | None = None,
         opening_route: Literal["agentic", "direct"] = "agentic",
@@ -1551,8 +1565,7 @@ class ModelToolLoop:
         elif self._attribution_snapshot_provider is not None:
             initial_attribution_snapshot = self._attribution_snapshot_provider()
             catalog_seen_evidence_ids = {
-                item.evidence_id
-                for item in initial_attribution_snapshot.evidence
+                item.evidence_id for item in initial_attribution_snapshot.evidence
             }
             catalog_delivered_risk_evidence_ids = set(
                 handle_required_evidence_ids(initial_attribution_snapshot)
@@ -2291,8 +2304,7 @@ class ModelToolLoop:
                     continue
                 if queue_kind == "provider_failed":
                     streamed_candidate_chars = ambiguous_streamed_chars + sum(
-                        len("".join(chunks))
-                        for chunks in final_chunks_by_item.values()
+                        len("".join(chunks)) for chunks in final_chunks_by_item.values()
                     )
                     if streamed_candidate_chars:
                         yield RuntimeAnswerDraftRetract(chars=streamed_candidate_chars)
@@ -2592,7 +2604,7 @@ class ModelToolLoop:
                             call.tool_def is not None
                             and call.tool_def.display.interaction_kind == "proposal"
                         )
-                        or not _tool_call_is_read_only(call)
+                        or not _tool_call_can_execute_online(call)
                     )
                     if permission_barrier_seen or requires_sealed_batch:
                         permission_barrier_seen = True
@@ -3190,9 +3202,7 @@ class ModelToolLoop:
                 if completed_turn_results
                 else None
             )
-            terminal_tool_failure = _has_nonretryable_tool_failure(
-                pending_tool_outputs
-            )
+            terminal_tool_failure = _has_nonretryable_tool_failure(pending_tool_outputs)
             force_progress_closeout = terminal_tool_failure
             if buffered_tool_calls and pending_tool_outputs:
                 frontier_fingerprint = hashlib.sha256(
@@ -3223,6 +3233,33 @@ class ModelToolLoop:
                     or repeated_frontier_count
                     >= self._progress_policy.max_repeated_frontiers
                 )
+            if (
+                buffered_tool_calls
+                and pending_tool_outputs
+                and tool_goal_complete is not None
+                and tool_goal_complete()
+            ):
+                record_tool_output_items(
+                    pending_tool_outputs,
+                    calls=buffered_tool_calls,
+                    response_id=last_completed.response_id,
+                )
+                await _commit_frontier(
+                    next_input=_ordered_tool_outputs(
+                        pending_tool_outputs,
+                        calls=buffered_tool_calls,
+                    ),
+                    completed=last_completed,
+                    next_turn_index=turn_index + 1,
+                    allow_compaction=False,
+                )
+                yield RuntimeCompleted(
+                    response_id=last_completed.response_id,
+                    usage=accumulated_usage,
+                    response_items=tuple(rollout_response_items),
+                    final_response_identity=None,
+                )
+                return
             if (
                 buffered_tool_calls
                 and pending_tool_outputs
@@ -3266,9 +3303,7 @@ class ModelToolLoop:
                     pending_tool_outputs,
                     calls=buffered_tool_calls,
                 )
-                next_input.extend(
-                    dict(item) for item in turn_attribution_context
-                )
+                next_input.extend(dict(item) for item in turn_attribution_context)
                 _append_attribution_catalog_delta(
                     next_input,
                     retained=turn_attribution_context,
@@ -3313,9 +3348,7 @@ class ModelToolLoop:
 
             if pending_tool_outputs:
                 pending_frontier = [dict(item) for item in pending_tool_outputs]
-                pending_frontier.extend(
-                    dict(item) for item in turn_attribution_context
-                )
+                pending_frontier.extend(dict(item) for item in turn_attribution_context)
                 _append_attribution_catalog_delta(
                     pending_frontier,
                     retained=turn_attribution_context,

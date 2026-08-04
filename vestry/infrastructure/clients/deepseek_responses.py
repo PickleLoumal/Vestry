@@ -230,6 +230,10 @@ _DSML_INVOKE_CLOSE_PATTERN = re.compile(
     rf"</{re.escape(_DSML_CANONICAL_TOKEN)}invoke>\s*",
     re.DOTALL,
 )
+_DSML_TOOL_CALLS_CLOSE_PATTERN = re.compile(
+    rf"</{re.escape(_DSML_CANONICAL_TOKEN)}tool_calls>\s*",
+    re.DOTALL,
+)
 _DSML_PARAMETER_PATTERN = re.compile(
     rf"<{re.escape(_DSML_CANONICAL_TOKEN)}parameter\s+"
     r'name="(?P<name>[^"]+)"\s+'
@@ -305,35 +309,18 @@ def _tool_call_key(name: str, arguments: str) -> tuple[str, str]:
     )
 
 
-def _merge_recovered_tool_calls(
-    content_calls: list[_RecoveredToolCall],
-    reasoning_calls: list[_RecoveredToolCall],
-) -> list[_RecoveredToolCall]:
-    """Take the multiset union of mirrored sources without collapsing repeats."""
-
-    merged = list(content_calls)
-    content_counts: dict[tuple[str, str], int] = {}
-    for call in content_calls:
-        key = _tool_call_key(call.name, call.arguments)
-        content_counts[key] = content_counts.get(key, 0) + 1
-
-    reasoning_counts: dict[tuple[str, str], int] = {}
-    for call in reasoning_calls:
-        key = _tool_call_key(call.name, call.arguments)
-        reasoning_counts[key] = reasoning_counts.get(key, 0) + 1
-        if reasoning_counts[key] > content_counts.get(key, 0):
-            merged.append(call)
-    return merged
-
-
 @dataclass
 class _DSMLContentDecoder:
-    """Recover leaked DeepSeek V4 DSML without degrading ordinary streaming."""
+    """Incrementally recover complete DeepSeek V4 DSML invocations."""
 
     allowed_tool_names: frozenset[str]
     buffer: str = ""
     candidate_started: bool = False
+    candidate_closed: bool = False
     saw_candidate: bool = False
+    raw_candidate: str = ""
+    emitted_calls: int = 0
+    candidate_invalid: bool = False
 
     def feed(
         self,
@@ -344,7 +331,11 @@ class _DSMLContentDecoder:
         if not self.allowed_tool_names:
             return ([chunk] if chunk else []), []
 
-        self.buffer += chunk
+        if self.candidate_started:
+            self.buffer += chunk
+            self.raw_candidate += chunk
+        else:
+            self.buffer += chunk
         visible: list[str] = []
         if not self.candidate_started:
             match = _DSML_OPEN_PATTERN.search(self.buffer)
@@ -352,7 +343,8 @@ class _DSMLContentDecoder:
                 prefix = self.buffer[: match.start()]
                 if prefix:
                     visible.append(prefix)
-                self.buffer = self.buffer[match.start() :]
+                self.raw_candidate = self.buffer[match.start() :]
+                self.buffer = self.buffer[match.end() :]
                 self.candidate_started = True
                 self.saw_candidate = True
             elif eof:
@@ -372,20 +364,107 @@ class _DSMLContentDecoder:
                     self.buffer = ""
                 return visible, []
 
-        if not eof:
-            return visible, []
+        self.buffer = _normalize_dsml_tags(self.buffer)
+        recovered: list[_RecoveredToolCall] = []
+        while not self.candidate_closed and not self.candidate_invalid:
+            self.buffer = self.buffer.lstrip()
+            close_match = _DSML_TOOL_CALLS_CLOSE_PATTERN.match(self.buffer)
+            if close_match is not None:
+                self.buffer = self.buffer[close_match.end() :]
+                self.candidate_closed = True
+                break
+            try:
+                parsed = _parse_dsml_invocation_prefix(
+                    self.buffer,
+                    allowed_tool_names=self.allowed_tool_names,
+                )
+            except _DeepSeekOutputProtocolError:
+                if self.emitted_calls:
+                    raise
+                self.candidate_invalid = True
+                break
+            if parsed is None:
+                break
+            call, consumed = parsed
+            recovered.append(call)
+            self.emitted_calls += 1
+            self.buffer = self.buffer[consumed:]
 
-        candidate = self.buffer
-        self.buffer = ""
-        recovered = _parse_dsml_tool_calls(
-            candidate,
-            allowed_tool_names=self.allowed_tool_names,
-        )
-        if recovered is None:
-            if candidate:
-                visible.append(candidate)
-            return visible, []
+        if self.candidate_closed:
+            if self.buffer.strip():
+                if self.emitted_calls:
+                    raise _DeepSeekOutputProtocolError(
+                        "DeepSeek emitted trailing content after streamed DSML calls"
+                    )
+                if eof:
+                    visible.append(self.raw_candidate)
+                    self.buffer = ""
+            return visible, recovered
+
+        if eof:
+            if self.emitted_calls:
+                raise _DeepSeekOutputProtocolError(
+                    "DeepSeek ended an incomplete DSML tool-call block"
+                )
+            if self.raw_candidate:
+                visible.append(self.raw_candidate)
+            self.buffer = ""
         return visible, recovered
+
+
+def _parse_dsml_invocation_prefix(
+    text: str,
+    *,
+    allowed_tool_names: frozenset[str],
+) -> tuple[_RecoveredToolCall, int] | None:
+    """Return one fully closed invocation without waiting for the outer block."""
+
+    open_match = _DSML_INVOKE_OPEN_PATTERN.match(text)
+    if open_match is None:
+        return None
+    tool_name = open_match.group("name")
+    if tool_name not in allowed_tool_names:
+        raise _DeepSeekOutputProtocolError(
+            f"DeepSeek emitted an undeclared DSML tool: {tool_name}"
+        )
+
+    arguments: dict[str, Any] = {}
+    position = open_match.end()
+    while position < len(text):
+        close_match = _DSML_INVOKE_CLOSE_PATTERN.match(text, position)
+        if close_match is not None:
+            return (
+                _RecoveredToolCall(
+                    name=tool_name,
+                    arguments=json.dumps(
+                        arguments,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                ),
+                close_match.end(),
+            )
+        parameter_match = _DSML_PARAMETER_PATTERN.match(text, position)
+        if parameter_match is None:
+            return None
+        parameter_name = parameter_match.group("name")
+        if parameter_name in arguments:
+            raise _DeepSeekOutputProtocolError(
+                f"DeepSeek repeated DSML parameter: {parameter_name}"
+            )
+        raw_value = parameter_match.group("value")
+        if parameter_match.group("string") == "true":
+            arguments[parameter_name] = raw_value
+        else:
+            try:
+                arguments[parameter_name] = json.loads(raw_value)
+            except json.JSONDecodeError as exc:
+                raise _DeepSeekOutputProtocolError(
+                    "DeepSeek emitted invalid JSON for DSML parameter: "
+                    f"{parameter_name}"
+                ) from exc
+        position = parameter_match.end()
+    return None
 
 
 def _dsml_start_suffix_length(text: str) -> int:
@@ -1494,8 +1573,7 @@ class DeepSeekResponsesClient:
                         retry_after = getattr(exc, "retry_after_seconds", None)
                         delay = (
                             min(float(retry_after), 4.0)
-                            if isinstance(retry_after, int | float)
-                            and retry_after >= 0
+                            if isinstance(retry_after, int | float) and retry_after >= 0
                             else min(0.25 * (2 ** (request_attempt - 1)), 4.0)
                         )
                         logger.warning(
@@ -1626,6 +1704,11 @@ class DeepSeekResponsesClient:
         plain_content_decoder = _PlainToolContentDecoder(allowed_tool_names)
         reasoning_decoder = _DSMLContentDecoder(allowed_tool_names)
         emitted_tool_calls = 0
+        canonical_tool_calls: list[ResponseToolCall] = []
+        source_call_counts: dict[str, dict[tuple[str, str], int]] = {}
+        canonical_call_counts: dict[tuple[str, str], int] = {}
+        recovered_sources: set[str] = set()
+        mirrored_call_count = 0
         usage = {
             "input_tokens": 0,
             "cached_input_tokens": 0,
@@ -1634,6 +1717,40 @@ class DeepSeekResponsesClient:
         }
         usage_reported = False
         finish_reason: str | None = None
+
+        def admit_tool_call(
+            *,
+            source: str,
+            call_id: str | None,
+            name: str,
+            arguments: str,
+        ) -> ResponseToolCall | None:
+            nonlocal emitted_tool_calls, mirrored_call_count, finish_reason
+            key = _tool_call_key(name, arguments)
+            counts = source_call_counts.setdefault(source, {})
+            source_count = counts.get(key, 0) + 1
+            counts[key] = source_count
+            if source_count <= canonical_call_counts.get(key, 0):
+                mirrored_call_count += 1
+                return None
+            if max_tool_calls is not None and emitted_tool_calls >= max_tool_calls:
+                return None
+            canonical_call_counts[key] = source_count
+            emitted_tool_calls += 1
+            if source != "native":
+                recovered_sources.add(source)
+                finish_reason = "tool_calls"
+            event = ResponseToolCall(
+                call_id=(
+                    call_id or f"call_recovered_{response_id}_{emitted_tool_calls}"
+                ),
+                tool_name=name,
+                arguments=arguments,
+                item_id=f"deepseek_tool_{response_id}_{emitted_tool_calls}",
+                output_index=emitted_tool_calls,
+            )
+            canonical_tool_calls.append(event)
+            return event
 
         async def emit_content_chunks(
             chunks: Iterable[str],
@@ -1738,13 +1855,24 @@ class DeepSeekResponsesClient:
 
                 reasoning_text = _raw_reasoning_text(data)
                 if reasoning_text:
-                    reasoning_chunks, _ = reasoning_decoder.feed(reasoning_text)
+                    reasoning_chunks, reasoning_calls = reasoning_decoder.feed(
+                        reasoning_text
+                    )
                     for reasoning_chunk in reasoning_chunks:
                         assistant_reasoning_content += reasoning_chunk
                         if not reasoning_started:
                             reasoning_started = True
                             yield ResponseReasoningUpdate(reasoning_tokens=0)
                         yield ResponseReasoningDelta(text=reasoning_chunk)
+                    for recovered in reasoning_calls:
+                        event = admit_tool_call(
+                            source="reasoning_content",
+                            call_id=None,
+                            name=recovered.name,
+                            arguments=recovered.arguments,
+                        )
+                        if event is not None:
+                            yield event
 
                 choices = data.get("choices")
                 if not isinstance(choices, list):
@@ -1758,7 +1886,7 @@ class DeepSeekResponsesClient:
                         continue
                     content = delta.get("content")
                     if isinstance(content, str) and content:
-                        content_chunks, _ = content_decoder.feed(content)
+                        content_chunks, content_calls = content_decoder.feed(content)
                         for content_chunk in content_chunks:
                             visible_chunks, _, _ = plain_content_decoder.feed(
                                 content_chunk
@@ -1768,26 +1896,37 @@ class DeepSeekResponsesClient:
                                 phase=native_phase,
                             ):
                                 yield visible_event
+                        for recovered in content_calls:
+                            event = admit_tool_call(
+                                source="content",
+                                call_id=None,
+                                name=recovered.name,
+                                arguments=recovered.arguments,
+                            )
+                            if event is not None:
+                                yield event
                     raw_tool_calls = delta.get("tool_calls")
                     if isinstance(raw_tool_calls, list):
                         for raw_tool_call in raw_tool_calls:
                             if isinstance(raw_tool_call, Mapping):
                                 tool_buffers.apply_delta(raw_tool_call)
                         for call_id, name, arguments in tool_buffers.pop_completed(
-                            max_tool_calls=max_tool_calls
-                        ):
-                            emitted_tool_calls += 1
-                            yield ResponseToolCall(
-                                call_id=call_id,
-                                tool_name=name,
-                                arguments=arguments,
-                                item_id=(
-                                    f"deepseek_tool_{response_id}_{emitted_tool_calls}"
-                                ),
-                                output_index=emitted_tool_calls,
+                            max_tool_calls=(
+                                None
+                                if max_tool_calls is None
+                                else max(0, max_tool_calls - emitted_tool_calls)
                             )
+                        ):
+                            event = admit_tool_call(
+                                source="native",
+                                call_id=call_id,
+                                name=name,
+                                arguments=arguments,
+                            )
+                            if event is not None:
+                                yield event
 
-        final_reasoning_chunks, reasoning_recovered = reasoning_decoder.feed(
+        final_reasoning_chunks, final_reasoning_calls = reasoning_decoder.feed(
             "",
             eof=True,
         )
@@ -1797,8 +1936,17 @@ class DeepSeekResponsesClient:
                 reasoning_started = True
                 yield ResponseReasoningUpdate(reasoning_tokens=0)
             yield ResponseReasoningDelta(text=reasoning_chunk)
+        for recovered in final_reasoning_calls:
+            event = admit_tool_call(
+                source="reasoning_content",
+                call_id=None,
+                name=recovered.name,
+                arguments=recovered.arguments,
+            )
+            if event is not None:
+                yield event
 
-        final_content_chunks, content_recovered = content_decoder.feed("", eof=True)
+        final_content_chunks, final_content_calls = content_decoder.feed("", eof=True)
         for content_chunk in final_content_chunks:
             visible_chunks, _, _ = plain_content_decoder.feed(content_chunk)
             async for visible_event in emit_content_chunks(
@@ -1806,6 +1954,15 @@ class DeepSeekResponsesClient:
                 phase=assistant_phase,
             ):
                 yield visible_event
+        for recovered in final_content_calls:
+            event = admit_tool_call(
+                source="content",
+                call_id=None,
+                name=recovered.name,
+                arguments=recovered.arguments,
+            )
+            if event is not None:
+                yield event
         (
             final_plain_chunks,
             plain_recovered,
@@ -1817,12 +1974,15 @@ class DeepSeekResponsesClient:
         ):
             yield visible_event
 
-        recovered_calls = _merge_recovered_tool_calls(
-            content_recovered,
-            reasoning_recovered,
-        )
         if plain_recovered is not None:
-            recovered_calls.append(plain_recovered)
+            event = admit_tool_call(
+                source="plain_content",
+                call_id=None,
+                name=plain_recovered.name,
+                arguments=plain_recovered.arguments,
+            )
+            if event is not None:
+                yield event
             logger.warning(
                 "deepseek_plain_tool_call_recovered",
                 response_id=response_id,
@@ -1830,67 +1990,31 @@ class DeepSeekResponsesClient:
                 tool_name=plain_recovered.name,
                 source="stream_content",
             )
-        native_tool_calls = tool_buffers.assistant_tool_calls_openai()
-        native_counts: dict[tuple[str, str], int] = {}
-        for native_call in native_tool_calls:
-            function = native_call["function"]
-            key = _tool_call_key(function["name"], function["arguments"])
-            native_counts[key] = native_counts.get(key, 0) + 1
-
-        pending_recovered: list[_RecoveredToolCall] = []
-        mirrored_count = 0
-        for recovered in recovered_calls:
-            key = _tool_call_key(recovered.name, recovered.arguments)
-            if native_counts.get(key, 0) > 0:
-                native_counts[key] -= 1
-                mirrored_count += 1
-            else:
-                pending_recovered.append(recovered)
-
-        if max_tool_calls is not None:
-            remaining_calls = max(0, max_tool_calls - len(native_tool_calls))
-            pending_recovered = pending_recovered[:remaining_calls]
-
-        if pending_recovered:
-            next_buffer_index = max(tool_buffers.by_index, default=-1) + 1
-            for recovered_index, recovered in enumerate(pending_recovered):
-                tool_buffers.apply_delta(
-                    {
-                        "index": next_buffer_index + recovered_index,
-                        "id": f"call_recovered_{response_id}_{recovered_index + 1}",
-                        "function": {
-                            "name": recovered.name,
-                            "arguments": recovered.arguments,
-                        },
-                    }
-                )
+        if canonical_tool_calls:
             finish_reason = "tool_calls"
+        if recovered_sources:
             logger.warning(
                 "deepseek_tool_calls_recovered",
                 response_id=response_id,
-                count=len(pending_recovered),
-                sources=[
-                    source
-                    for source, calls in (
-                        ("content", content_recovered),
-                        ("reasoning_content", reasoning_recovered),
-                    )
-                    if calls
-                ]
-                + (["plain_content"] if plain_recovered is not None else []),
+                count=sum(
+                    1
+                    for call in canonical_tool_calls
+                    if call.call_id.startswith("call_recovered_")
+                ),
+                sources=sorted(recovered_sources),
             )
-        if mirrored_count:
+        if mirrored_call_count:
             logger.info(
                 "deepseek_dsml_tool_calls_deduplicated",
                 response_id=response_id,
-                mirrored_count=mirrored_count,
+                mirrored_count=mirrored_call_count,
             )
 
-        for source, decoder, recovered in (
-            ("content", content_decoder, content_recovered),
-            ("reasoning_content", reasoning_decoder, reasoning_recovered),
+        for source, decoder in (
+            ("content", content_decoder),
+            ("reasoning_content", reasoning_decoder),
         ):
-            if decoder.saw_candidate and not recovered:
+            if decoder.saw_candidate and not decoder.candidate_closed:
                 logger.warning(
                     "deepseek_dsml_candidate_rejected",
                     response_id=response_id,
@@ -1898,16 +2022,20 @@ class DeepSeekResponsesClient:
                 )
 
         for call_id, name, arguments in tool_buffers.pop_completed(
-            max_tool_calls=max_tool_calls
-        ):
-            emitted_tool_calls += 1
-            yield ResponseToolCall(
-                call_id=call_id,
-                tool_name=name,
-                arguments=arguments,
-                item_id=f"deepseek_tool_{response_id}_{emitted_tool_calls}",
-                output_index=emitted_tool_calls,
+            max_tool_calls=(
+                None
+                if max_tool_calls is None
+                else max(0, max_tool_calls - emitted_tool_calls)
             )
+        ):
+            event = admit_tool_call(
+                source="native",
+                call_id=call_id,
+                name=name,
+                arguments=arguments,
+            )
+            if event is not None:
+                yield event
         if assistant_phase is not None:
             yield ResponseAssistantMessageDone(
                 item_id=assistant_item_id,
@@ -1929,9 +2057,17 @@ class DeepSeekResponsesClient:
             # on tool-call turns even when no visible text was produced.
             "content": assistant_content or "",
         }
-        assistant_tool_calls = tool_buffers.assistant_tool_calls_openai(
-            emitted_only=True
-        )
+        assistant_tool_calls = [
+            {
+                "id": call.call_id,
+                "type": "function",
+                "function": {
+                    "name": call.tool_name,
+                    "arguments": call.arguments,
+                },
+            }
+            for call in canonical_tool_calls
+        ]
         if assistant_reasoning_content or (
             _thinking_enabled(extra_body) and assistant_tool_calls
         ):

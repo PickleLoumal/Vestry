@@ -270,10 +270,11 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
     events = []
     async for event in stream:
         if isinstance(event, ResponseToolCall):
-            assert receipt_persisted is True
+            assert receipt_persisted is False
         events.append(event)
 
     completed = next(event for event in events if isinstance(event, ResponseCompleted))
+    assert receipt_persisted is True
     assert any(isinstance(event, ResponseReasoningUpdate) for event in events)
     # Raw thinking streams upstream as dedicated reasoning deltas so the UI
     # can render live collapsible thinking rows...

@@ -10,6 +10,7 @@ from .deepseek import DeepSeekProviderAdapter
 from .gemini import GeminiProviderAdapter
 from .glm import GLMProviderAdapter
 from .qwen import QwenProviderAdapter
+from .shared import get_runtime_provider_registry
 from .xai import XAIProviderAdapter
 
 __all__ = [
@@ -25,5 +26,6 @@ __all__ = [
     "QwenProviderAdapter",
     "ResolvedProvider",
     "XAIProviderAdapter",
+    "get_runtime_provider_registry",
     "normalize_optional_model",
 ]

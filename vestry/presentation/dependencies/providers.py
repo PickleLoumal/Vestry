@@ -498,9 +498,9 @@ def get_tool_result_store():
 @lru_cache(maxsize=1)
 def get_provider_registry() -> ProviderRegistry:
     """Return the process-wide registry of provider-native adapters."""
-    from vestry.runtime.providers import ProviderRegistry
+    from vestry.runtime.providers import get_runtime_provider_registry
 
-    return ProviderRegistry()
+    return get_runtime_provider_registry()
 
 
 @lru_cache(maxsize=1)

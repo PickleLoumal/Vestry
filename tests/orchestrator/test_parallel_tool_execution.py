@@ -184,6 +184,186 @@ async def test_tool_result_streams_while_provider_turn_is_still_open() -> None:
 
 
 @pytest.mark.asyncio
+async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() -> None:
+    from vestry.orchestrator.tool_contract import (
+        ResourceClaim,
+        ToolCatalogSpec,
+        ToolDef,
+        ToolPermissionSpec,
+        ToolSemanticsSpec,
+    )
+    from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    checkpoint_written = asyncio.Event()
+
+    class _GatedClient:
+        turn = 0
+
+        async def create(self, **_kwargs: object):
+            self.turn += 1
+
+            async def _generator():
+                if self.turn == 1:
+                    yield ResponseToolCall(
+                        call_id="checkpoint-1",
+                        tool_name="submit_checkpoint",
+                        arguments='{"row":"r0"}',
+                    )
+                    await asyncio.wait_for(checkpoint_written.wait(), timeout=1)
+                    yield ResponseCompleted(response_id="resp-1", usage={}, sources=[])
+                    return
+                yield ResponseTextDelta(text="done")
+                yield ResponseCompleted(response_id="resp-2", usage={}, sources=[])
+
+            return _generator()
+
+    async def _submit_checkpoint(
+        arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
+        assert call_id == "checkpoint-1"
+        assert arguments == {"row": "r0"}
+        checkpoint_written.set()
+        return {"ok": True}
+
+    tool_def = ToolDef(
+        name="submit_checkpoint",
+        input_schema={
+            "type": "object",
+            "properties": {"row": {"type": "string"}},
+            "required": ["row"],
+            "additionalProperties": False,
+        },
+        handler=_submit_checkpoint,
+        description_builder="Materialize one run-owned checkpoint.",
+        semantics=ToolSemanticsSpec(
+            is_read_only=lambda _arguments: False,
+            can_execute_online=lambda _arguments: True,
+        ),
+        permissions=ToolPermissionSpec(check_permissions=lambda _context: "allow"),
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=lambda arguments: (
+                ResourceClaim("run_checkpoint", str(arguments["row"]), "write"),
+            ),
+        ),
+    )
+    registry = ResponseToolRegistry(
+        tools=[tool_def.render_tool()],
+        custom_tool_handlers={tool_def.name: _submit_checkpoint},
+        tool_defs=(tool_def,),
+        request_ctx=build_vestry_loop_tool_pool_request(
+            provider="gemini", model="gemini-test"
+        ),
+    )
+
+    client = _GatedClient()
+    _ = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            tool_registry=registry,
+        ).run(
+            model="gemini-test",
+            input=[{"role": "user", "content": "checkpoint"}],
+            tools=registry.tools,
+            tool_goal_complete=checkpoint_written.is_set,
+        )
+    ]
+
+    assert checkpoint_written.is_set()
+    assert client.turn == 1
+
+
+@pytest.mark.asyncio
+async def test_ordinary_write_remains_sealed_until_provider_completion() -> None:
+    from vestry.orchestrator.tool_contract import (
+        ToolCatalogSpec,
+        ToolDef,
+        ToolPermissionSpec,
+        ToolSemanticsSpec,
+    )
+    from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    provider_completed = False
+
+    class _StreamingClient:
+        turn = 0
+
+        async def create(self, **_kwargs: object):
+            self.turn += 1
+
+            async def _generator():
+                nonlocal provider_completed
+                if self.turn == 1:
+                    yield ResponseToolCall(
+                        call_id="write-1",
+                        tool_name="external_write",
+                        arguments="{}",
+                    )
+                    assert provider_completed is False
+                    yield ResponseCompleted(
+                        response_id="resp-write",
+                        usage={},
+                        sources=[],
+                    )
+                    provider_completed = True
+                    return
+                yield ResponseTextDelta(text="done")
+                yield ResponseCompleted(
+                    response_id="resp-final",
+                    usage={},
+                    sources=[],
+                )
+
+            return _generator()
+
+    async def external_write(
+        _arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
+        assert call_id == "write-1"
+        assert provider_completed is True
+        return {"ok": True}
+
+    tool_def = ToolDef(
+        name="external_write",
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        handler=external_write,
+        description_builder="Perform an external write.",
+        semantics=ToolSemanticsSpec(is_read_only=lambda _arguments: False),
+        permissions=ToolPermissionSpec(check_permissions=lambda _context: "allow"),
+        catalog=ToolCatalogSpec(permission_class="write"),
+    )
+    registry = ResponseToolRegistry(
+        tools=[tool_def.render_tool()],
+        custom_tool_handlers={tool_def.name: external_write},
+        tool_defs=(tool_def,),
+        request_ctx=build_vestry_loop_tool_pool_request(
+            provider="gemini", model="gemini-test"
+        ),
+    )
+
+    _ = [
+        event
+        async for event in ModelToolLoop(
+            client=_StreamingClient(),
+            tool_registry=registry,
+        ).run(
+            model="gemini-test",
+            input=[{"role": "user", "content": "write"}],
+            tools=registry.tools,
+        )
+    ]
+
+
+@pytest.mark.asyncio
 async def test_model_tool_loop_parallel_tools_emit_deterministic_events() -> None:
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
