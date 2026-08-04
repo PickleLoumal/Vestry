@@ -10,6 +10,8 @@ import type { CsvReviewResolutionRunResponseProvider } from './csvReviewResoluti
 import type { CsvReviewResolutionRunResponseModel } from './csvReviewResolutionRunResponseModel'
 import type { CsvReviewResolutionRunResponseRowStatuses } from './csvReviewResolutionRunResponseRowStatuses'
 import type { CsvReviewResolutionRunResponseTokenUsage } from './csvReviewResolutionRunResponseTokenUsage'
+import type { CsvReviewResolutionRunResponseTrajectoryItem } from './csvReviewResolutionRunResponseTrajectoryItem'
+import type { CsvReviewResolutionRunResponsePromptVersion } from './csvReviewResolutionRunResponsePromptVersion'
 import type { CsvReviewResolutionRunResponseError } from './csvReviewResolutionRunResponseError'
 import type { CsvReviewResolutionItemResponse } from './csvReviewResolutionItemResponse'
 
@@ -23,6 +25,8 @@ export interface CsvReviewResolutionRunResponse {
   model: CsvReviewResolutionRunResponseModel
   row_statuses: CsvReviewResolutionRunResponseRowStatuses
   token_usage: CsvReviewResolutionRunResponseTokenUsage
+  trajectory: CsvReviewResolutionRunResponseTrajectoryItem[]
+  prompt_version: CsvReviewResolutionRunResponsePromptVersion
   error: CsvReviewResolutionRunResponseError
   items: CsvReviewResolutionItemResponse[]
   created_at: string

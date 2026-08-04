@@ -13,4 +13,5 @@ export type CsvReviewResolutionItemResponseSource =
 export const CsvReviewResolutionItemResponseSource = {
   deterministic: 'deterministic',
   ai: 'ai',
+  resolution_agent: 'resolution_agent',
 } as const

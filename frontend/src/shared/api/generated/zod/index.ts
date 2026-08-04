@@ -16397,7 +16397,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
               'recurring_review',
             ]),
             proposed_value: zod.record(zod.string(), zod.unknown()),
-            source: zod.enum(['deterministic', 'ai']),
+            source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
             provider: zod.union([zod.string(), zod.null()]).optional(),
             model: zod.union([zod.string(), zod.null()]).optional(),
             confidence: zod.union([zod.number(), zod.null()]),
@@ -16606,7 +16606,7 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
           'recurring_review',
         ]),
         proposed_value: zod.record(zod.string(), zod.unknown()),
-        source: zod.enum(['deterministic', 'ai']),
+        source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
         provider: zod.union([zod.string(), zod.null()]).optional(),
         model: zod.union([zod.string(), zod.null()]).optional(),
         confidence: zod.union([zod.number(), zod.null()]),
@@ -16800,7 +16800,7 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
           'recurring_review',
         ]),
         proposed_value: zod.record(zod.string(), zod.unknown()),
-        source: zod.enum(['deterministic', 'ai']),
+        source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
         provider: zod.union([zod.string(), zod.null()]).optional(),
         model: zod.union([zod.string(), zod.null()]).optional(),
         confidence: zod.union([zod.number(), zod.null()]),
@@ -17068,6 +17068,8 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
       ])
     ),
     token_usage: zod.record(zod.string(), zod.number()),
+    trajectory: zod.array(zod.record(zod.string(), zod.unknown())),
+    prompt_version: zod.union([zod.string(), zod.null()]),
     error: zod.union([zod.string(), zod.null()]),
     items: zod.array(
       zod.object({
@@ -17084,7 +17086,7 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
           'recurring_review',
         ]),
         proposed_value: zod.record(zod.string(), zod.unknown()),
-        source: zod.enum(['deterministic', 'ai']),
+        source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
         provider: zod.union([zod.string(), zod.null()]).optional(),
         model: zod.union([zod.string(), zod.null()]).optional(),
         confidence: zod.union([zod.number(), zod.null()]),
@@ -17304,6 +17306,8 @@ export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdA
         ])
       ),
       token_usage: zod.record(zod.string(), zod.number()),
+      trajectory: zod.array(zod.record(zod.string(), zod.unknown())),
+      prompt_version: zod.union([zod.string(), zod.null()]),
       error: zod.union([zod.string(), zod.null()]),
       items: zod.array(
         zod.object({
@@ -17320,7 +17324,7 @@ export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdA
             'recurring_review',
           ]),
           proposed_value: zod.record(zod.string(), zod.unknown()),
-          source: zod.enum(['deterministic', 'ai']),
+          source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
           provider: zod.union([zod.string(), zod.null()]).optional(),
           model: zod.union([zod.string(), zod.null()]).optional(),
           confidence: zod.union([zod.number(), zod.null()]),
@@ -17558,7 +17562,7 @@ export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
       'recurring_review',
     ]),
     proposed_value: zod.record(zod.string(), zod.unknown()),
-    source: zod.enum(['deterministic', 'ai']),
+    source: zod.enum(['deterministic', 'ai', 'resolution_agent']),
     provider: zod.union([zod.string(), zod.null()]).optional(),
     model: zod.union([zod.string(), zod.null()]).optional(),
     confidence: zod.union([zod.number(), zod.null()]),

@@ -6690,7 +6690,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "deterministic" | "ai";
+            source: "deterministic" | "ai" | "resolution_agent";
             /** Provider */
             provider?: string | null;
             /** Model */
@@ -6751,6 +6751,12 @@ export interface components {
             token_usage: {
                 [key: string]: number;
             };
+            /** Trajectory */
+            trajectory: {
+                [key: string]: unknown;
+            }[];
+            /** Prompt Version */
+            prompt_version: string | null;
             /** Error */
             error: string | null;
             /** Items */

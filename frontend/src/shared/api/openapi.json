@@ -26384,7 +26384,8 @@
             "type": "string",
             "enum": [
               "deterministic",
-              "ai"
+              "ai",
+              "resolution_agent"
             ],
             "title": "Source"
           },
@@ -26581,6 +26582,25 @@
             "type": "object",
             "title": "Token Usage"
           },
+          "trajectory": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Trajectory"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
           "error": {
             "anyOf": [
               {
@@ -26621,6 +26641,8 @@
           "model",
           "row_statuses",
           "token_usage",
+          "trajectory",
+          "prompt_version",
           "error",
           "items",
           "created_at",
