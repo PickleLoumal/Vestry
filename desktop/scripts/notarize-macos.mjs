@@ -547,7 +547,8 @@ export async function notarizeMacApp({
           '--output-format',
           'json',
         ],
-        { timeoutMs: 10 * 60_000 }
+        // --no-wait skips processing, not upload; the workflow owns the outer timeout.
+        { timeoutMs: 0 }
       )
       const submission = parseNotaryJson(submitResult.stdout, 'notarytool submit')
       submissionId = String(submission.id ?? '').trim()
