@@ -41900,10 +41900,6 @@
             ],
             "title": "Output Schema"
           },
-          "max_result_chars": {
-            "type": "integer",
-            "title": "Max Result Chars"
-          },
           "persist_above_chars": {
             "anyOf": [
               {
@@ -41968,7 +41964,6 @@
         },
         "type": "object",
         "required": [
-          "max_result_chars",
           "never_persist",
           "reference_kind",
           "emits_evidence",

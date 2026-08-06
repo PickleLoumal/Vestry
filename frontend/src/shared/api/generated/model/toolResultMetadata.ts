@@ -16,7 +16,6 @@ import type { ToolResultMetadataEvidenceSourceOverride } from './toolResultMetad
  */
 export interface ToolResultMetadata {
   output_schema?: ToolResultMetadataOutputSchema
-  max_result_chars: number
   persist_above_chars?: ToolResultMetadataPersistAboveChars
   never_persist: boolean
   reference_kind: ToolResultMetadataReferenceKind

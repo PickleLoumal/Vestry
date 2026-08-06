@@ -11964,7 +11964,6 @@ export const getToolsCatalogAgentsToolsCatalogGetResponse = zod
               output_schema: zod
                 .union([zod.record(zod.string(), zod.unknown()), zod.null()])
                 .optional(),
-              max_result_chars: zod.number(),
               persist_above_chars: zod.union([zod.number(), zod.null()]).optional(),
               never_persist: zod.boolean(),
               reference_kind: zod.enum(['json_ref', 'text_ref']),

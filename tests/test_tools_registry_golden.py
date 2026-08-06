@@ -49,7 +49,6 @@ def _serialize(reg) -> dict:
                     "rule_id": decision.rule_id,
                 },
                 "results": {
-                    "max_result_chars": td.results.max_result_chars,
                     "persist_above_chars": td.results.persist_above_chars,
                     "never_persist": td.results.never_persist,
                     "model_view": td.results.model_view,
@@ -200,6 +199,7 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
         "installment",
         "card_statement",
     ]
+    assert "as_of" in upcoming_parameters["required"]
     assert "manual close or disabled carry-forward" in preview_description
     assert "never an amount currently due or overdue" in accounts_description
     assert "Open-cycle forecasts are never returned as payable" in (

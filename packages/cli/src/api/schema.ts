@@ -12332,8 +12332,6 @@ export interface components {
             output_schema?: {
                 [key: string]: unknown;
             } | null;
-            /** Max Result Chars */
-            max_result_chars: number;
             /** Persist Above Chars */
             persist_above_chars?: number | null;
             /** Never Persist */
