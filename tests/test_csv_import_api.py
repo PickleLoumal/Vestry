@@ -2249,6 +2249,18 @@ def test_incomplete_rows_api_preserves_commit_rejection_for_review() -> None:
         "ledger_rejected"
     ]
     assert body["items"][0]["readiness"]["complete"] is False
+    included = client.get(
+        f"/imports/{session_id}/rows",
+        params={"attention": "incomplete", "decision": "include"},
+    )
+    excluded = client.get(
+        f"/imports/{session_id}/rows",
+        params={"attention": "incomplete", "decision": "exclude"},
+    )
+    assert included.status_code == 200, included.text
+    assert included.json()["total"] == 1
+    assert excluded.status_code == 200, excluded.text
+    assert excluded.json()["total"] == 0
     selected = client.get(f"/imports/{session_id}/rows/{row.id}")
     assert selected.status_code == 200, selected.text
     assert selected.json()["id"] == str(row.id)

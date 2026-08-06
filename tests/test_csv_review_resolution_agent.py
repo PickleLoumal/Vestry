@@ -130,6 +130,14 @@ async def test_frontier_exposes_only_flat_typed_tools() -> None:
         _assert_provider_flat(tool_def.results.output_schema)
         assert tool_def.results.validate_output is not None
         assert tool_def.results.model_projector is not None
+        tool_error = {
+            "error": True,
+            "kind": "tool_error",
+            "error_code": "tool_contract_validation",
+            "tool_name": tool_def.name,
+            "summary": "Revise the arguments using the declared schema.",
+        }
+        assert tool_def.results.model_projector(tool_error) == tool_error
         assert tool_def.catalog.namespace == "csv_review"
         assert (
             tool_def.catalog.contract_version

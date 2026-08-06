@@ -23,7 +23,11 @@ from vestry.imports.errors import (
     CsvReviewResolutionLeaseConflict,
 )
 from vestry.imports.parser import parse_csv
-from vestry.imports.review_action_engine import build_review_basis
+from vestry.imports.recurring import recurring_candidate_id
+from vestry.imports.review_action_engine import (
+    build_review_basis,
+    review_basis_is_current,
+)
 from vestry.imports.review_actions import (
     CSV_REVIEW_ACTION_CONTRACT_VERSION,
     AccountReference,
@@ -41,6 +45,7 @@ from vestry.imports.review_actions import (
     SetDispositionAction,
     SetSettlementAction,
     UpdateMappingAction,
+    build_review_recurring_action,
 )
 from vestry.imports.service import CsvImportService
 from vestry.imports.store import (
@@ -317,13 +322,15 @@ async def test_accept_applies_typed_action_once_and_retry_returns_same_result() 
         ),
     )
 
-    accepted_session, accepted_update, newly_accepted = (
-        await store.accept_review_resolution_item(
-            session_id=session.id,
-            item_id=items[0].id,
-            owner_user_id=OWNER,
-            version=session.version,
-        )
+    (
+        accepted_session,
+        accepted_update,
+        newly_accepted,
+    ) = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=items[0].id,
+        owner_user_id=OWNER,
+        version=session.version,
     )
     (accepted_row,) = await store.get_rows_by_ids(
         session_id=session.id,
@@ -335,13 +342,15 @@ async def test_accept_applies_typed_action_once_and_retry_returns_same_result() 
     assert newly_accepted
     assert accepted_update.items[0].status is CsvReviewResolutionItemStatus.ACCEPTED
 
-    retried_session, retried_update, newly_accepted = (
-        await store.accept_review_resolution_item(
-            session_id=session.id,
-            item_id=items[0].id,
-            owner_user_id=OWNER,
-            version=session.version,
-        )
+    (
+        retried_session,
+        retried_update,
+        newly_accepted,
+    ) = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=items[0].id,
+        owner_user_id=OWNER,
+        version=session.version,
     )
 
     assert retried_session.version == accepted_session.version
@@ -383,13 +392,15 @@ async def test_accepts_a_result_while_the_same_run_is_still_streaming() -> None:
         row_statuses={str(first.id): "ready"},
     )
 
-    accepted_session, accepted_update, newly_accepted = (
-        await store.accept_review_resolution_item(
-            session_id=session.id,
-            item_id=first_item.id,
-            owner_user_id=OWNER,
-            version=session.version,
-        )
+    (
+        accepted_session,
+        accepted_update,
+        newly_accepted,
+    ) = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=first_item.id,
+        owner_user_id=OWNER,
+        version=session.version,
     )
 
     assert newly_accepted
@@ -450,13 +461,15 @@ async def test_accept_applies_only_the_exact_non_atomic_item() -> None:
         ),
     )
 
-    accepted_session, update, newly_accepted = (
-        await store.accept_review_resolution_item(
-            session_id=session.id,
-            item_id=items[0].id,
-            owner_user_id=OWNER,
-            version=session.version,
-        )
+    (
+        accepted_session,
+        update,
+        newly_accepted,
+    ) = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=items[0].id,
+        owner_user_id=OWNER,
+        version=session.version,
     )
 
     current = await store.get_review_resolution_run(
@@ -480,13 +493,15 @@ async def test_accept_applies_only_the_exact_non_atomic_item() -> None:
     assert current_row.normalized_data["currency"] == "CNY"
     assert current_row.decision == "include"
 
-    second_session, second_update, newly_accepted = (
-        await store.accept_review_resolution_item(
-            session_id=session.id,
-            item_id=items[1].id,
-            owner_user_id=OWNER,
-            version=accepted_session.version,
-        )
+    (
+        second_session,
+        second_update,
+        newly_accepted,
+    ) = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=items[1].id,
+        owner_user_id=OWNER,
+        version=accepted_session.version,
     )
     assert newly_accepted
     assert second_session.version == accepted_session.version + 1
@@ -588,21 +603,21 @@ async def test_sequential_accepts_from_one_run_rebase_across_different_rows() ->
         ),
     )
 
-    first_session, _first_update, first_new = (
-        await store.accept_review_resolution_item(
-            session_id=session.id,
-            item_id=items[0].id,
-            owner_user_id=OWNER,
-            version=session.version,
-        )
+    first_session, _first_update, first_new = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=items[0].id,
+        owner_user_id=OWNER,
+        version=session.version,
     )
-    second_session, _second_update, second_new = (
-        await store.accept_review_resolution_item(
-            session_id=session.id,
-            item_id=items[1].id,
-            owner_user_id=OWNER,
-            version=first_session.version,
-        )
+    (
+        second_session,
+        _second_update,
+        second_new,
+    ) = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=items[1].id,
+        owner_user_id=OWNER,
+        version=first_session.version,
     )
 
     assert first_new and second_new
@@ -657,21 +672,21 @@ async def test_accept_from_one_run_survives_unrelated_run_accept() -> None:
         ),
     )
 
-    advanced_session, _second_update, second_new = (
-        await store.accept_review_resolution_item(
-            session_id=session.id,
-            item_id=second_items[0].id,
-            owner_user_id=OWNER,
-            version=session.version,
-        )
+    (
+        advanced_session,
+        _second_update,
+        second_new,
+    ) = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=second_items[0].id,
+        owner_user_id=OWNER,
+        version=session.version,
     )
-    final_session, _first_update, first_new = (
-        await store.accept_review_resolution_item(
-            session_id=session.id,
-            item_id=first_items[0].id,
-            owner_user_id=OWNER,
-            version=advanced_session.version,
-        )
+    final_session, _first_update, first_new = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=first_items[0].id,
+        owner_user_id=OWNER,
+        version=advanced_session.version,
     )
 
     assert first_new and second_new
@@ -871,13 +886,15 @@ async def test_pending_entities_materialize_atomically_with_immutable_proposal()
         ),
     )
 
-    accepted_session, accepted_update, newly_accepted = (
-        await store.accept_review_resolution_item(
-            session_id=session.id,
-            item_id=items[0].id,
-            owner_user_id=OWNER,
-            version=session.version,
-        )
+    (
+        accepted_session,
+        accepted_update,
+        newly_accepted,
+    ) = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=items[0].id,
+        owner_user_id=OWNER,
+        version=session.version,
     )
     (accepted_row,) = await store.get_rows_by_ids(
         session_id=session.id,
@@ -1484,6 +1501,257 @@ async def test_failure_preserves_rows_that_already_reached_a_terminal_state() ->
     assert failed.resolution_status_counts["failed"] == 1
 
 
+async def test_accepts_a_resolved_item_after_another_row_fails_the_run() -> None:
+    resolved_row = _row(1)
+    failed_row = _row(2)
+    store, session = await _seed_store(resolved_row, failed_row)
+    claim = await store.begin_review_resolution_run(
+        session_id=session.id,
+        owner_user_id=OWNER,
+        version=session.version,
+        row_ids=(resolved_row.id, failed_row.id),
+        provider="deepseek",
+        model="deepseek-chat",
+        provider_mode="direct",
+        prompt_version="csv-review-v1",
+    )
+    run = await store.mark_review_resolution_working(
+        run_id=claim.run.id,
+        owner_user_id=OWNER,
+        lease_owner="delivery-1",
+    )
+    resolved_item = _action_item(
+        run=run,
+        session=session,
+        scope=ReviewScope(
+            kind="row",
+            row_ids=(resolved_row.id,),
+            target_id=None,
+        ),
+        basis_rows=(resolved_row,),
+        action=SetCurrencyAction(kind="set_currency", currency="CNY"),
+    )
+    await store.record_review_resolution_result(
+        run_id=run.id,
+        owner_user_id=OWNER,
+        affected_row_ids=(resolved_row.id,),
+        items=(resolved_item,),
+        row_statuses={str(resolved_row.id): "ready"},
+    )
+    failed = await store.fail_review_resolution_run(
+        run_id=run.id,
+        owner_user_id=OWNER,
+        error="One row could not be resolved",
+    )
+
+    assert failed.status is CsvReviewResolutionRunStatus.FAILED
+    assert failed.row_statuses == {
+        str(resolved_row.id): "ready",
+        str(failed_row.id): "failed",
+    }
+
+    (
+        accepted_session,
+        accepted_update,
+        newly_accepted,
+    ) = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=resolved_item.id,
+        owner_user_id=OWNER,
+        version=session.version,
+    )
+
+    assert newly_accepted
+    assert accepted_session.version == session.version + 1
+    assert accepted_update.items[0].status is CsvReviewResolutionItemStatus.ACCEPTED
+    assert accepted_update.row_statuses == {str(resolved_row.id): "accepted"}
+    (updated_row,) = await store.get_rows_by_ids(
+        session_id=session.id,
+        owner_user_id=OWNER,
+        row_ids={resolved_row.id},
+    )
+    assert updated_row.normalized_data["currency"] == "CNY"
+
+
+async def test_accepts_multiple_recurring_items_after_a_partial_run_failure() -> None:
+    first = _row(1)
+    second = _row(2)
+    third = _row(3)
+    failed_row = _row(4)
+    store, session = await _seed_store(first, second, third, failed_row)
+    first, second, third, failed_row = await store.get_rows_by_ids(
+        session_id=session.id,
+        owner_user_id=OWNER,
+        row_ids={first.id, second.id, third.id, failed_row.id},
+    )
+    candidates = (
+        {
+            "merchant": "Subscription 1",
+            "currency": "CNY",
+            "amount": "42.00",
+            "cadence": "monthly",
+            "row_indexes": [0],
+            "row_numbers": [1],
+        },
+        {
+            "merchant": "Subscription 2",
+            "currency": "CNY",
+            "amount": "42.00",
+            "cadence": "monthly",
+            "row_indexes": [1],
+            "row_numbers": [2],
+        },
+        {
+            "merchant": "Subscription 3",
+            "currency": "CNY",
+            "amount": "42.00",
+            "cadence": "monthly",
+            "row_indexes": [2],
+            "row_numbers": [3],
+        },
+    )
+    session = replace(
+        session,
+        mapping={
+            **session.mapping,
+            "candidate_proposals": {"subscriptions": list(candidates)},
+        },
+    )
+    store._sessions[session.id] = session
+    claim = await store.begin_review_resolution_run(
+        session_id=session.id,
+        owner_user_id=OWNER,
+        version=session.version,
+        row_ids=(first.id, second.id, third.id, failed_row.id),
+        provider="deepseek",
+        model="deepseek-chat",
+        provider_mode="direct",
+        prompt_version="csv-review-v1",
+    )
+    run = await store.mark_review_resolution_working(
+        run_id=claim.run.id,
+        owner_user_id=OWNER,
+        lease_owner="delivery-recurring",
+    )
+
+    def recurring_item(row: CsvImportRow, candidate_id: str) -> CsvReviewResolutionItem:
+        return _action_item(
+            run=run,
+            session=session,
+            scope=ReviewScope(
+                kind="recurring_candidate",
+                row_ids=(row.id,),
+                target_id=candidate_id,
+            ),
+            basis_rows=(row,),
+            action=build_review_recurring_action(
+                candidate_id=candidate_id,
+                classification="subscription",
+                details={
+                    "name": f"Subscription {row.row_number}",
+                    "currency": "CNY",
+                    "amount": "42.00",
+                    "schedule": {
+                        "frequency": "monthly",
+                        "effective_from": f"2026-08-{row.row_number:02d}",
+                        "timezone": "Asia/Hong_Kong",
+                        "day_mode": "day_of_month",
+                        "day_of_month": row.row_number,
+                    },
+                },
+                confirmed_fields=("recurring_type", "schedule"),
+            ),
+            capability_id="recurring",
+        )
+
+    first_candidate_id = recurring_candidate_id("subscription", candidates[0])
+    second_candidate_id = recurring_candidate_id("subscription", candidates[1])
+    third_candidate_id = recurring_candidate_id("subscription", candidates[2])
+    first_item = recurring_item(first, first_candidate_id)
+    second_item = recurring_item(second, second_candidate_id)
+    third_item = recurring_item(third, third_candidate_id)
+    await store.record_review_resolution_result(
+        run_id=run.id,
+        owner_user_id=OWNER,
+        affected_row_ids=(first.id,),
+        items=(first_item,),
+        row_statuses={str(first.id): "ready"},
+    )
+    await store.record_review_resolution_result(
+        run_id=run.id,
+        owner_user_id=OWNER,
+        affected_row_ids=(second.id,),
+        items=(second_item,),
+        row_statuses={str(second.id): "ready"},
+    )
+    await store.record_review_resolution_result(
+        run_id=run.id,
+        owner_user_id=OWNER,
+        affected_row_ids=(third.id,),
+        items=(third_item,),
+        row_statuses={str(third.id): "ready"},
+    )
+    await store.fail_review_resolution_run(
+        run_id=run.id,
+        owner_user_id=OWNER,
+        error="One row could not be resolved",
+    )
+
+    (current_first,) = await store.get_rows_by_ids(
+        session_id=session.id,
+        owner_user_id=OWNER,
+        row_ids={first.id},
+    )
+    assert review_basis_is_current(
+        first_item.basis,
+        session_version=session.version,
+        mapping=session.mapping,
+        rows=(current_first,),
+        account_matches=session.account_matches,
+        category_matches=session.category_matches,
+    )
+
+    first_session, _, first_accepted = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=first_item.id,
+        owner_user_id=OWNER,
+        version=session.version,
+    )
+    (
+        second_session,
+        second_update,
+        second_accepted,
+    ) = await store.accept_review_resolution_item(
+        session_id=session.id,
+        item_id=second_item.id,
+        owner_user_id=OWNER,
+        version=first_session.version,
+    )
+
+    assert first_accepted
+    assert second_accepted
+    assert second_session.version == first_session.version + 1
+    assert second_update.items[0].status is CsvReviewResolutionItemStatus.ACCEPTED
+    assert set(second_session.mapping["recurring_reviews"]) == {
+        first_candidate_id,
+        second_candidate_id,
+    }
+
+    externally_edited = replace(
+        second_session,
+        version=second_session.version + 1,
+        mapping={**second_session.mapping, "external_mapping_edit": True},
+    )
+    store._sessions[session.id] = externally_edited
+    with pytest.raises(CsvImportStateError, match="no longer current"):
+        await store.accept_review_resolution_item(
+            session_id=session.id,
+            item_id=third_item.id,
+            owner_user_id=OWNER,
+            version=externally_edited.version,
+        )
+
+
 async def test_expired_queued_and_working_leases_cannot_be_revived(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1570,6 +1838,51 @@ class _AnalysisDispatcher:
 
 async def _ledger_id(_owner_user_id: str) -> UUID:
     return LEDGER_ID
+
+
+async def test_session_action_overlay_stays_on_its_evidence_rows() -> None:
+    first = _row(1)
+    second = _row(2)
+    store, session = await _seed_store(first, second)
+    next_mapping = {
+        **session.mapping,
+        "currency": {"constant": "CNY"},
+    }
+    _run, items = await _terminal_run(
+        store,
+        session,
+        selected_rows=(first, second),
+        item_factory=lambda current_run: (
+            _action_item(
+                run=current_run,
+                session=session,
+                scope=ReviewScope(kind="session", row_ids=(), target_id=None),
+                basis_rows=(first,),
+                action=UpdateMappingAction(
+                    kind="update_mapping",
+                    mapping=next_mapping,
+                    reanalyze=True,
+                ),
+            ),
+            _action_item(
+                run=current_run,
+                session=session,
+                scope=ReviewScope(kind="row", row_ids=(second.id,), target_id=None),
+                basis_rows=(second,),
+                action=SetCurrencyAction(kind="set_currency", currency="CNY"),
+            ),
+        ),
+    )
+
+    statuses, by_row = await store.get_review_resolution_overlay(
+        session_id=session.id,
+        owner_user_id=OWNER,
+        row_ids={first.id, second.id},
+    )
+
+    assert statuses == {first.id: "ready", second.id: "ready"}
+    assert {item.id for item in by_row[first.id]} == {items[0].id}
+    assert {item.id for item in by_row[second.id]} == {items[1].id}
 
 
 async def test_mapping_accept_reanalyzes_once_and_retry_reuses_the_acceptance() -> None:

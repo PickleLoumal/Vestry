@@ -458,7 +458,7 @@ def test_migration_is_the_single_forward_only_head_and_matches_model_checks(
 ) -> None:
     alembic_config = Config(str(ROOT / "alembic.ini"))
     scripts = ScriptDirectory.from_config(alembic_config)
-    assert scripts.get_heads() == ["20260804_0082"]
+    assert scripts.get_heads() == ["20260805_0083"]
 
     migration = load_python_file(MIGRATION.parent, MIGRATION.name)
     assert migration.down_revision == "20260804_0081"
@@ -470,7 +470,14 @@ def test_migration_is_the_single_forward_only_head_and_matches_model_checks(
     foreign_keys: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
     unique_constraints: dict[str, tuple[str, ...]] = {}
     executed_sql: list[str] = []
+    empty_legacy_rows = SimpleNamespace(mappings=lambda: ())
+    migration_connection = SimpleNamespace(
+        execute=lambda statement, *_args, **_kwargs: (
+            executed_sql.append(str(statement)) or empty_legacy_rows
+        )
+    )
     recorder = SimpleNamespace(
+        get_bind=lambda: migration_connection,
         add_column=lambda table, column: added_columns.append(
             (table, column.name, column.nullable)
         ),
@@ -569,11 +576,12 @@ def test_migration_is_the_single_forward_only_head_and_matches_model_checks(
         assert model_checks[name] == condition
 
     sql = "\n".join(executed_sql)
-    assert "WHERE status IN ('queued', 'working', 'ready')" in sql
+    assert "WHERE status IN ('queued', 'working')" in sql
+    assert "WHERE status IN ('ready', 'failed')" in sql
     assert "SET status = 'failed'" in sql
-    assert "SET stage = 'failed'" in sql
+    assert "stage = 'failed'" in sql
     assert "resolution_status_counts" in sql
-    assert "DELETE FROM csv_review_resolution_items" in sql
+    assert "DELETE FROM csv_review_resolution_items" not in sql
     assert "legacy_contract_retired" not in sql
 
     cleared_defaults = {

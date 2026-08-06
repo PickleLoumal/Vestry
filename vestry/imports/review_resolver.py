@@ -216,9 +216,7 @@ def _entity_summary(value: Any) -> dict[str, Any] | None:
 
 def _normalized_entity_id(data: Mapping[str, Any], field: str) -> str:
     value = data.get(field)
-    return (
-        str(value.get("id") or "").strip() if isinstance(value, Mapping) else ""
-    )
+    return str(value.get("id") or "").strip() if isinstance(value, Mapping) else ""
 
 
 def _category_catalog(
@@ -273,9 +271,7 @@ def _category_catalog(
     for index, proposal_key in enumerate(sorted(pending_by_key)):
         match = pending_by_key[proposal_key]
         path = tuple(
-            str(value).strip()
-            for value in match.get("path", ())
-            if str(value).strip()
+            str(value).strip() for value in match.get("path", ()) if str(value).strip()
         )
         category_type = str(match.get("category_type") or "").strip()
         name = str(match.get("entity_name") or (path[-1] if path else "")).strip()
@@ -358,9 +354,7 @@ def _account_catalog(
             currency=currency,
             account_type=account_type,
             card_last4=card_last4,
-            card_network=(
-                str(match.get("card_network") or "").strip() or None
-            ),
+            card_network=(str(match.get("card_network") or "").strip() or None),
             statement_day=match.get("statement_day"),
             payment_due_day=match.get("payment_due_day"),
         )
@@ -430,11 +424,9 @@ def _mapping_fields_without_source_facts(
         canonical
         for alias in aliases
         for group in row_states[alias].frontier.groups
-        if group.capability.evidence_projector
-        is ReviewEvidenceProjectorId.MAPPING_PLAN
+        if group.capability.evidence_projector is ReviewEvidenceProjectorId.MAPPING_PLAN
         for signal in group.signals
-        if (canonical := _MAPPING_REQUIRED_FIELD_BY_SIGNAL.get(signal.code))
-        is not None
+        if (canonical := _MAPPING_REQUIRED_FIELD_BY_SIGNAL.get(signal.code)) is not None
     }
     missing: list[str] = []
     for canonical in sorted(required):
@@ -672,9 +664,7 @@ def _exact_settlement_pairs(
     counter_account = row.normalized_data.get("counter_account")
     counter_identity = (
         str(
-            counter_account.get("id")
-            or counter_account.get("proposal_key")
-            or ""
+            counter_account.get("id") or counter_account.get("proposal_key") or ""
         ).strip()
         if isinstance(counter_account, Mapping)
         else ""
@@ -694,15 +684,15 @@ def _exact_settlement_pairs(
             destination_currency = reference.currency
             break
     if not destination_currency and isinstance(counter_account, Mapping):
-        destination_currency = str(
-            counter_account.get("currency") or ""
-        ).strip().upper()
+        destination_currency = (
+            str(counter_account.get("currency") or "").strip().upper()
+        )
     pairs: set[tuple[str, str]] = set()
 
     settled_amount = _decimal_string(row.normalized_data.get("settled_amount"))
-    settled_currency = str(
-        row.normalized_data.get("settled_currency") or ""
-    ).strip().upper()
+    settled_currency = (
+        str(row.normalized_data.get("settled_currency") or "").strip().upper()
+    )
     if (
         settled_amount is not None
         and len(settled_currency) == 3
@@ -741,9 +731,7 @@ def _exact_settlement_pairs(
         ):
             continue
         amount = _decimal_string(dependency.normalized_data.get("amount"))
-        currency = str(
-            dependency.normalized_data.get("currency") or ""
-        ).strip().upper()
+        currency = str(dependency.normalized_data.get("currency") or "").strip().upper()
         if (
             amount is not None
             and len(currency) == 3
@@ -824,9 +812,7 @@ def _row_request(
             "validator": group.capability.validator.value,
             "applicator": group.capability.applicator.value,
             "satisfier": group.capability.satisfier.value,
-            "required_input_contract": (
-                group.capability.required_input_contract.value
-            ),
+            "required_input_contract": (group.capability.required_input_contract.value),
             "resolution_modes": [
                 mode.value for mode in group.capability.resolution_modes
             ],
@@ -841,6 +827,10 @@ def _row_request(
         group.capability.evidence_projector for group in state.frontier.groups
     }
     return {
+        "row_ref": {
+            "model_alias": alias,
+            "csv_row_number": row.row_number,
+        },
         "row_number": row.row_number,
         "date": str(row.normalized_data.get("date") or ""),
         "description": str(row.normalized_data.get("description") or ""),
@@ -929,7 +919,6 @@ def _row_request(
             if ReviewEvidenceProjectorId.MAPPING_PLAN in evidence_projectors
             else None
         ),
-        "alias": alias,
     }
 
 
@@ -1017,7 +1006,10 @@ def _primary_capability_for_action(
         if action.destination_account is not None:
             preferred = (ReviewCapabilityId.TRANSFER_RELATIONSHIP,)
         elif action.category is not None:
-            preferred = (ReviewCapabilityId.CATEGORY,)
+            preferred = (
+                ReviewCapabilityId.TYPE_SEMANTIC,
+                ReviewCapabilityId.CATEGORY,
+            )
         elif action.source_account is not None:
             preferred = (ReviewCapabilityId.SOURCE_ACCOUNT_CURRENCY,)
         else:
@@ -1027,7 +1019,7 @@ def _primary_capability_for_action(
     candidates = set(candidate_ids)
     return next(
         (value for value in preferred if value in candidates),
-        preferred[0],
+        candidate_ids[0] if candidate_ids else preferred[0],
     )
 
 
@@ -1268,9 +1260,7 @@ async def resolve_selected_review_rows(
         for alias, row in alias_to_row.items()
     }
     account_catalog, account_references = _account_catalog(context, account_matches)
-    category_catalog, category_references = _category_catalog(
-        context, category_matches
-    )
+    category_catalog, category_references = _category_catalog(context, category_matches)
     duplicate_aliases: dict[str, dict[str, str]] = {}
     duplicate_evidence: dict[str, tuple[dict[str, Any], ...]] = {}
     for alias, row in alias_to_row.items():
@@ -1299,24 +1289,31 @@ async def resolve_selected_review_rows(
         aliases: Sequence[str],
         terminal_items: Sequence[CsvReviewResolutionItem],
         *,
-        status: str,
+        status: str | Mapping[str, str],
     ) -> None:
         distinct = tuple(dict.fromkeys(aliases))
         if not distinct or set(distinct) & emitted_aliases:
             raise RuntimeError("Every selected CSV row must emit exactly one terminal")
         affected = tuple(alias_to_row[alias].id for alias in distinct)
         items_tuple = tuple({item.id: item for item in terminal_items}.values())
-        if status == "ready" and not any(
+        status_by_alias = (
+            dict.fromkeys(distinct, status)
+            if isinstance(status, str)
+            else {alias: status[alias] for alias in distinct}
+        )
+        if "ready" in status_by_alias.values() and not any(
             item.action is not None for item in items_tuple
         ):
             raise RuntimeError(
                 "A ready CSV review row must expose an actionable outcome"
             )
-        if status == "needs_user" and not any(
+        if "needs_user" in status_by_alias.values() and not any(
             item.required_input is not None for item in items_tuple
         ):
             raise RuntimeError("A needs-user CSV review row must expose required input")
-        statuses = {str(row_id): status for row_id in affected}
+        statuses = {
+            str(alias_to_row[alias].id): status_by_alias[alias] for alias in distinct
+        }
         if on_resolution_result is not None:
             await on_resolution_result(
                 affected_row_ids=affected,
@@ -1390,113 +1387,9 @@ async def resolve_selected_review_rows(
             target=target,
         )
 
-    # Mapping is a dependency barrier: this run may emit only one session outcome.
-    mapping_aliases = tuple(
-        alias
-        for alias, state in row_states.items()
-        if any(
-            group.capability.evidence_projector
-            is ReviewEvidenceProjectorId.MAPPING_PLAN
-            for group in state.frontier.groups
-        )
-    )
-    mapping_barrier = bool(mapping_aliases)
-    if mapping_aliases:
-        unsupported = tuple(
-            value
-            for alias in alias_to_row
-            for value in row_states[alias].frontier.unsupported
-        )
-        if unsupported:
-            codes = tuple(dict.fromkeys(value.signal.code for value in unsupported))
-            required = ReviewRequiredInput(
-                reason_code="unsupported_review_capability",
-                fields=codes,
-                prompt="These Review flags are not supported by this contract yet.",
-            )
-            item = _new_item(
-                run_id=run_id,
-                session_id=session_id,
-                session_version=session_version,
-                capability_id="unsupported_review_capability",
-                row_aliases=tuple(alias_to_row),
-                alias_to_row=alias_to_row,
-                rows_by_number=rows_by_number,
-                row_states=row_states,
-                mapping=current_mapping,
-                account_matches=account_matches,
-                category_matches=category_matches,
-                action=None,
-                required_input=required,
-                source="deterministic",
-                confidence=None,
-                evidence=(
-                    "Unregistered Review codes fail closed before model execution."
-                ),
-                target={"unsupported_codes": list(codes)},
-                session_scope=True,
-            )
-            logger.warning(
-                "csv_review_unsupported_capability",
-                run_id=str(run_id),
-                codes=list(codes),
-            )
-            await emit_terminal(tuple(alias_to_row), (item,), status="needs_user")
-            return CsvReviewResolutionResult(
-                items=tuple(all_items),
-                row_statuses=row_statuses,
-                trajectory=tuple(trajectory),
-            )
-
-        missing_mapping_fields = _mapping_fields_without_source_facts(
-            aliases=mapping_aliases,
-            alias_to_row=alias_to_row,
-            row_states=row_states,
-            mapping=current_mapping,
-        )
-        if missing_mapping_fields:
-            required = ReviewRequiredInput(
-                reason_code="mapping_source_required",
-                fields=missing_mapping_fields,
-                prompt=(
-                    "Provide the exact source value or column for: "
-                    + ", ".join(missing_mapping_fields)
-                    + "."
-                ),
-            )
-            item = _new_item(
-                run_id=run_id,
-                session_id=session_id,
-                session_version=session_version,
-                capability_id=ReviewCapabilityId.MAPPING_PARSER,
-                row_aliases=tuple(alias_to_row),
-                alias_to_row=alias_to_row,
-                rows_by_number=rows_by_number,
-                row_states=row_states,
-                mapping=current_mapping,
-                account_matches=account_matches,
-                category_matches=category_matches,
-                action=None,
-                required_input=required,
-                source="deterministic",
-                confidence=None,
-                evidence=(
-                    "Every plausible source column for the required field is empty; "
-                    "a mapping proposal cannot reconstruct the missing fact."
-                ),
-                target={"missing_source_fields": list(missing_mapping_fields)},
-                session_scope=True,
-            )
-            await emit_terminal(tuple(alias_to_row), (item,), status="needs_user")
-            return CsvReviewResolutionResult(
-                items=tuple(all_items),
-                row_statuses=row_statuses,
-                trajectory=tuple(trajectory),
-            )
-
     # Route deterministic/Needs-you capability owners before the provider call.
     for alias, row in alias_to_row.items():
-        if mapping_barrier:
+        if alias in emitted_aliases:
             continue
         state = row_states[alias]
         for unsupported in state.frontier.unsupported:
@@ -1556,6 +1449,76 @@ async def resolve_selected_review_rows(
                 )
                 for signal in group.signals
             }
+            if projector_id is ReviewEvidenceProjectorId.MAPPING_PLAN:
+                fields = tuple(
+                    dict.fromkeys(
+                        signal.field
+                        or _MAPPING_REQUIRED_FIELD_BY_SIGNAL.get(signal.code)
+                        or signal.code
+                        for signal in group.signals
+                    )
+                )
+                missing_source_fields = _mapping_fields_without_source_facts(
+                    aliases=(alias,),
+                    alias_to_row=alias_to_row,
+                    row_states=row_states,
+                    mapping=current_mapping,
+                )
+                source_backed_invalid_fields = tuple(
+                    dict.fromkeys(
+                        canonical
+                        for signal in group.signals
+                        if signal.code.startswith(("invalid_", "missing_"))
+                        if (
+                            canonical := (
+                                signal.field
+                                or _MAPPING_REQUIRED_FIELD_BY_SIGNAL.get(signal.code)
+                            )
+                        )
+                        if _mapped_source_value(row, current_mapping, canonical)
+                        is not None
+                    )
+                )
+                required_fields = missing_source_fields or source_backed_invalid_fields
+                if required_fields:
+                    reason_code = (
+                        "mapping_source_required"
+                        if missing_source_fields
+                        else next(
+                            (
+                                signal.reason_code or signal.code
+                                for signal in group.signals
+                                if signal.reason_code or signal.code
+                            ),
+                            "invalid_source_value",
+                        )
+                    )
+                    prebuilt_items[alias].append(
+                        make_required_item(
+                            alias,
+                            capability_id,
+                            reason_code=reason_code,
+                            fields=required_fields,
+                            prompt=(
+                                f"CSV row {row.row_number} needs exact values for: "
+                                f"{', '.join(required_fields)}. Enter the correct "
+                                "values or exclude this row."
+                            ),
+                            evidence=(
+                                "The server resolved this Review signal to one "
+                                "source row, but the exact source value is absent "
+                                "or invalid; changing the session mapping cannot "
+                                "invent the missing fact."
+                            ),
+                            target={
+                                "required_fields": list(required_fields),
+                                "row_number": row.row_number,
+                            },
+                        )
+                    )
+                    suppressed_capabilities[alias].add(capability_id)
+                continue
+
             if projector_id is ReviewEvidenceProjectorId.ACCOUNT_CURRENCY:
                 if codes <= _CURRENCY_ONLY_CODES:
                     currency = _confirmed_source_currency(
@@ -1752,9 +1715,7 @@ async def resolve_selected_review_rows(
 
             elif projector_id is ReviewEvidenceProjectorId.TRANSFER_RELATIONSHIP:
                 source_amount = _decimal_string(row.normalized_data.get("amount"))
-                source_currency = str(
-                    row.normalized_data.get("currency") or ""
-                ).upper()
+                source_currency = str(row.normalized_data.get("currency") or "").upper()
                 counter_account = row.normalized_data.get("counter_account")
                 destination_currency = (
                     str(counter_account.get("currency") or "").upper()
@@ -1825,6 +1786,8 @@ async def resolve_selected_review_rows(
         mapping_value: Mapping[str, Any] | None = None,
         suppressed: Mapping[str, set[ReviewCapabilityId]] | None = None,
     ) -> frozenset[ReviewCapabilityId]:
+        if alias in emitted_aliases:
+            return frozenset()
         selected_row = (row_map or projected_rows)[alias]
         if selected_row.decision == "exclude":
             return frozenset()
@@ -1843,10 +1806,8 @@ async def resolve_selected_review_rows(
             )
         )
 
-    model_aliases = (
-        tuple(alias_to_row)
-        if mapping_barrier
-        else tuple(alias for alias in alias_to_row if current_model_capabilities(alias))
+    model_aliases = tuple(
+        alias for alias in alias_to_row if current_model_capabilities(alias)
     )
     for alias in tuple(alias_to_row):
         if alias in model_aliases:
@@ -1855,7 +1816,7 @@ async def resolve_selected_review_rows(
             issue_codes = tuple(
                 dict.fromkeys(
                     str(issue.get("code") or "").strip()
-                    for issue in row_states[alias].issues
+                    for issue in alias_to_row[alias].issues
                     if str(issue.get("code") or "").strip()
                 )
             )
@@ -1927,26 +1888,58 @@ async def resolve_selected_review_rows(
                     )
                 )
             ]
-        row_requests[alias]["required_capability_ids"] = (
-            [ReviewCapabilityId.MAPPING_PARSER.value]
-            if mapping_barrier
-            else [
-                value.value
-                for value in sorted(
-                    current_model_capabilities(alias), key=lambda value: value.value
-                )
-            ]
-        )
+        row_requests[alias]["required_capability_ids"] = [
+            value.value
+            for value in sorted(
+                current_model_capabilities(alias), key=lambda value: value.value
+            )
+        ]
 
     routed_tool_families: set[ReviewToolFamily] = {ReviewToolFamily.NEEDS_USER_OUTCOME}
-    if mapping_barrier:
-        routed_tool_families.add(ReviewToolFamily.MAPPING_RESOLUTION)
-    else:
-        for alias in model_aliases:
-            for capability_id in current_model_capabilities(alias):
-                routed_tool_families.update(
-                    CSV_REVIEW_CAPABILITY_REGISTRY.get(capability_id).tool_families
+    for alias in model_aliases:
+        for capability_id in current_model_capabilities(alias):
+            routed_tool_families.update(
+                CSV_REVIEW_CAPABILITY_REGISTRY.get(capability_id).tool_families
+            )
+
+    def canonical_required_input(
+        alias: str,
+        proposed: ReviewRequiredInput,
+        *,
+        reason_code: str | None = None,
+    ) -> ReviewRequiredInput:
+        signals = tuple(
+            signal
+            for group in row_states[alias].frontier.groups
+            for signal in group.signals
+        )
+        fields = (
+            tuple(
+                dict.fromkeys(
+                    signal.field
+                    or _MAPPING_REQUIRED_FIELD_BY_SIGNAL.get(signal.code)
+                    or signal.code
+                    for signal in signals
                 )
+            )
+            or proposed.fields
+        )
+        canonical_reason = reason_code or next(
+            (
+                signal.reason_code or signal.code
+                for signal in signals
+                if signal.reason_code or signal.code
+            ),
+            proposed.reason_code,
+        )
+        return ReviewRequiredInput(
+            reason_code=canonical_reason,
+            fields=fields,
+            prompt=(
+                f"CSV row {alias_to_row[alias].row_number} needs exact values for: "
+                f"{', '.join(fields)}. Enter the correct values or exclude this row."
+            ),
+        )
 
     def apply_actions_locally(
         actions: Sequence[tuple[tuple[str, ...], CsvReviewAction]],
@@ -2056,35 +2049,33 @@ async def resolve_selected_review_rows(
                         )
                     )
                     continue
-                required_fields = tuple(
-                    dict.fromkeys(
-                        signal.field or signal.code
-                        for alias in proposal_aliases
-                        for group in row_states[alias].frontier.groups
-                        for signal in group.signals
-                    )
-                )
-                required = ReviewRequiredInput(
+                proposed_required = ReviewRequiredInput(
                     reason_code="confidence_below_threshold",
-                    fields=required_fields or ("review_decision",),
+                    fields=("review_decision",),
                     prompt=(
                         "Confirm the proposed Review decision; the model could not "
                         "support it with sufficient confidence."
                     ),
                 )
-                accepted.append(
-                    CsvResolutionNeedsUserOutcome(
-                        outcome_id=_outcome_id(
-                            ReviewToolFamily.NEEDS_USER_OUTCOME,
-                            proposal_aliases,
-                            required.model_dump(mode="json"),
-                            suffix=f"low-confidence:{index}",
-                        ),
-                        row_aliases=proposal_aliases,
-                        required_input=required,
-                        evidence=evidence or "Model confidence was below the gate.",
+                for alias in proposal_aliases:
+                    required = canonical_required_input(
+                        alias,
+                        proposed_required,
+                        reason_code="confidence_below_threshold",
                     )
-                )
+                    accepted.append(
+                        CsvResolutionNeedsUserOutcome(
+                            outcome_id=_outcome_id(
+                                ReviewToolFamily.NEEDS_USER_OUTCOME,
+                                (alias,),
+                                required.model_dump(mode="json"),
+                                suffix=f"low-confidence:{index}:{alias}",
+                            ),
+                            row_aliases=(alias,),
+                            required_input=required,
+                            evidence=evidence or "Model confidence was below the gate.",
+                        )
+                    )
                 touched.extend(proposal_aliases)
                 for alias in proposal_aliases:
                     local_suppressed[alias].update(
@@ -2104,28 +2095,24 @@ async def resolve_selected_review_rows(
                         _validation_error("unknown_row_alias", aliases=aliases)
                     )
                     continue
-                if mapping_barrier and set(aliases) != set(model_aliases):
-                    errors.append(
-                        _validation_error(
-                            "mapping_barrier_rows_mismatch", aliases=aliases
-                        )
-                    )
-                    continue
-                required = ReviewRequiredInput.model_validate(
+                proposed_required = ReviewRequiredInput.model_validate(
                     proposal.get("required_input"), strict=False
                 )
-                outcome = CsvResolutionNeedsUserOutcome(
-                    outcome_id=_outcome_id(
-                        family,
-                        aliases,
-                        required.model_dump(mode="json"),
-                        suffix=str(index),
-                    ),
-                    row_aliases=aliases,
-                    required_input=required,
-                    evidence=evidence or "Exact source facts are unavailable.",
-                )
-                accepted.append(outcome)
+                for alias in aliases:
+                    required = canonical_required_input(alias, proposed_required)
+                    accepted.append(
+                        CsvResolutionNeedsUserOutcome(
+                            outcome_id=_outcome_id(
+                                family,
+                                (alias,),
+                                required.model_dump(mode="json"),
+                                suffix=f"{index}:{alias}",
+                            ),
+                            row_aliases=(alias,),
+                            required_input=required,
+                            evidence=evidence or "Exact source facts are unavailable.",
+                        )
+                    )
                 touched.extend(aliases)
                 for alias in aliases:
                     local_suppressed[alias].update(
@@ -2177,13 +2164,9 @@ async def resolve_selected_review_rows(
                     str(proposal.get("destination_account") or "")
                 )
                 source = source if isinstance(source, AccountReference) else None
-                category = (
-                    category if isinstance(category, CategoryReference) else None
-                )
+                category = category if isinstance(category, CategoryReference) else None
                 destination = (
-                    destination
-                    if isinstance(destination, AccountReference)
-                    else None
+                    destination if isinstance(destination, AccountReference) else None
                 )
                 if proposal.get("source_account") and source is None:
                     errors.append(
@@ -2230,6 +2213,15 @@ async def resolve_selected_review_rows(
                 )
                 current_row = local_rows[alias]
                 current_data = current_row.normalized_data
+                current_type = str(current_data.get("transaction_type") or "")
+                type_changes = transaction_type != current_type
+                semantic_category_allowed = (
+                    category is not None
+                    and ReviewCapabilityId.TYPE_SEMANTIC in current_caps
+                    and type_changes
+                    and transaction_type in {"expense", "income"}
+                    and category.transaction_type == transaction_type
+                )
 
                 if (
                     source is not None
@@ -2245,6 +2237,7 @@ async def resolve_selected_review_rows(
                     category is not None
                     and category.id == _normalized_entity_id(current_data, "category")
                     and ReviewCapabilityId.CATEGORY not in current_caps
+                    and not semantic_category_allowed
                 ):
                     category = None
                 if (
@@ -2264,6 +2257,7 @@ async def resolve_selected_review_rows(
                 if (
                     category is not None
                     and ReviewCapabilityId.CATEGORY not in current_caps
+                    and not semantic_category_allowed
                 ):
                     unauthorized_fields.append("category")
                 if (
@@ -2271,8 +2265,6 @@ async def resolve_selected_review_rows(
                     and ReviewCapabilityId.TRANSFER_RELATIONSHIP not in current_caps
                 ):
                     unauthorized_fields.append("destination_account")
-                current_type = str(current_data.get("transaction_type") or "")
-                type_changes = transaction_type != current_type
                 if type_changes and not (
                     ReviewCapabilityId.TYPE_SEMANTIC in current_caps
                     or (
@@ -2302,8 +2294,7 @@ async def resolve_selected_review_rows(
                     and (
                         type_changes
                         or all(
-                            value is None
-                            for value in (source, category, destination)
+                            value is None for value in (source, category, destination)
                         )
                     )
                 ):
@@ -2311,8 +2302,11 @@ async def resolve_selected_review_rows(
                         ClassifyRowAction(
                             kind="classify_row",
                             transaction_type=transaction_type,
+                            category=category if semantic_category_allowed else None,
                         )
                     )
+                    if semantic_category_allowed:
+                        category = None
                 if destination is not None:
                     actions.append(
                         ClassifyRowAction(
@@ -2599,11 +2593,9 @@ async def resolve_selected_review_rows(
 
             elif family is ReviewToolFamily.MAPPING_RESOLUTION:
                 aliases = tuple(str(value) for value in proposal.get("rows", ()))
-                if set(aliases) != set(model_aliases):
+                if not aliases or any(alias not in model_aliases for alias in aliases):
                     errors.append(
-                        _validation_error(
-                            "mapping_barrier_rows_mismatch", aliases=aliases
-                        )
+                        _validation_error("unknown_row_alias", aliases=aliases)
                     )
                     continue
                 patch = proposal.get("mapping")
@@ -2802,14 +2794,17 @@ async def resolve_selected_review_rows(
                 )
             )
 
-        completed = (
-            tuple(model_aliases)
-            if mapping_barrier
-            and any(
-                isinstance(action, UpdateMappingAction)
-                for _aliases, action in planned_actions
-            )
-            else tuple(
+        if family is ReviewToolFamily.MAPPING_RESOLUTION and any(
+            isinstance(action, UpdateMappingAction)
+            for _aliases, action in planned_actions
+        ):
+            # A mapping proposal is intentionally verified by the reanalysis
+            # triggered after Apply.  The proposal itself is the actionable
+            # terminal; requiring stale pre-reanalysis row issues to disappear here
+            # would incorrectly convert a valid mapping fix into Failed.
+            completed = tuple(dict.fromkeys(touched))
+        else:
+            completed = tuple(
                 alias
                 for alias in dict.fromkeys(touched)
                 if not current_model_capabilities(
@@ -2819,7 +2814,6 @@ async def resolve_selected_review_rows(
                     suppressed=local_suppressed,
                 )
             )
-        )
         projected_rows = local_rows
         projected_mapping = local_mapping
         projected_entity_setup = local_setup
@@ -2905,7 +2899,7 @@ async def resolve_selected_review_rows(
             confidence=None,
             evidence=outcome.evidence,
             target={"outcome_id": outcome.outcome_id},
-            session_scope=mapping_barrier,
+            session_scope=False,
         )
 
     async def on_terminal(terminal: CsvResolutionTerminal) -> None:
@@ -2948,12 +2942,19 @@ async def resolve_selected_review_rows(
                 )
                 for alias in terminal.row_aliases
             )
-        status = (
-            "needs_user"
-            if any(item.required_input is not None for item in terminal_items)
-            else "ready"
+        needs_user_aliases = {
+            alias
+            for outcome in terminal.outcomes
+            if isinstance(outcome, CsvResolutionNeedsUserOutcome)
+            for alias in outcome.row_aliases
+        }
+        status_by_alias = {
+            alias: "needs_user" if alias in needs_user_aliases else "ready"
+            for alias in terminal.row_aliases
+        }
+        await emit_terminal(
+            terminal.row_aliases, terminal_items, status=status_by_alias
         )
-        await emit_terminal(terminal.row_aliases, terminal_items, status=status)
 
     coordinator = CsvResolutionCoordinator(
         runtime=runtime,

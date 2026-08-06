@@ -948,8 +948,9 @@ async def test_recurring_semantics_use_grounded_model_action_otherwise_needs_use
     }
 
 
-async def test_recurring_model_cannot_invent_values_outside_candidate_evidence(
-) -> None:
+async def test_recurring_model_cannot_invent_values_outside_candidate_evidence() -> (
+    None
+):
     validation_errors: list[dict[str, Any]] = []
 
     async def script(registry: Any, payload: dict[str, Any]) -> None:
@@ -960,9 +961,7 @@ async def test_recurring_model_cannot_invent_values_outside_candidate_evidence(
             if review["classification"] == "subscription"
         )
         invented_details = {**evidenced["details"], "amount": "999.99"}
-        rejected = await registry.custom_tool_handlers[
-            "propose_csv_recurring_review"
-        ](
+        rejected = await registry.custom_tool_handlers["propose_csv_recurring_review"](
             {
                 "row": "r0",
                 "candidate": recurring["alias"],
@@ -1017,23 +1016,8 @@ async def test_recurring_model_cannot_invent_values_outside_candidate_evidence(
     assert result.items[0].action is None
 
 
-@pytest.mark.parametrize("use_required_outcome", [False, True])
-async def test_mapping_is_one_session_barrier_outcome(
-    use_required_outcome: bool,
-) -> None:
+async def test_mapping_action_is_one_session_barrier_outcome() -> None:
     async def script(registry: Any, _payload: dict[str, Any]) -> None:
-        if use_required_outcome:
-            await registry.custom_tool_handlers["propose_csv_needs_user"](
-                {
-                    "rows": ["r0", "r1"],
-                    "reason_code": "mapping_source_required",
-                    "fields": ["date"],
-                    "prompt": "Choose the source date column.",
-                    "evidence": "No source column can be proven as the date.",
-                },
-                call_id="mapping-needs-user",
-            )
-            return
         await registry.custom_tool_handlers["propose_csv_mapping_resolution"](
             {
                 "rows": ["r0", "r1"],
@@ -1066,15 +1050,56 @@ async def test_mapping_is_one_session_barrier_outcome(
     assert item.row_id is None
     assert item.scope.kind == "session"
     assert item.atomic_group_id is None
-    if use_required_outcome:
-        assert item.action is None
-        assert item.required_input is not None
-        assert item.required_input.reason_code == "mapping_source_required"
-        assert set(result.row_statuses.values()) == {"needs_user"}
-    else:
-        assert isinstance(item.action, UpdateMappingAction)
-        assert item.action.reanalyze is True
-        assert set(result.row_statuses.values()) == {"ready"}
+    assert isinstance(item.action, UpdateMappingAction)
+    assert item.action.reanalyze is True
+    assert set(result.row_statuses.values()) == {"ready"}
+
+
+async def test_model_multirow_needs_user_is_persisted_per_row() -> None:
+    async def script(registry: Any, payload: dict[str, Any]) -> None:
+        assert [row["row_ref"] for row in payload["rows"]] == [
+            {"model_alias": "r0", "csv_row_number": 41},
+            {"model_alias": "r1", "csv_row_number": 87},
+        ]
+        await registry.custom_tool_handlers["propose_csv_needs_user"](
+            {
+                "rows": ["r0", "r1"],
+                "reason_code": "mapping_source_required",
+                "fields": ["date"],
+                "prompt": "Choose the source date column.",
+                "evidence": "No source column can be proven as the date.",
+            },
+            call_id="mapping-needs-user",
+        )
+
+    rows = tuple(
+        _row(
+            number,
+            issues=({"code": "invalid_date", "field": "date"},),
+            raw_data={"Transaction Date": f"2026-07-{number:02d}"},
+        )
+        for number in (41, 87)
+    )
+
+    result = await _resolve(rows=rows, runtime=CapturingRuntime(script))
+
+    assert len(result.items) == 2
+    assert {item.scope.kind for item in result.items} == {"row"}
+    assert {item.scope.row_ids for item in result.items} == {
+        (rows[0].id,),
+        (rows[1].id,),
+    }
+    assert {
+        item.required_input.prompt
+        for item in result.items
+        if item.required_input is not None
+    } == {
+        "CSV row 41 needs exact values for: date. Enter the correct values or "
+        "exclude this row.",
+        "CSV row 87 needs exact values for: date. Enter the correct values or "
+        "exclude this row.",
+    }
+    assert set(result.row_statuses.values()) == {"needs_user"}
 
 
 async def test_mapping_with_empty_required_source_is_immediate_needs_user() -> None:
@@ -1091,13 +1116,64 @@ async def test_mapping_with_empty_required_source_is_immediate_needs_user() -> N
     result = await _resolve(rows=rows, runtime=runtime)
 
     assert runtime.requests == 0
-    assert len(result.items) == 1
-    item = result.items[0]
-    assert item.scope.kind == "session"
-    assert item.required_input is not None
-    assert item.required_input.reason_code == "mapping_source_required"
-    assert item.required_input.fields == ("date",)
+    assert len(result.items) == 2
+    assert {item.scope.kind for item in result.items} == {"row"}
+    assert {item.scope.row_ids for item in result.items} == {
+        (rows[0].id,),
+        (rows[1].id,),
+    }
+    required_inputs = [item.required_input for item in result.items]
+    assert all(required is not None for required in required_inputs)
+    assert {
+        required.reason_code for required in required_inputs if required is not None
+    } == {"mapping_source_required"}
+    assert {
+        required.fields for required in required_inputs if required is not None
+    } == {("date",)}
+    assert {
+        required.prompt for required in required_inputs if required is not None
+    } == {
+        "CSV row 1 needs exact values for: date. Enter the correct values or exclude "
+        "this row.",
+        "CSV row 2 needs exact values for: date. Enter the correct values or exclude "
+        "this row.",
+    }
     assert set(result.row_statuses.values()) == {"needs_user"}
+
+
+async def test_invalid_source_row_does_not_block_resolvable_batch_peers() -> None:
+    invalid = _row(
+        1181,
+        issues=({"code": "invalid_amount", "field": "amount"},),
+        normalized_patch={"amount": None},
+        raw_data={"Amount": "0.00", "Description": "MyLink My Zone"},
+    )
+    resolvable = _row(
+        1201,
+        issues=({"code": "currency_confirmation_required", "field": "currency"},),
+        normalized_patch={"currency": "CNY"},
+        raw_data={"Amount": "250.00", "Description": "Transfer"},
+    )
+    runtime = CapturingRuntime()
+
+    result = await _resolve(
+        rows=(invalid, resolvable),
+        runtime=runtime,
+        mapping={"amount": {"column": "Amount", "confirmed": True}},
+    )
+
+    assert runtime.requests == 0
+    assert result.row_statuses == {
+        str(invalid.id): "needs_user",
+        str(resolvable.id): "ready",
+    }
+    by_row = {item.scope.row_ids[0]: item for item in result.items}
+    invalid_item = by_row[invalid.id]
+    assert invalid_item.required_input is not None
+    assert invalid_item.required_input.fields == ("amount",)
+    assert invalid_item.required_input.prompt.startswith("CSV row 1181 ")
+    resolvable_item = by_row[resolvable.id]
+    assert isinstance(resolvable_item.action, SetCurrencyAction)
 
 
 async def test_unknown_future_signal_fails_closed_with_exact_capability_id() -> None:
