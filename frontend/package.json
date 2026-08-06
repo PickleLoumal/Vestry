@@ -20,7 +20,7 @@
     "build:public": "VITE_VESTRY_DEPLOY_TARGET=public_site vite build",
     "build:desktop": "npm run typecheck:desktop-release && VITE_VESTRY_RUNTIME_MODE=local_app vite build",
     "typecheck:desktop-release": "tsc -p tsconfig.desktop-release.json",
-    "test:desktop-release": "vitest run src/lib/telemetry.test.ts src/components/feedback/BetaFeedbackProvider.test.tsx src/pages/PrivacyDiagnosticsPage.test.tsx src/pages/DesktopSettingsPage.test.tsx src/components/desktop/DesktopApiKeysCard.test.tsx src/pages/ChatPage/__tests__/runtimeAttributionContract.test.ts",
+    "test:desktop-release": "vitest run --no-file-parallelism src/lib/telemetry.test.ts src/components/feedback/BetaFeedbackProvider.test.tsx src/pages/PrivacyDiagnosticsPage.test.tsx src/pages/DesktopSettingsPage.test.tsx src/components/desktop/DesktopApiKeysCard.test.tsx src/pages/ChatPage/__tests__/runtimeAttributionContract.test.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "biome lint src/",
