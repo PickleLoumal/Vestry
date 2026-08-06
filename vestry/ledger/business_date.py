@@ -10,11 +10,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_LEDGER_TIMEZONE = "Asia/Hong_Kong"
 
-# Back-compat alias — prefer DEFAULT_LEDGER_TIMEZONE / resolve_ledger_timezone.
-LEDGER_BUSINESS_TIMEZONE = ZoneInfo(DEFAULT_LEDGER_TIMEZONE)
-
 _actor_timezone: ContextVar[str | None] = ContextVar(
     "vestry_actor_timezone",
+    default=None,
+)
+_turn_business_date: ContextVar[date | None] = ContextVar(
+    "vestry_turn_business_date",
     default=None,
 )
 
@@ -34,6 +35,15 @@ def actor_timezone_scope(tz_name: str | None) -> Iterator[None]:
         yield
     finally:
         _actor_timezone.reset(token)
+
+
+@contextmanager
+def business_date_scope(as_of: date) -> Iterator[None]:
+    token = _turn_business_date.set(as_of)
+    try:
+        yield
+    finally:
+        _turn_business_date.reset(token)
 
 
 def resolve_ledger_timezone(tz: str | ZoneInfo | None = None) -> ZoneInfo:
@@ -72,6 +82,9 @@ def ledger_business_date(
     When ``tz`` is omitted, read the actor ContextVar then
     ``DEFAULT_LEDGER_TIMEZONE``.
     """
+    pinned = _turn_business_date.get()
+    if now is None and pinned is not None:
+        return pinned
     effective_now = now or datetime.now(timezone.utc)
     if effective_now.tzinfo is None or effective_now.utcoffset() is None:
         raise ValueError("now must be timezone-aware")

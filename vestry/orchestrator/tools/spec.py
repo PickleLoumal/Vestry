@@ -658,6 +658,13 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
         parameters={
             "type": "object",
             "properties": {
+                "as_of": {
+                    "type": "string",
+                    "description": (
+                        "Required fixed ledger business date for this run in "
+                        "YYYY-MM-DD. Reuse the same value across the whole task."
+                    ),
+                },
                 "horizon_days": {
                     "type": "integer",
                     "minimum": 0,
@@ -681,6 +688,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                     ),
                 },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),

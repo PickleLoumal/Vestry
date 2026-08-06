@@ -98,6 +98,16 @@ def test_assemble_uses_default_registry_when_no_override():
     assert out.strip()  # date + identity at minimum
 
 
+def test_date_fragment_uses_admission_business_date() -> None:
+    out = assemble_system_prompt(
+        SystemPromptInputs(
+            environment=SessionEnvironment(date_iso="2026-08-05")
+        )
+    )
+
+    assert "Date: 2026-08-05" in out
+
+
 def test_permissions_fragment_lists_ask_gated_and_propose_hint():
     s = render_permissions_fragment(
         SystemPromptInputs(

@@ -77,8 +77,10 @@ async def read_upcoming_payments(
     ]
     | None = Query(None),
 ) -> LedgerUpcomingPaymentsReadResponse:
+    as_of = ledger_business_date()
     with ledger_owner_scope(current_user.actor):
         payload = await LedgerReadService().upcoming_payments(
+            as_of=as_of,
             horizon_days=horizon_days,
             include_overdue=include_overdue,
             source_types=source_types,

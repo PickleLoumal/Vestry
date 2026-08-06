@@ -143,6 +143,7 @@ class _SubscriptionRepo:
         self.rows = rows
 
     async def list(self, *, as_of: date, active_only: bool = True):
+        del as_of
         if active_only:
             return [row for row in self.rows if row.get("active", True)]
         return self.rows
@@ -803,7 +804,9 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
                 "full_path": "Expense / Cloud services",
             }
         ],
-    ).upcoming_payments(horizon_days=40, include_overdue=True)
+    ).upcoming_payments(
+        as_of=date(2026, 6, 10), horizon_days=40, include_overdue=True
+    )
 
     assert [item["source_type"] for item in out["obligations"]] == [
         "installment",
@@ -885,7 +888,9 @@ async def test_upcoming_installment_uses_contract_remainder_for_final_period() -
                 "currency_code": "JPY",
             }
         ],
-    ).upcoming_payments(horizon_days=80, include_overdue=True)
+    ).upcoming_payments(
+        as_of=date(2026, 6, 10), horizon_days=80, include_overdue=True
+    )
 
     assert [item["amount"] for item in out["obligations"]] == [334.0, 334.0, 333.0]
     assert out["summary"] == [
@@ -920,7 +925,7 @@ async def test_upcoming_payments_rejects_incomplete_source_snapshots() -> None:
                 "status": "active",
             }
         ],
-    ).upcoming_payments()
+    ).upcoming_payments(as_of=date(2026, 6, 10))
 
     assert out["obligations"] == []
     assert out["summary"] == []
@@ -979,7 +984,9 @@ async def test_upcoming_payments_applies_source_filter_to_scope_and_projection()
                 "status": "active",
             }
         ],
-    ).upcoming_payments(source_types=["subscription"])
+    ).upcoming_payments(
+        as_of=date(2026, 6, 10), source_types=["subscription"]
+    )
 
     assert [item["source_type"] for item in out["obligations"]] == ["subscription"]
     assert out["source_types"] == ["subscription"]
@@ -1016,7 +1023,9 @@ async def test_upcoming_payments_excludes_suppressed_and_open_card_statements() 
                 },
             ]
         },
-    ).upcoming_payments(horizon_days=40, include_overdue=True)
+    ).upcoming_payments(
+        as_of=date(2026, 6, 10), horizon_days=40, include_overdue=True
+    )
 
     assert out["obligations"] == []
     assert out["summary"] == []
@@ -1071,7 +1080,9 @@ async def test_upcoming_payments_keeps_naturally_closed_active_statement() -> No
                 },
             ]
         },
-    ).upcoming_payments(horizon_days=7, include_overdue=True)
+    ).upcoming_payments(
+        as_of=date(2026, 6, 10), horizon_days=7, include_overdue=True
+    )
 
     obligation = out["obligations"][0]
     assert obligation["source_type"] == "card_statement"

@@ -1198,15 +1198,15 @@ class LedgerReadService:
     async def upcoming_payments(
         self,
         *,
+        as_of: date,
         horizon_days: int = 7,
         include_overdue: bool = True,
         source_types: list[str] | tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
-        today = self._today()
         ledger_id = await self._account_repo.resolved_ledger_id()
         scope = ObligationQueryScope.create(
             entity_scope=f"ledger:{ledger_id}",
-            as_of=today,
+            as_of=as_of,
             horizon_days=horizon_days,
             timezone=get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
             include_overdue=include_overdue,
@@ -1252,13 +1252,13 @@ class LedgerReadService:
 
         if scope.includes(ObligationSourceType.SUBSCRIPTION):
             subscription_rows = await self._subscription_repo.list(
-                as_of=today,
+                as_of=as_of,
                 active_only=True,
             )
             occurrence_rows = await self._subscription_repo.list_occurrences(
                 start=date.min if scope.include_overdue else scope.horizon_start,
                 end=scope.horizon_date,
-                as_of=today,
+                as_of=as_of,
                 active_only=True,
             )
             occurrences_by_subscription: dict[str, list[dict[str, Any]]] = defaultdict(

@@ -184,7 +184,11 @@ def build_ledger_read_handlers() -> dict[str, Any]:
     async def ledger_upcoming_payments_read(
         arguments: dict[str, Any],
     ) -> dict[str, Any]:
+        raw_as_of = str(arguments.get("as_of") or "").strip()
+        if not raw_as_of:
+            raise ValueError("as_of is required")
         result = await LedgerReadService().upcoming_payments(
+            as_of=date.fromisoformat(raw_as_of),
             horizon_days=int(arguments.get("horizon_days") or 7),
             include_overdue=bool(arguments.get("include_overdue", True)),
             source_types=_parse_optional_string_list(arguments.get("source_types")),

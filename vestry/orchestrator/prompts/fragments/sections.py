@@ -9,7 +9,9 @@ _UNIFIED = get_prompt("strategist/unified-system-v1")
 _EMPTY_MEMORY_SENTINEL = "No conversation history available."
 
 
-def date_fragment(_i: SystemPromptInputs) -> str | None:
+def date_fragment(i: SystemPromptInputs) -> str | None:
+    if i.environment is not None and i.environment.date_iso is not None:
+        return f"Date: {i.environment.date_iso}"
     return get_date_header()
 
 

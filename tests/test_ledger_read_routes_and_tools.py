@@ -355,6 +355,11 @@ def test_upcoming_payments_route_scopes_ledger_owner(monkeypatch) -> None:
             return await super().upcoming_payments(**kwargs)
 
     monkeypatch.setattr(ledgers, "LedgerReadService", _CapturingReadService)
+    monkeypatch.setattr(
+        ledgers,
+        "ledger_business_date",
+        lambda: date(2026, 6, 10),
+    )
     client = TestClient(_app())
     headers = {"Authorization": "Bearer dev-token"}
 
@@ -367,6 +372,7 @@ def test_upcoming_payments_route_scopes_ledger_owner(monkeypatch) -> None:
     assert captured_owner_user_ids == ["test-user"]
     assert captured_kwargs == [
         {
+            "as_of": date(2026, 6, 10),
             "horizon_days": 7,
             "include_overdue": True,
             "source_types": ["subscription"],
@@ -651,6 +657,7 @@ async def test_upcoming_tool_passes_source_filter_to_canonical_query(
         "ledger_upcoming_payments_read"
     ](
         {
+            "as_of": "2026-06-10",
             "horizon_days": 30,
             "include_overdue": False,
             "source_types": ["subscription", "installment"],
@@ -659,6 +666,7 @@ async def test_upcoming_tool_passes_source_filter_to_canonical_query(
 
     assert captured_kwargs == [
         {
+            "as_of": date(2026, 6, 10),
             "horizon_days": 30,
             "include_overdue": False,
             "source_types": ["subscription", "installment"],
@@ -980,7 +988,10 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
         attribution_run=attribution_run,
     )
 
-    await handlers["ledger_upcoming_payments_read"]({}, call_id="call-upcoming")
+    await handlers["ledger_upcoming_payments_read"](
+        {"as_of": "2026-06-10"},
+        call_id="call-upcoming",
+    )
 
     snapshot = attribution_run.freeze()
     by_label = {item.label: item for item in snapshot.evidence}
@@ -1248,7 +1259,12 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
     ):
         arguments = (
             {"as_of": "2026-06-10"}
-            if tool_name in {"ledger_transactions_query", "ledger_subscriptions_read"}
+            if tool_name
+            in {
+                "ledger_transactions_query",
+                "ledger_subscriptions_read",
+                "ledger_upcoming_payments_read",
+            }
             else {}
         )
         output = await handlers[tool_name](arguments, call_id=f"call-{index}")
