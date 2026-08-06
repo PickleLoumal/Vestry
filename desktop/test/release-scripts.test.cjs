@@ -419,6 +419,7 @@ test('macOS notarization records the submission before stapling the accepted app
   const submitArgs = invocations[1].args
   assert.equal(submitArgs.includes('--no-wait'), true)
   assert.equal(submitArgs.includes('--wait'), false)
+  assert.equal(invocations[1].options.timeoutMs, 0)
   const archiveArgs = invocations[0].args
   assert.equal(archiveArgs.includes('--norsrc'), true)
   assert.equal(archiveArgs.includes('--sequesterRsrc'), false)
