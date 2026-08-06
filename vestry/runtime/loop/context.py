@@ -4,6 +4,7 @@ import json
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from datetime import date
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +16,8 @@ from vestry.automation.capabilities import (
 from vestry.ledger.business_date import (
     DEFAULT_LEDGER_TIMEZONE,
     actor_timezone_scope,
+    business_date_scope,
+    ledger_business_date,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.orchestrator.runtime_context import set_runtime_identity
@@ -43,7 +46,7 @@ _PROVIDER_METADATA_KEYS = frozenset(
 )
 _AUTOMATION_NATIVE_WEB_TOOL_NAMES = ("web_search", "x_search")
 _ONBOARDING_INACTIVE_TOOL_SENTINEL = "__onboarding_inactive__"
-_TURN_RESUME_SCHEMA_VERSION = 1
+TURN_RESUME_SCHEMA_VERSION = 2
 
 
 def _normalize_optional_str(value: object) -> str | None:
@@ -132,11 +135,22 @@ def _provider_to_str(provider: ProviderName | str | None) -> str | None:
     return _normalize_optional_str(provider)
 
 
+def _resolve_business_date(value: object, *, timezone_name: str) -> str:
+    if value is None:
+        return ledger_business_date(tz=timezone_name).isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, str):
+        return date.fromisoformat(value.strip()).isoformat()
+    raise ValueError("business_date must use YYYY-MM-DD")
+
+
 @dataclass(frozen=True, slots=True)
 class TurnContextSnapshot:
     run_id: str
     query: str
     provider: str
+    business_date: str
     provider_model: str | None = None
     provider_options: dict[str, JsonValue] | None = None
     session_id: str | None = None
@@ -202,6 +216,7 @@ class TurnContextSnapshot:
         provider_options: Mapping[str, Any] | None = None,
         user_id: str | None = None,
         timezone: str | None = None,
+        business_date: date | str | None = None,
         current_route: str | None = None,
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
@@ -214,16 +229,23 @@ class TurnContextSnapshot:
         extra_metadata: Mapping[str, Any] | None = None,
     ) -> TurnContextSnapshot:
         sanitized_mentions = _sanitize_chat_mentions(mentions)
+        normalized_timezone = _normalize_optional_str(timezone) or (
+            DEFAULT_LEDGER_TIMEZONE
+        )
         return cls(
             run_id=run_id,
             query=query,
             provider=_provider_to_str(provider) or ProviderName.GLM.value,
+            business_date=_resolve_business_date(
+                business_date,
+                timezone_name=normalized_timezone,
+            ),
             provider_model=_normalize_optional_str(provider_model),
             provider_options=_coerce_json_object(provider_options),
             session_id=session_id,
             actor=actor,
             user_id=user_id or actor,
-            timezone=_normalize_optional_str(timezone),
+            timezone=normalized_timezone,
             surface=surface,
             current_route=_normalize_optional_str(current_route),
             active_ledger_id=_normalize_optional_str(active_ledger_id),
@@ -239,7 +261,7 @@ class TurnContextSnapshot:
         )
 
     @classmethod
-    def from_tool_permission_resume(
+    def from_resume_snapshot(
         cls,
         *,
         run_id: str,
@@ -249,13 +271,17 @@ class TurnContextSnapshot:
         provider_model: str | None,
         actor: str,
         user_id: str | None = None,
-        timezone: str | None = None,
         surface: str = "agents.ws.tool_permission",
         tool_runtime_state: Mapping[str, Any] | None = None,
         tool_permission_resume: Mapping[str, Any] | None = None,
+        intent_resume: Mapping[str, Any] | None = None,
         extra_metadata: Mapping[str, Any] | None = None,
     ) -> TurnContextSnapshot:
+        if tool_permission_resume is not None and intent_resume is not None:
+            raise ValueError("resume snapshot accepts one continuation payload")
         snapshot = _coerce_json_object(extra_metadata) or {}
+        if snapshot.get("turn_resume_schema_version") != TURN_RESUME_SCHEMA_VERSION:
+            raise ValueError("resume requires the current turn resume schema")
         restored = cls.from_turn_request(
             TurnRequest(
                 run_id=run_id,
@@ -278,7 +304,6 @@ class TurnContextSnapshot:
             session_id=session_id,
             actor=actor,
             user_id=user_id or actor,
-            timezone=_normalize_optional_str(timezone) or restored.timezone,
             surface=restored.surface or surface,
             tool_runtime_state=(
                 _coerce_json_object(tool_runtime_state)
@@ -286,6 +311,7 @@ class TurnContextSnapshot:
                 else restored.tool_runtime_state
             ),
             tool_permission_resume=_coerce_json_object(tool_permission_resume),
+            intent_resume=_coerce_json_object(intent_resume),
             include_provider_in_metadata=True,
             metadata_provider=_provider_to_str(provider) or ProviderName.GLM.value,
             metadata_keys=None,
@@ -294,6 +320,18 @@ class TurnContextSnapshot:
     @classmethod
     def from_turn_request(cls, request: TurnRequest) -> TurnContextSnapshot:
         metadata = thaw_json_object(request.metadata)
+        resume_schema = metadata.get("turn_resume_schema_version")
+        if resume_schema is not None and resume_schema != TURN_RESUME_SCHEMA_VERSION:
+            raise ValueError(
+                f"unsupported turn resume schema: {resume_schema!r}"
+            )
+        timezone_name = _normalize_optional_str(metadata.get("timezone")) or (
+            DEFAULT_LEDGER_TIMEZONE
+        )
+        if resume_schema is not None and metadata.get("business_date") is None:
+            raise ValueError("turn resume snapshot is missing business_date")
+        if resume_schema is not None and metadata.get("timezone") is None:
+            raise ValueError("turn resume snapshot is missing timezone")
         raw_mentions = metadata.get("mentions")
         sanitized_mentions = (
             _sanitize_chat_mentions(raw_mentions)
@@ -310,6 +348,8 @@ class TurnContextSnapshot:
             "surface",
             "provider",
             "provider_options",
+            "timezone",
+            "business_date",
             "current_route",
             "active_ledger_id",
             "mentions",
@@ -333,6 +373,10 @@ class TurnContextSnapshot:
             run_id=request.run_id,
             query=request.query,
             provider=_provider_to_str(request.provider) or ProviderName.GLM.value,
+            business_date=_resolve_business_date(
+                metadata.get("business_date"),
+                timezone_name=timezone_name,
+            ),
             provider_model=request.provider_model,
             provider_options=_coerce_json_object(metadata.get("provider_options")),
             session_id=_normalize_optional_str(metadata.get("session_id"))
@@ -344,6 +388,7 @@ class TurnContextSnapshot:
             # collapse tenancy to the first-created ledger (cross-user leak).
             user_id=_normalize_optional_str(metadata.get("user_id"))
             or _normalize_optional_str(metadata.get("actor")),
+            timezone=timezone_name,
             surface=_normalize_optional_str(metadata.get("surface")),
             current_route=_normalize_optional_str(metadata.get("current_route")),
             active_ledger_id=_normalize_optional_str(metadata.get("active_ledger_id")),
@@ -386,31 +431,14 @@ class TurnContextSnapshot:
             metadata_keys=None,
         )
 
-    def with_intent_resume(
-        self,
-        payload: Mapping[str, Any],
-        *,
-        tool_runtime_state: Mapping[str, Any] | None = None,
-    ) -> TurnContextSnapshot:
-        """Restore one committed provider/tool frontier for the same intent."""
-
-        return replace(
-            self,
-            tool_runtime_state=_coerce_json_object(tool_runtime_state)
-            if tool_runtime_state is not None
-            else self.tool_runtime_state,
-            intent_resume=_coerce_json_object(payload),
-            include_provider_in_metadata=True,
-            metadata_provider=self.metadata_provider or self.provider,
-            metadata_keys=None,
-        )
-
     def to_metadata(self) -> dict[str, JsonValue]:
         metadata: dict[str, JsonValue] = dict(self.extra_metadata)
         self._set_if_present(metadata, "session_id", self.session_id)
         self._set_if_present(metadata, "actor", self.actor)
         self._set_if_present(metadata, "user_id", self.user_id)
         self._set_if_present(metadata, "surface", self.surface)
+        metadata["timezone"] = self.timezone or DEFAULT_LEDGER_TIMEZONE
+        metadata["business_date"] = self.business_date
         if self.include_provider_in_metadata:
             self._set_if_present(
                 metadata,
@@ -460,7 +488,7 @@ class TurnContextSnapshot:
         """Serialize the complete non-transient context needed after a pause."""
 
         snapshot = self.to_metadata()
-        snapshot["turn_resume_schema_version"] = _TURN_RESUME_SCHEMA_VERSION
+        snapshot["turn_resume_schema_version"] = TURN_RESUME_SCHEMA_VERSION
         snapshot["provider"] = self.provider
         if self.provider_model is not None:
             snapshot["provider_model"] = self.provider_model
@@ -608,6 +636,7 @@ class TurnContextSnapshot:
             provider_credentials_scope(provider_credentials or {}),
             ledger_owner_scope(self.user_id),
             actor_timezone_scope(self.timezone or DEFAULT_LEDGER_TIMEZONE),
+            business_date_scope(date.fromisoformat(self.business_date)),
         ):
             if include_proposal_context:
                 from vestry.agents.ledger import proposal_runtime_context

@@ -35,6 +35,8 @@ from vestry.runtime.transcript_items import (
     ModelFunctionCallOutputItem,
     ModelResponseItem,
     ModelRolloutItem,
+    is_contextual_user_message,
+    model_visible_answer_text,
     provider_input_from_response_items,
     validate_response_item,
 )
@@ -61,6 +63,12 @@ def _canonical_json(value: object) -> str:
         separators=(",", ":"),
         allow_nan=False,
     )
+
+
+def _estimated_provider_item_tokens(items: Sequence[Mapping[str, Any]]) -> int:
+    """Match Codex by estimating each serialized response item separately."""
+
+    return sum(approximate_token_count(_canonical_json(item)) for item in items)
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,15 +123,15 @@ class ContextBudget:
             ContextComponentBudget(
                 name=label,
                 item_count=len(grouped[label]),
-                characters=len(component_json := _canonical_json(grouped[label])),
-                estimated_tokens=approximate_token_count(component_json),
+                characters=len(_canonical_json(grouped[label])),
+                estimated_tokens=_estimated_provider_item_tokens(grouped[label]),
             )
             for label in order
         )
         return cls(
             characters=len(input_json),
             utf8_bytes=len(input_json.encode("utf-8")),
-            estimated_tokens=approximate_token_count(input_json),
+            estimated_tokens=_estimated_provider_item_tokens(items),
             item_count=len(items),
             input_sha256=hashlib.sha256(input_json.encode("utf-8")).hexdigest(),
             components=components,
@@ -303,7 +311,7 @@ def _safe_provider_history(
 
         role = message.get("role")
         content = message.get("content")
-        if role not in {"system", "user", "assistant"}:
+        if role not in {"user", "assistant"} or is_contextual_user_message(message):
             continue
         if not isinstance(content, str) or not content:
             continue
@@ -454,7 +462,7 @@ def _validated_response_items_for_run(
     if output is None:
         return None
     document = output.document
-    canonical_answer = document.plain_text.strip()
+    canonical_answer = model_visible_answer_text(document)
     if document.visibility != "user" or not canonical_answer:
         return None
 

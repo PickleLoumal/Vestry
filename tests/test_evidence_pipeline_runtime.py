@@ -105,10 +105,6 @@ def _freeze_fixture_business_date(monkeypatch: pytest.MonkeyPatch) -> None:
         "vestry.orchestrator.tools.handlers.quant.ledger_business_date",
         resolver,
     )
-    monkeypatch.setattr(
-        "vestry.prompts.date_header.ledger_business_date",
-        resolver,
-    )
 
 
 class _BalanceRepository:
@@ -326,6 +322,8 @@ def _turn_request() -> TurnRequest:
             "user_id": USER_ID,
             "current_route": "/chat",
             "active_ledger_id": LEDGER_ID,
+            "business_date": FIXTURE_AS_OF,
+            "timezone": "Asia/Hong_Kong",
             "onboarding_active": True,
             "surface": "test.evidence_pipeline",
         },
@@ -374,10 +372,12 @@ def _assert_pipeline_outcome(
     model_output = json.loads(function_output["output"])
     assert set(model_output) == {
         "availability",
+        "claim_constraints",
         "evidence",
         "summary_text",
         "tool_name",
     }
+    assert model_output["claim_constraints"]
     assert {
         entry["display_value"] for entry in model_output["evidence"]
     } == DISPLAY_VALUES
@@ -572,7 +572,7 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
             AsyncMock(return_value="UTC"),
         )
 
-        await actor._run_turn(
+        await actor._start_turn(
             UserTurnOp(
                 kind="user_turn",
                 query=QUERY,
@@ -587,6 +587,9 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
                 runtime_metadata={"onboarding_active": True},
             )
         )
+        task = actor._active_turn
+        assert task is not None
+        await task
 
         assert coordinator.outcome is not None
         _assert_pipeline_outcome(

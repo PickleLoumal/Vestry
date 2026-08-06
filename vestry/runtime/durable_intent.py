@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from vestry.runtime.contracts import (
     FrozenJsonObject,
@@ -23,6 +23,7 @@ from vestry.runtime.contracts import (
     PreservedText,
     RuntimeModel,
 )
+from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.transcript_items import ContextCheckpointItem
 
 
@@ -34,6 +35,8 @@ class IntentContractSnapshot(RuntimeModel):
     # with the digest computed immediately before model construction.
     system_prompt: PreservedText = Field(min_length=1)
     system_prompt_sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    active_user_request: PreservedText = Field(min_length=1)
+    active_user_request_sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     tool_schema_sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     provider: str = Field(min_length=1)
     provider_model: str = Field(min_length=1)
@@ -44,6 +47,7 @@ class IntentContractSnapshot(RuntimeModel):
         cls,
         *,
         system_prompt: str,
+        active_user_request: str,
         tool_schema_sha256: str,
         provider: str,
         provider_model: str,
@@ -53,6 +57,8 @@ class IntentContractSnapshot(RuntimeModel):
         return cls(
             system_prompt=system_prompt,
             system_prompt_sha256=stable_payload_sha256(system_prompt),
+            active_user_request=active_user_request,
+            active_user_request_sha256=stable_payload_sha256(active_user_request),
             tool_schema_sha256=tool_schema_sha256,
             provider=provider,
             provider_model=provider_model,
@@ -62,19 +68,24 @@ class IntentContractSnapshot(RuntimeModel):
     def _validate_system_prompt_digest(self) -> IntentContractSnapshot:
         if stable_payload_sha256(self.system_prompt) != self.system_prompt_sha256:
             raise ValueError("durable intent system prompt hash is invalid")
+        if (
+            stable_payload_sha256(self.active_user_request)
+            != self.active_user_request_sha256
+        ):
+            raise ValueError("durable intent active user request hash is invalid")
         return self
 
 
 class IntentFrontierCheckpoint(RuntimeModel):
     """Admission or exact restart point immediately before a provider request."""
 
-    schema_version: Literal[1, 2] = 2
+    schema_version: Literal[4] = 4
     phase: Literal["admitted", "frontier"] = "frontier"
     run_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
     user_id: str = Field(min_length=1)
     actor: str = Field(min_length=1)
-    query: str = Field(min_length=1)
+    query: PreservedText = Field(min_length=1)
     provider: str = Field(min_length=1)
     provider_model: str = Field(min_length=1)
     provider_options: FrozenJsonObject | None = None
@@ -82,12 +93,41 @@ class IntentFrontierCheckpoint(RuntimeModel):
     frontier_index: int = Field(ge=0)
     previous_response_id: str | None = Field(default=None, min_length=1)
     continuation_state: FrozenJsonObject | None = None
-    loop_state: FrozenJsonObject = Field(default_factory=dict)
+    loop_state: ResponsesLoopState | None = None
     next_input: FrozenJsonValue = Field(default_factory=list)
     attribution_snapshot: FrozenJsonObject | None = None
     tool_runtime_state: FrozenJsonObject | None = None
     contract_snapshot: IntentContractSnapshot | None = None
     compacted: bool = False
+
+    @field_validator("query")
+    @classmethod
+    def _validate_query(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("intent checkpoint query must not be blank")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_frontier_shape(self) -> IntentFrontierCheckpoint:
+        if (
+            self.contract_snapshot is not None
+            and self.contract_snapshot.active_user_request != self.query
+        ):
+            raise ValueError("intent checkpoint request differs from contract")
+        if self.phase == "admitted":
+            if self.frontier_index != 0 or self.loop_state is not None:
+                raise ValueError(
+                    "admitted intent checkpoint must be frontier zero "
+                    "without loop state"
+                )
+            return self
+        if self.frontier_index < 1 or self.loop_state is None:
+            raise ValueError(
+                "intent frontier checkpoint requires a current loop state"
+            )
+        if self.contract_snapshot is None:
+            raise ValueError("intent frontier checkpoint requires a turn contract")
+        return self
 
     def resume_payload(self, *, lease_id: str) -> dict[str, Any]:
         """Return the model-loop payload restored by ``SynthesisNodeService``."""
@@ -279,9 +319,8 @@ class IntentFrontierState:
     previous_response_id: str | None
     continuation_state: dict[str, Any] | None
     next_input: list[dict[str, Any]]
-    loop_state: dict[str, Any]
-    response_items: tuple[dict[str, Any], ...]
-    provider_prompt_tokens: int | None = None
+    loop_state: ResponsesLoopState
+    active_context_tokens: int | None = None
     compacted: bool = False
     compaction_checkpoint: ContextCheckpointItem | None = None
 
@@ -293,6 +332,7 @@ class IntentFrontierCompaction:
     next_input: list[dict[str, Any]]
     response_items: tuple[dict[str, Any], ...]
     checkpoint: ContextCheckpointItem
+    prefill_input_tokens: int
 
 
 class DurableIntentCheckpointStore:

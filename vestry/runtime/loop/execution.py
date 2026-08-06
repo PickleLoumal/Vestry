@@ -34,7 +34,6 @@ from vestry.attribution.user_evidence import (
     user_quantity_evidence,
 )
 from vestry.config import get_settings
-from vestry.infrastructure.clients.response_turn_adapter import extract_response_text
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.repositories.ledger import (
     LedgerReportingContext,
@@ -55,6 +54,7 @@ from vestry.orchestrator.tool_display import (
     build_tool_permission_resolved_display,
     build_tool_result_display,
 )
+from vestry.orchestrator.tool_invocation import validated_discovery_grant
 from vestry.orchestrator.tool_policy import (
     AutomationToolPolicyEngine,
     InMemoryToolPermissionStore,
@@ -69,6 +69,7 @@ from vestry.orchestrator.tool_pool import (
 from vestry.orchestrator.tool_result_store import FileToolResultStore
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.orchestrator.tool_search import tool_search_result_payload
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
     AnswerPreviewDeltaEvent,
@@ -101,9 +102,13 @@ from vestry.runtime.durable_intent import (
 )
 from vestry.runtime.loop.compaction import (
     SUMMARIZATION_PROMPT,
+    AutoCompactTokenLimitScope,
+    ContextCompactionLimitError,
     ContextCompactor,
-    policy_from_settings,
-    trim_function_call_outputs_to_fit_context_window,
+    estimate_provider_input_budget,
+    insert_initial_context_before_last_real_user_or_summary,
+    normalize_codex_provider_history,
+    policy_from_model_info,
 )
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.context_assembly import (
@@ -114,6 +119,10 @@ from vestry.runtime.loop.context_assembly import (
 )
 from vestry.runtime.loop.evidence_catalog import (
     format_evidence_catalog as _format_evidence_catalog,
+)
+from vestry.runtime.loop.evidence_catalog import (
+    project_evidence_catalog,
+    select_initial_evidence_ids,
 )
 from vestry.runtime.loop.model_loop import (
     ModelToolLoop,
@@ -150,6 +159,7 @@ from vestry.runtime.loop.models import (
     thaw_json_object,
 )
 from vestry.runtime.providers.contracts import ProviderName
+from vestry.runtime.providers.model_info import resolve_provider_model_info
 from vestry.runtime.retrieval.types import RetrievalRequest, RetrievalState
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.skills.catalog_formatter import (
@@ -164,6 +174,7 @@ from vestry.runtime.skills.preferences import load_user_skill_preferences
 from vestry.runtime.skills.registry import get_skill_registry
 from vestry.runtime.skills.visibility import visible_skill_manifests
 from vestry.runtime.transcript_items import (
+    contextual_user_message,
     provider_input_from_response_items,
     response_item_from_message,
     validate_response_item,
@@ -417,9 +428,8 @@ def _derive_session_environment(
 ) -> SessionEnvironment:
     """Structured route/ledger/actor/mentions snapshot for the prompt fragment.
 
-    Date is intentionally omitted (already emitted by the date fragment). Mention
-    keys are translated to the fragment's contract: label_snapshot→label,
-    currency_code→currency.
+    Mention keys are translated to the fragment's contract:
+    label_snapshot→label, currency_code→currency.
     """
     mentions: list[dict[str, str]] = []
     for m in turn_context.mentions:
@@ -432,6 +442,7 @@ def _derive_session_environment(
             mention["currency"] = currency
         mentions.append(mention)
     return SessionEnvironment(
+        date_iso=turn_context.business_date,
         current_route=turn_context.current_route,
         active_ledger_id=turn_context.active_ledger_id,
         actor_role=turn_context.extra_metadata.get("actor_role"),
@@ -906,6 +917,11 @@ class AgentTurnExecutor:
                     raise AttributionContractError(
                         "Durable intent tool schema changed while the run was suspended"
                     )
+                if contract_snapshot.active_user_request != context.request.query:
+                    raise AttributionContractError(
+                        "Durable intent user request changed while the run was "
+                        "suspended"
+                    )
                 system_prompt = contract_snapshot.system_prompt
         session_id = turn_context.session_id or context.request.session_id or run_id
         if is_resume:
@@ -996,13 +1012,21 @@ class AgentTurnExecutor:
                     drafts=trigger_drafts,
                 )
 
-        if not is_resume:
-            catalog = _format_evidence_catalog(attribution_run.freeze())
-            if catalog and contract_snapshot is None:
-                system_prompt = f"{system_prompt}\n\n{catalog}"
+        initial_snapshot = attribution_run.freeze()
+        initial_evidence_ids = (
+            frozenset()
+            if is_resume
+            else select_initial_evidence_ids(initial_snapshot)
+        )
+        initial_evidence_projection = project_evidence_catalog(
+            initial_snapshot,
+            evidence_ids=initial_evidence_ids,
+        )
+        initial_evidence_catalog = initial_evidence_projection.text
         if contract_snapshot is None:
             contract_snapshot = IntentContractSnapshot.create(
                 system_prompt=system_prompt,
+                active_user_request=context.request.query,
                 tool_schema_sha256=tool_schema_sha256,
                 provider=context.provider.name.value,
                 provider_model=context.provider.model,
@@ -1109,6 +1133,7 @@ class AgentTurnExecutor:
             tool_result_store=self._tool_result_store,
             tool_runtime_state=tool_runtime_state,
             attribution_snapshot_provider=attribution_run.freeze,
+            initial_catalog_evidence_ids=initial_evidence_projection.evidence_ids,
             tool_policy_engine=(
                 AutomationToolPolicyEngine()
                 if tool_registry.request_ctx is not None
@@ -1158,6 +1183,16 @@ class AgentTurnExecutor:
         elif is_direct:
             loop_input = [
                 {"role": "system", "content": system_prompt},
+                *(
+                    [
+                        {
+                            "role": "system",
+                            "content": initial_evidence_catalog,
+                        }
+                    ]
+                    if initial_evidence_catalog
+                    else []
+                ),
                 {"role": "user", "content": context.request.query},
             ]
         else:
@@ -1179,6 +1214,7 @@ class AgentTurnExecutor:
                     transcript_store=transcript_store,
                     session_id=turn_context.session_id,
                     system_prompt=system_prompt,
+                    evidence_catalog=initial_evidence_catalog,
                 )
             context_snapshot = ContextAssembler(
                 system_prompt=system_prompt,
@@ -1186,6 +1222,11 @@ class AgentTurnExecutor:
                 transcript_store=transcript_store,
             ).assemble()
             loop_input = context_snapshot.provider_input()
+            if initial_evidence_catalog:
+                loop_input.insert(
+                    1,
+                    {"role": "system", "content": initial_evidence_catalog},
+                )
 
         loop_kwargs: dict[str, Any] = {
             "model": context.provider.model,
@@ -1340,21 +1381,13 @@ class AgentTurnExecutor:
 
             loop_kwargs["frontier_checkpoint_sink"] = _persist_intent_frontier
             loop_kwargs["frontier_guard"] = _assert_intent_lease
-            compaction_base_input = (
-                [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": context.request.query},
-                ]
-                if is_resume
-                else loop_input
-            )
             loop_kwargs["frontier_compactor"] = (
                 lambda state: self._compact_intent_frontier_if_needed(
                     context=context,
                     state=state,
                     attribution_run=attribution_run,
                     system_prompt=system_prompt,
-                    initial_provider_input=compaction_base_input,
+                    tool_runtime_state=tool_runtime_state,
                 )
             )
 
@@ -1785,7 +1818,7 @@ class AgentTurnExecutor:
         state: IntentFrontierState,
         attribution_run: AttributionRun,
         system_prompt: str,
-        initial_provider_input: list[dict[str, Any]],
+        tool_runtime_state: ToolRuntimeState | None = None,
     ) -> IntentFrontierCompaction | None:
         """Rebuild a typed active-intent context at a committed frontier.
 
@@ -1797,7 +1830,7 @@ class AgentTurnExecutor:
         if self._memory_service is None:
             return None
         response_items = tuple(
-            validate_response_item(item) for item in state.response_items
+            validate_response_item(item) for item in state.loop_state.response_items
         )
         rollout_input = provider_input_from_response_items(response_items)
         committed_output_call_ids = {
@@ -1814,36 +1847,81 @@ class AgentTurnExecutor:
                 and item.get("call_id") in committed_output_call_ids
             )
         ]
-        if any(
-            not (
-                item.get("role") in {"system", "user", "assistant"}
-                and isinstance(item.get("content"), str)
-                and str(item["content"]).strip()
+        loop_state = state.loop_state
+        evidence_snapshot = attribution_run.freeze()
+        evidence_ids = set(loop_state.catalog_seen_evidence_ids)
+        evidence_catalog = _format_evidence_catalog(
+            evidence_snapshot,
+            evidence_ids=evidence_ids,
+        )
+        canonical_initial_context = [{"role": "system", "content": system_prompt}]
+        if evidence_catalog:
+            canonical_initial_context.append(
+                {"role": "system", "content": evidence_catalog}
             )
-            for item in pending_input
+        if (
+            tool_runtime_state is not None
+            and tool_runtime_state.discovered_capabilities
         ):
-            # A detached provider item would lose its provider-owned pair or
-            # semantics when the response chain is reset. Keep the chain intact.
-            return None
-        prior_compaction_count = int(state.loop_state.get("compaction_count") or 0)
-        exact_provider_input = [
-            *(
-                [dict(item) for item in initial_provider_input]
-                if prior_compaction_count == 0
-                else []
-            ),
-            *[dict(item) for item in rollout_input],
-            *pending_input,
-        ]
-        policy = policy_from_settings(get_settings())
-        summarization_history = [
-            item
-            for item in trim_function_call_outputs_to_fit_context_window(
-                exact_provider_input,
-                context_window_tokens=policy.max_prompt_tokens,
+            registry = ToolRegistry(tool_defs=self._tool_registry.tool_defs)
+            catalog_revision = registry.discovery_catalog_revision
+            discovered_results: list[dict[str, Any]] = []
+            for grant in sorted(
+                tool_runtime_state.discovered_capabilities.values(),
+                key=lambda item: item.tool_ref,
+            ):
+                validated_grant = validated_discovery_grant(
+                    raw_grant=grant.to_dict(),
+                    registry=registry,
+                    discovered_at_turn=grant.discovered_at_turn,
+                )
+                if validated_grant is None:
+                    raise ValueError(
+                        "discovered capability no longer matches the canonical catalog"
+                    )
+                tool_def = registry.resolve_ref(validated_grant.tool_ref)
+                assert tool_def is not None
+                discovered_results.append(tool_search_result_payload(tool_def))
+            canonical_initial_context.append(
+                contextual_user_message(
+                    source="runtime_discovered_tools",
+                    content=json.dumps(
+                        {
+                            "catalog_revision": catalog_revision,
+                            "results": discovered_results,
+                        },
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ),
+                )
             )
-            if item.get("role") != "system"
-        ]
+        exact_provider_input = normalize_codex_provider_history(
+            [
+                *[dict(item) for item in loop_state.compaction_initial_input],
+                *[dict(item) for item in rollout_input],
+                *pending_input,
+            ]
+        )
+        model_info = (
+            context.provider.model_info
+            if state.provider_model == context.provider.model
+            else resolve_provider_model_info(
+                provider=context.provider.name.value,
+                model=state.provider_model,
+            )
+        )
+        if model_info is None:
+            return None
+        policy = policy_from_model_info(
+            model_info,
+            enabled=bool(get_settings().context_compaction_enabled),
+        )
+        prefill_tokens = (
+            loop_state.compaction_prefill.input_tokens
+            if loop_state.compaction_prefill is not None
+            else None
+        )
         compactor = ContextCompactor(
             policy=policy,
             summarizer=lambda messages: self._summarize_intent_frontier(
@@ -1852,47 +1930,47 @@ class AgentTurnExecutor:
             ),
         )
         result = await compactor.compact_if_needed(
-            summarization_history,
+            exact_provider_input,
             provider_input=exact_provider_input,
-            provider_prompt_tokens=state.provider_prompt_tokens,
+            reported_active_context_tokens=state.active_context_tokens,
+            prefill_input_tokens=prefill_tokens,
+            token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
             run_id=context.request.run_id,
         )
         if result.checkpoint is None:
             return None
 
-        pending_messages = [
+        replacement_history = list(result.checkpoint.replacement_history)
+        canonical_context_items = [
             response_item_from_message(
                 role=str(item["role"]),
                 content=str(item["content"]),
                 run_id=context.request.run_id,
             )
-            for item in pending_input
+            for item in canonical_initial_context
         ]
-        replacement_history = list(result.checkpoint.replacement_history)
-        summary_item = replacement_history.pop()
-        replacement_history.extend(pending_messages)
-        replacement_history.append(summary_item)
+        replacement_history = insert_initial_context_before_last_real_user_or_summary(
+            replacement_history,
+            canonical_context_items,
+        )
         checkpoint = result.checkpoint.model_copy(
             update={"replacement_history": replacement_history}
         )
 
-        evidence_catalog = _format_evidence_catalog(attribution_run.freeze())
-        initial_context = [{"role": "system", "content": system_prompt}]
-        if evidence_catalog:
-            initial_context.append({"role": "system", "content": evidence_catalog})
         provider_replacement = [
             item.model_dump(mode="json", exclude_none=True)
             for item in replacement_history
         ]
+        next_input = provider_input_from_response_items(
+            validate_response_item(item) for item in provider_replacement
+        )
         return IntentFrontierCompaction(
-            next_input=[
-                *initial_context,
-                *provider_input_from_response_items(
-                    validate_response_item(item) for item in provider_replacement
-                ),
-            ],
+            next_input=next_input,
             response_items=tuple(provider_replacement),
             checkpoint=checkpoint,
+            prefill_input_tokens=estimate_provider_input_budget(
+                next_input
+            ).estimated_tokens,
         )
 
     async def _summarize_intent_frontier(
@@ -1907,7 +1985,6 @@ class AgentTurnExecutor:
             context=context,
             messages=messages,
             usage_scenario="intent_frontier_compaction",
-            max_output_tokens=4096,
         )
 
     async def _compact_transcript_if_needed(
@@ -1917,6 +1994,7 @@ class AgentTurnExecutor:
         transcript_store: TranscriptStore,
         session_id: str | None,
         system_prompt: str,
+        evidence_catalog: str = "",
     ) -> TranscriptStore:
         history_messages = getattr(transcript_store, "history_messages", None)
         if not callable(history_messages):
@@ -1924,26 +2002,84 @@ class AgentTurnExecutor:
         if self._memory_service is None or not session_id:
             return transcript_store
 
+        model_info = context.provider.model_info
+        if model_info is None:
+            return transcript_store
+
+        policy = policy_from_model_info(
+            model_info,
+            enabled=bool(get_settings().context_compaction_enabled),
+        )
         compactor = ContextCompactor(
-            policy=policy_from_settings(get_settings()),
+            policy=policy,
             summarizer=lambda messages: self._summarize_context_for_compaction(
                 context=context,
                 messages=messages,
+                system_prompt=system_prompt,
             ),
         )
-        result = await compactor.compact_if_needed(
-            list(history_messages()),
-            provider_input=ContextAssembler(
+        provider_input = (
+            ContextAssembler(
                 system_prompt=system_prompt,
                 query=context.request.query,
                 transcript_store=transcript_store,
             )
             .assemble()
-            .provider_input(),
+            .provider_input()
+        )
+        if evidence_catalog:
+            provider_input.insert(
+                1,
+                {"role": "system", "content": evidence_catalog},
+            )
+        history_start = 2 if evidence_catalog else 1
+        compactable_history = provider_input[history_start:-1]
+        fixed_provider_input = [
+            {"role": "system", "content": system_prompt},
+            *(
+                [{"role": "system", "content": evidence_catalog}]
+                if evidence_catalog
+                else []
+            ),
+            {"role": "user", "content": context.request.query},
+        ]
+        fixed_prefill_tokens = estimate_provider_input_budget(
+            fixed_provider_input
+        ).estimated_tokens
+        result = await compactor.compact_if_needed(
+            compactable_history,
+            provider_input=provider_input,
+            prefill_input_tokens=fixed_prefill_tokens,
+            token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
             run_id=context.request.run_id,
         )
         if result.checkpoint is None:
             return transcript_store
+
+        compacted_provider_input = (
+            ContextAssembler(
+                system_prompt=system_prompt,
+                query=context.request.query,
+                transcript_store=MessageTranscriptStore(
+                    messages=tuple(dict(message) for message in result.messages)
+                ),
+            )
+            .assemble()
+            .provider_input()
+        )
+        if evidence_catalog:
+            compacted_provider_input.insert(
+                1,
+                {"role": "system", "content": evidence_catalog},
+            )
+        if (
+            estimate_provider_input_budget(compacted_provider_input).estimated_tokens
+            >= policy.max_prompt_tokens
+        ):
+            raise ContextCompactionLimitError(
+                "Compaction cannot reduce the fixed provider context below the "
+                "current model context window"
+            )
 
         try:
             event_store = ChatRunEventStore(memory=self._memory_service)
@@ -1961,7 +2097,9 @@ class AgentTurnExecutor:
                 run_id=context.request.run_id,
                 error=str(exc),
             )
-            return transcript_store
+            raise ContextCompactionLimitError(
+                "Context compaction checkpoint commit failed"
+            ) from exc
 
         return MessageTranscriptStore(
             messages=tuple(dict(message) for message in result.messages)
@@ -1972,12 +2110,15 @@ class AgentTurnExecutor:
         *,
         context: TurnExecutionContext,
         messages: list[dict[str, Any]],
+        system_prompt: str,
     ) -> str:
         return await self._summarize_for_compaction(
             context=context,
-            messages=messages,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                *messages,
+            ],
             usage_scenario="context_compaction",
-            max_output_tokens=1024,
         )
 
     async def _summarize_for_compaction(
@@ -1986,58 +2127,55 @@ class AgentTurnExecutor:
         context: TurnExecutionContext,
         messages: list[dict[str, Any]],
         usage_scenario: str,
-        max_output_tokens: int,
     ) -> str:
-        """Run the pinned Codex summarizer prompt with bounded retries."""
+        """Append Codex's compact prompt to the original provider history."""
 
-        transcript = "\n".join(
-            json.dumps(
-                message,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            )
-            for message in messages
-        )
         turn_context = TurnContextSnapshot.from_turn_request(context.request)
-        last_error: Exception | None = None
-        for attempt in range(1, 3):
-            try:
-                response = await context.provider.client.create(
-                    model=context.provider.model,
-                    input=[
-                        {"role": "system", "content": SUMMARIZATION_PROMPT},
-                        {"role": "user", "content": transcript},
-                    ],
-                    stream=False,
-                    temperature=0.0,
-                    max_output_tokens=min(max_output_tokens, self._max_output_tokens),
-                    extra_body={"provider_options": {"thinking": False}},
-                    metadata={
-                        "usage_scenario": usage_scenario,
-                        "run_id": context.request.run_id,
-                        **(
-                            {"user_id": turn_context.user_id}
-                            if turn_context.user_id is not None
-                            else {}
-                        ),
-                        **(
-                            {"session_id": turn_context.session_id}
-                            if turn_context.session_id is not None
-                            else {}
-                        ),
-                    },
-                )
-                text = extract_response_text(response)
-                if text.strip():
-                    return text.strip()
-                raise ValueError("Compaction summarizer returned empty text")
-            except Exception as exc:
-                last_error = exc
-                if attempt < 2:
-                    await asyncio.sleep(0.25 * (2 ** (attempt - 1)))
-        assert last_error is not None
-        raise last_error
+        input_items = [
+            *[dict(message) for message in messages],
+            {"role": "user", "content": SUMMARIZATION_PROMPT},
+        ]
+        metadata = {
+            "usage_scenario": usage_scenario,
+            "run_id": context.request.run_id,
+            "provider": context.provider.name.value,
+            **(
+                {"user_id": turn_context.user_id}
+                if turn_context.user_id is not None
+                else {}
+            ),
+            **(
+                {"session_id": turn_context.session_id}
+                if turn_context.session_id is not None
+                else {}
+            ),
+        }
+        run_options: dict[str, Any] = {}
+        if turn_context.provider_options:
+            run_options["extra_body"] = {
+                "provider_options": dict(turn_context.provider_options)
+            }
+            reasoning_effort = turn_context.provider_options.get("reasoning_effort")
+            if context.provider.name is ProviderName.XAI and reasoning_effort in {
+                "low",
+                "medium",
+                "high",
+            }:
+                run_options["reasoning"] = {"effort": reasoning_effort}
+        chunks: list[str] = []
+        async for event in ModelToolLoop(client=context.provider.client).run(
+            model=context.provider.model,
+            input=input_items,
+            tools=None,
+            metadata=metadata,
+            **run_options,
+        ):
+            if isinstance(event, RuntimeTextDelta):
+                chunks.append(event.text)
+        text = "".join(chunks)
+        if not text.strip():
+            raise ValueError("Compaction summarizer returned empty text")
+        return text
 
     def _filter_visible_skill_ids(
         self,
@@ -2463,7 +2601,11 @@ class AnswerVerifier:
                 for claim_id in claim_ids
             )
             combined_issues = _dedupe_attribution_issues(
-                (*answer.attribution.issues, *authoring_issues, *unavailable_issues)
+                (
+                    *answer.attribution.issues,
+                    *authoring_issues,
+                    *unavailable_issues,
+                )
             )
             answer = _answer_with_validation_issues(answer, combined_issues)
             return VerificationOutcome(

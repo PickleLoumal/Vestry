@@ -6,10 +6,7 @@ from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.attribution.authoring import EvidenceAuthoringResolver
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.validation import validate_attribution
-from vestry.runtime.loop.evidence_catalog import (
-    IDENTICAL_DISPLAY_POINTER_MAX_REFS,
-    format_evidence_catalog,
-)
+from vestry.runtime.loop.evidence_catalog import format_evidence_catalog
 from vestry.runtime.loop.execution import (
     _CLAIM_LOCAL_VALIDATION_CODES,
     _PRESENTATION_ONLY_ISSUE_CODES,
@@ -327,7 +324,7 @@ def test_validation_warns_on_adjacent_identical_value_displays() -> None:
     assert report.is_valid is True
 
 
-def test_evidence_catalog_annotates_identical_display_groups() -> None:
+def test_evidence_catalog_keeps_equal_values_as_independent_evidence() -> None:
     run = AttributionRun.open(run_id="run-catalog-identical", session_id="session-a")
     run.ingest_tool_result(
         call_id="call-catalog-identical",
@@ -356,33 +353,9 @@ def test_evidence_catalog_annotates_identical_display_groups() -> None:
 
     catalog = format_evidence_catalog(run.freeze())
 
-    assert "source_pointer=[cite:v1,v2]" in catalog
-    assert "point at the group with [cite:vN,...]" in catalog
-    assert "source_pointer=[cite:v3]" not in catalog
-    assert "identical_display_count=" not in catalog
-
-
-def test_evidence_catalog_summarizes_large_identical_display_groups() -> None:
-    run = AttributionRun.open(run_id="run-catalog-large", session_id="session-a")
-    run.ingest_tool_result(
-        call_id="call-catalog-large",
-        tool_name="ledger",
-        drafts=[
-            _currency_draft(
-                label=f"Installment {index}",
-                display_value="HKD 1,184.57",
-                amount="1184.57",
-                locator=f"installment/{index}",
-            )
-            for index in range(IDENTICAL_DISPLAY_POINTER_MAX_REFS + 2)
-        ],
-    )
-
-    catalog = format_evidence_catalog(run.freeze())
-
-    assert (
-        f"identical_display_count={IDENTICAL_DISPLAY_POINTER_MAX_REFS + 2}" in catalog
-    )
+    assert "copy=[value:v1]" in catalog
+    assert "copy=[value:v2]" in catalog
+    assert "identical_display_group" not in catalog
     assert "source_pointer=" not in catalog
 
 

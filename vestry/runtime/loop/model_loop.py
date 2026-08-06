@@ -5,7 +5,14 @@ import hashlib
 import json
 import time
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Collection,
+    Mapping,
+    Sequence,
+)
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
@@ -71,11 +78,17 @@ from vestry.runtime.durable_intent import (
     IntentFrontierCompaction,
     IntentFrontierState,
 )
+from vestry.runtime.loop.compaction import estimate_provider_input_budget
 from vestry.runtime.loop.evidence_catalog import (
-    ATTRIBUTION_CATALOG_DELTA_MAX_CHARS,
-    ATTRIBUTION_CATALOG_DELTA_MAX_ITEMS,
-    format_evidence_catalog,
+    evidence_ids_referenced_by_provider_input,
     handle_required_evidence_ids,
+    project_evidence_catalog,
+    runtime_evidence_update_message,
+)
+from vestry.runtime.loop_state import (
+    LOOP_USAGE_KEYS,
+    CompactionPrefill,
+    ResponsesLoopState,
 )
 from vestry.runtime.ordered_rollout import OrderedRollout
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
@@ -85,6 +98,7 @@ from vestry.runtime.transcript_items import (
     ModelFunctionCallOutputItem,
     ModelResponseItem,
     ModelRolloutItem,
+    contextual_user_message,
     response_item_from_function_call,
     response_item_from_function_call_output,
     response_item_from_message,
@@ -98,6 +112,42 @@ FrontierCompactor = Callable[
     [IntentFrontierState], Awaitable[IntentFrontierCompaction | None]
 ]
 logger = get_logger(__name__)
+
+_VOLATILE_FRONTIER_OUTPUT_FIELDS = frozenset({"call_id"})
+
+
+def _tool_frontier_fingerprint(
+    calls: Sequence[BufferedToolCall],
+    outputs: Sequence[Mapping[str, Any]],
+) -> str:
+    """Hash semantic tool work while excluding provider-generated identities."""
+
+    semantic_outputs = [
+        {
+            key: value
+            for key, value in output.items()
+            if key not in _VOLATILE_FRONTIER_OUTPUT_FIELDS
+        }
+        for output in outputs
+    ]
+    return hashlib.sha256(
+        json.dumps(
+            {
+                "calls": [
+                    {
+                        "tool": call.effective_tool_name,
+                        "arguments": call.arguments,
+                    }
+                    for call in calls
+                ],
+                "outputs": semantic_outputs,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+        ).encode("utf-8")
+    ).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -546,159 +596,10 @@ class RuntimeCompleted:
     )
 
 
-_LOOP_STATE_SCHEMA_VERSION = 8
-_USAGE_KEYS = (
-    "input_tokens",
-    "cached_input_tokens",
-    "output_tokens",
-    "reasoning_tokens",
-)
-
-
 def _nonnegative_int(value: object, *, default: int = 0) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return default
     return value
-
-
-@dataclass(frozen=True, slots=True)
-class ResponsesLoopState:
-    """Provider-independent counters that survive any durable frontier."""
-
-    emitted_source_urls: tuple[str, ...] = ()
-    accumulated_usage: dict[str, int] = field(
-        default_factory=lambda: dict.fromkeys(_USAGE_KEYS, 0)
-    )
-    executed_tool_call_count: int = 0
-    turn_index: int = 0
-    onboarding_text_only_closeout: bool = False
-    proposal_text_only_closeout: bool = False
-    compaction_count: int = 0
-    resolved_max_tool_calls: int | None = None
-    response_items: tuple[dict[str, Any], ...] = ()
-    last_frontier_fingerprint: str | None = None
-    repeated_frontier_count: int = 0
-    catalog_seen_evidence_ids: tuple[str, ...] = ()
-    catalog_delivered_risk_evidence_ids: tuple[str, ...] = ()
-
-    @classmethod
-    def from_payload(cls, payload: object) -> ResponsesLoopState | None:
-        if not isinstance(payload, Mapping):
-            return None
-        schema_version = payload.get("schema_version")
-        if schema_version not in {3, 4, 5, 6, 7, _LOOP_STATE_SCHEMA_VERSION}:
-            return None
-        raw_usage = payload.get("accumulated_usage")
-        usage = {
-            key: _nonnegative_int(
-                raw_usage.get(key) if isinstance(raw_usage, Mapping) else None
-            )
-            for key in _USAGE_KEYS
-        }
-        raw_urls = payload.get("emitted_source_urls")
-        urls = tuple(
-            dict.fromkeys(
-                url.strip()
-                for url in (raw_urls if isinstance(raw_urls, (list, tuple)) else ())
-                if isinstance(url, str) and url.strip()
-            )
-        )
-        raw_response_items = payload.get("response_items")
-        response_items = tuple(
-            dict(item)
-            for item in (
-                raw_response_items
-                if isinstance(raw_response_items, (list, tuple))
-                else ()
-            )
-            if isinstance(item, Mapping)
-        )
-        raw_max = payload.get("resolved_max_tool_calls")
-        resolved_max = (
-            _nonnegative_int(raw_max)
-            if isinstance(raw_max, int) and not isinstance(raw_max, bool)
-            else None
-        )
-        raw_catalog_seen_evidence_ids = payload.get("catalog_seen_evidence_ids")
-        catalog_seen_evidence_ids = tuple(
-            dict.fromkeys(
-                evidence_id.strip()
-                for evidence_id in (
-                    raw_catalog_seen_evidence_ids
-                    if isinstance(raw_catalog_seen_evidence_ids, (list, tuple))
-                    else ()
-                )
-                if isinstance(evidence_id, str) and evidence_id.strip()
-            )
-        )
-        raw_catalog_delivered_risk_evidence_ids = payload.get(
-            "catalog_delivered_risk_evidence_ids"
-        )
-        catalog_delivered_risk_evidence_ids = tuple(
-            dict.fromkeys(
-                evidence_id.strip()
-                for evidence_id in (
-                    raw_catalog_delivered_risk_evidence_ids
-                    if isinstance(
-                        raw_catalog_delivered_risk_evidence_ids,
-                        (list, tuple),
-                    )
-                    else ()
-                )
-                if isinstance(evidence_id, str) and evidence_id.strip()
-            )
-        )
-        return cls(
-            emitted_source_urls=urls,
-            accumulated_usage=usage,
-            executed_tool_call_count=_nonnegative_int(
-                payload.get("executed_tool_call_count")
-            ),
-            turn_index=_nonnegative_int(payload.get("turn_index")),
-            onboarding_text_only_closeout=(
-                payload.get("onboarding_text_only_closeout") is True
-            ),
-            proposal_text_only_closeout=(
-                payload.get("proposal_text_only_closeout") is True
-            ),
-            compaction_count=_nonnegative_int(payload.get("compaction_count")),
-            resolved_max_tool_calls=resolved_max,
-            response_items=response_items,
-            last_frontier_fingerprint=(
-                str(payload["last_frontier_fingerprint"])
-                if isinstance(payload.get("last_frontier_fingerprint"), str)
-                else None
-            ),
-            repeated_frontier_count=_nonnegative_int(
-                payload.get("repeated_frontier_count")
-            ),
-            catalog_seen_evidence_ids=catalog_seen_evidence_ids,
-            catalog_delivered_risk_evidence_ids=(catalog_delivered_risk_evidence_ids),
-        )
-
-    def to_payload(self) -> dict[str, Any]:
-        return {
-            "schema_version": _LOOP_STATE_SCHEMA_VERSION,
-            "emitted_source_urls": list(self.emitted_source_urls),
-            "emitted_source_count": len(self.emitted_source_urls),
-            "accumulated_usage": {
-                key: _nonnegative_int(self.accumulated_usage.get(key))
-                for key in _USAGE_KEYS
-            },
-            "executed_tool_call_count": self.executed_tool_call_count,
-            "turn_index": self.turn_index,
-            "onboarding_text_only_closeout": self.onboarding_text_only_closeout,
-            "proposal_text_only_closeout": self.proposal_text_only_closeout,
-            "compaction_count": self.compaction_count,
-            "resolved_max_tool_calls": self.resolved_max_tool_calls,
-            "response_items": [dict(item) for item in self.response_items],
-            "last_frontier_fingerprint": self.last_frontier_fingerprint,
-            "repeated_frontier_count": self.repeated_frontier_count,
-            "catalog_seen_evidence_ids": list(self.catalog_seen_evidence_ids),
-            "catalog_delivered_risk_evidence_ids": list(
-                self.catalog_delivered_risk_evidence_ids
-            ),
-        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -965,7 +866,7 @@ def _add_token_usage(
 ) -> None:
     if not usage:
         return
-    for key in _USAGE_KEYS:
+    for key in LOOP_USAGE_KEYS:
         totals[key] = totals.get(key, 0) + int(usage.get(key, 0) or 0)
 
 
@@ -1094,10 +995,11 @@ class ModelToolLoop:
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
         tool_runtime_state: ToolRuntimeState | None = None,
-        aggregate_result_budget_chars: int | None = 60_000,
+        aggregate_result_budget_chars: int | None = None,
         scheduler_max_concurrency: int = 4,
         attribution_snapshot_provider: Callable[[], AttributionRunSnapshot]
         | None = None,
+        initial_catalog_evidence_ids: Collection[str] = (),
         provider_retry_policy: ProviderRetryPolicy | None = None,
         progress_policy: LoopProgressPolicy | None = None,
     ) -> None:
@@ -1142,6 +1044,7 @@ class ModelToolLoop:
         self._aggregate_result_budget_chars = aggregate_result_budget_chars
         self._scheduler_max_concurrency = max(1, scheduler_max_concurrency)
         self._attribution_snapshot_provider = attribution_snapshot_provider
+        self._initial_catalog_evidence_ids = frozenset(initial_catalog_evidence_ids)
         self._provider_retry_policy = provider_retry_policy or ProviderRetryPolicy()
         self._progress_policy = progress_policy or LoopProgressPolicy()
         self._tool_scheduler = ToolSchedulerV2(
@@ -1195,6 +1098,8 @@ class ModelToolLoop:
             or call.tool_ref != search_def.tool_ref
             or not isinstance(output, dict)
             or output.get("error") is True
+            or output.get("catalog_revision")
+            != self._capability_registry.discovery_catalog_revision
         ):
             return
         raw_grants = output.get("discovery_grants")
@@ -1564,11 +1469,16 @@ class ModelToolLoop:
             )
         elif self._attribution_snapshot_provider is not None:
             initial_attribution_snapshot = self._attribution_snapshot_provider()
-            catalog_seen_evidence_ids = {
+            available_ids = {
                 item.evidence_id for item in initial_attribution_snapshot.evidence
             }
-            catalog_delivered_risk_evidence_ids = set(
-                handle_required_evidence_ids(initial_attribution_snapshot)
+            catalog_seen_evidence_ids = set(
+                self._initial_catalog_evidence_ids.intersection(available_ids)
+            )
+            catalog_delivered_risk_evidence_ids = (
+                catalog_seen_evidence_ids.intersection(
+                    handle_required_evidence_ids(initial_attribution_snapshot)
+                )
             )
         else:
             catalog_seen_evidence_ids = set()
@@ -1622,7 +1532,7 @@ class ModelToolLoop:
         accumulated_usage = (
             dict(restored_loop_state.accumulated_usage)
             if restored_loop_state is not None
-            else dict.fromkeys(_USAGE_KEYS, 0)
+            else dict.fromkeys(LOOP_USAGE_KEYS, 0)
         )
         resolved_max_tool_calls = (
             restored_loop_state.resolved_max_tool_calls
@@ -1656,6 +1566,37 @@ class ModelToolLoop:
             if restored_loop_state is not None
             else 0
         )
+        compaction_prefill = (
+            restored_loop_state.compaction_prefill
+            if restored_loop_state is not None
+            else None
+        )
+        if restored_loop_state is not None:
+            compaction_initial_input = tuple(
+                dict(item) for item in restored_loop_state.compaction_initial_input
+            )
+        else:
+            if isinstance(current_input, list):
+                if not all(isinstance(item, Mapping) for item in current_input):
+                    raise ValueError("provider input must contain only JSON objects")
+                initial_input = [dict(item) for item in current_input]
+            elif isinstance(current_input, Mapping):
+                initial_input = [dict(current_input)]
+            else:
+                initial_input = [{"role": "user", "content": str(current_input)}]
+            if instructions:
+                initial_input.insert(
+                    0,
+                    {"role": "system", "content": instructions},
+                )
+            compaction_initial_input = tuple(initial_input)
+        if compaction_prefill is None:
+            compaction_prefill = CompactionPrefill(
+                source="estimated",
+                input_tokens=estimate_provider_input_budget(
+                    compaction_initial_input
+                ).estimated_tokens,
+            )
         last_frontier_fingerprint = (
             restored_loop_state.last_frontier_fingerprint
             if restored_loop_state is not None
@@ -1669,8 +1610,8 @@ class ModelToolLoop:
         final_response_identity: dict[str, Any] | None = None
         force_final_synthesis = False
 
-        def _loop_state_payload(*, next_turn_index: int) -> dict[str, Any]:
-            return ResponsesLoopState(
+        def _loop_state_payload(*, next_turn_index: int) -> ResponsesLoopState:
+            return ResponsesLoopState.create(
                 emitted_source_urls=tuple(sorted(emitted_source_urls)),
                 accumulated_usage=dict(accumulated_usage),
                 executed_tool_call_count=executed_tool_call_count,
@@ -1678,6 +1619,8 @@ class ModelToolLoop:
                 onboarding_text_only_closeout=onboarding_text_only_closeout,
                 proposal_text_only_closeout=proposal_text_only_closeout,
                 compaction_count=compaction_count,
+                compaction_initial_input=compaction_initial_input,
+                compaction_prefill=compaction_prefill,
                 resolved_max_tool_calls=resolved_max_tool_calls,
                 response_items=tuple(
                     item.model_dump(mode="json", exclude_none=True)
@@ -1689,7 +1632,7 @@ class ModelToolLoop:
                 catalog_delivered_risk_evidence_ids=tuple(
                     sorted(catalog_delivered_risk_evidence_ids)
                 ),
-            ).to_payload()
+            )
 
         def _reset_recorded_item_ids() -> None:
             recorded_message_item_ids.clear()
@@ -1712,14 +1655,12 @@ class ModelToolLoop:
                 return
             snapshot = self._attribution_snapshot_provider()
             current_risk_ids = handle_required_evidence_ids(snapshot)
+            visible_ids = evidence_ids_referenced_by_provider_input(snapshot, target)
             undelivered_risk_ids = (
-                current_risk_ids - catalog_delivered_risk_evidence_ids
+                current_risk_ids.intersection(visible_ids)
+                - catalog_delivered_risk_evidence_ids
             )
-            unseen_ids = {
-                item.evidence_id
-                for item in snapshot.evidence
-                if item.evidence_id not in catalog_seen_evidence_ids
-            }
+            unseen_ids = visible_ids - catalog_seen_evidence_ids
             delta_ids = tuple(
                 item.evidence_id
                 for item in snapshot.evidence
@@ -1730,41 +1671,40 @@ class ModelToolLoop:
             )
             if not delta_ids:
                 return
-            catalog = format_evidence_catalog(
+            projection = project_evidence_catalog(
                 snapshot,
                 evidence_ids=delta_ids,
-                max_items=ATTRIBUTION_CATALOG_DELTA_MAX_ITEMS,
-                max_chars=ATTRIBUTION_CATALOG_DELTA_MAX_CHARS,
             )
-            catalog_seen_evidence_ids.update(unseen_ids)
-            catalog_delivered_risk_evidence_ids.update(undelivered_risk_ids)
+            catalog = projection.text
+            catalog_seen_evidence_ids.update(
+                projection.evidence_ids
+            )
+            catalog_delivered_risk_evidence_ids.update(
+                undelivered_risk_ids.intersection(projection.evidence_ids)
+            )
             if not catalog:
                 return
             # Continuation adapters preserve a user context item after tool
             # outputs; some providers do not accept a mid-conversation system
             # message. Keep the item explicitly scoped to the original intent.
-            context_item = {
-                "role": "user",
-                "content": (
-                    "Runtime evidence update from completed tools; the original "
-                    "user request is unchanged.\n\n"
-                    f"{catalog}"
-                ),
-            }
+            context_item = runtime_evidence_update_message(catalog)
             target.append(context_item)
             if retained is not None:
                 retained.append(context_item)
 
         if restored_loop_state is not None:
             if isinstance(current_input, list):
-                resumed_input = [
-                    dict(item) if isinstance(item, Mapping) else item
-                    for item in current_input
-                ]
+                if not all(isinstance(item, Mapping) for item in current_input):
+                    raise ValueError(
+                        "restored provider input must contain only JSON objects"
+                    )
+                resumed_input = [dict(item) for item in current_input]
             elif isinstance(current_input, Mapping):
                 resumed_input = [dict(current_input)]
             else:
-                resumed_input = [{"role": "user", "content": str(current_input)}]
+                raise ValueError(
+                    "restored provider input must be a JSON object or array"
+                )
             previous_length = len(resumed_input)
             _append_attribution_catalog_delta(resumed_input)
             if len(resumed_input) != previous_length:
@@ -1783,13 +1723,53 @@ class ModelToolLoop:
         ]:
             """Persist a complete tool frontier before the next provider call."""
 
-            nonlocal compaction_count, rollout_response_items
+            nonlocal compaction_count, compaction_initial_input
+            nonlocal compaction_prefill, rollout_response_items
             previous_response_id: str | None = completed.response_id
             continuation = (
                 dict(completed.continuation_state)
                 if isinstance(completed.continuation_state, Mapping)
                 else None
             )
+            raw_reported_prompt_tokens = completed.usage.get("input_tokens")
+            has_reported_prompt_tokens = (
+                completed.usage_reported
+                and isinstance(raw_reported_prompt_tokens, int)
+                and not isinstance(raw_reported_prompt_tokens, bool)
+            )
+            reported_prompt_tokens = _nonnegative_int(
+                raw_reported_prompt_tokens,
+                default=0,
+            )
+            reported_output_tokens = _nonnegative_int(
+                completed.usage.get("output_tokens"),
+                default=0,
+            )
+            server_active_context_tokens = (
+                completed.active_context_tokens
+                if isinstance(completed.active_context_tokens, int)
+                and not isinstance(completed.active_context_tokens, bool)
+                else reported_prompt_tokens + reported_output_tokens
+            )
+            reported_active_context_tokens = (
+                max(0, server_active_context_tokens)
+                + estimate_provider_input_budget(next_input).estimated_tokens
+                if has_reported_prompt_tokens
+                else None
+            )
+            if (
+                has_reported_prompt_tokens
+                and (
+                    compaction_prefill is None
+                    or compaction_prefill.source != "server_observed"
+                )
+            ):
+                # Codex's BodyAfterPrefix scope replaces the estimated window
+                # prefill with the first server-observed request input.
+                compaction_prefill = CompactionPrefill(
+                    source="server_observed",
+                    input_tokens=reported_prompt_tokens,
+                )
             state = IntentFrontierState(
                 frontier_index=next_turn_index,
                 provider_model=active_model,
@@ -1797,14 +1777,7 @@ class ModelToolLoop:
                 continuation_state=continuation,
                 next_input=[dict(item) for item in next_input],
                 loop_state=_loop_state_payload(next_turn_index=next_turn_index),
-                response_items=tuple(
-                    item.model_dump(mode="json", exclude_none=True)
-                    for item in rollout_response_items
-                ),
-                provider_prompt_tokens=_nonnegative_int(
-                    completed.usage.get("input_tokens"),
-                    default=0,
-                ),
+                active_context_tokens=reported_active_context_tokens,
             )
             if frontier_compactor is not None and allow_compaction:
                 compacted = await frontier_compactor(state)
@@ -1818,6 +1791,11 @@ class ModelToolLoop:
                     next_input = [dict(item) for item in compacted.next_input]
                     previous_response_id = None
                     continuation = None
+                    compaction_initial_input = ()
+                    compaction_prefill = CompactionPrefill(
+                        source="estimated",
+                        input_tokens=compacted.prefill_input_tokens,
+                    )
                     state = IntentFrontierState(
                         frontier_index=next_turn_index,
                         provider_model=active_model,
@@ -1825,8 +1803,7 @@ class ModelToolLoop:
                         continuation_state=None,
                         next_input=next_input,
                         loop_state=_loop_state_payload(next_turn_index=next_turn_index),
-                        response_items=tuple(compacted.response_items),
-                        provider_prompt_tokens=None,
+                        active_context_tokens=None,
                         compacted=True,
                         compaction_checkpoint=compacted.checkpoint,
                     )
@@ -3205,24 +3182,10 @@ class ModelToolLoop:
             terminal_tool_failure = _has_nonretryable_tool_failure(pending_tool_outputs)
             force_progress_closeout = terminal_tool_failure
             if buffered_tool_calls and pending_tool_outputs:
-                frontier_fingerprint = hashlib.sha256(
-                    json.dumps(
-                        {
-                            "calls": [
-                                {
-                                    "tool": call.effective_tool_name,
-                                    "arguments": call.arguments,
-                                }
-                                for call in buffered_tool_calls
-                            ],
-                            "outputs": pending_tool_outputs,
-                        },
-                        ensure_ascii=False,
-                        sort_keys=True,
-                        separators=(",", ":"),
-                        default=str,
-                    ).encode("utf-8")
-                ).hexdigest()
+                frontier_fingerprint = _tool_frontier_fingerprint(
+                    buffered_tool_calls,
+                    pending_tool_outputs,
+                )
                 if frontier_fingerprint == last_frontier_fingerprint:
                     repeated_frontier_count += 1
                 else:
@@ -3310,9 +3273,9 @@ class ModelToolLoop:
                 )
                 if force_progress_closeout:
                     next_input.append(
-                        {
-                            "role": "user",
-                            "content": (
+                        contextual_user_message(
+                            source="runtime_progress_closeout",
+                            content=(
                                 (
                                     "A tool reported a non-retryable server-side "
                                     "output failure. Do not call that tool again "
@@ -3320,8 +3283,7 @@ class ModelToolLoop:
                                     "supported answer now from successful evidence, "
                                     "and state the unavailable capability when "
                                     "relevant."
-                                )
-                                if terminal_tool_failure
+                                ) if terminal_tool_failure
                                 else (
                                     "The last tool frontier repeated without new "
                                     "state. Stop calling tools and deliver the best "
@@ -3329,7 +3291,7 @@ class ModelToolLoop:
                                     "with confidence."
                                 )
                             ),
-                        }
+                        )
                     )
                 next_turn_index = turn_index + 1
                 (
@@ -3370,13 +3332,13 @@ class ModelToolLoop:
                 # Preserve the existing text-only recovery for a turn that
                 # produced neither tool calls nor text.
                 next_input = [
-                    {
-                        "role": "user",
-                        "content": (
+                    contextual_user_message(
+                        source="runtime_final_answer_recovery",
+                        content=(
                             "Now produce the final user-facing answer from the "
                             "evidence already gathered. Do not call tools."
                         ),
-                    }
+                    )
                 ]
                 next_turn_index = turn_index + 1
                 (

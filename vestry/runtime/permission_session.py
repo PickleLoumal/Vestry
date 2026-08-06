@@ -216,8 +216,7 @@ class PermissionSession:
             payload["runtime_metadata"] = thaw_json_object(
                 pending.runtime_metadata
             )
-        if pending.loop_state:
-            payload["loop_state"] = thaw_json_object(pending.loop_state)
+        payload["loop_state"] = pending.loop_state.to_payload()
         return payload
 
     @staticmethod
@@ -268,6 +267,9 @@ class PermissionSession:
             and isinstance(provider, str)
             and provider.strip()
             and isinstance(attribution_snapshot, Mapping)
+            and isinstance(original_query, str)
+            and original_query.strip()
+            and isinstance(loop_state, Mapping)
         ):
             return None
         try:
@@ -351,18 +353,14 @@ class PermissionSession:
             attribution_snapshot=(
                 canonical_attribution_snapshot
             ),
-            original_query=original_query if isinstance(original_query, str) else None,
+            original_query=original_query,
             run_id=run_id if isinstance(run_id, str) else None,
             runtime_metadata=(
                 thaw_json_object(runtime_metadata)
                 if isinstance(runtime_metadata, Mapping)
                 else None
             ),
-            loop_state=(
-                thaw_json_object(loop_state)
-                if isinstance(loop_state, Mapping)
-                else None
-            ),
+            loop_state=thaw_json_object(loop_state),
             item_id=(item_id if isinstance(item_id, str) and item_id else None),
             output_index=(
                 output_index

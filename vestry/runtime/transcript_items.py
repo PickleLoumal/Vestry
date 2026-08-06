@@ -7,16 +7,29 @@ user/assistant turn pairs, so replay can rebuild the exact prompt stream.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import json
+from collections.abc import Iterable, Mapping
 from typing import Annotated, Literal, TypeAlias
 
 from pydantic import Field, TypeAdapter
 
-from vestry.attribution.contracts import AttributionRunSnapshot
+from vestry.attribution.contracts import (
+    AnswerBlock,
+    AnswerDocument,
+    ArtifactRefBlock,
+    AttributionRunSnapshot,
+    BlockquoteBlock,
+    ListBlock,
+    ProposalRefBlock,
+)
 from vestry.runtime.contracts import PreservedText, RuntimeModel
 
 ModelMessageRole = Literal["system", "user", "assistant"]
 ModelMessagePhase = Literal["commentary", "final_answer"]
+_CODEX_INTERNAL_CONTEXT_START = "<codex_internal_context"
+_CODEX_INTERNAL_CONTEXT_SOURCE_START = ' source="'
+_CODEX_INTERNAL_CONTEXT_SOURCE_END = '">'
+_CODEX_INTERNAL_CONTEXT_END = "</codex_internal_context>"
 
 
 class ModelResponseItem(RuntimeModel):
@@ -114,6 +127,108 @@ def response_item_from_message(
     )
 
 
+def contextual_user_message(
+    *,
+    source: str,
+    content: str,
+) -> dict[str, str]:
+    """Build one provider-compatible runtime context fragment.
+
+    Codex serializes runtime-owned context through canonical tagged user
+    fragments, then classifies those fragments before treating a message as a
+    real user turn. Vestry uses the same boundary so runtime messages never
+    participate in intent selection.
+    """
+
+    if not _is_valid_internal_context_source(source):
+        raise ValueError(
+            "contextual user-message source must match [a-z][a-z0-9_]*"
+        )
+    return {
+        "role": "user",
+        "content": (
+            f'<codex_internal_context source="{source}">\n'
+            f"{content}\n"
+            f"{_CODEX_INTERNAL_CONTEXT_END}"
+        ),
+    }
+
+
+def _is_valid_internal_context_source(source: str) -> bool:
+    if not source or not ("a" <= source[0] <= "z"):
+        return False
+    return all(
+        ("a" <= char <= "z") or ("0" <= char <= "9") or char == "_"
+        for char in source[1:]
+    )
+
+
+def is_contextual_user_message(item: Mapping[str, object]) -> bool:
+    """Return whether a provider user-role item is runtime-owned context."""
+
+    if item.get("role") != "user":
+        return False
+    content = item.get("content")
+    if not isinstance(content, str):
+        return False
+    normalized = content.strip()
+    if not normalized.startswith(_CODEX_INTERNAL_CONTEXT_START):
+        return False
+    rest = normalized[len(_CODEX_INTERNAL_CONTEXT_START) :]
+    if not rest.startswith(_CODEX_INTERNAL_CONTEXT_SOURCE_START):
+        return False
+    source_and_body = rest[len(_CODEX_INTERNAL_CONTEXT_SOURCE_START) :]
+    source, separator, body_and_close = source_and_body.partition(
+        _CODEX_INTERNAL_CONTEXT_SOURCE_END
+    )
+    return bool(
+        separator
+        and _is_valid_internal_context_source(source)
+        and body_and_close.endswith(_CODEX_INTERNAL_CONTEXT_END)
+    )
+
+
+def _structured_answer_refs(
+    blocks: tuple[AnswerBlock, ...],
+) -> list[dict[str, str]]:
+    refs: list[dict[str, str]] = []
+    for block in blocks:
+        if isinstance(block, ProposalRefBlock):
+            refs.append({"type": "proposal_ref", "group_id": block.group_id})
+        elif isinstance(block, ArtifactRefBlock):
+            refs.append({"type": "artifact_ref", "artifact_id": block.artifact_id})
+        elif isinstance(block, ListBlock):
+            for item in block.items:
+                refs.extend(_structured_answer_refs(item.blocks))
+        elif isinstance(block, BlockquoteBlock):
+            refs.extend(_structured_answer_refs(block.blocks))
+    return refs
+
+
+def model_visible_answer_text(document: AnswerDocument) -> str:
+    """Project a user-visible answer into durable provider history text.
+
+    Text answers retain their verified ``plain_text`` unchanged. A structured-only
+    answer still needs an assistant message envelope so the preceding user message
+    remains model-visible on the next turn. Only server-owned reference identifiers
+    are projected; presentation payloads remain outside provider history.
+    """
+
+    plain_text = document.plain_text.strip()
+    if plain_text:
+        return plain_text
+    refs = _structured_answer_refs(document.blocks)
+    if not refs:
+        return ""
+    payload = json.dumps(
+        {"blocks": refs},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return f"Vestry structured result: {payload}"
+
+
 def response_item_from_function_call(
     *,
     call_id: str,
@@ -172,18 +287,6 @@ def validate_response_item(value: object) -> ModelRolloutItem:
     return _ROLLOUT_ITEM_ADAPTER.validate_python(value)
 
 
-def messages_from_response_items(
-    items: Iterable[ModelRolloutItem],
-) -> list[dict[str, str]]:
-    """Project only message items for legacy role/content consumers."""
-
-    return [
-        {"role": item.role, "content": item.content}
-        for item in items
-        if isinstance(item, ModelResponseItem)
-    ]
-
-
 def provider_input_from_response_items(
     items: Iterable[ModelRolloutItem],
 ) -> list[dict[str, object]]:
@@ -230,7 +333,9 @@ __all__ = [
     "ModelMessageRole",
     "ModelResponseItem",
     "ModelRolloutItem",
-    "messages_from_response_items",
+    "contextual_user_message",
+    "is_contextual_user_message",
+    "model_visible_answer_text",
     "provider_input_from_response_items",
     "response_item_from_function_call",
     "response_item_from_function_call_output",

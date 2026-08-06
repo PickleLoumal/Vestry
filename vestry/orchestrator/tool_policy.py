@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_pool import ToolPoolRequest
+from vestry.runtime.loop_state import ResponsesLoopState
 
 PermissionDecisionType = Literal["allow", "ask", "deny", "passthrough"]
 
@@ -41,14 +42,14 @@ class PendingToolPermission:
     previous_response_id: str
     provider: str
     provider_model: str | None
+    original_query: str
+    loop_state: ResponsesLoopState
     continuation_state: dict[str, Any] | None = None
     prepared_outputs: tuple[dict[str, Any], ...] = ()
     deferred_calls: tuple[PendingToolInvocation, ...] = ()
     attribution_snapshot: dict[str, Any] | None = None
-    original_query: str | None = None
     run_id: str | None = None
     runtime_metadata: dict[str, Any] | None = None
-    loop_state: dict[str, Any] | None = None
     item_id: str | None = None
     output_index: int | None = None
     provider_turn: int = 0
@@ -83,11 +84,9 @@ class PendingToolPermission:
                 "attribution_snapshot",
                 dict(self.attribution_snapshot),
             )
-        if isinstance(self.original_query, str):
-            object.__setattr__(
-                self,
-                "original_query",
-                self.original_query.strip() or None,
+        if not isinstance(self.original_query, str) or not self.original_query.strip():
+            raise ValueError(
+                "Pending tool permission requires the exact original query"
             )
         if isinstance(self.run_id, str):
             object.__setattr__(self, "run_id", self.run_id.strip() or None)
@@ -97,8 +96,13 @@ class PendingToolPermission:
                 "runtime_metadata",
                 dict(self.runtime_metadata),
             )
-        if self.loop_state is not None:
-            object.__setattr__(self, "loop_state", dict(self.loop_state))
+        if self.loop_state is None:
+            raise ValueError("Pending tool permission requires a schema 9 loop state")
+        object.__setattr__(
+            self,
+            "loop_state",
+            ResponsesLoopState.from_payload(self.loop_state),
+        )
 
 
 @dataclass(frozen=True, slots=True)

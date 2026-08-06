@@ -235,6 +235,123 @@ def test_evidence_catalog_preserves_matcher_scope_facets() -> None:
     assert "never a fenced code block" in catalog
 
 
+def test_evidence_working_set_does_not_project_unrelated_historical_evidence() -> None:
+    from vestry.attribution import AttributionRun
+    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+    from vestry.runtime.loop.evidence_catalog import (
+        project_evidence_catalog,
+        select_initial_evidence_ids,
+    )
+
+    previous = AttributionRun.open(run_id="run-previous", session_id="session-a")
+    previous.ingest_tool_result(
+        call_id="call-previous",
+        tool_name="ledger",
+        drafts=tuple(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label=f"Previous evidence {index}",
+                display_value=f"HKD {index}.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal(index),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="previous-v1",
+                locator=f"previous.{index}",
+            )
+            for index in range(1, 101)
+        ),
+    )
+    current = AttributionRun.open(run_id="run-current", session_id="session-a")
+    previous_snapshot = previous.freeze()
+    current.import_snapshot(
+        previous_snapshot,
+        evidence_ids=tuple(
+            item.evidence_id for item in previous_snapshot.evidence
+        ),
+    )
+    current.ingest_tool_result(
+        call_id="call-current",
+        tool_name="ledger",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Current-run evidence",
+                display_value="HKD 999.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("999"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="current-v1",
+                locator="current.total",
+            ),
+        ),
+    )
+    snapshot = current.freeze()
+
+    selected_ids = select_initial_evidence_ids(snapshot)
+    projection = project_evidence_catalog(snapshot, evidence_ids=selected_ids)
+    catalog = projection.text
+
+    assert len(snapshot.evidence) == 101
+    assert "Current-run evidence" in catalog
+    assert "Previous evidence 1" not in catalog
+    assert "Previous evidence 100" not in catalog
+    assert projection.evidence_ids == selected_ids
+    assert len(current.freeze().evidence) == 101
+
+
+def test_evidence_delta_selects_only_refs_visible_in_provider_input() -> None:
+    from vestry.attribution import AttributionRun
+    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+    from vestry.runtime.loop.evidence_catalog import (
+        evidence_ids_referenced_by_provider_input,
+    )
+
+    run = AttributionRun.open(run_id="run-visible", session_id="session-visible")
+    run.ingest_tool_result(
+        call_id="call-visible",
+        tool_name="ledger",
+        drafts=tuple(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label=f"Merchant {index}",
+                display_value=f"HKD {index}.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal(index),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="revision-1",
+                locator=f"merchants.{index}",
+            )
+            for index in (1, 2)
+        ),
+    )
+    snapshot = run.freeze()
+
+    selected = evidence_ids_referenced_by_provider_input(
+        snapshot,
+        [
+            {
+                "type": "function_call_output",
+                "call_id": "call-visible",
+                "output": '{"value_marker":"[value:v2]"}',
+            }
+        ],
+    )
+
+    assert selected == frozenset({snapshot.evidence[1].evidence_id})
+
+
 def test_project_model_output_interaction_ref_keeps_anchor_not_rich_card() -> None:
     from vestry.orchestrator.tool_result_store import project_model_output
 
@@ -542,7 +659,9 @@ def test_formula_projection_surfaces_runtime_failure_envelopes() -> None:
         {
             "error": True,
             "error_type": "ValueError",
-            "error_message": "normalized Quant tools require a ledger-scoped repository",
+            "error_message": (
+                "normalized Quant tools require a ledger-scoped repository"
+            ),
             "summary": (
                 "Tool 'quant_eval_formula' failed: ValueError: "
                 "normalized Quant tools require a ledger-scoped repository"
@@ -587,9 +706,16 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
     from vestry.orchestrator.tools.handlers import budget as budget_handlers
 
     class FakeBudgetRepo:
-        async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
+        async def get_plan(
+            self,
+            *,
+            month: str,
+            as_of_date=None,
+            assume_total=None,
+        ) -> dict[str, object]:
             assert month == "2026-07"
             assert as_of_date == date(2026, 7, 22)
+            assert assume_total is None
             query_scope = {
                 "ledger_id": "ledger-test",
                 "month": month,
