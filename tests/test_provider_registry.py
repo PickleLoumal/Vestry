@@ -139,6 +139,28 @@ def test_registry_uses_default_model_for_blank_override() -> None:
     assert resolved.model == "grok-test"
 
 
+def test_registry_resolves_authoritative_model_context_metadata() -> None:
+    resolved = _registry().resolve(
+        provider=ProviderName.XAI,
+        provider_model="grok-4.3-latest",
+    )
+
+    assert resolved.model_info is not None
+    assert resolved.model_info.context_window == 1_000_000
+    assert resolved.model_info.effective_context_window() == 950_000
+    assert resolved.model_info.auto_compact_token_limit() == 900_000
+    assert resolved.model_info.source_url == "https://docs.x.ai/developers/pricing"
+
+
+def test_registry_does_not_guess_context_metadata_for_unknown_deployment() -> None:
+    resolved = _registry().resolve(
+        provider=ProviderName.QWEN,
+        provider_model="private-qwen-deployment",
+    )
+
+    assert resolved.model_info is None
+
+
 @pytest.mark.parametrize(
     "field",
     ("xai_model", "gemini_model", "glm_model", "deepseek_model", "qwen_model"),

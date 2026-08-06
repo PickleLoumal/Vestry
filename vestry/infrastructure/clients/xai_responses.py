@@ -10,7 +10,11 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
-from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
+from vestry.infrastructure.ai_usage import (
+    normalized_usage_dict,
+    record_ai_usage,
+    reported_active_context_tokens,
+)
 from vestry.infrastructure.clients.responses_types import (
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
@@ -718,8 +722,9 @@ class XAIResponsesClient:
                 if isinstance(item, dict):
                     _collect_sources_from_item(item, source_map)
 
-            usage = _coerce_usage(response.get("usage"))
-            raw_usage = response.get("usage") or {}
+            provider_usage = response.get("usage")
+            usage = _coerce_usage(provider_usage)
+            raw_usage = provider_usage or {}
             cost_usd_ticks = _optional_nonnegative_int(
                 raw_usage.get("cost_in_usd_ticks")
             )
@@ -741,6 +746,10 @@ class XAIResponsesClient:
                     response_id=response_id,
                     usage=usage,
                     sources=list(source_map.values()),
+                    usage_reported=isinstance(provider_usage, dict),
+                    active_context_tokens=reported_active_context_tokens(
+                        provider_usage
+                    ),
                     continuation_state=continuation,
                     cost_usd_ticks=cost_usd_ticks,
                 )

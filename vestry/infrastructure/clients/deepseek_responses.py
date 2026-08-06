@@ -23,6 +23,7 @@ from vestry.config import settings
 from vestry.infrastructure.ai_usage import (
     normalized_usage_dict,
     record_ai_usage,
+    reported_active_context_tokens,
     resolve_ai_usage_context,
 )
 from vestry.infrastructure.clients.response_turn_adapter import (
@@ -1716,6 +1717,7 @@ class DeepSeekResponsesClient:
             "reasoning_tokens": 0,
         }
         usage_reported = False
+        active_context_tokens: int | None = None
         finish_reason: str | None = None
 
         def admit_tool_call(
@@ -1852,6 +1854,7 @@ class DeepSeekResponsesClient:
                 if _has_billable_usage(raw_usage):
                     usage.update(normalized_usage_dict(raw_usage))
                     usage_reported = True
+                    active_context_tokens = reported_active_context_tokens(raw_usage)
 
                 reasoning_text = _raw_reasoning_text(data)
                 if reasoning_text:
@@ -2127,6 +2130,7 @@ class DeepSeekResponsesClient:
             usage=usage,
             sources=[],
             usage_reported=usage_reported,
+            active_context_tokens=active_context_tokens,
             continuation_state=state.to_continuation_state(),
             finish_reason=finish_reason,
         )

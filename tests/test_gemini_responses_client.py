@@ -106,6 +106,38 @@ class _FakeHttpClient:
         self.is_closed = True
 
 
+@pytest.mark.asyncio
+async def test_gemini_stream_marks_only_provider_usage_as_reported() -> None:
+    stream = _FakeStreamResponse(
+        text_body=_sse_payload(
+            {
+                "candidates": [{"content": {"parts": [{"text": "Done."}]}}],
+                "usageMetadata": {
+                    "promptTokenCount": 17,
+                    "candidatesTokenCount": 5,
+                    "totalTokenCount": 24,
+                },
+            }
+        )
+    )
+    client = GeminiResponsesClient(api_key="test-key")
+    client._http = _FakeHttpClient(stream_response=stream)
+
+    events = [
+        event
+        async for event in await client.create(
+            model="gemini-3-flash-preview",
+            input=[{"role": "user", "content": "Answer."}],
+            stream=True,
+        )
+    ]
+
+    completed = next(event for event in events if isinstance(event, ResponseCompleted))
+    assert completed.usage_reported is True
+    assert completed.usage["input_tokens"] == 17
+    assert completed.active_context_tokens == 24
+
+
 @pytest.mark.parametrize(
     ("native_phase", "expected_phase"),
     [(None, "commentary"), ("final_answer", "final_answer")],

@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
 
+from .model_info import ProviderModelInfo
+
 
 def normalize_optional_model(model: str | None) -> str | None:
     if model is None:
@@ -46,6 +48,7 @@ class ResolvedProvider:
     model: str
     client: ProviderClientProtocol
     capabilities: ProviderCapabilities
+    model_info: ProviderModelInfo | None = None
 
     @property
     def enabled(self) -> bool:
@@ -55,6 +58,7 @@ class ResolvedProvider:
 __all__ = [
     "ProviderCapabilities",
     "ProviderClientProtocol",
+    "ProviderModelInfo",
     "ProviderName",
     "ResolvedProvider",
     "normalize_optional_model",

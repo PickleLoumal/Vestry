@@ -345,6 +345,7 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
         "output_tokens": 21,
         "reasoning_tokens": 7,
     }
+    assert completed.usage_reported is True
     assert completed.cost_usd_ticks == 1_585_000
     assert [source.url for source in completed.sources] == [
         "https://example.com/a",
@@ -763,6 +764,7 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
                     source_type="web",
                 )
             ],
+            usage_reported=True,
         ),
     ]
     assert all(
@@ -813,7 +815,6 @@ async def test_xai_sdk_proto_roundtrip_keeps_only_encrypted_reasoning() -> None:
     chat = BaseChat(
         stub=MagicMock(),
         conversation_id=None,
-        batch_request_id=None,
         model="grok-4.3-latest",
         messages=[user("Inspect my ledger."), assistant_message],
     )
@@ -856,7 +857,8 @@ async def test_xai_sdk_proto_roundtrip_keeps_only_encrypted_reasoning() -> None:
     )
     restored_tool_result = resumed_chat.append.call_args.args[0]
     assert isinstance(restored_tool_result, chat_pb2.Message)
-    assert restored_tool_result.tool_call_id == "call-resume-1"
+    assert restored_tool_result.role == chat_pb2.MessageRole.ROLE_TOOL
+    assert restored_tool_result.content[0].text == '{"result":"ok"}'
 
 
 @pytest.mark.asyncio
@@ -1059,6 +1061,7 @@ async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sd
                 "reasoning_tokens": 3,
             },
             sources=[],
+            usage_reported=True,
             cost_usd_ticks=1_585_000,
         ),
     ]

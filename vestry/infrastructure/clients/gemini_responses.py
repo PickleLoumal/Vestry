@@ -22,7 +22,11 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
-from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
+from vestry.infrastructure.ai_usage import (
+    normalized_usage_dict,
+    record_ai_usage,
+    reported_active_context_tokens,
+)
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_gemini,
 )
@@ -780,6 +784,8 @@ class GeminiResponsesClient:
             "output_tokens": 0,
             "reasoning_tokens": 0,
         }
+        usage_reported = False
+        active_context_tokens: int | None = None
         thinking_started = False
         source_map: dict[str, ResponseSource] = {}
         buffered_output_events: list[
@@ -854,6 +860,13 @@ class GeminiResponsesClient:
                         )
                         continue
 
+                    usage_metadata = data.get("usageMetadata")
+                    if isinstance(usage_metadata, dict):
+                        usage_reported = True
+                        active_context_tokens = reported_active_context_tokens(
+                            usage_metadata
+                        )
+
                     native_phase = _native_assistant_phase(data)
                     for event in self._process_chunk(
                         data,
@@ -900,6 +913,8 @@ class GeminiResponsesClient:
             response_id=response_id,
             usage=usage,
             sources=list(source_map.values()),
+            usage_reported=usage_reported,
+            active_context_tokens=active_context_tokens,
             continuation_state=state.to_continuation_state(),
         )
 

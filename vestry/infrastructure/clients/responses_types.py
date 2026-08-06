@@ -81,6 +81,10 @@ class ResponseCompleted:
     # The safe default keeps legacy/test producers out of strict token
     # accounting instead of treating locally inferred zeroes as evidence.
     usage_reported: bool = False
+    # Provider-reported total active context for this response. This is the
+    # Codex-equivalent ``last_token_usage.total_tokens`` and is authoritative
+    # when present; local items appended after the response are added later.
+    active_context_tokens: int | None = None
     continuation_state: dict[str, object] | None = None
     cost_usd_ticks: int | None = None
     finish_reason: str | None = None

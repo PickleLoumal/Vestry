@@ -224,6 +224,17 @@ def normalized_usage_dict(raw: object) -> dict[str, int]:
     }
 
 
+def reported_active_context_tokens(raw: object) -> int | None:
+    """Read an explicit provider total without synthesizing one locally."""
+
+    usage = _mapping(raw)
+    for key in ("total_tokens", "totalTokenCount"):
+        value = usage.get(key) if key in usage else getattr(raw, key, None)
+        if value is not None:
+            return _optional_nonnegative_int(value)
+    return None
+
+
 def _capture_ai_usage_metrics(
     *,
     provider: str,

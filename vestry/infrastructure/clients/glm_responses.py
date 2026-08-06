@@ -25,6 +25,7 @@ from vestry.config import settings
 from vestry.infrastructure.ai_usage import (
     normalized_usage_dict,
     record_ai_usage,
+    reported_active_context_tokens,
     resolve_ai_usage_context,
 )
 from vestry.infrastructure.clients.response_turn_adapter import (
@@ -850,6 +851,7 @@ class GLMResponsesClient:
             "reasoning_tokens": 0,
         }
         usage_reported = False
+        active_context_tokens: int | None = None
         assistant_message_phase: AssistantMessagePhase | None = None
         assistant_message_started = False
         assistant_item_id = f"glm_message_{response_id}_0"
@@ -909,8 +911,12 @@ class GLMResponsesClient:
                     observation.provider_occurred_at = provider_occurred_at
 
                     finish_reason = _finish_reason(data) or finish_reason
-                    if isinstance(data.get("usage"), Mapping):
+                    raw_usage = data.get("usage")
+                    if isinstance(raw_usage, Mapping):
                         usage_reported = True
+                        active_context_tokens = reported_active_context_tokens(
+                            raw_usage
+                        )
                     raw_reasoning = _raw_reasoning_text(data)
                     if raw_reasoning:
                         assistant_reasoning_content += raw_reasoning
@@ -1045,6 +1051,7 @@ class GLMResponsesClient:
             usage=usage,
             sources=[],
             usage_reported=usage_reported,
+            active_context_tokens=active_context_tokens,
             continuation_state=state.to_continuation_state(),
             finish_reason=finish_reason,
         )

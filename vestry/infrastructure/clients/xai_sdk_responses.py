@@ -9,7 +9,11 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from vestry.config import settings
-from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
+from vestry.infrastructure.ai_usage import (
+    normalized_usage_dict,
+    record_ai_usage,
+    reported_active_context_tokens,
+)
 from vestry.infrastructure.clients.responses_types import (
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
@@ -376,12 +380,8 @@ class XAISDKResponsesClient:
             if not isinstance(item, dict) or item.get("type") != "function_call_output":
                 continue
             output = item.get("output")
-            call_id = item.get("call_id")
             chat.append(
-                tool_result(
-                    output if isinstance(output, str) else str(output),
-                    tool_call_id=call_id if isinstance(call_id, str) else None,
-                )
+                tool_result(output if isinstance(output, str) else str(output))
             )
 
     @staticmethod
@@ -697,6 +697,7 @@ class XAISDKResponsesClient:
             response_id = str(getattr(final_response, "id", "") or id(final_response))
             self._conversations[response_id] = chat
             continuation_state = _serialize_xai_chat(chat)
+            provider_usage = getattr(final_response, "usage", None)
             _collect_sources(source_map, getattr(final_response, "citations", None))
             for event in _typed_assistant_turn_events(
                 response_id=response_id,
@@ -713,8 +714,12 @@ class XAISDKResponsesClient:
                 queue,
                 ResponseCompleted(
                     response_id=response_id,
-                    usage=_coerce_sdk_usage(getattr(final_response, "usage", None)),
+                    usage=_coerce_sdk_usage(provider_usage),
                     sources=list(source_map.values()),
+                    usage_reported=provider_usage is not None,
+                    active_context_tokens=reported_active_context_tokens(
+                        provider_usage
+                    ),
                     continuation_state=continuation_state,
                     cost_usd_ticks=_coerce_sdk_cost_ticks(final_response),
                 ),

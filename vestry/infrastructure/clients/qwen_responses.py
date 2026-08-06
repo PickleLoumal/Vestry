@@ -24,7 +24,11 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
-from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
+from vestry.infrastructure.ai_usage import (
+    normalized_usage_dict,
+    record_ai_usage,
+    reported_active_context_tokens,
+)
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_openai_chat,
 )
@@ -1145,6 +1149,7 @@ class QwenResponsesClient:
             "reasoning_tokens": 0,
         }
         usage_reported = False
+        active_context_tokens: int | None = None
         finish_reason: str | None = None
         logger.info(
             "qwen_stream_start",
@@ -1207,6 +1212,7 @@ class QwenResponsesClient:
                 if isinstance(raw_usage, Mapping):
                     usage.update(normalized_usage_dict(raw_usage))
                     usage_reported = True
+                    active_context_tokens = reported_active_context_tokens(raw_usage)
 
                 reasoning_text, reasoning_field = _reasoning_delta(payload)
                 if reasoning_text:
@@ -1383,6 +1389,7 @@ class QwenResponsesClient:
             usage=usage,
             sources=[],
             usage_reported=usage_reported,
+            active_context_tokens=active_context_tokens,
             continuation_state=state.to_continuation_state(),
             finish_reason=finish_reason,
         )

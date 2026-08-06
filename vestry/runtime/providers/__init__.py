@@ -2,6 +2,7 @@ from .base import BaseProviderAdapter, ProviderDefaults, ProviderRegistry
 from .contracts import (
     ProviderCapabilities,
     ProviderClientProtocol,
+    ProviderModelInfo,
     ProviderName,
     ResolvedProvider,
     normalize_optional_model,
@@ -21,6 +22,7 @@ __all__ = [
     "ProviderCapabilities",
     "ProviderClientProtocol",
     "ProviderDefaults",
+    "ProviderModelInfo",
     "ProviderName",
     "ProviderRegistry",
     "QwenProviderAdapter",
