@@ -20,8 +20,14 @@ GENERIC_MERCHANT_KEYS = frozenset(
 )
 
 
-def normalize_merchant_key(value: object) -> str:
+def normalize_merchant_key(
+    value: object,
+    *,
+    ignore_reference_tokens: bool = False,
+) -> str:
     text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    if ignore_reference_tokens:
+        text = re.sub(r"\b(?:[a-f0-9]{8,}|\d{4,})\b", " ", text)
     text = re.sub(r"[^\w]+", " ", text, flags=re.UNICODE)
     return " ".join(text.split())
 

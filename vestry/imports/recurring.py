@@ -646,7 +646,10 @@ def _row_occurrence(row: CsvImportRow) -> _RecurringOccurrence | None:
     ):
         return None
     merchant = str(data.get("description") or "").strip()
-    merchant_key = normalize_merchant_key(merchant)
+    merchant_key = normalize_merchant_key(
+        merchant,
+        ignore_reference_tokens=True,
+    )
     account_key = _account_key(data.get("account"))
     try:
         booked_on = date.fromisoformat(str(data.get("date") or ""))
@@ -681,7 +684,10 @@ def _historical_occurrence(
     if transaction_type not in {None, "expense"}:
         return None
     merchant = str(transaction.description or "").strip()
-    merchant_key = normalize_merchant_key(merchant)
+    merchant_key = normalize_merchant_key(
+        merchant,
+        ignore_reference_tokens=True,
+    )
     account_key = str(transaction.account_id or "").strip().casefold()
     currency = str(transaction.currency or "").strip().upper()
     amount = abs(Decimal(str(transaction.amount)))
