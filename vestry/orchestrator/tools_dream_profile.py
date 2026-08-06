@@ -422,7 +422,6 @@ def make_dream_profile_tool_defs(
         results=ToolResultSpec(
             output_schema=_DreamSnapshotResult.model_json_schema(),
             validate_output=_DreamSnapshotResult.model_validate,
-            max_result_chars=_DREAM_SNAPSHOT_MODEL_MAX_CHARS,
             persist_above_chars=None,
             never_persist=True,
             fetch_tool_name=None,

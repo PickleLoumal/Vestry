@@ -283,7 +283,6 @@ class ToolResultMetadata(BaseModel):
     model_config = ConfigDict(strict=True)
 
     output_schema: dict[str, Any] | None = None
-    max_result_chars: int
     persist_above_chars: int | None = None
     never_persist: bool
     reference_kind: Literal["json_ref", "text_ref"]

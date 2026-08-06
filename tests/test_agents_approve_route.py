@@ -227,8 +227,7 @@ def test_agents_tools_catalog_lists_registry_and_execution_state() -> None:
     assert items["sample_read"]["input_schema"]["required"] == ["query"]
     assert items["sample_read"]["result_metadata"] == {
         "output_schema": None,
-        "max_result_chars": 30000,
-        "persist_above_chars": 12000,
+        "persist_above_chars": None,
         "never_persist": False,
         "reference_kind": "json_ref",
         "fetch_tool_name": "tool_result_fetch",
@@ -389,7 +388,11 @@ def test_agents_tools_execute_rejects_legacy_fact_payloads(monkeypatch) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "error"
-    assert "legacy 'facts'" in body["summary"]
+    assert body["summary"].startswith(
+        "Tool 'legacy_read' produced invalid structured output."
+    )
+    assert body["output"]["error_code"] == "tool_output_contract_invalid"
+    assert body["output"]["error_stage"] == "evidence_validation"
     assert body["evidence"] == []
 
 

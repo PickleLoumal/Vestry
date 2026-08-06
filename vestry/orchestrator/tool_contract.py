@@ -108,8 +108,7 @@ class ToolPermissionSpec:
 class ToolResultSpec:
     output_schema: dict[str, Any] | None = None
     validate_output: ToolResultValidator | None = None
-    max_result_chars: int = 30_000
-    persist_above_chars: int | None = 12_000
+    persist_above_chars: int | None = None
     never_persist: bool = False
     fetch_tool_name: str | None = "tool_result_fetch"
     reference_kind: Literal["json_ref", "text_ref"] = "json_ref"

@@ -2409,7 +2409,6 @@ def _remember_tool_def(
         ),
         permissions=ToolPermissionSpec(),
         results=ToolResultSpec(
-            max_result_chars=2_000,
             persist_above_chars=None,
             never_persist=False,
         ),

@@ -174,7 +174,7 @@ class FileToolResultStore:
         self,
         *,
         base_dir: Path | str | None = None,
-        max_fetch_chars: int = 50_000,
+        max_fetch_chars: int | None = None,
     ) -> None:
         self._base_dir = (
             Path(base_dir) if base_dir is not None else Path("data/tool_results")
@@ -264,7 +264,10 @@ class FileToolResultStore:
                         "preview": copy.deepcopy(reference.preview),
                     }
             serialized = _serialize_json(value)
-            if len(serialized) > self._max_fetch_chars:
+            if (
+                self._max_fetch_chars is not None
+                and len(serialized) > self._max_fetch_chars
+            ):
                 return {
                     "kind": "tool_result_fetch_limit_exceeded",
                     "reference_id": reference.reference_id,
@@ -463,7 +466,7 @@ def prepare_tool_result(
     tool_runtime_state: ToolRuntimeState | None,
     session_id: str | None,
     current_turn_chars: int = 0,
-    aggregate_budget_chars: int | None = 60_000,
+    aggregate_budget_chars: int | None = None,
     summary: str,
 ) -> PreparedToolResult:
     results = tool_def.results if tool_def is not None else None

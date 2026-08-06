@@ -22,7 +22,6 @@ from vestry.orchestrator.ask_user_question import (
 )
 from vestry.orchestrator.tool_contract import (
     ToolDef,
-    ToolResultSpec,
 )
 from vestry.orchestrator.tool_pool import (
     RequestScopedToolPool,
@@ -214,10 +213,6 @@ def create_tool_registry(
         tool_defs.append(
             replace(
                 _skill_tool_base,
-                results=ToolResultSpec(
-                    max_result_chars=72_000,
-                    persist_above_chars=24_000,
-                ),
                 display=replace(
                     _skill_tool_base.display,
                     user_facing_name="Skill",

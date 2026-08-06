@@ -240,18 +240,21 @@ def _tool_status(output: Any) -> str:
 
 
 def _tool_materialized_evidence(output: Any) -> list[MaterializedToolEvidence]:
-    return [
-        MaterializedToolEvidence.model_validate_json(
-            json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+    materialized: list[MaterializedToolEvidence] = []
+    for item in ToolOutcomeAdapter.evidence(output) or []:
+        public_item = dict(item)
+        public_item.pop("model_ref", None)
+        materialized.append(
+            MaterializedToolEvidence.model_validate_json(
+                json.dumps(public_item, ensure_ascii=False, separators=(",", ":"))
+            )
         )
-        for item in ToolOutcomeAdapter.evidence(output) or []
-    ]
+    return materialized
 
 
 def _tool_result_metadata(tool_def: ToolDef) -> ToolResultMetadata:
     return ToolResultMetadata(
         output_schema=tool_def.results.output_schema,
-        max_result_chars=tool_def.results.max_result_chars,
         persist_above_chars=tool_def.results.persist_above_chars,
         never_persist=tool_def.results.never_persist,
         reference_kind=tool_def.results.reference_kind,
