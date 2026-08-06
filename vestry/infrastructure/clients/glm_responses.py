@@ -25,6 +25,7 @@ from vestry.config import settings
 from vestry.infrastructure.ai_usage import (
     normalized_usage_dict,
     record_ai_usage,
+    reported_active_context_tokens,
     resolve_ai_usage_context,
 )
 from vestry.infrastructure.clients.response_turn_adapter import (
@@ -850,11 +851,11 @@ class GLMResponsesClient:
             "reasoning_tokens": 0,
         }
         usage_reported = False
+        active_context_tokens: int | None = None
         assistant_message_phase: AssistantMessagePhase | None = None
         assistant_message_started = False
         assistant_item_id = f"glm_message_{response_id}_0"
         emitted_tool_call_count = 0
-        pending_tool_calls: list[ResponseToolCall] = []
         finish_reason: str | None = None
 
         async with self._get_http().stream(
@@ -910,8 +911,12 @@ class GLMResponsesClient:
                     observation.provider_occurred_at = provider_occurred_at
 
                     finish_reason = _finish_reason(data) or finish_reason
-                    if isinstance(data.get("usage"), Mapping):
+                    raw_usage = data.get("usage")
+                    if isinstance(raw_usage, Mapping):
                         usage_reported = True
+                        active_context_tokens = reported_active_context_tokens(
+                            raw_usage
+                        )
                     raw_reasoning = _raw_reasoning_text(data)
                     if raw_reasoning:
                         assistant_reasoning_content += raw_reasoning
@@ -927,7 +932,11 @@ class GLMResponsesClient:
                         data,
                         tool_buffers=tool_buffers,
                         usage=usage,
-                        max_tool_calls=max_tool_calls,
+                        max_tool_calls=(
+                            None
+                            if max_tool_calls is None
+                            else max(0, max_tool_calls - emitted_tool_call_count)
+                        ),
                     ):
                         if isinstance(event, ResponseTextDelta):
                             assistant_content += event.text
@@ -954,39 +963,37 @@ class GLMResponsesClient:
                                     output_index=0,
                                 )
                         elif isinstance(event, ResponseToolCall):
-                            # Tool calls are provider side effects. Keep them
-                            # behind the durable Credit receipt barrier.
                             emitted_tool_call_count += 1
-                            pending_tool_calls.append(
-                                ResponseToolCall(
-                                    call_id=event.call_id,
-                                    tool_name=event.tool_name,
-                                    arguments=event.arguments,
-                                    item_id=(
-                                        event.item_id
-                                        or (
-                                            f"glm_tool_{response_id}_"
-                                            f"{emitted_tool_call_count}"
-                                        )
-                                    ),
-                                    output_index=emitted_tool_call_count,
-                                )
+                            yield ResponseToolCall(
+                                call_id=event.call_id,
+                                tool_name=event.tool_name,
+                                arguments=event.arguments,
+                                item_id=(
+                                    event.item_id
+                                    or (
+                                        f"glm_tool_{response_id}_"
+                                        f"{emitted_tool_call_count}"
+                                    )
+                                ),
+                                output_index=emitted_tool_call_count,
                             )
                         else:
                             yield event
 
         for call_id, name, arguments in tool_buffers.pop_completed(
-            max_tool_calls=max_tool_calls
+            max_tool_calls=(
+                None
+                if max_tool_calls is None
+                else max(0, max_tool_calls - emitted_tool_call_count)
+            )
         ):
             emitted_tool_call_count += 1
-            pending_tool_calls.append(
-                ResponseToolCall(
-                    call_id=call_id,
-                    tool_name=name,
-                    arguments=arguments,
-                    item_id=f"glm_tool_{response_id}_{emitted_tool_call_count}",
-                    output_index=emitted_tool_call_count,
-                )
+            yield ResponseToolCall(
+                call_id=call_id,
+                tool_name=name,
+                arguments=arguments,
+                item_id=f"glm_tool_{response_id}_{emitted_tool_call_count}",
+                output_index=emitted_tool_call_count,
             )
 
         if assistant_message_phase is not None:
@@ -1039,13 +1046,12 @@ class GLMResponsesClient:
             state=state,
             previous_response_id=previous_response_id,
         )
-        for tool_call in pending_tool_calls:
-            yield tool_call
         yield ResponseCompleted(
             response_id=response_id,
             usage=usage,
             sources=[],
             usage_reported=usage_reported,
+            active_context_tokens=active_context_tokens,
             continuation_state=state.to_continuation_state(),
             finish_reason=finish_reason,
         )

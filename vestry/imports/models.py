@@ -8,8 +8,11 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
@@ -18,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -106,8 +110,45 @@ class CsvImportRowModel(Base):
     __tablename__ = "csv_import_rows"
     __table_args__ = (
         UniqueConstraint("session_id", "row_number", name="uq_csv_import_row_number"),
+        UniqueConstraint(
+            "id",
+            "session_id",
+            name="uq_csv_import_rows_id_session",
+        ),
         Index("ix_csv_import_rows_session_decision", "session_id", "decision"),
         Index("ix_csv_import_rows_session_confidence", "session_id", "confidence"),
+        Index(
+            "ix_csv_import_rows_session_review",
+            "session_id",
+            "review_complete",
+            "row_number",
+        ),
+        Index(
+            "ix_csv_import_rows_attention_incomplete",
+            "session_id",
+            "row_number",
+            postgresql_where=text(
+                "review_complete = false AND transaction_id IS NULL "
+                "AND decision <> 'exclude'"
+            ),
+        ),
+        Index(
+            "ix_csv_import_rows_session_type",
+            "session_id",
+            "review_transaction_type",
+        ),
+        Index(
+            "ix_csv_import_rows_session_resolution",
+            "session_id",
+            "ai_resolution_status",
+            "row_number",
+        ),
+        CheckConstraint(
+            "ai_resolution_status IS NULL OR ai_resolution_status IN "
+            "('queued', 'working', 'ready', 'needs_user', 'failed', "
+            "'accepted', 'stale', 'unprocessed')",
+            name="ck_csv_import_rows_ai_resolution_status",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -138,6 +179,21 @@ class CsvImportRowModel(Base):
         nullable=True,
         index=True,
     )
+    review_complete: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    review_transaction_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="expense"
+    )
+    ai_resolution_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("csv_review_resolution_runs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    ai_resolution_status: Mapped[str | None] = mapped_column(
+        String(32), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -152,7 +208,41 @@ class CsvImportRowModel(Base):
 class CsvReviewResolutionRunModel(Base):
     __tablename__ = "csv_review_resolution_runs"
     __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "session_id",
+            "owner_user_id",
+            name="uq_csv_review_resolution_runs_identity",
+        ),
         Index("ix_csv_review_resolution_runs_session_status", "session_id", "status"),
+        Index(
+            "uq_csv_review_resolution_runs_active_selection",
+            "session_id",
+            "owner_user_id",
+            "selection_hash",
+            unique=True,
+            postgresql_where=text("status IN ('queued', 'working', 'ready')"),
+        ),
+        CheckConstraint(
+            "stage IN ('queued', 'routing', 'model', 'persisting', 'ready', "
+            "'failed', 'transport_failed')",
+            name="ck_csv_review_resolution_runs_stage",
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'working', 'ready', 'failed')",
+            name="ck_csv_review_resolution_runs_status",
+        ),
+        CheckConstraint(
+            "char_length(btrim(provider)) > 0 "
+            "AND char_length(btrim(model)) > 0 "
+            "AND char_length(btrim(provider_mode)) > 0 "
+            "AND char_length(btrim(prompt_version)) > 0",
+            name="ck_csv_review_resolution_runs_pinned_model",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(resolution_status_counts) = 'object'",
+            name="ck_csv_review_resolution_runs_resolution_counts",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -165,14 +255,96 @@ class CsvReviewResolutionRunModel(Base):
     )
     owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     base_session_version: Mapped[int] = mapped_column(Integer, nullable=False)
-    selected_row_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    selection_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    model: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    row_statuses: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    model: Mapped[str] = mapped_column(String(128), nullable=False)
+    provider_mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    stage: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
+    lease_owner: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     token_usage: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    resolution_status_counts: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+    trajectory: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    prompt_version: Mapped[str] = mapped_column(String(128), nullable=False)
     task_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class CsvReviewResolutionRowModel(Base):
+    __tablename__ = "csv_review_resolution_rows"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["run_id", "session_id", "owner_user_id"],
+            [
+                "csv_review_resolution_runs.id",
+                "csv_review_resolution_runs.session_id",
+                "csv_review_resolution_runs.owner_user_id",
+            ],
+            name="fk_csv_review_resolution_rows_run_identity",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["row_id", "session_id"],
+            ["csv_import_rows.id", "csv_import_rows.session_id"],
+            name="fk_csv_review_resolution_rows_row_identity",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'working', 'ready', 'needs_user', 'failed', "
+            "'accepted', 'stale', 'unprocessed')",
+            name="ck_csv_review_resolution_rows_status",
+        ),
+        UniqueConstraint(
+            "run_id",
+            "position",
+            name="uq_csv_review_resolution_rows_run_position",
+        ),
+        Index(
+            "ix_csv_review_resolution_rows_session_row_created",
+            "session_id",
+            "row_id",
+            "created_at",
+        ),
+        Index(
+            "ix_csv_review_resolution_rows_run_status",
+            "run_id",
+            "status",
+        ),
+        Index("ix_csv_review_resolution_rows_row_id", "row_id"),
+    )
+
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+    )
+    row_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=False,
+    )
+    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -187,6 +359,89 @@ class CsvReviewResolutionRunModel(Base):
 class CsvReviewResolutionItemModel(Base):
     __tablename__ = "csv_review_resolution_items"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["run_id", "session_id", "owner_user_id"],
+            [
+                "csv_review_resolution_runs.id",
+                "csv_review_resolution_runs.session_id",
+                "csv_review_resolution_runs.owner_user_id",
+            ],
+            name="fk_csv_review_resolution_items_run_identity",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["row_id", "session_id"],
+            ["csv_import_rows.id", "csv_import_rows.session_id"],
+            name="fk_csv_review_resolution_items_row_identity",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["run_id", "row_id"],
+            [
+                "csv_review_resolution_rows.run_id",
+                "csv_review_resolution_rows.row_id",
+            ],
+            name="fk_csv_review_resolution_items_run_row_identity",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "(action IS NOT NULL) <> (required_input IS NOT NULL)",
+            name="ck_csv_review_resolution_items_outcome",
+        ),
+        CheckConstraint(
+            "source IN ('deterministic', 'resolution_agent')",
+            name="ck_csv_review_resolution_items_source",
+        ),
+        CheckConstraint(
+            "status IN ('resolved', 'needs_user', 'accepted', 'rejected', 'stale')",
+            name="ck_csv_review_resolution_items_status",
+        ),
+        CheckConstraint(
+            "contract_version = 'csv-review-action-v1'",
+            name="ck_csv_review_resolution_items_contract_version",
+        ),
+        CheckConstraint(
+            "capability_id IN ("
+            "'mapping_parser', 'source_account_currency', 'type_semantic', "
+            "'category', 'transfer_relationship', 'fx_settlement', "
+            "'duplicate', 'recurring', 'ledger_precision', "
+            "'unsupported_review_capability')",
+            name="ck_csv_review_resolution_items_capability",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(scope) = 'object' AND scope ? 'kind' "
+            "AND jsonb_typeof(scope->'kind') = 'string' AND "
+            "((scope->>'kind' = 'session' AND row_id IS NULL) OR "
+            "(scope->>'kind' IN ('row', 'row_group', 'duplicate_match', "
+            "'recurring_candidate') AND row_id IS NOT NULL))",
+            name="ck_csv_review_resolution_items_scope_row",
+        ),
+        CheckConstraint(
+            "action IS NULL OR (jsonb_typeof(action) = 'object' "
+            "AND action ? 'kind' "
+            "AND jsonb_typeof(action->'kind') = 'string' "
+            "AND action->>'kind' IN ("
+            "'classify_row', 'set_disposition', 'set_currency', "
+            "'set_settlement', 'decide_duplicate', 'review_recurring', "
+            "'update_mapping', 'confirm_entities'))",
+            name="ck_csv_review_resolution_items_action_kind",
+        ),
+        CheckConstraint(
+            "required_input IS NULL OR ("
+            "jsonb_typeof(required_input) = 'object' "
+            "AND required_input ? 'reason_code' "
+            "AND jsonb_typeof(required_input->'reason_code') = 'string' "
+            "AND required_input ? 'fields' "
+            "AND jsonb_typeof(required_input->'fields') = 'array' "
+            "AND required_input ? 'prompt' "
+            "AND jsonb_typeof(required_input->'prompt') = 'string')",
+            name="ck_csv_review_resolution_items_required_input_shape",
+        ),
+        UniqueConstraint(
+            "run_id",
+            "idempotency_key",
+            name="uq_csv_review_resolution_items_idempotency",
+        ),
         Index("ix_csv_review_resolution_items_run_status", "run_id", "status"),
         Index("ix_csv_review_resolution_items_session_row", "session_id", "row_id"),
     )
@@ -204,19 +459,33 @@ class CsvReviewResolutionItemModel(Base):
         ForeignKey("csv_import_sessions.id", ondelete="CASCADE"),
         nullable=False,
     )
-    row_id: Mapped[uuid.UUID] = mapped_column(
+    row_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("csv_import_rows.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
     )
     owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    checklist_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    field: Mapped[str] = mapped_column(String(64), nullable=False)
-    proposed_value: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    capability_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    scope: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    # These two columns form an SQL-NULL XOR contract. PostgreSQL JSONB's
+    # default binding turns Python ``None`` into the JSON value ``null``, which
+    # is still SQL NOT NULL and breaks that invariant. Bind absent outcomes as
+    # real SQL NULL at the sole ORM boundary.
+    action: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True),
+        nullable=True,
+    )
+    required_input: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True),
+        nullable=True,
+    )
     source: Mapped[str] = mapped_column(String(32), nullable=False)
     confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
     evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
     basis_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    basis_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    contract_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
     atomic_group_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(

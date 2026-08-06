@@ -169,7 +169,7 @@ class ToolSchedulerV2:
         *,
         tool_runtime_state: ToolRuntimeState,
         tool_result_store: FileToolResultStore | None = None,
-        aggregate_result_budget_chars: int | None = 60_000,
+        aggregate_result_budget_chars: int | None = None,
         max_concurrency: int = 4,
         record_discovery_grants: Callable[[BufferedToolCall, Any], None] | None = None,
         skill_hook_engine: SkillHookEngine | None = None,

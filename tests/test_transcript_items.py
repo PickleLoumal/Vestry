@@ -8,12 +8,58 @@ from vestry.runtime.transcript_items import (
     ModelFunctionCallItem,
     ModelFunctionCallOutputItem,
     ModelResponseItem,
-    messages_from_response_items,
+    contextual_user_message,
+    is_contextual_user_message,
     provider_input_from_response_items,
     response_item_from_function_call,
     response_item_from_function_call_output,
     response_item_from_message,
 )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "runtime_evidence_update",
+        "runtime_progress_closeout",
+        "runtime_final_answer_recovery",
+        "runtime_discovered_tools",
+    ],
+)
+def test_contextual_user_message_round_trips_any_codex_source(source: str) -> None:
+    item = contextual_user_message(source=source, content="runtime context")
+
+    assert is_contextual_user_message(item) is True
+
+
+@pytest.mark.parametrize("source", ["", "Runtime", "runtime-tools", "_runtime"])
+def test_contextual_user_message_rejects_non_codex_sources(source: str) -> None:
+    with pytest.raises(ValueError):
+        contextual_user_message(source=source, content="runtime context")
+
+
+def test_contextual_classifier_rejects_spoofed_or_unclosed_messages() -> None:
+    assert not is_contextual_user_message(
+        {
+            "role": "user",
+            "content": (
+                '<codex_internal_context source="Runtime">\n'
+                "x\n</codex_internal_context>"
+            ),
+        }
+    )
+    assert not is_contextual_user_message(
+        {"role": "user", "content": '<codex_internal_context source="runtime">\nx'}
+    )
+    assert is_contextual_user_message(
+        {
+            "role": "user",
+            "content": (
+                '<codex_internal_context source="runtime">'
+                "x</codex_internal_context>"
+            ),
+        }
+    )
 
 
 def test_response_item_from_message_builds_strict_model_message() -> None:
@@ -36,23 +82,11 @@ def test_response_item_from_message_builds_strict_model_message() -> None:
     }
 
 
-def test_messages_from_response_items_projects_provider_messages() -> None:
-    items = [
-        response_item_from_message(role="user", content="u1", run_id="r1"),
-        response_item_from_message(role="assistant", content="a1", run_id="r1"),
-    ]
-
-    assert messages_from_response_items(items) == [
-        {"role": "user", "content": "u1"},
-        {"role": "assistant", "content": "a1"},
-    ]
-
-
 def test_typed_response_items_preserve_phase_call_identity_and_provider_order() -> None:
     items = [
         response_item_from_message(
             role="assistant",
-            content="I’ll match the recent transaction.",
+            content="I'll match the recent transaction.",
             run_id="run-1",
             response_id="resp-1",
             phase="commentary",
@@ -91,7 +125,7 @@ def test_typed_response_items_preserve_phase_call_identity_and_provider_order() 
         {
             "type": "message",
             "role": "assistant",
-            "content": "I’ll match the recent transaction.",
+            "content": "I'll match the recent transaction.",
             "phase": "commentary",
         },
         {

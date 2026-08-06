@@ -78,6 +78,37 @@ class _TransactionRepo:
             next_record_id=selection.next_record_id,
         )
 
+    async def iter_expenses_for_merchant_summary(
+        self,
+        *,
+        start_date: date,
+        end_date: date,
+        account_ids: tuple[str, ...],
+        category_ids: tuple[str, ...],
+        currencies: tuple[str, ...],
+    ):
+        from vestry.ledger.repositories.transaction import MerchantExpenseRow
+
+        for row in self.rows:
+            if (
+                row.transaction_type is TransactionType.EXPENSE
+                and start_date <= row.date <= end_date
+                and (
+                    not account_ids
+                    or str(row.source_account_id or "") in account_ids
+                    or str(row.destination_account_id or "") in account_ids
+                )
+                and (not category_ids or str(row.category_id or "") in category_ids)
+                and (not currencies or row.currency.upper() in currencies)
+            ):
+                yield MerchantExpenseRow(
+                    id=row.id,
+                    amount=row.amount,
+                    currency=row.currency,
+                    date=row.date,
+                    description=row.description,
+                )
+
 
 class _AccountRepo:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
@@ -112,6 +143,7 @@ class _SubscriptionRepo:
         self.rows = rows
 
     async def list(self, *, as_of: date, active_only: bool = True):
+        del as_of
         if active_only:
             return [row for row in self.rows if row.get("active", True)]
         return self.rows
@@ -358,6 +390,138 @@ async def test_recent_spending_match_query_reuses_bookkeeping_matcher() -> None:
         "matched_terms": [],
         "candidate_source": "ledger_transactions_query",
     }
+
+
+@pytest.mark.asyncio
+async def test_merchant_spending_summary_ranks_and_finds_small_repeats() -> None:
+    out = await _service(
+        transactions=[
+            _tx(
+                "starbucks-1",
+                amount="25.00",
+                tx_date=date(2026, 5, 10),
+                description="STARBUCKS CENTRAL",
+            ),
+            _tx(
+                "starbucks-2",
+                amount="25.00",
+                tx_date=date(2026, 6, 1),
+                description="Starbucks Central",
+            ),
+            _tx(
+                "netflix-1",
+                amount="88.00",
+                tx_date=date(2026, 5, 12),
+                description="Netflix",
+            ),
+            _tx(
+                "netflix-2",
+                amount="88.00",
+                tx_date=date(2026, 6, 8),
+                description="NETFLIX",
+            ),
+            _tx(
+                "old",
+                amount="999.00",
+                tx_date=date(2026, 1, 1),
+                description="Old merchant",
+            ),
+        ]
+    ).merchant_spending_summary(
+        as_of=date(2026, 6, 10),
+        start_date=date(2026, 4, 1),
+        end_date=date(2026, 6, 10),
+        small_charge_max_by_currency={"HKD": Decimal("50")},
+    )
+
+    assert [item["merchant_key"] for item in out["merchants"]] == [
+        "netflix",
+        "starbucks central",
+    ]
+    assert [item["rank"] for item in out["merchants"]] == [1, 2]
+    assert out["merchants"][0]["total_amount"] == "176.00"
+    assert out["merchants"][1]["total_amount"] == "50.00"
+    assert out["merchants"][0]["reduction_rank"] is None
+    assert out["merchants"][1]["reduction_rank"] == 1
+    assert out["next_cursor"] is None
+    assert out["query_scope"]["as_of"] == "2026-06-10"
+    assert out["query_scope"]["start_date"] == "2026-04-01"
+
+
+@pytest.mark.asyncio
+async def test_merchant_summary_cursor_pages_one_complete_ranked_sequence(
+) -> None:
+    service = _service(
+        transactions=[
+            _tx("hkd-large", amount="100", description="Large HKD"),
+            _tx("hkd-small-1", amount="10", description="Small HKD"),
+            _tx("hkd-small-2", amount="10", description="Small HKD"),
+            _tx("usd-large", amount="50", currency="USD", description="Large USD"),
+            _tx("usd-small-1", amount="5", currency="USD", description="Small USD"),
+            _tx("usd-small-2", amount="5", currency="USD", description="Small USD"),
+        ]
+    )
+    first = await service.merchant_spending_summary(
+        as_of=date(2026, 6, 10),
+        start_date=date(2026, 4, 1),
+        small_charge_max_by_currency={
+            "HKD": Decimal("20"),
+            "USD": Decimal("10"),
+        },
+        limit=2,
+    )
+    second = await service.merchant_spending_summary(
+        as_of=date(2026, 6, 10),
+        start_date=date(2026, 4, 1),
+        small_charge_max_by_currency={
+            "HKD": Decimal("20"),
+            "USD": Decimal("10"),
+        },
+        cursor=first["next_cursor"],
+        limit=2,
+    )
+
+    assert [
+        (item["currency"], item["merchant_key"], item["reduction_rank"])
+        for item in first["merchants"]
+    ] == [
+        ("HKD", "large hkd", None),
+        ("HKD", "small hkd", 1),
+    ]
+    assert [
+        (item["currency"], item["merchant_key"], item["reduction_rank"])
+        for item in second["merchants"]
+    ] == [
+        ("USD", "large usd", None),
+        ("USD", "small usd", 1),
+    ]
+    assert first["next_cursor"]
+    assert first["has_more"] is True
+    assert second["next_cursor"] is None
+    assert second["has_more"] is False
+    assert first["scope_fingerprint"] != second["scope_fingerprint"]
+    assert (
+        first["query_scope"]["query_fingerprint"]
+        == second["query_scope"]["query_fingerprint"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_merchant_summary_does_not_merge_distinct_numeric_descriptors() -> None:
+    out = await _service(
+        transactions=[
+            _tx("store-1", amount="10", description="7-Eleven 1234"),
+            _tx("store-2", amount="20", description="7-Eleven 5678"),
+        ]
+    ).merchant_spending_summary(
+        as_of=date(2026, 6, 10),
+        start_date=date(2026, 4, 1),
+    )
+
+    assert [item["merchant_key"] for item in out["merchants"]] == [
+        "7 eleven 5678",
+        "7 eleven 1234",
+    ]
 
 
 @pytest.mark.asyncio
@@ -640,7 +804,9 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
                 "full_path": "Expense / Cloud services",
             }
         ],
-    ).upcoming_payments(horizon_days=40, include_overdue=True)
+    ).upcoming_payments(
+        as_of=date(2026, 6, 10), horizon_days=40, include_overdue=True
+    )
 
     assert [item["source_type"] for item in out["obligations"]] == [
         "installment",
@@ -722,7 +888,9 @@ async def test_upcoming_installment_uses_contract_remainder_for_final_period() -
                 "currency_code": "JPY",
             }
         ],
-    ).upcoming_payments(horizon_days=80, include_overdue=True)
+    ).upcoming_payments(
+        as_of=date(2026, 6, 10), horizon_days=80, include_overdue=True
+    )
 
     assert [item["amount"] for item in out["obligations"]] == [334.0, 334.0, 333.0]
     assert out["summary"] == [
@@ -757,7 +925,7 @@ async def test_upcoming_payments_rejects_incomplete_source_snapshots() -> None:
                 "status": "active",
             }
         ],
-    ).upcoming_payments()
+    ).upcoming_payments(as_of=date(2026, 6, 10))
 
     assert out["obligations"] == []
     assert out["summary"] == []
@@ -816,7 +984,9 @@ async def test_upcoming_payments_applies_source_filter_to_scope_and_projection()
                 "status": "active",
             }
         ],
-    ).upcoming_payments(source_types=["subscription"])
+    ).upcoming_payments(
+        as_of=date(2026, 6, 10), source_types=["subscription"]
+    )
 
     assert [item["source_type"] for item in out["obligations"]] == ["subscription"]
     assert out["source_types"] == ["subscription"]
@@ -853,7 +1023,9 @@ async def test_upcoming_payments_excludes_suppressed_and_open_card_statements() 
                 },
             ]
         },
-    ).upcoming_payments(horizon_days=40, include_overdue=True)
+    ).upcoming_payments(
+        as_of=date(2026, 6, 10), horizon_days=40, include_overdue=True
+    )
 
     assert out["obligations"] == []
     assert out["summary"] == []
@@ -908,7 +1080,9 @@ async def test_upcoming_payments_keeps_naturally_closed_active_statement() -> No
                 },
             ]
         },
-    ).upcoming_payments(horizon_days=7, include_overdue=True)
+    ).upcoming_payments(
+        as_of=date(2026, 6, 10), horizon_days=7, include_overdue=True
+    )
 
     obligation = out["obligations"][0]
     assert obligation["source_type"] == "card_statement"

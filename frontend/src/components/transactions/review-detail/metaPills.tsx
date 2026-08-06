@@ -1,6 +1,6 @@
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { cn } from '@/lib/utils'
-import { PlusSignIcon } from '@hugeicons/core-free-icons'
+import { Cancel01Icon, PlusSignIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ButtonHTMLAttributes, type ReactNode, forwardRef } from 'react'
 
@@ -83,6 +83,61 @@ export const MetaFilledPill = forwardRef<
 ))
 MetaFilledPill.displayName = 'MetaFilledPill'
 
+/**
+ * Proposed meta value. The dashed shell distinguishes an unapplied suggestion
+ * from a persisted value; accept/reject actions are identical in queue and detail.
+ */
+export function MetaSuggestionPill({
+  children,
+  confirmLabel,
+  dismissLabel,
+  disabled,
+  onConfirm,
+  onDismiss,
+  className,
+}: {
+  children: ReactNode
+  confirmLabel: string
+  dismissLabel: string
+  disabled?: boolean
+  onConfirm: () => void
+  onDismiss: () => void
+  className?: string
+}) {
+  return (
+    <span
+      className={cn(
+        'inline-flex h-6 min-w-0 shrink-0 items-center gap-1 rounded-full border border-dashed border-zinc-300 bg-white pl-2.5 pr-1 text-[12px] font-normal tracking-normal text-zinc-700',
+        className
+      )}
+    >
+      <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">{children}</span>
+      <span className="ml-0.5 flex shrink-0 items-center">
+        <button
+          type="button"
+          aria-label={confirmLabel}
+          title={confirmLabel}
+          disabled={disabled}
+          onClick={onConfirm}
+          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
+        >
+          <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2} aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label={dismissLabel}
+          title={dismissLabel}
+          disabled={disabled}
+          onClick={onDismiss}
+          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
+        >
+          <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} aria-hidden />
+        </button>
+      </span>
+    </span>
+  )
+}
+
 /** Filled identity pill. Non-interactive — same shell as MetaFilledPill, no chevron. */
 export function MetaStaticPill({
   label,
@@ -108,7 +163,9 @@ export function MetaStaticPill({
     >
       {leading}
       <span className="min-w-0 truncate">{label}</span>
-      {meta ? <span className="shrink-0 tabular-nums text-[11px] text-zinc-400">{meta}</span> : null}
+      {meta ? (
+        <span className="shrink-0 tabular-nums text-[11px] text-zinc-400">{meta}</span>
+      ) : null}
     </span>
   )
 }

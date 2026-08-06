@@ -5,6 +5,8 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
+import pytest
+
 from vestry.imports.contracts import (
     CsvImportProgress,
     CsvImportRow,
@@ -15,8 +17,69 @@ from vestry.imports.matching import ExistingTransaction
 from vestry.imports.recurring import (
     create_csv_recurring_proposals,
     detect_deterministic_subscription_candidates,
+    normalize_recurring_review,
     recurring_candidate_id,
+    recurring_review_confirmed_fields,
+    recurring_review_is_complete,
 )
+
+
+def test_recurring_review_requires_explicit_canonical_confirmations() -> None:
+    candidate = {
+        "merchant": "Laptop plan",
+        "payment_amount": "1000",
+        "installment_count": 12,
+        "currency": "HKD",
+        "row_indexes": [0],
+    }
+    candidate_id = recurring_candidate_id("installment", candidate)
+    mapping = {"candidate_proposals": {"installments": [candidate]}}
+
+    legacy_atomic_review = {
+        "classification": "installment",
+        "details": {
+            "amount_basis": "repayment_per_period",
+            "amount": "1000",
+            "fee_basis": "none",
+            "frequency": "monthly",
+            "installments_total": 12,
+            "installments_paid": 1,
+        },
+    }
+    assert recurring_review_confirmed_fields(legacy_atomic_review) == ()
+    assert recurring_review_is_complete(legacy_atomic_review) is False
+
+    with pytest.raises(TypeError):
+        normalize_recurring_review(
+            mapping=mapping,
+            candidate_id=candidate_id,
+            classification="installment",
+            details={},
+        )
+    with pytest.raises(ValueError, match="unique"):
+        normalize_recurring_review(
+            mapping=mapping,
+            candidate_id=candidate_id,
+            classification="installment",
+            details={},
+            confirmed_fields=("recurring_type", "recurring_type"),
+        )
+    with pytest.raises(ValueError, match="canonical"):
+        normalize_recurring_review(
+            mapping=mapping,
+            candidate_id=candidate_id,
+            classification="installment",
+            details={},
+            confirmed_fields=("recurring_type", "installment_amount"),
+        )
+    with pytest.raises(ValueError, match="installment_amount"):
+        normalize_recurring_review(
+            mapping=mapping,
+            candidate_id=candidate_id,
+            classification="installment",
+            details={"installment_amount": "1000"},
+            confirmed_fields=("recurring_type",),
+        )
 
 
 async def test_confirmed_subscriptions_import_without_second_review() -> None:
@@ -129,6 +192,7 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
             "recurring_reviews": {
                 recurring_candidate_id("subscription", subscription_candidate): {
                     "classification": "subscription",
+                    "confirmed_fields": ["recurring_type", "schedule"],
                     "details": {
                         "name": "Netflix Family",
                         "amount": "88",
@@ -144,6 +208,16 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
                 },
                 recurring_candidate_id("installment", installment_candidate): {
                     "classification": "installment",
+                    "confirmed_fields": [
+                        "recurring_type",
+                        "frequency",
+                        "amount_basis",
+                        "amount",
+                        "fee_basis",
+                        "fee_amount",
+                        "installments_total",
+                        "installments_paid",
+                    ],
                     "details": {
                         "name": "MacBook Air and LG 4k",
                         "currency": "HKD",
@@ -224,6 +298,7 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
             "recurring_reviews": {
                 recurring_candidate_id("subscription", fallback_candidate): {
                     "classification": "subscription",
+                    "confirmed_fields": ["recurring_type", "schedule"],
                     "details": {
                         "name": "Netflix",
                         "amount": "88",
@@ -281,6 +356,7 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
             "recurring_reviews": {
                 recurring_candidate_id("subscription", candidate): {
                     "classification": "subscription",
+                    "confirmed_fields": ["recurring_type", "schedule"],
                     "details": {
                         "name": candidate["merchant"],
                         "amount": "88",

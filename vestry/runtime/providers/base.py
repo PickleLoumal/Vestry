@@ -13,6 +13,7 @@ from .contracts import (
     ResolvedProvider,
     normalize_optional_model,
 )
+from .model_info import resolve_provider_model_info
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,11 +88,16 @@ class BaseProviderAdapter:
             raise RuntimeError(f"Provider {self.provider.value!r} is disabled")
 
         normalized_model = normalize_optional_model(provider_model)
+        model = normalized_model or self.default_model
         return ResolvedProvider(
             name=self.provider,
-            model=normalized_model or self.default_model,
+            model=model,
             client=self.client,
             capabilities=self.capabilities,
+            model_info=resolve_provider_model_info(
+                provider=self.provider.value,
+                model=model,
+            ),
         )
 
     async def close(self) -> None:

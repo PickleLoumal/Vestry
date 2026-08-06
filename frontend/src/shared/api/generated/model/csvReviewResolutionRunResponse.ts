@@ -6,10 +6,11 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { CsvReviewResolutionRunResponseStatus } from './csvReviewResolutionRunResponseStatus'
-import type { CsvReviewResolutionRunResponseProvider } from './csvReviewResolutionRunResponseProvider'
-import type { CsvReviewResolutionRunResponseModel } from './csvReviewResolutionRunResponseModel'
+import type { CsvReviewResolutionRunResponseStage } from './csvReviewResolutionRunResponseStage'
 import type { CsvReviewResolutionRunResponseRowStatuses } from './csvReviewResolutionRunResponseRowStatuses'
+import type { CsvReviewResolutionRunResponseResolutionStatusCounts } from './csvReviewResolutionRunResponseResolutionStatusCounts'
 import type { CsvReviewResolutionRunResponseTokenUsage } from './csvReviewResolutionRunResponseTokenUsage'
+import type { CsvReviewResolutionRunResponseTrajectoryItem } from './csvReviewResolutionRunResponseTrajectoryItem'
 import type { CsvReviewResolutionRunResponseError } from './csvReviewResolutionRunResponseError'
 import type { CsvReviewResolutionItemResponse } from './csvReviewResolutionItemResponse'
 
@@ -17,12 +18,18 @@ export interface CsvReviewResolutionRunResponse {
   id: string
   session_id: string
   base_session_version: number
+  selection_hash: string
   selected_row_ids: string[]
   status: CsvReviewResolutionRunResponseStatus
-  provider: CsvReviewResolutionRunResponseProvider
-  model: CsvReviewResolutionRunResponseModel
+  provider: string
+  model: string
+  provider_mode: string
+  stage: CsvReviewResolutionRunResponseStage
   row_statuses: CsvReviewResolutionRunResponseRowStatuses
+  resolution_status_counts: CsvReviewResolutionRunResponseResolutionStatusCounts
   token_usage: CsvReviewResolutionRunResponseTokenUsage
+  trajectory: CsvReviewResolutionRunResponseTrajectoryItem[]
+  prompt_version: string
   error: CsvReviewResolutionRunResponseError
   items: CsvReviewResolutionItemResponse[]
   created_at: string

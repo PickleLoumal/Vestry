@@ -53,6 +53,7 @@ export function AccountAssignmentPicker({
   filled = false,
   account,
   size = 'sm',
+  compact = false,
   accounts,
   proposedOptions = [],
   disabledAccountId,
@@ -65,6 +66,8 @@ export function AccountAssignmentPicker({
   filled?: boolean
   account?: AccountAssignmentIdentity | null
   size?: VestryAccountPillSize
+  /** Compact identity treatment for split account columns such as transfer rows. */
+  compact?: boolean
   accounts: AccountAssignmentLedgerAccount[] | null
   proposedOptions?: AccountAssignmentPickOption[]
   /** Ledger id that cannot be picked (e.g. already the other transfer leg). */
@@ -72,6 +75,7 @@ export function AccountAssignmentPicker({
   onSelect: (option: AccountAssignmentPickOption) => void
 }) {
   const [open, setOpen] = useState(false)
+  const resolvedSize = compact ? 'xs' : size
   const loading = accounts === null
   const ledger = accounts ?? []
   const selectedAccount =
@@ -100,7 +104,7 @@ export function AccountAssignmentPicker({
           type="button"
           aria-label={ariaLabel ?? label}
           disabled={disabled}
-          className="group inline-flex max-w-full rounded-full border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          className="group inline-flex min-w-0 max-w-full overflow-hidden rounded-full border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <VestryAccountPill
             value={label}
@@ -108,8 +112,9 @@ export function AccountAssignmentPicker({
             cardLast4={filled ? selectedAccount?.card_last4 : null}
             network={filled ? selectedAccount?.card_network : 'generic'}
             variant="account"
-            size={size}
-            style={vestryAccountPillStyle(size, { selection: true })}
+            size={resolvedSize}
+            compactLast4={compact}
+            style={vestryAccountPillStyle(resolvedSize, { selection: true })}
             interactive
             className={cn(!filled && 'border-dashed text-zinc-500')}
             trailing={

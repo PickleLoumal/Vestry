@@ -81,6 +81,120 @@ class LedgerRecentSpendingReadResponse(BaseModel):
     period: LedgerReadPeriod
 
 
+class LedgerMerchantSpendingQueryScope(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    ledger_id: str
+    entity_scope: str
+    tool_name: Literal["ledger_merchant_spending_summary"]
+    as_of: str
+    timezone: str
+    start_date: str
+    end_date: str
+    transaction_types: list[Literal["expense"]]
+    account_ids: list[str]
+    category_ids: list[str]
+    currencies: list[str]
+    small_charge_max_by_currency: dict[str, str]
+    cursor_after_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    cursor_after_rank: int | None = Field(default=None, ge=1)
+    cursor_after_merchant_key: str | None = None
+    limit: int = Field(ge=1, le=50)
+    query_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    scope_fingerprint: str
+
+    @model_validator(mode="after")
+    def validate_fingerprint(self) -> LedgerMerchantSpendingQueryScope:
+        cursor_values = (
+            self.cursor_after_currency,
+            self.cursor_after_rank,
+            self.cursor_after_merchant_key,
+        )
+        if any(value is None for value in cursor_values) and any(
+            value is not None for value in cursor_values
+        ):
+            raise ValueError("merchant spending cursor boundary is incomplete")
+        expected_query_fingerprint = compute_scope_fingerprint(
+            self.model_dump(
+                exclude={
+                    "cursor_after_currency",
+                    "cursor_after_rank",
+                    "cursor_after_merchant_key",
+                    "limit",
+                    "query_fingerprint",
+                    "scope_fingerprint",
+                }
+            )
+        )
+        if self.query_fingerprint != expected_query_fingerprint:
+            raise ValueError("merchant spending query fingerprint mismatch")
+        expected = compute_scope_fingerprint(
+            self.model_dump(exclude={"scope_fingerprint"})
+        )
+        if self.scope_fingerprint != expected:
+            raise ValueError("merchant spending scope fingerprint mismatch")
+        return self
+
+
+class LedgerMerchantSpendingItem(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    rank: int = Field(ge=1)
+    merchant_key: str
+    merchant: str
+    currency: str
+    total_amount: str
+    transaction_count: int = Field(ge=1)
+    average_amount: str
+    minimum_amount: str
+    maximum_amount: str
+    first_transaction_date: str
+    last_transaction_date: str
+    is_repeated: bool
+    is_small_repeated: bool
+    reduction_rank: int | None = Field(default=None, ge=1)
+
+
+class LedgerMerchantCurrencyTotal(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    currency: str
+    amount: str
+    count: int = Field(ge=1)
+
+
+class LedgerMerchantSpendingSummaryResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    availability: Literal["available"]
+    summary_text: str
+    query_scope: LedgerMerchantSpendingQueryScope
+    scope_fingerprint: str
+    source_revision: str
+    matched_transaction_count: int = Field(ge=0)
+    merchant_count: int = Field(ge=0)
+    returned_merchant_count: int = Field(ge=0)
+    next_cursor: str | None = None
+    has_more: bool
+    excluded_unidentified_count: int = Field(ge=0)
+    currency_totals: list[LedgerMerchantCurrencyTotal]
+    merchants: list[LedgerMerchantSpendingItem] = Field(max_length=50)
+
+    @model_validator(mode="after")
+    def validate_counts(self) -> LedgerMerchantSpendingSummaryResponse:
+        if self.scope_fingerprint != self.query_scope.scope_fingerprint:
+            raise ValueError("merchant spending result scope mismatch")
+        if self.returned_merchant_count != len(self.merchants):
+            raise ValueError("merchant spending returned count mismatch")
+        if self.returned_merchant_count > self.merchant_count:
+            raise ValueError("merchant spending returned count exceeds total")
+        if self.returned_merchant_count > self.query_scope.limit:
+            raise ValueError("merchant spending page exceeds its declared limit")
+        if self.has_more != (self.next_cursor is not None):
+            raise ValueError("merchant spending continuation metadata is inconsistent")
+        return self
+
+
 class LedgerAccountRepaymentSummary(LedgerAccountIdentitySnapshot):
     model_config = ConfigDict(strict=True)
 

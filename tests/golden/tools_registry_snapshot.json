@@ -70,6 +70,13 @@
       "source_override": null,
       "summary": "Credit-card payment options"
     },
+    "ledger_merchant_spending_summary": {
+      "extractors": [
+        "extract_merchant_spending_summary_evidence"
+      ],
+      "source_override": null,
+      "summary": "Merchant spending"
+    },
     "ledger_subscriptions_read": {
       "extractors": [
         "extract_subscriptions_read_evidence"
@@ -321,6 +328,7 @@
     "ledger_accounts_read",
     "ledger_card_statement_read",
     "ledger_credit_card_payment_options_read",
+    "ledger_merchant_spending_summary",
     "ledger_subscriptions_read",
     "ledger_transactions_query",
     "ledger_upcoming_payments_read",
@@ -350,6 +358,7 @@
     "ledger_accounts_read",
     "ledger_card_statement_read",
     "ledger_credit_card_payment_options_read",
+    "ledger_merchant_spending_summary",
     "ledger_subscriptions_read",
     "ledger_transactions_query",
     "ledger_upcoming_payments_read",
@@ -415,6 +424,7 @@
     "ledger_accounts_read",
     "ledger_card_statement_read",
     "ledger_credit_card_payment_options_read",
+    "ledger_merchant_spending_summary",
     "ledger_subscriptions_read",
     "ledger_transactions_query",
     "ledger_upcoming_payments_read",
@@ -509,10 +519,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 72000,
         "model_view": "full",
         "never_persist": false,
-        "persist_above_chars": 24000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -577,10 +586,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -726,10 +734,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -814,10 +821,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -907,10 +913,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -976,10 +981,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1055,10 +1059,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1135,10 +1138,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1210,10 +1212,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": false,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1258,10 +1259,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1314,10 +1314,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1375,10 +1374,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1398,6 +1396,119 @@
           },
           "required": [
             "as_of"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:47deca02156b5061ecb088985d1c86f81259896c55ebb98a580b77787ae46c0c",
+        "tool_ref": "ledger_merchant_spending_summary@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "read",
+        "group": "ledger",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Ledger Merchant Spending Summary"
+      },
+      "evidence": {
+        "default_summary": "Merchant spending",
+        "extractors": [
+          "extract_merchant_spending_summary_evidence"
+        ],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "ledger_merchant_spending_summary",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "evidence_only",
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Aggregate the complete expense frontier by canonical merchant on the server. Returns merchant totals and ranks separately per currency, plus a reduction rank on repeated small-charge rows when explicit per-currency thresholds are supplied. Use this for merchant spending rankings, repeated small charges, and spending-cut prioritization. Do not issue one ledger_transactions_query call per merchant or add rows in model reasoning. Cross-currency amounts are never combined.",
+        "name": "ledger_merchant_spending_summary",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "account_ids": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "as_of": {
+              "description": "Required fixed ledger business date for this run in YYYY-MM-DD.",
+              "type": "string"
+            },
+            "category_ids": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "currencies": {
+              "items": {
+                "pattern": "^[A-Za-z]{3}$",
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "cursor": {
+              "description": "Opaque cursor returned by the preceding call. Continue with this exact cursor and unchanged filters; restart if the ledger frontier changed.",
+              "type": "string"
+            },
+            "end_date": {
+              "description": "Optional inclusive YYYY-MM-DD range end; defaults to as_of.",
+              "type": "string"
+            },
+            "limit": {
+              "default": 20,
+              "description": "Page size for the single cross-currency merchant sequence.",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "small_charge_max_by_currency": {
+              "additionalProperties": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "description": "Optional ISO-currency to maximum small-charge amount map. Only repeated merchant groups whose every charge is at or below that currency's threshold are reduction candidates.",
+              "type": "object"
+            },
+            "start_date": {
+              "description": "Required inclusive YYYY-MM-DD range start.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "as_of",
+            "start_date"
           ],
           "type": "object"
         },
@@ -1443,10 +1554,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1512,10 +1622,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1654,7 +1763,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:a2b8e9f0969a03e7e47269b25eae846646cba7d0566eb062002cc9dbd4622474",
+        "schema_digest": "sha256:6f1601eb88ede120dfaaf032c20bce411f91cada89d07258d988b3dd125b3bed",
         "tool_ref": "ledger_upcoming_payments_read@1"
       },
       "display": {
@@ -1683,10 +1792,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1695,6 +1803,10 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Required fixed ledger business date for this run in YYYY-MM-DD. Reuse the same value across the whole task.",
+              "type": "string"
+            },
             "horizon_days": {
               "default": 7,
               "maximum": 365,
@@ -1718,6 +1830,9 @@
               "type": "array"
             }
           },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -1762,10 +1877,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1823,10 +1937,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1895,10 +2008,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -1952,10 +2064,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -2025,10 +2136,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -2090,10 +2200,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -2553,10 +2662,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -2672,10 +2780,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -2803,10 +2910,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -2919,10 +3025,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -2982,10 +3087,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -3126,10 +3230,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -3205,10 +3308,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -3259,10 +3361,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "interaction_ref",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -3407,10 +3508,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "interaction_ref",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -3522,10 +3622,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "interaction_ref",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -3780,10 +3879,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "interaction_ref",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -3883,10 +3981,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "interaction_ref",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -4054,10 +4151,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "interaction_ref",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -4529,10 +4625,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "interaction_ref",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -4642,10 +4737,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "interaction_ref",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -4767,10 +4861,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -4828,10 +4921,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -4891,10 +4983,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -4986,10 +5077,9 @@
       },
       "results": {
         "fetch_tool_name": null,
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5166,10 +5256,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5222,10 +5311,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5284,10 +5372,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5364,10 +5451,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5428,10 +5514,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5551,10 +5636,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5613,10 +5697,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5736,10 +5819,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "evidence_only",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5814,10 +5896,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5894,10 +5975,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5975,10 +6055,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -6046,10 +6125,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -6118,10 +6196,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -6199,10 +6276,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -6266,10 +6342,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -6337,7 +6412,6 @@
       },
       "results": {
         "fetch_tool_name": null,
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
         "persist_above_chars": null,
@@ -6414,7 +6488,6 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
         "persist_above_chars": null,
@@ -6496,10 +6569,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -6622,10 +6694,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": false,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -6781,10 +6852,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": false,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -6888,10 +6958,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": false,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -6982,10 +7051,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": false,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -7052,10 +7120,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -7135,10 +7202,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": true,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -7212,10 +7278,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": false,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -7258,10 +7323,9 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "max_result_chars": 30000,
         "model_view": "full",
         "never_persist": false,
-        "persist_above_chars": 12000,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {

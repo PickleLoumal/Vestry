@@ -1,3 +1,27 @@
+import type {
+  AccountReference,
+  CategoryReference,
+  CsvImportRecurringCandidateResponse,
+  CsvImportRowDuplicateMatchResponse,
+  CsvImportRowIssueResponse,
+  CsvImportRowReadinessBlockerResponse,
+  CsvImportRowReadinessItemResponse,
+  CsvImportRowReadinessResponse,
+  CsvImportVersionRequest,
+  CsvReviewResolutionItemResponse,
+  CsvReviewResolutionItemResponseAction,
+  CsvReviewResolutionItemResponseCapabilityId,
+  CsvReviewResolutionResultResponse,
+  CsvReviewResolutionRunResponse,
+  CsvReviewResolutionItemAcceptResponse as GeneratedCsvReviewResolutionItemAcceptResponse,
+  InstallmentRecurringReviewDetails,
+  PendingAccountReference,
+  PendingCategoryReference,
+  ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody,
+  ReviewScope,
+  SubscriptionRecurringReviewDetails,
+} from '@/shared/api/generated/model'
+
 export type CsvImportStatus =
   | 'uploaded'
   | 'queued'
@@ -112,58 +136,17 @@ export interface CsvImportProposalGroupReference {
   item_count: number
 }
 
-export interface CsvImportRecurringCandidate {
-  id: string
-  detected_kind: 'subscription' | 'installment'
-  review_status: 'pending' | 'confirmed'
-  classification?: CsvImportRecurringClassification | null
-  merchant: string
-  cadence: string
-  amount?: number | null
-  currency?: string | null
-  confidence: number
-  occurrences: number
-  row_numbers: number[]
-  details: CsvImportRecurringDetails
-  confirmed_fields?: CsvImportRecurringReviewField[]
-  required_fields?: CsvImportRecurringReviewField[]
-}
+export type CsvImportRecurringCandidate = CsvImportRecurringCandidateResponse
+export type CsvImportRecurringClassification = CsvImportRecurringCandidate['classification']
+export type CsvImportRecurringReviewField = CsvImportRecurringCandidate['confirmed_fields'][number]
+export type CsvImportRecurringAmountBasis = NonNullable<
+  InstallmentRecurringReviewDetails['amount_basis']
+>
+export type CsvImportRecurringFeeBasis = NonNullable<InstallmentRecurringReviewDetails['fee_basis']>
 
-export type CsvImportRecurringClassification = 'subscription' | 'installment' | 'not_recurring'
-
-export type CsvImportRecurringReviewField =
-  | 'recurring_type'
-  | 'frequency'
-  | 'schedule'
-  | 'installment_amount'
-  | 'installments_total'
-  | 'installments_paid'
-  | 'total_amount'
-
-export interface CsvImportRecurringDetails {
-  name?: string
-  currency?: string
-  frequency?: 'weekly' | 'monthly' | 'quarterly' | 'yearly'
-  amount?: string
-  schedule?: {
-    frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly'
-    effective_from: string
-    timezone: string
-    weekday?: number
-    day_mode?: 'day_of_month' | 'end_of_month'
-    day_of_month?: number
-    month_of_year?: number
-    quarter_phase_month?: number
-  }
-  installments_total?: number | null
-  installments_paid?: number | null
-  installment_amount?: string
-  total_amount?: string
-  original_amount?: string
-  fee_total?: string | null
-  fee_per_period?: string | null
-  start_date?: string
-}
+/** Editable Meta-sidebar draft, derived from the two generated typed detail contracts. */
+export type CsvImportRecurringDraftDetails = SubscriptionRecurringReviewDetails &
+  InstallmentRecurringReviewDetails
 
 export interface CsvImportReconciliationAccount {
   account_id: string
@@ -235,38 +218,17 @@ export interface CsvImportRowSemantic {
   destination_account?: string | null
 }
 
-export interface CsvImportDuplicateMatch {
-  transaction_id: string
-  kind: string
-  confidence: number
-  description?: string | null
-  date?: string | null
-  amount?: number | null
-  currency?: string | null
-  decision?: CsvImportDuplicateDecision
-}
+export type CsvImportDuplicateMatch = CsvImportRowDuplicateMatchResponse
 
 /** Structured row issue: `code` drives behaviour, `field` anchors UI controls. */
-export interface CsvImportRowIssue {
-  code: string
-  message: string
-  field?: string | null
-}
-
-export interface CsvImportRowReadinessBlocker {
-  code: string
-  label: string
-}
-
-export interface CsvImportRowReadinessItem {
-  id: string
-  label: string
-  done: boolean
-}
-
+export type CsvImportRowIssue = CsvImportRowIssueResponse
+export type CsvImportRowReadinessBlocker = CsvImportRowReadinessBlockerResponse
+export type CsvImportRowReadinessItem = CsvImportRowReadinessItemResponse
 /** Server-computed Status checklist and Include gate — the single authority. */
-export interface CsvImportRowReadiness {
-  complete: boolean
+export type CsvImportRowReadiness = Omit<
+  CsvImportRowReadinessResponse,
+  'blockers' | 'checklist'
+> & {
   blockers: CsvImportRowReadinessBlocker[]
   checklist: CsvImportRowReadinessItem[]
 }
@@ -274,72 +236,51 @@ export interface CsvImportRowReadiness {
 export type CsvReviewResolutionRunStatus = 'queued' | 'working' | 'ready' | 'failed'
 export type CsvReviewResolutionRowStatus =
   | CsvReviewResolutionRunStatus
+  | 'unprocessed'
   | 'needs_user'
   | 'accepted'
   | 'stale'
-export type CsvReviewResolutionItemStatus =
-  | 'resolved'
-  | 'needs_user'
-  | 'accepted'
-  | 'rejected'
-  | 'stale'
-export type CsvReviewResolutionField =
-  | 'currency'
-  | 'transaction_type'
-  | 'category'
-  | 'counter_account'
-  | 'settlement_confirmation'
-  | 'recurring_review'
+export type CsvReviewAccountRef = AccountReference | PendingAccountReference
+export type CsvReviewCategoryRef = CategoryReference | PendingCategoryReference
+export type CsvReviewResolutionAction = Exclude<CsvReviewResolutionItemResponseAction, null>
+export type CsvReviewResolutionScope = ReviewScope
 
-export interface CsvReviewResolutionItem {
-  id: string
-  run_id: string
-  row_id: string
-  checklist_id: string
-  field: CsvReviewResolutionField
-  proposed_value: Record<string, unknown>
-  source: 'deterministic' | 'ai'
-  provider?: string | null
-  model?: string | null
-  confidence?: number | null
-  evidence?: string | null
-  status: CsvReviewResolutionItemStatus
+export type CsvReviewCapabilityId = CsvReviewResolutionItemResponseCapabilityId
+
+export type CsvReviewResolutionItem = Omit<CsvReviewResolutionItemResponse, 'capability_id'> & {
+  capability_id: CsvReviewCapabilityId
 }
 
-export interface CsvReviewResolutionRun {
-  id: string
-  session_id: string
-  base_session_version: number
-  selected_row_ids: string[]
-  status: CsvReviewResolutionRunStatus
-  provider?: string | null
-  model?: string | null
-  row_statuses: Record<string, string>
-  token_usage: Record<string, number>
-  error?: string | null
+export type CsvReviewResolutionRun = Omit<CsvReviewResolutionRunResponse, 'items'> & {
   items: CsvReviewResolutionItem[]
-  created_at: string
-  updated_at: string
 }
 
-export interface CsvReviewResolutionAcceptResponse {
-  session: CsvImportSession
-  run: CsvReviewResolutionRun
+export type CsvReviewResolutionResultEvent = Omit<
+  CsvReviewResolutionResultResponse,
+  'items' | 'row_statuses'
+> & {
+  row_statuses: Record<string, CsvReviewResolutionRowStatus>
+  items: CsvReviewResolutionItem[]
 }
 
-export interface CsvReviewResolutionRowsAcceptResponse {
+export type CsvReviewResolutionItemAcceptResponse = Omit<
+  GeneratedCsvReviewResolutionItemAcceptResponse,
+  'session' | 'result'
+> & {
   session: CsvImportSession
-  accepted_item_count: number
+  result: CsvReviewResolutionResultEvent
 }
+
+export type CsvReviewResolutionItemAcceptRequest = CsvImportVersionRequest
 
 export interface CsvImportRow {
   id: string
   row_number: number
   date?: string | null
   description?: string | null
-  amount?: number | null
+  amount?: string | null
   currency?: string | null
-  settled_amount?: number | null
+  settled_amount?: string | null
   settled_currency?: string | null
   account?: CsvImportRowEntity | null
   counter_account?: CsvImportRowEntity | null
@@ -385,7 +326,7 @@ export interface CsvImportRowFilters {
   decision?: CsvImportRowDecision | 'all'
   /** Status-incomplete and not excluded — drives the To review tab. */
   attention?: CsvImportRowAttention
-  /** Latest AI resolver outcome; used to keep attempted rows out of the next batch. */
+  /** Latest terminal state from the row's single streamed resolution run. */
   resolution_status?: CsvImportResolutionFilter
   /** Included rows whose ledger transaction has not been created yet. */
   pending_only?: boolean
@@ -435,7 +376,7 @@ export interface CsvImportRowCurrencyUpdate {
 
 export interface CsvImportRowSettlementUpdate {
   version: number
-  settled_amount: number
+  settled_amount: string
   settled_currency: string
 }
 
@@ -474,12 +415,8 @@ export interface CsvImportApproveRequest {
   idempotency_key: string
 }
 
-export interface CsvImportRecurringReviewRequest {
-  version: number
-  classification: CsvImportRecurringClassification
-  details: CsvImportRecurringDetails
-  confirmed_fields?: CsvImportRecurringReviewField[]
-}
+export type CsvImportRecurringReviewRequest =
+  ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody
 
 export type CsvImportCardNetwork = 'generic' | 'visa' | 'mastercard' | 'amex' | 'unionpay' | 'jcb'
 

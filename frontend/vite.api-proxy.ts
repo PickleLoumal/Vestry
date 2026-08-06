@@ -2,6 +2,15 @@
 const DESKTOP_STARTUP_COOKIE = 'vestry_desktop_startup'
 const DESKTOP_STARTUP_TOKEN_PATTERN = /^[0-9A-Za-z_-]{43}$/
 
+/** Shared HTTP/WebSocket transport flags for every OpenAPI-derived proxy root. */
+export function devApiProxyTransportOptions() {
+  return {
+    changeOrigin: true,
+    secure: false,
+    ws: true,
+  } as const
+}
+
 export function mergeDesktopStartupCookie(
   cookieHeader: string | undefined,
   token: string

@@ -160,3 +160,35 @@ def test_transfer_does_not_require_category() -> None:
         }
     )
     assert row_readiness_complete(row) is True
+
+
+def test_invalid_executed_fx_rate_is_an_fx_readiness_blocker() -> None:
+    source_id = str(uuid4())
+    destination_id = str(uuid4())
+    row = _row(
+        normalized_data={
+            "date": "2026-07-01",
+            "amount": 100.0,
+            "currency": "CNY",
+            "account": {"id": source_id, "name": "A"},
+            "counter_account": {"id": destination_id, "name": "B"},
+            "transaction_type": "transfer",
+        },
+        issues=(
+            {
+                "code": "invalid_executed_fx_rate",
+                "field": "executed_fx_rate",
+                "message": "The executed FX rate must be greater than zero.",
+            },
+        ),
+    )
+
+    readiness = compute_row_readiness(row)
+
+    assert readiness["complete"] is False
+    assert {"code": "fx_settlement", "label": "valid FX settlement details"} in (
+        readiness["blockers"]
+    )
+    assert {"id": "fx", "label": "FX settlement", "done": False} in readiness[
+        "checklist"
+    ]

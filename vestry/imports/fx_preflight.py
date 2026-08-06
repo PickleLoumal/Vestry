@@ -46,7 +46,10 @@ def _suggested_settlement_patch(
     return {
         "original_amount": source_amount,
         "original_currency": source_currency,
-        "settled_amount": float(quantize_currency_amount(amount, settled_currency)),
+        "settled_amount": format(
+            quantize_currency_amount(amount, settled_currency),
+            "f",
+        ),
         "settled_currency": settled_currency,
         "settlement_confirmed": False,
         "_settlement_source": "source_suggestion",

@@ -28,6 +28,7 @@ from vestry.runtime import (
 from vestry.runtime.durable_intent import NullDurableIntentCheckpointStore
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import TurnOutcome, TurnRoute, TurnStatus
+from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.permission_session import PermissionSession
 from vestry.runtime.turn_coordinator import TurnCoordinator
 
@@ -126,6 +127,11 @@ async def test_resumed_intent_continues_sequence_without_restarting_run() -> Non
         coordinator,
         _sequence_start=9,
         _intent_resume={"restart_from_admission": True},
+        _runtime_metadata={
+            "turn_resume_schema_version": 2,
+            "business_date": "2026-08-05",
+            "timezone": "Asia/Shanghai",
+        },
     )
 
     assert not any(isinstance(event, RunStartedEvent) for event in events)
@@ -276,10 +282,14 @@ async def test_next_permission_checkpoint_commits_before_publication(
             original_query="执行两项操作",
             run_id="run-permission",
             runtime_metadata={
+                "turn_resume_schema_version": 2,
+                "business_date": "2026-08-05",
+                "timezone": "Asia/Shanghai",
                 "session_id": "session-permission",
                 "actor": "user-1",
                 "user_id": "user-1",
             },
+            loop_state=ResponsesLoopState.create(),
         )
     )
 

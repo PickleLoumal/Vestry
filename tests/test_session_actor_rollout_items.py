@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
-from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributionGraphSnapshot,
+    ProposalRefBlock,
+)
 from vestry.runtime.chat_run_events import ChatRunEventRecord
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
@@ -27,8 +32,11 @@ from vestry.runtime.contracts import (
 from vestry.runtime.durable_intent import (
     DurableIntentClaim,
     DurableIntentState,
+    IntentContractSnapshot,
     IntentFrontierCheckpoint,
 )
+from vestry.runtime.loop.context import TurnContextSnapshot
+from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.permission_session import (
     DurableToolContinuationClaim,
     DurableToolContinuationState,
@@ -117,6 +125,16 @@ def _run_output(
         attribution=attribution,
         duration_ms=duration_ms,
     )
+
+
+async def _run_admitted_turn(actor: SessionActor, op: UserTurnOp) -> None:
+    if op.run_id is None:
+        op = replace(op, run_id=str(uuid4()))
+    runtime_metadata = await actor._admission_runtime_metadata(
+        op,
+        dict(op.runtime_metadata or {}),
+    )
+    await actor._run_turn(replace(op, runtime_metadata=runtime_metadata))
 
 
 class _FakeStore:
@@ -611,6 +629,99 @@ async def test_turn_setup_failure_emits_a_terminal_and_closes_its_latency_trace(
 
 
 @pytest.mark.asyncio
+async def test_durable_admission_pins_business_date_before_execution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _IntentStore:
+        def __init__(self) -> None:
+            self.admitted: list[IntentFrontierCheckpoint] = []
+
+        async def admit(
+            self,
+            checkpoint: IntentFrontierCheckpoint,
+            **_kwargs: Any,
+        ) -> bool:
+            self.admitted.append(checkpoint)
+            return True
+
+        async def renew(self, **_kwargs: Any) -> bool:
+            return True
+
+        async def complete(self, **_kwargs: Any) -> bool:
+            return True
+
+        async def abandon(self, **_kwargs: Any) -> bool:
+            return True
+
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="Asia/Shanghai"),
+    )
+    monkeypatch.setattr(
+        "vestry.runtime.loop.context.ledger_business_date",
+        lambda **_kwargs: date(2026, 8, 5),
+    )
+    intent_store = _IntentStore()
+    coordinator = _FakeCoordinator()
+    actor = SessionActor(
+        "session-admission-date",
+        owner_user_id="tenant-1",
+        coordinator=coordinator,  # type: ignore[arg-type]
+        event_store=_FakeStore(),  # type: ignore[arg-type]
+        intent_checkpoint_store=intent_store,  # type: ignore[arg-type]
+    )
+
+    await actor._start_turn(
+        UserTurnOp(
+            kind="user_turn",
+            query="Review the last 90 days",
+            actor="tenant-1",
+            user_id="tenant-1",
+            provider="glm",
+            provider_model="glm-5.2",
+            run_id="run-admission-date",
+        )
+    )
+
+    assert len(intent_store.admitted) == 1
+    metadata = dict(intent_store.admitted[0].runtime_metadata)
+    assert metadata["turn_resume_schema_version"] == 2
+    assert metadata["timezone"] == "Asia/Shanghai"
+    assert metadata["business_date"] == "2026-08-05"
+    task = actor._active_turn
+    assert task is not None
+    await asyncio.wait_for(task, timeout=1)
+    assert coordinator.calls[0]["_actor_timezone"] == "Asia/Shanghai"
+    assert coordinator.calls[0]["_business_date"] == "2026-08-05"
+    await actor.close()
+
+
+@pytest.mark.asyncio
+async def test_admission_metadata_requires_a_stable_run_identity() -> None:
+    actor = SessionActor(
+        "session-missing-run-id",
+        owner_user_id="tenant-1",
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
+        event_store=_FakeStore(),  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(ValueError, match="stable run identity"):
+        await actor._admission_runtime_metadata(
+            UserTurnOp(
+                kind="user_turn",
+                query="Review the last 90 days",
+                actor="tenant-1",
+                user_id="tenant-1",
+                provider="glm",
+                provider_model="glm-5.2",
+            ),
+            {},
+        )
+
+    await actor.close()
+
+
+@pytest.mark.asyncio
 async def test_loop_failure_retires_the_durable_intent_checkpoint() -> None:
     run_id = "run-loop-failure"
     lease_id = "7f0cbf04-fddb-4dd5-a02e-c315369effeb"
@@ -649,7 +760,8 @@ async def test_loop_failure_retires_the_durable_intent_checkpoint() -> None:
         intent_checkpoint_store=intent_store,  # type: ignore[arg-type]
     )
 
-    await actor._run_turn(
+    await _run_admitted_turn(
+        actor,
         UserTurnOp(
             kind="user_turn",
             query="分析收支",
@@ -699,7 +811,8 @@ async def test_sequence_collision_fails_the_run_without_actor_restamping() -> No
         event_store=store,  # type: ignore[arg-type]
     )
 
-    await actor._run_turn(
+    await _run_admitted_turn(
+        actor,
         UserTurnOp(
             kind="user_turn",
             query="Trigger a collision",
@@ -747,7 +860,7 @@ async def test_turn_cleanup_abandons_latency_when_terminal_persistence_fails(
     )
 
     with pytest.raises(RuntimeError, match="event store unavailable"):
-        await actor._run_turn(
+        await actor._start_turn(
             UserTurnOp(
                 kind="user_turn",
                 query="Start a turn",
@@ -774,7 +887,8 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
         event_store=store,  # type: ignore[arg-type]
     )
 
-    await actor._run_turn(
+    await _run_admitted_turn(
+        actor,
         UserTurnOp(
             kind="user_turn",
             query="结合我的真实历史开支 给我六月预算",
@@ -782,6 +896,7 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
             user_id="dev-token",
             provider="xai",
             provider_model="grok-test",
+            run_id="run-1",
         )
     )
 
@@ -807,6 +922,93 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
         "response_items",
         "events:run_completed",
     ]
+
+
+@pytest.mark.asyncio
+async def test_session_actor_persists_structured_only_turn_for_model_replay() -> None:
+    class _ProposalOnlyCoordinator(_FakeCoordinator):
+        async def stream(self, **kwargs: Any):
+            self.calls.append(kwargs)
+            run_id = str(kwargs.get("_run_id") or "run-proposal-only")
+            session_id = str(kwargs["session_id"])
+            sequence = int(kwargs["_sequence_start"])
+            query = str(kwargs["query"])
+            yield RunStartedEvent(
+                run_id=run_id,
+                sequence=sequence,
+                input=query,
+                thread_id=session_id,
+            )
+            document = AnswerDocument.create(
+                document_id=f"doc-{run_id}",
+                revision=1,
+                visibility="user",
+                blocks=(
+                    ProposalRefBlock(
+                        block_id=f"{run_id}:proposal:1",
+                        group_id="grp-bookkeeping",
+                    ),
+                ),
+                plain_text="",
+            )
+            attribution = AttributionGraphSnapshot.create(
+                graph_id=f"graph-{run_id}",
+                run_id=run_id,
+                session_id=session_id,
+                document_id=document.document_id,
+                revision=document.revision,
+                sources=(),
+                evidence=(),
+                evidence_spans=(),
+                claims=(),
+                answer_spans=(),
+                edges=(),
+                assessments=(),
+                formulas=(),
+                issues=(),
+                metrics=(),
+            )
+            output = RunOutput(document=document, attribution=attribution)
+            yield AnswerDocumentEvent(
+                run_id=run_id,
+                sequence=sequence + 1,
+                document=document,
+                attribution=attribution,
+            )
+            yield RunCompletedEvent(
+                run_id=run_id,
+                sequence=sequence + 2,
+                output=output,
+            )
+
+    store = _FakeStore()
+    actor = SessionActor(
+        "session-proposal-only",
+        owner_user_id="dev-token",
+        coordinator=_ProposalOnlyCoordinator(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+
+    await _run_admitted_turn(
+        actor,
+        UserTurnOp(
+            kind="user_turn",
+            query="消费记账, 打车 66.8",
+            actor="dev-token",
+            user_id="dev-token",
+            provider="deepseek",
+            provider_model="deepseek-test",
+        )
+    )
+
+    assert [item.get("role") for item in store.response_items] == [
+        "user",
+        "assistant",
+    ]
+    assert store.response_items[0]["content"] == "消费记账, 打车 66.8"
+    assert store.response_items[1]["phase"] == "final_answer"
+    assert "proposal_ref" in store.response_items[1]["content"]
+    assert "grp-bookkeeping" in store.response_items[1]["content"]
 
 
 @pytest.mark.asyncio
@@ -866,7 +1068,8 @@ async def test_session_actor_broadcasts_answer_preview_without_persisting_it() -
     )
     subscriber = actor.attach(actor="dev-token")
 
-    await actor._run_turn(
+    await _run_admitted_turn(
+        actor,
         UserTurnOp(
             kind="user_turn",
             query="给我六月预算",
@@ -956,7 +1159,8 @@ async def test_session_actor_does_not_publish_completed_when_rollout_commit_fail
     )
     subscriber = actor.attach(actor="dev-token")
 
-    await actor._run_turn(
+    await _run_admitted_turn(
+        actor,
         UserTurnOp(
             kind="user_turn",
             query="晚餐 128",
@@ -1137,7 +1341,8 @@ async def test_session_actor_persists_provider_visible_run_started_input() -> No
         "label_snapshot": "Pluse HKD",
     }
 
-    await actor._run_turn(
+    await _run_admitted_turn(
+        actor,
         UserTurnOp(
             kind="user_turn",
             query="Original question",
@@ -1170,7 +1375,8 @@ async def test_session_actor_forwards_glm_provider_options_to_coordinator() -> N
         event_store=store,  # type: ignore[arg-type]
     )
 
-    await actor._run_turn(
+    await _run_admitted_turn(
+        actor,
         UserTurnOp(
             kind="user_turn",
             query="use glm",
@@ -1200,7 +1406,8 @@ async def test_session_actor_forwards_automation_identity_and_runtime_metadata()
         event_store=store,  # type: ignore[arg-type]
     )
 
-    await actor._run_turn(
+    await _run_admitted_turn(
+        actor,
         UserTurnOp(
             kind="user_turn",
             query="Run the Dream consolidation.",
@@ -1223,7 +1430,16 @@ async def test_session_actor_forwards_automation_identity_and_runtime_metadata()
 
     assert coordinator.calls[0]["_run_id"] == "automation-attempt-1"
     assert coordinator.calls[0]["_surface"] == "automation.scheduled"
-    assert coordinator.calls[0]["_runtime_metadata"] == {
+    runtime_metadata = coordinator.calls[0]["_runtime_metadata"]
+    assert {
+        key: runtime_metadata[key]
+        for key in (
+            "automation_id",
+            "automation_run_id",
+            "automation_enabled_tool_names",
+            "automation_grants",
+        )
+    } == {
         "automation_id": "automation-1",
         "automation_run_id": "occurrence-1",
         "automation_enabled_tool_names": ["dream_profile_commit"],
@@ -1231,6 +1447,9 @@ async def test_session_actor_forwards_automation_identity_and_runtime_metadata()
             {"tool_name": "dream_profile_commit", "resource_scope": {}}
         ],
     }
+    assert runtime_metadata["turn_resume_schema_version"] == 2
+    assert runtime_metadata["timezone"] == "UTC"
+    date.fromisoformat(runtime_metadata["business_date"])
 
 
 @pytest.mark.asyncio
@@ -1428,10 +1647,31 @@ async def test_reconcile_aborts_run_after_permission_was_resolved() -> None:
 
 
 @pytest.mark.asyncio
-async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
+async def test_reconcile_resumes_a_committed_intent_frontier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     run_id = "run-intent-recovery"
     session_id = "session-intent-recovery"
     lease_id = "d65d171b-fda6-4146-8cb5-f0f7b19e4dd1"
+    resume_metadata = TurnContextSnapshot.from_chat_stream(
+        run_id=run_id,
+        session_id=session_id,
+        query="继续完成本月异常支出分析",
+        provider="glm",
+        provider_model="glm-5.2",
+        provider_options={"routing": {"regions": ["HK", "SG"]}},
+        actor="dev-token",
+        user_id="dev-token",
+        timezone="Asia/Shanghai",
+        business_date="2026-08-05",
+        mentions=[
+            {
+                "type": "account",
+                "id": "account-hsbc-one",
+                "label_snapshot": "HSBC One",
+            }
+        ],
+    ).to_resume_snapshot()
     checkpoint = IntentFrontierCheckpoint(
         run_id=run_id,
         session_id=session_id,
@@ -1441,19 +1681,11 @@ async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
         provider="glm",
         provider_model="glm-5.2",
         provider_options={"routing": {"regions": ["HK", "SG"]}},
-        runtime_metadata={
-            "mentions": [
-                {
-                    "type": "account",
-                    "id": "account-hsbc-one",
-                    "label_snapshot": "HSBC One",
-                }
-            ]
-        },
+        runtime_metadata=resume_metadata,
         frontier_index=1,
         previous_response_id="resp-before-restart",
         continuation_state={"conversation_id": "conv-1"},
-        loop_state={"schema_version": 4},
+        loop_state=ResponsesLoopState.create(),
         next_input=[
             {
                 "type": "function_call_output",
@@ -1462,6 +1694,13 @@ async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
             }
         ],
         attribution_snapshot={},
+        contract_snapshot=IntentContractSnapshot.create(
+            system_prompt="system",
+            active_user_request="继续完成本月异常支出分析",
+            tool_schema_sha256="sha256:" + "1" * 64,
+            provider="glm",
+            provider_model="glm-5.2",
+        ),
     )
 
     class _IntentStore:
@@ -1548,6 +1787,11 @@ async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
         event_store=store,  # type: ignore[arg-type]
         intent_checkpoint_store=intent_store,  # type: ignore[arg-type]
     )
+    timezone_lookup = AsyncMock(side_effect=AssertionError("must not reload timezone"))
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        timezone_lookup,
+    )
 
     await actor._reconcile_running_turns()
     recovery = actor._active_turn
@@ -1572,6 +1816,9 @@ async def test_reconcile_resumes_a_committed_intent_frontier() -> None:
         "routing": {"regions": ["HK", "SG"]}
     }
     assert coordinator.calls[0]["_sequence_start"] == 1
+    assert coordinator.calls[0]["_actor_timezone"] == "Asia/Shanghai"
+    assert coordinator.calls[0]["_business_date"] == "2026-08-05"
+    timezone_lookup.assert_not_awaited()
     assert intent_store.completed == [(run_id, lease_id)]
     assert not any(
         event.event == "run_failed"
@@ -1906,7 +2153,7 @@ async def test_shutdown_preserves_an_unresolved_permission_turn() -> None:
         run_id="automation-attempt:pending-shutdown",
         surface="automation.scheduled",
     )
-    task = asyncio.create_task(actor._run_turn(op))
+    task = asyncio.create_task(_run_admitted_turn(actor, op))
     actor._active_turn = task
     await asyncio.wait_for(coordinator.permission_persisted.wait(), timeout=1)
 

@@ -38,6 +38,7 @@ from vestry.runtime.durable_intent import NullDurableIntentCheckpointStore
 from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import TurnOutcome, TurnRequest, TurnStatus
+from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.permission_session import PermissionSession
 from vestry.runtime.turn_coordinator import (
     TurnCoordinator,
@@ -122,13 +123,18 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
                 "type": "function_call_output",
                 "call_id": "search-call",
                 "output": json.dumps(
-                    {"discovery_grants": [raw_grant(allowed)]},
+                    {
+                        "discovery_grants": [raw_grant(allowed)],
+                        "catalog_revision": (
+                            discovery_registry.discovery_catalog_revision
+                        ),
+                    },
                     separators=(",", ":"),
                 ),
             },
         ),
-        loop_state={
-            "response_items": [
+        loop_state=ResponsesLoopState.create(
+            response_items=[
                 {
                     "type": "function_call",
                     "call_id": "direct-call",
@@ -143,10 +149,14 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
                     "wire_tool_name": search.name,
                     "effective_tool_name": search.name,
                     "tool_ref": search.tool_ref,
+                    "arguments": json.dumps(
+                        {"exact": allowed.name},
+                        separators=(",", ":"),
+                    ),
                     "provider_turn": 2,
                 },
             ]
-        },
+        ),
         tool_registry=response_registry,
     )
 
@@ -333,7 +343,9 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
             original_query="记住我的花呗仍逾期",
             run_id="run-original-memory-1",
             runtime_metadata={
-                "turn_resume_schema_version": 1,
+                "turn_resume_schema_version": 2,
+                "timezone": "Asia/Shanghai",
+                "business_date": "2026-08-05",
                 "session_id": "sess-memory-1",
                 "actor": "dev-token",
                 "user_id": "tenant-1",
@@ -357,20 +369,18 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
                 "branch_origin_id": "origin-1",
                 "original_query": "记住我的花呗仍逾期",
             },
-            loop_state={
-                "schema_version": 3,
-                "emitted_source_urls": ["https://example.com/source"],
-                "emitted_source_count": 1,
-                "accumulated_usage": {
+            loop_state=ResponsesLoopState.create(
+                emitted_source_urls=("https://example.com/source",),
+                accumulated_usage={
                     "input_tokens": 20,
+                    "cached_input_tokens": 0,
                     "output_tokens": 10,
                     "reasoning_tokens": 5,
                 },
-                "executed_tool_call_count": 3,
-                "turn_index": 2,
-                "onboarding_text_only_closeout": False,
-                "resolved_max_tool_calls": 8,
-                "response_items": [
+                executed_tool_call_count=3,
+                turn_index=2,
+                resolved_max_tool_calls=8,
+                response_items=(
                     {
                         "type": "function_call",
                         "call_id": "call_remember_1",
@@ -404,8 +414,8 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
                         "output_index": 2,
                         "provider_turn": 1,
                     },
-                ],
-            },
+                ),
+            ).to_payload(),
         )
     )
     remember_calls: list[dict[str, object]] = []
@@ -798,26 +808,28 @@ async def test_detached_denial_retires_claim_after_durable_failed_terminal(
         original_query="Do not apply this write.",
         run_id="run-denied-retry",
         runtime_metadata={
+            "turn_resume_schema_version": 2,
+            "business_date": "2026-08-05",
+            "timezone": "Asia/Shanghai",
             "session_id": "sess-denied-retry",
             "actor": "dev-token",
             "user_id": "tenant-1",
             "surface": "agents.ws.edit",
         },
-        loop_state={
-            "schema_version": 3,
-            "turn_index": 4,
-            "executed_tool_call_count": 2,
-            "resolved_max_tool_calls": 8,
-            "response_items": [
+        loop_state=ResponsesLoopState.create(
+            turn_index=4,
+            executed_tool_call_count=2,
+            resolved_max_tool_calls=8,
+            response_items=(
                 {
                     "type": "function_call",
                     "call_id": "call-denied-write",
                     "tool_name": "denied_write",
                     "arguments": '{"amount":99}',
                     "response_id": "resp-denied-write",
-                }
-            ],
-        },
+                },
+            ),
+        ).to_payload(),
     )
     durable_snapshot = {
         **PermissionSession.serialize_pending(pending),
@@ -958,6 +970,9 @@ async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget(
             original_query="18-24岁",
             run_id="run-onboarding-1",
             runtime_metadata={
+                "turn_resume_schema_version": 2,
+                "business_date": "2026-08-05",
+                "timezone": "Asia/Shanghai",
                 "session_id": "sess-onboarding-1",
                 "actor": "dev-token",
                 "user_id": "tenant-1",
@@ -965,27 +980,26 @@ async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget(
                 "provider_model": "glm-5.2",
                 "current_route": "/onboarding",
             },
-            loop_state={
-                "schema_version": 3,
-                "accumulated_usage": {
+            loop_state=ResponsesLoopState.create(
+                accumulated_usage={
                     "input_tokens": 20,
+                    "cached_input_tokens": 0,
                     "output_tokens": 10,
                     "reasoning_tokens": 5,
                 },
-                "executed_tool_call_count": 6,
-                "turn_index": 6,
-                "onboarding_text_only_closeout": False,
-                "resolved_max_tool_calls": 6,
-                "response_items": [
+                executed_tool_call_count=6,
+                turn_index=6,
+                resolved_max_tool_calls=6,
+                response_items=(
                     {
                         "type": "function_call",
                         "call_id": "call-risk-question",
                         "tool_name": "ask_user_question",
                         "arguments": "{}",
                         "response_id": "resp-risk-question",
-                    }
-                ],
-            },
+                    },
+                ),
+            ).to_payload(),
         )
     )
     received_arguments: list[dict[str, object]] = []

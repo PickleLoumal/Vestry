@@ -86,7 +86,6 @@ const catalogResponse = JSON.parse(`{
       "disabled_reason": null,
       "result_metadata": {
         "output_schema": null,
-        "max_result_chars": 30000,
         "persist_above_chars": 12000,
         "never_persist": false,
         "reference_kind": "json_ref",
@@ -123,7 +122,6 @@ const catalogResponse = JSON.parse(`{
       "disabled_reason": "Approval/proposal tools must run through the proposal UI.",
       "result_metadata": {
         "output_schema": null,
-        "max_result_chars": 30000,
         "persist_above_chars": 12000,
         "never_persist": false,
         "reference_kind": "json_ref",

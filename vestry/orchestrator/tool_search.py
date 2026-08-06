@@ -166,13 +166,12 @@ def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
     discovery_catalog_revision = registry.discovery_catalog_revision
 
     async def _tool_search(arguments: dict[str, Any]) -> dict[str, Any]:
-        query = str(arguments.get("query") or "").strip()
-        namespace = _optional_string(arguments.get("namespace"))
-        exact = _optional_string(arguments.get("exact"))
-        limit = _bounded_int(arguments.get("limit"), default=5, minimum=1, maximum=20)
-        offset = _bounded_int(
-            arguments.get("offset"), default=0, minimum=0, maximum=10_000
-        )
+        normalized = normalize_tool_search_arguments(arguments)
+        query = normalized["query"]
+        namespace = normalized["namespace"]
+        exact = normalized["exact"]
+        limit = normalized["limit"]
+        offset = normalized["offset"]
         matches, confidence = index.search(
             query=query,
             namespace=namespace,
@@ -180,7 +179,10 @@ def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
             offset=offset,
             limit=limit,
         )
-        results = [_result_payload(score, tool_def) for score, tool_def in matches]
+        results = [
+            tool_search_result_payload(tool_def, score=score)
+            for score, tool_def in matches
+        ]
         grants = [
             {
                 "tool_ref": tool_def.tool_ref,
@@ -212,8 +214,30 @@ def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
     return _tool_search
 
 
-def _result_payload(score: float, tool_def: ToolDef) -> dict[str, Any]:
+def normalize_tool_search_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Return the single canonical search request shape used at runtime."""
+
     return {
+        "query": str(arguments.get("query") or "").strip(),
+        "namespace": _optional_string(arguments.get("namespace")),
+        "exact": _optional_string(arguments.get("exact")),
+        "limit": _bounded_int(
+            arguments.get("limit"), default=5, minimum=1, maximum=20
+        ),
+        "offset": _bounded_int(
+            arguments.get("offset"), default=0, minimum=0, maximum=10_000
+        ),
+    }
+
+
+def tool_search_result_payload(
+    tool_def: ToolDef,
+    *,
+    score: float | None = None,
+) -> dict[str, Any]:
+    """Project one canonical registry entry in the tool-search result shape."""
+
+    payload = {
         "tool_ref": tool_def.tool_ref,
         "name": tool_def.name,
         "namespace": tool_def.catalog.namespace,
@@ -223,8 +247,10 @@ def _result_payload(score: float, tool_def: ToolDef) -> dict[str, Any]:
         "readiness": tool_def.catalog.readiness,
         "permission_class": tool_def.catalog.permission_class,
         "aliases": list(tool_def.semantics.aliases),
-        "score": round(score, 6),
     }
+    if score is not None:
+        payload["score"] = round(score, 6)
+    return payload
 
 
 def _weighted_terms(tool_def: ToolDef) -> Counter[str]:
@@ -271,4 +297,6 @@ __all__ = [
     "CapabilitySearchIndex",
     "apply_catalog_exposure_policy",
     "build_tool_search_handler",
+    "normalize_tool_search_arguments",
+    "tool_search_result_payload",
 ]

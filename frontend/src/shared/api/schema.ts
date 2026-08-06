@@ -3004,6 +3004,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/{session_id}/rows/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get Csv Import Rows Batch */
+        post: operations["get_csv_import_rows_batch_imports__session_id__rows_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/{session_id}/rows/{row_id}": {
         parameters: {
             query?: never;
@@ -3039,6 +3056,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/{session_id}/review-resolution-runs/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Latest Active Csv Review Resolution */
+        get: operations["get_latest_active_csv_review_resolution_imports__session_id__review_resolution_runs_active_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/{session_id}/review-resolution-runs/{run_id}": {
         parameters: {
             query?: never;
@@ -3056,7 +3090,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/imports/{session_id}/review-resolution-runs/{run_id}/accept": {
+    "/imports/{session_id}/review-resolution-items/{item_id}/accept": {
         parameters: {
             query?: never;
             header?: never;
@@ -3065,25 +3099,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Accept Csv Review Resolution */
-        post: operations["accept_csv_review_resolution_imports__session_id__review_resolution_runs__run_id__accept_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/imports/{session_id}/review-resolution-rows/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Accept Csv Review Resolution Rows */
-        post: operations["accept_csv_review_resolution_rows_imports__session_id__review_resolution_rows_accept_post"];
+        /** Accept Csv Review Resolution Item */
+        post: operations["accept_csv_review_resolution_item_imports__session_id__review_resolution_items__item_id__accept_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3652,6 +3669,20 @@ export interface components {
              * @default
              */
             destination_account: string;
+        };
+        /** AccountReference */
+        AccountReference: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            reference_kind: "existing_account";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Currency */
+            currency: string;
         };
         /**
          * AccountResponse
@@ -5473,6 +5504,25 @@ export interface components {
              */
             monthly?: components["schemas"]["CategoryMatrixCell"][];
         };
+        /** CategoryReference */
+        CategoryReference: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            reference_kind: "existing_category";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string[];
+            /**
+             * Transaction Type
+             * @enum {string}
+             */
+            transaction_type: "expense" | "income";
+        };
         /**
          * CategoryReorderItem
          * @description One row in a sibling reorder / reparent batch.
@@ -5623,6 +5673,37 @@ export interface components {
              * @default []
              */
             evaluator_versions: string[];
+        };
+        /** ClassifyRowAction */
+        ClassifyRowAction: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "classify_row";
+            /**
+             * Transaction Type
+             * @enum {string}
+             */
+            transaction_type: "expense" | "income" | "transfer";
+            source_account?: components["schemas"]["AccountReference"] | null;
+            category?: components["schemas"]["CategoryReference"] | null;
+            destination_account?: components["schemas"]["AccountReference"] | null;
+        };
+        /** ConfirmEntitiesAction */
+        ConfirmEntitiesAction: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "confirm_entities";
+            /**
+             * Entity Kind
+             * @enum {string}
+             */
+            entity_kind: "account" | "category";
+            /** Assignments */
+            assignments: components["schemas"]["EntityAssignment"][];
         };
         /**
          * CreateCuratedRequest
@@ -6139,6 +6220,58 @@ export interface components {
             /** Confidence */
             confidence?: number | null;
         };
+        /** CsvImportInstallmentRecurringCandidateResponse */
+        CsvImportInstallmentRecurringCandidateResponse: {
+            /** Id */
+            id: string;
+            /**
+             * Detected Kind
+             * @enum {string}
+             */
+            detected_kind: "subscription" | "installment";
+            /**
+             * Review Status
+             * @enum {string}
+             */
+            review_status: "pending" | "confirmed";
+            /** Merchant */
+            merchant: string;
+            /** Cadence */
+            cadence: string | null;
+            /** Amount */
+            amount?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Confidence */
+            confidence: number;
+            /** Occurrences */
+            occurrences: number;
+            /** Row Numbers */
+            row_numbers: number[];
+            /** Confirmed Fields */
+            confirmed_fields: ("recurring_type" | "frequency" | "amount_basis" | "amount" | "fee_basis" | "fee_amount" | "installments_total" | "installments_paid")[];
+            /** Required Fields */
+            required_fields: ("recurring_type" | "frequency" | "amount_basis" | "amount" | "fee_basis" | "fee_amount" | "installments_total" | "installments_paid")[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            classification: "installment";
+            details: components["schemas"]["InstallmentRecurringReviewDetails"];
+        };
+        /** CsvImportInstallmentRecurringReviewRequest */
+        CsvImportInstallmentRecurringReviewRequest: {
+            /** Version */
+            version: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            classification: "installment";
+            /** Confirmed Fields */
+            confirmed_fields: ("recurring_type" | "frequency" | "amount_basis" | "amount" | "fee_basis" | "fee_amount" | "installments_total" | "installments_paid")[];
+            details?: components["schemas"]["InstallmentRecurringReviewDetails"];
+        };
         /** CsvImportMappingResponse */
         CsvImportMappingResponse: {
             /** Fields */
@@ -6171,6 +6304,58 @@ export interface components {
             mapping: {
                 [key: string]: unknown;
             };
+        };
+        /** CsvImportNotRecurringCandidateResponse */
+        CsvImportNotRecurringCandidateResponse: {
+            /** Id */
+            id: string;
+            /**
+             * Detected Kind
+             * @enum {string}
+             */
+            detected_kind: "subscription" | "installment";
+            /**
+             * Review Status
+             * @enum {string}
+             */
+            review_status: "pending" | "confirmed";
+            /** Merchant */
+            merchant: string;
+            /** Cadence */
+            cadence: string | null;
+            /** Amount */
+            amount?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Confidence */
+            confidence: number;
+            /** Occurrences */
+            occurrences: number;
+            /** Row Numbers */
+            row_numbers: number[];
+            /** Confirmed Fields */
+            confirmed_fields: "recurring_type"[];
+            /** Required Fields */
+            required_fields: "recurring_type"[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            classification: "not_recurring";
+            details: components["schemas"]["NotRecurringReviewDetails"];
+        };
+        /** CsvImportNotRecurringReviewRequest */
+        CsvImportNotRecurringReviewRequest: {
+            /** Version */
+            version: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            classification: "not_recurring";
+            /** Confirmed Fields */
+            confirmed_fields: "recurring_type"[];
+            details?: components["schemas"]["NotRecurringReviewDetails"];
         };
         /** CsvImportProgressResponse */
         CsvImportProgressResponse: {
@@ -6220,60 +6405,7 @@ export interface components {
             name: string;
         };
         /** CsvImportRecurringCandidateResponse */
-        CsvImportRecurringCandidateResponse: {
-            /** Id */
-            id: string;
-            /**
-             * Detected Kind
-             * @enum {string}
-             */
-            detected_kind: "subscription" | "installment";
-            /**
-             * Review Status
-             * @enum {string}
-             */
-            review_status: "pending" | "confirmed";
-            /** Classification */
-            classification: ("subscription" | "installment" | "not_recurring") | null;
-            /** Merchant */
-            merchant: string;
-            /** Cadence */
-            cadence: string;
-            /** Amount */
-            amount?: number | null;
-            /** Currency */
-            currency?: string | null;
-            /** Confidence */
-            confidence: number;
-            /** Occurrences */
-            occurrences: number;
-            /** Row Numbers */
-            row_numbers: number[];
-            /** Details */
-            details: {
-                [key: string]: unknown;
-            };
-            /** Confirmed Fields */
-            confirmed_fields: string[];
-            /** Required Fields */
-            required_fields: string[];
-        };
-        /** CsvImportRecurringReviewRequest */
-        CsvImportRecurringReviewRequest: {
-            /** Version */
-            version: number;
-            /**
-             * Classification
-             * @enum {string}
-             */
-            classification: "subscription" | "installment" | "not_recurring";
-            /** Details */
-            details?: {
-                [key: string]: unknown;
-            };
-            /** Confirmed Fields */
-            confirmed_fields?: string[] | null;
-        };
+        CsvImportRecurringCandidateResponse: components["schemas"]["CsvImportSubscriptionRecurringCandidateResponse"] | components["schemas"]["CsvImportInstallmentRecurringCandidateResponse"] | components["schemas"]["CsvImportNotRecurringCandidateResponse"];
         /** CsvImportRowCurrencyUpdateRequest */
         CsvImportRowCurrencyUpdateRequest: {
             /** Version */
@@ -6334,7 +6466,7 @@ export interface components {
             /** Date */
             date?: string | null;
             /** Amount */
-            amount?: number | null;
+            amount?: string | null;
             /** Currency */
             currency?: string | null;
             /**
@@ -6361,7 +6493,7 @@ export interface components {
          */
         CsvImportRowIssueResponse: {
             /** Code */
-            code: string;
+            code: ("incomplete_schema_plan" | "invalid_date" | "invalid_amount" | "invalid_currency" | "unresolved_account" | "unresolved_account_currency" | "unapproved_account" | "currency_confirmation_required" | "unsupported_currency" | "neutral_transaction" | "unknown_transaction_direction" | "excluded_source_direction" | "semantic_analysis_unresolved" | "semantic_confirmation_required" | "missing_category" | "category_type_mismatch" | "unapproved_counter_account" | "same_transfer_account" | "withdrawal_account_unresolved" | "same_currency_transfer_amount_mismatch" | "cross_currency_transfer_missing_settlement" | "missing_historical_fx_rate" | "settled_currency_mismatch" | "invalid_settled_amount" | "invalid_settled_currency" | "invalid_executed_fx_rate" | "settlement_confirmation_required" | "possible_duplicate" | "amount_precision" | "ledger_rejected") | ("recurring_type" | "recurring_schedule" | "recurring_frequency" | "recurring_amount_basis" | "recurring_amount" | "recurring_fee_basis" | "recurring_fee_amount" | "recurring_installments_total" | "recurring_installments_paid") | "unsupported_review_capability";
             /** Message */
             message: string;
             /** Field */
@@ -6393,7 +6525,7 @@ export interface components {
         /** CsvImportRowReadinessBlockerResponse */
         CsvImportRowReadinessBlockerResponse: {
             /** Code */
-            code: string;
+            code: ("missing_date" | "missing_amount" | "missing_currency" | "unresolved_account" | "invalid_transaction_type" | "unresolved_destination_account" | "same_transfer_account" | "missing_category" | "category_type_mismatch" | "fx_settlement" | "ledger_rejected") | ("recurring_type" | "recurring_schedule" | "recurring_frequency" | "recurring_amount_basis" | "recurring_amount" | "recurring_fee_basis" | "recurring_fee_amount" | "recurring_installments_total" | "recurring_installments_paid");
             /** Label */
             label: string;
         };
@@ -6432,11 +6564,11 @@ export interface components {
             /** Description */
             description: string | null;
             /** Amount */
-            amount: number | null;
+            amount: string | null;
             /** Currency */
             currency: string | null;
             /** Settled Amount */
-            settled_amount: number | null;
+            settled_amount: string | null;
             /** Settled Currency */
             settled_currency: string | null;
             account: components["schemas"]["CsvImportRowEntityResponse"] | null;
@@ -6472,7 +6604,7 @@ export interface components {
             issue_details?: components["schemas"]["CsvImportRowIssueResponse"][];
             readiness: components["schemas"]["CsvImportRowReadinessResponse"];
             /** Ai Resolution Status */
-            ai_resolution_status?: ("queued" | "working" | "ready" | "needs_user" | "accepted" | "stale" | "failed") | null;
+            ai_resolution_status?: ("unprocessed" | "queued" | "working" | "ready" | "needs_user" | "accepted" | "stale" | "failed") | null;
             /** Suggestions */
             suggestions?: components["schemas"]["CsvReviewResolutionItemResponse"][];
             /** Raw */
@@ -6541,6 +6673,11 @@ export interface components {
             entity_id?: string | null;
             /** Proposal Key */
             proposal_key?: string | null;
+        };
+        /** CsvImportRowsBatchRequest */
+        CsvImportRowsBatchRequest: {
+            /** Row Ids */
+            row_ids: string[];
         };
         /** CsvImportSessionResponse */
         CsvImportSessionResponse: {
@@ -6626,15 +6763,67 @@ export interface components {
              */
             raw_expires_at: string;
         };
+        /** CsvImportSubscriptionRecurringCandidateResponse */
+        CsvImportSubscriptionRecurringCandidateResponse: {
+            /** Id */
+            id: string;
+            /**
+             * Detected Kind
+             * @enum {string}
+             */
+            detected_kind: "subscription" | "installment";
+            /**
+             * Review Status
+             * @enum {string}
+             */
+            review_status: "pending" | "confirmed";
+            /** Merchant */
+            merchant: string;
+            /** Cadence */
+            cadence: string | null;
+            /** Amount */
+            amount?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Confidence */
+            confidence: number;
+            /** Occurrences */
+            occurrences: number;
+            /** Row Numbers */
+            row_numbers: number[];
+            /** Confirmed Fields */
+            confirmed_fields: ("recurring_type" | "schedule")[];
+            /** Required Fields */
+            required_fields: ("recurring_type" | "schedule")[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            classification: "subscription";
+            details: components["schemas"]["SubscriptionRecurringReviewDetails"];
+        };
+        /** CsvImportSubscriptionRecurringReviewRequest */
+        CsvImportSubscriptionRecurringReviewRequest: {
+            /** Version */
+            version: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            classification: "subscription";
+            /** Confirmed Fields */
+            confirmed_fields: ("recurring_type" | "schedule")[];
+            details?: components["schemas"]["SubscriptionRecurringReviewDetails"];
+        };
         /** CsvImportVersionRequest */
         CsvImportVersionRequest: {
             /** Version */
             version: number;
         };
-        /** CsvReviewResolutionAcceptResponse */
-        CsvReviewResolutionAcceptResponse: {
+        /** CsvReviewResolutionItemAcceptResponse */
+        CsvReviewResolutionItemAcceptResponse: {
             session: components["schemas"]["CsvImportSessionResponse"];
-            run: components["schemas"]["CsvReviewResolutionRunResponse"];
+            result: components["schemas"]["CsvReviewResolutionResultResponse"];
         };
         /** CsvReviewResolutionItemResponse */
         CsvReviewResolutionItemResponse: {
@@ -6648,27 +6837,32 @@ export interface components {
              * Format: uuid
              */
             run_id: string;
+            /** Row Id */
+            row_id: string | null;
             /**
-             * Row Id
-             * Format: uuid
-             */
-            row_id: string;
-            /** Checklist Id */
-            checklist_id: string;
-            /**
-             * Field
+             * Capability Id
              * @enum {string}
              */
-            field: "currency" | "transaction_type" | "category" | "counter_account" | "settlement_confirmation" | "recurring_review";
-            /** Proposed Value */
-            proposed_value: {
-                [key: string]: unknown;
-            };
+            capability_id: "mapping_parser" | "source_account_currency" | "type_semantic" | "category" | "transfer_relationship" | "fx_settlement" | "duplicate" | "recurring" | "ledger_precision" | "unsupported_review_capability";
+            scope: components["schemas"]["ReviewScope"];
+            /** Action */
+            action: components["schemas"]["ClassifyRowAction"] | components["schemas"]["SetDispositionAction"] | components["schemas"]["SetCurrencyAction"] | components["schemas"]["SetSettlementAction"] | components["schemas"]["DecideDuplicateAction"] | (components["schemas"]["ReviewSubscriptionRecurringAction"] | components["schemas"]["ReviewInstallmentRecurringAction"] | components["schemas"]["ReviewNotRecurringAction"]) | components["schemas"]["UpdateMappingAction"] | components["schemas"]["ConfirmEntitiesAction"] | null;
+            required_input: components["schemas"]["ReviewRequiredInput"] | null;
+            basis: components["schemas"]["ReviewBasis"];
+            /**
+             * Contract Version
+             * @constant
+             */
+            contract_version: "csv-review-action-v1";
+            /** Idempotency Key */
+            idempotency_key: string;
+            /** Atomic Group Id */
+            atomic_group_id: string | null;
             /**
              * Source
              * @enum {string}
              */
-            source: "deterministic" | "ai";
+            source: "deterministic" | "resolution_agent";
             /** Provider */
             provider?: string | null;
             /** Model */
@@ -6683,18 +6877,47 @@ export interface components {
              */
             status: "resolved" | "needs_user" | "accepted" | "rejected" | "stale";
         };
-        /** CsvReviewResolutionRowsAcceptRequest */
-        CsvReviewResolutionRowsAcceptRequest: {
-            /** Version */
-            version: number;
-            /** Row Ids */
-            row_ids: string[];
-        };
-        /** CsvReviewResolutionRowsAcceptResponse */
-        CsvReviewResolutionRowsAcceptResponse: {
-            session: components["schemas"]["CsvImportSessionResponse"];
-            /** Accepted Item Count */
-            accepted_item_count: number;
+        /** CsvReviewResolutionResultResponse */
+        CsvReviewResolutionResultResponse: {
+            /**
+             * Event
+             * @constant
+             */
+            event: "resolution_result";
+            /**
+             * Contract Version
+             * @constant
+             */
+            contract_version: "csv-review-action-v1";
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Affected Row Ids */
+            affected_row_ids: string[];
+            /** Row Statuses */
+            row_statuses: {
+                [key: string]: "unprocessed" | "queued" | "working" | "ready" | "needs_user" | "accepted" | "stale" | "failed";
+            };
+            /** Items */
+            items: components["schemas"]["CsvReviewResolutionItemResponse"][];
+            /** Resolution Status Counts */
+            resolution_status_counts: {
+                [key: string]: number;
+            };
+            /**
+             * Persisted At
+             * Format: date-time
+             */
+            persisted_at: string;
+            /** Published At */
+            published_at: string | null;
         };
         /** CsvReviewResolutionRunResponse */
         CsvReviewResolutionRunResponse: {
@@ -6710,6 +6933,8 @@ export interface components {
             session_id: string;
             /** Base Session Version */
             base_session_version: number;
+            /** Selection Hash */
+            selection_hash: string;
             /** Selected Row Ids */
             selected_row_ids: string[];
             /**
@@ -6718,17 +6943,34 @@ export interface components {
              */
             status: "queued" | "working" | "ready" | "failed";
             /** Provider */
-            provider: string | null;
+            provider: string;
             /** Model */
-            model: string | null;
+            model: string;
+            /** Provider Mode */
+            provider_mode: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "queued" | "routing" | "model" | "persisting" | "ready" | "failed" | "transport_failed";
             /** Row Statuses */
             row_statuses: {
-                [key: string]: string;
+                [key: string]: "unprocessed" | "queued" | "working" | "ready" | "needs_user" | "accepted" | "stale" | "failed";
+            };
+            /** Resolution Status Counts */
+            resolution_status_counts: {
+                [key: string]: number;
             };
             /** Token Usage */
             token_usage: {
                 [key: string]: number;
             };
+            /** Trajectory */
+            trajectory: {
+                [key: string]: unknown;
+            }[];
+            /** Prompt Version */
+            prompt_version: string;
             /** Error */
             error: string | null;
             /** Items */
@@ -6825,6 +7067,21 @@ export interface components {
             user_id: string;
             /** Count */
             count: number;
+        };
+        /** DecideDuplicateAction */
+        DecideDuplicateAction: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "decide_duplicate";
+            /** Match Transaction Id */
+            match_transaction_id: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "confirmed_duplicate" | "not_duplicate";
         };
         /** DerivationInputObservation */
         DerivationInputObservation: {
@@ -7090,6 +7347,23 @@ export interface components {
              */
             old_id: string;
             new: components["schemas"]["CuratedMemoryItem"];
+        };
+        /** EntityAssignment */
+        EntityAssignment: {
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "account" | "counter_account" | "category";
+            /** Source Value */
+            source_value: string;
+            /** Entity */
+            entity: components["schemas"]["AccountReference"] | components["schemas"]["PendingAccountReference"] | components["schemas"]["CategoryReference"] | components["schemas"]["PendingCategoryReference"];
         };
         /** EvaluationFailure */
         EvaluationFailure: {
@@ -8549,6 +8823,29 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /** InstallmentRecurringReviewDetails */
+        InstallmentRecurringReviewDetails: {
+            /** Name */
+            name?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Frequency */
+            frequency?: ("weekly" | "monthly" | "yearly") | null;
+            /** Amount Basis */
+            amount_basis?: ("repayment_total" | "repayment_per_period" | "principal_total" | "principal_per_period") | null;
+            /** Amount */
+            amount?: string | null;
+            /** Fee Basis */
+            fee_basis?: ("none" | "total" | "per_period") | null;
+            /** Fee Amount */
+            fee_amount?: string | null;
+            /** Installments Total */
+            installments_total?: number | null;
+            /** Installments Paid */
+            installments_paid?: number | null;
+            /** Start Date */
+            start_date?: string | null;
+        };
         /** InstallmentResponse */
         InstallmentResponse: {
             /** Id */
@@ -9749,6 +10046,8 @@ export interface components {
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
             financial_structure?: components["schemas"]["FinancialStructure"] | null;
         };
+        /** NotRecurringReviewDetails */
+        NotRecurringReviewDetails: Record<string, never>;
         /** OnboardingCompleteRequest */
         OnboardingCompleteRequest: {
             /** Stage Versions */
@@ -9923,6 +10222,52 @@ export interface components {
              * @enum {string}
              */
             locale: "en" | "zh-Hans" | "zh-Hant" | "es" | "fr" | "de" | "pt" | "ja" | "ko";
+        };
+        /** PendingAccountReference */
+        PendingAccountReference: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            reference_kind: "pending_account";
+            /** Proposal Key */
+            proposal_key: string;
+            /** Name */
+            name: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Account Type
+             * @enum {string}
+             */
+            account_type: "asset" | "liability" | "credit_card";
+            /** Card Last4 */
+            card_last4?: string | null;
+            /** Card Network */
+            card_network?: string | null;
+            /** Statement Day */
+            statement_day?: number | null;
+            /** Payment Due Day */
+            payment_due_day?: number | null;
+        };
+        /** PendingCategoryReference */
+        PendingCategoryReference: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            reference_kind: "pending_category";
+            /** Proposal Key */
+            proposal_key: string;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string[];
+            /**
+             * Transaction Type
+             * @enum {string}
+             */
+            transaction_type: "expense" | "income";
         };
         /** PostHocCitationVerification */
         PostHocCitationVerification: {
@@ -10967,6 +11312,90 @@ export interface components {
              */
             method: string;
         };
+        /** ReviewBasis */
+        ReviewBasis: {
+            /** Fingerprint */
+            fingerprint: string;
+            /** Snapshot */
+            snapshot: {
+                [key: string]: unknown;
+            };
+        };
+        /** ReviewInstallmentRecurringAction */
+        ReviewInstallmentRecurringAction: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "review_recurring";
+            /** Candidate Id */
+            candidate_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            classification: "installment";
+            /** Confirmed Fields */
+            confirmed_fields: ("recurring_type" | "frequency" | "amount_basis" | "amount" | "fee_basis" | "fee_amount" | "installments_total" | "installments_paid")[];
+            details: components["schemas"]["InstallmentRecurringReviewDetails"];
+        };
+        /** ReviewNotRecurringAction */
+        ReviewNotRecurringAction: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "review_recurring";
+            /** Candidate Id */
+            candidate_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            classification: "not_recurring";
+            /** Confirmed Fields */
+            confirmed_fields: "recurring_type"[];
+            details: components["schemas"]["NotRecurringReviewDetails"];
+        };
+        /** ReviewRequiredInput */
+        ReviewRequiredInput: {
+            /** Reason Code */
+            reason_code: string;
+            /** Fields */
+            fields: string[];
+            /** Prompt */
+            prompt: string;
+        };
+        /** ReviewScope */
+        ReviewScope: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "row" | "row_group" | "session" | "duplicate_match" | "recurring_candidate";
+            /** Row Ids */
+            row_ids: string[];
+            /** Target Id */
+            target_id: string | null;
+        };
+        /** ReviewSubscriptionRecurringAction */
+        ReviewSubscriptionRecurringAction: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "review_recurring";
+            /** Candidate Id */
+            candidate_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            classification: "subscription";
+            /** Confirmed Fields */
+            confirmed_fields: ("recurring_type" | "schedule")[];
+            details: components["schemas"]["SubscriptionRecurringReviewDetails"];
+        };
         /**
          * RunAccountingBarrierResponse
          * @description Owner-scoped post-terminal accounting and quiescence projection.
@@ -11223,6 +11652,46 @@ export interface components {
         SessionTitleUpdate: {
             /** Title */
             title: string;
+        };
+        /** SetCurrencyAction */
+        SetCurrencyAction: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "set_currency";
+            /** Currency */
+            currency: string;
+        };
+        /** SetDispositionAction */
+        SetDispositionAction: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "set_disposition";
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "include" | "exclude";
+        };
+        /** SetSettlementAction */
+        SetSettlementAction: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "set_settlement";
+            /** Settled Amount */
+            settled_amount: string;
+            /** Settled Currency */
+            settled_currency: string;
+            /**
+             * Confirmed
+             * @constant
+             */
+            confirmed: true;
         };
         /**
          * ShadowEvaluationResult
@@ -11541,6 +12010,17 @@ export interface components {
              */
             effective_on: string;
         };
+        /** SubscriptionRecurringReviewDetails */
+        SubscriptionRecurringReviewDetails: {
+            /** Name */
+            name?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Amount */
+            amount?: string | null;
+            /** Schedule */
+            schedule?: (components["schemas"]["WeeklyScheduleInput"] | components["schemas"]["MonthlyScheduleInput"] | components["schemas"]["QuarterlyScheduleInput"] | components["schemas"]["YearlyScheduleInput"]) | null;
+        };
         /** SubscriptionResponse */
         SubscriptionResponse: {
             /** Id */
@@ -11852,8 +12332,6 @@ export interface components {
             output_schema?: {
                 [key: string]: unknown;
             } | null;
-            /** Max Result Chars */
-            max_result_chars: number;
             /** Persist Above Chars */
             persist_above_chars?: number | null;
             /** Never Persist */
@@ -12427,6 +12905,23 @@ export interface components {
              * @constant
              */
             unresolved_reason: "input_evidence_not_materialized";
+        };
+        /** UpdateMappingAction */
+        UpdateMappingAction: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "update_mapping";
+            /** Mapping */
+            mapping: {
+                [key: string]: unknown;
+            };
+            /**
+             * Reanalyze
+             * @constant
+             */
+            reanalyze: true;
         };
         /** UserLoginRequest */
         UserLoginRequest: {
@@ -19439,6 +19934,45 @@ export interface operations {
             };
         };
     };
+    get_csv_import_rows_batch_imports__session_id__rows_batch_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CsvImportRowsBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvImportRowResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_csv_import_row_imports__session_id__rows__row_id__get: {
         parameters: {
             query?: never;
@@ -19554,6 +20088,41 @@ export interface operations {
             };
         };
     };
+    get_latest_active_csv_review_resolution_imports__session_id__review_resolution_runs_active_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsvReviewResolutionRunResponse"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_csv_review_resolution_imports__session_id__review_resolution_runs__run_id__get: {
         parameters: {
             query?: never;
@@ -19590,7 +20159,7 @@ export interface operations {
             };
         };
     };
-    accept_csv_review_resolution_imports__session_id__review_resolution_runs__run_id__accept_post: {
+    accept_csv_review_resolution_item_imports__session_id__review_resolution_items__item_id__accept_post: {
         parameters: {
             query?: never;
             header?: {
@@ -19598,7 +20167,7 @@ export interface operations {
             };
             path: {
                 session_id: string;
-                run_id: string;
+                item_id: string;
             };
             cookie?: {
                 vestry_session?: string | null;
@@ -19616,46 +20185,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CsvReviewResolutionAcceptResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    accept_csv_review_resolution_rows_imports__session_id__review_resolution_rows_accept_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                session_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CsvReviewResolutionRowsAcceptRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CsvReviewResolutionRowsAcceptResponse"];
+                    "application/json": components["schemas"]["CsvReviewResolutionItemAcceptResponse"];
                 };
             };
             /** @description Validation Error */
@@ -19691,7 +20221,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CsvReviewResolutionItemResponse"];
+                    "application/json": components["schemas"]["CsvReviewResolutionResultResponse"];
                 };
             };
             /** @description Validation Error */
@@ -20070,7 +20600,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CsvImportRecurringReviewRequest"];
+                "application/json": components["schemas"]["CsvImportSubscriptionRecurringReviewRequest"] | components["schemas"]["CsvImportInstallmentRecurringReviewRequest"] | components["schemas"]["CsvImportNotRecurringReviewRequest"];
             };
         };
         responses: {

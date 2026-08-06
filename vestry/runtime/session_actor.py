@@ -55,11 +55,16 @@ from vestry.runtime.durable_intent import (
     is_retryable_intent_failure,
 )
 from vestry.runtime.json_types import thaw_json_object
+from vestry.runtime.loop.context import (
+    TURN_RESUME_SCHEMA_VERSION,
+    TurnContextSnapshot,
+)
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.transcript_items import (
     ModelRolloutItem,
+    model_visible_answer_text,
     response_item_from_message,
     validate_response_item,
 )
@@ -611,6 +616,8 @@ class SessionActor:
     async def _start_turn(self, op: UserTurnOp) -> None:
         if self._closed:
             return
+        if op.run_id is None:
+            op = replace(op, run_id=str(uuid4()))
         if self.has_active_turn:
             if op.queue_if_busy and not any(
                 pending.run_id == op.run_id for pending in self._deferred_turns
@@ -653,6 +660,21 @@ class SessionActor:
                 ),
             }
         )
+        try:
+            runtime_metadata = await self._admission_runtime_metadata(
+                op,
+                runtime_metadata,
+            )
+        except Exception as exc:
+            logger.warning(
+                "session_actor_turn_admission_context_failed",
+                session_id=self.session_id,
+                run_id=op.run_id,
+                error=str(exc),
+            )
+            if op.run_id is not None:
+                await self._emit_failed(op.run_id, message=str(exc))
+            return
         op = replace(op, runtime_metadata=runtime_metadata)
         if op.run_id is not None and op.intent_resume is None:
             admitted = await self._intent_store.admit(
@@ -683,6 +705,50 @@ class SessionActor:
             self._run_turn(op),
             name=f"session-turn-{self.session_id}",
         )
+
+    async def _admission_runtime_metadata(
+        self,
+        op: UserTurnOp,
+        runtime_metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        if op.run_id is None:
+            raise ValueError("Turn admission requires a stable run identity")
+        if op.intent_resume is not None:
+            TurnContextSnapshot.from_resume_snapshot(
+                run_id=op.run_id,
+                query=op.query,
+                provider=op.provider or "glm",
+                provider_model=op.provider_model,
+                session_id=self.session_id,
+                actor=op.actor,
+                user_id=op.user_id,
+                intent_resume=op.intent_resume,
+                extra_metadata=runtime_metadata,
+            )
+            return runtime_metadata
+
+        from vestry.application.services.profiles import ProfileService
+
+        actor_timezone = await ProfileService().get_timezone(
+            op.user_id or self.owner_user_id
+        )
+        return TurnContextSnapshot.from_chat_stream(
+            run_id=op.run_id,
+            query=op.query,
+            provider=op.provider or "glm",
+            provider_model=op.provider_model,
+            provider_options=op.provider_options,
+            session_id=self.session_id,
+            actor=op.actor,
+            user_id=op.user_id,
+            timezone=actor_timezone,
+            current_route=op.current_route,
+            active_ledger_id=op.active_ledger_id,
+            enable_web_search=op.enable_web_search,
+            mentions=op.mentions,
+            surface=op.surface,
+            extra_metadata=runtime_metadata,
+        ).to_resume_snapshot()
 
     async def _run_turn(self, op: UserTurnOp) -> None:
         run_id: str | None = op.run_id
@@ -723,11 +789,15 @@ class SessionActor:
             )
         try:
             from vestry.agents.ledger import proposal_runtime_context
-            from vestry.application.services.profiles import ProfileService
 
-            actor_tz = await ProfileService().get_timezone(
-                op.user_id or self.owner_user_id
-            )
+            runtime_metadata = op.runtime_metadata or {}
+            if (
+                runtime_metadata.get("turn_resume_schema_version")
+                != TURN_RESUME_SCHEMA_VERSION
+            ):
+                raise ValueError("turn execution requires admitted runtime context")
+            actor_tz = str(runtime_metadata["timezone"])
+            business_date = str(runtime_metadata["business_date"])
             with (
                 actor_timezone_scope(actor_tz),
                 proposal_runtime_context(
@@ -738,6 +808,7 @@ class SessionActor:
                 async for event in self._open_turn_stream(
                     op,
                     actor_timezone=actor_tz,
+                    business_date=business_date,
                     sequence_start=turn_seq,
                 ):
                     if run_id is None:
@@ -919,6 +990,7 @@ class SessionActor:
         op: UserTurnOp,
         *,
         actor_timezone: str | None = None,
+        business_date: str | None = None,
         sequence_start: int,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         common = {
@@ -934,6 +1006,7 @@ class SessionActor:
             "_runtime_metadata": op.runtime_metadata,
             "_preparation_started_at_ns": op.received_at_ns,
             "_actor_timezone": actor_timezone,
+            "_business_date": business_date,
             "_sequence_start": sequence_start,
         }
         if op.intent_resume is not None:
@@ -998,7 +1071,7 @@ class SessionActor:
         document = completed.output.document
         if document.visibility != "user":
             return []
-        text = document.plain_text.strip()
+        text = model_visible_answer_text(document)
         if not provider_visible_query.strip() or not text:
             return []
         internal_items = [

@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type CsvImportRowResponseSettledAmount = number | null
+export type CsvImportRowResponseSettledAmount = string | null

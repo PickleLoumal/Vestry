@@ -473,6 +473,13 @@ def create_app() -> FastAPI:
                 # tear transports down underneath an in-flight shadow checker.
                 await close_vestry_runtime()
 
+            from vestry.imports.review_resolution_events import (
+                get_csv_review_resolution_event_bus,
+            )
+
+            with contextlib.suppress(Exception):
+                await get_csv_review_resolution_event_bus().close()
+
             await close_ledger_engine()
             logger.info("shutdown_cleanup_complete")
         except Exception as e:

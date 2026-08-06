@@ -38,6 +38,7 @@ from vestry.imports.matching import (
 )
 from vestry.imports.normalization import (
     CsvNormalizationDefaults,
+    currency_from_amount_text,
     decode_base64_json_metadata,
     normalize_csv_row,
 )
@@ -585,28 +586,13 @@ def _infer_currency_policy(profile: CsvProfile, mapping: dict) -> None:
     if not isinstance(amount_rule, dict) or not amount_rule.get("column"):
         return
     index = profile.headers.index(str(amount_rule["column"]))
-    symbol_codes = {
-        "HK$": "HKD",
-        "CN¥": "CNY",
-        "RMB": "CNY",
-        "人民币": "CNY",
-        "US$": "USD",
-        "S$": "SGD",
-        "A$": "AUD",
-        "C$": "CAD",
-        "€": "EUR",
-        "£": "GBP",
-        "₹": "INR",
-        "₩": "KRW",
-        "₽": "RUB",
-    }
     observed: set[str] = set()
     bare_yen = False
     for row in profile.rows:
         value = row.values[index] if index < len(row.values) else ""
-        for symbol, code in symbol_codes.items():
-            if symbol.casefold() in value.casefold():
-                observed.add(code)
+        currency = currency_from_amount_text(value)
+        if currency is not None:
+            observed.add(currency)
         bare_yen = bare_yen or "¥" in value
     if bare_yen and not observed:
         header_text = " ".join(profile.headers)
@@ -2337,11 +2323,7 @@ def _apply_deterministic_metadata_relationships(
                 issue
                 for issue in source.issues
                 if not isinstance(issue, dict)
-                or issue.get("code")
-                not in {
-                    "semantic_confirmation_required",
-                    "cross_currency_transfer_requires_confirmation",
-                }
+                or issue.get("code") != "semantic_confirmation_required"
             )
             relationship_reason = (
                 "Mutual source metadata supplies both sides and both amounts "
@@ -2373,11 +2355,7 @@ def _apply_deterministic_metadata_relationships(
                     issue
                     for issue in destination.issues
                     if not isinstance(issue, dict)
-                    or issue.get("code")
-                    not in {
-                        "semantic_confirmation_required",
-                        "cross_currency_transfer_requires_confirmation",
-                    }
+                    or issue.get("code") != "semantic_confirmation_required"
                 ),
                 relationship={
                     **relationship,
@@ -3557,6 +3535,7 @@ def _analyze_rows(
                 "description": draft.description or "Imported transaction",
                 "amount": float(draft.amount),
                 "currency": draft.currency,
+                "_currency_provenance": draft.currency_provenance,
                 "transaction_type": direction_value,
                 "external_id": draft.external_id,
             }

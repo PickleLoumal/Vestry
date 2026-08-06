@@ -5,7 +5,11 @@ import { sentryVitePlugin } from '@sentry/vite-plugin'
 import react from '@vitejs/plugin-react'
 import { type ProxyOptions, defineConfig } from 'vite'
 import openApiContract from './src/shared/api/openapi.json'
-import { collectDevProxyPrefixes, mergeDesktopStartupCookie } from './vite.api-proxy'
+import {
+  collectDevProxyPrefixes,
+  devApiProxyTransportOptions,
+  mergeDesktopStartupCookie,
+} from './vite.api-proxy'
 
 const apiProxyTarget = process.env.VESTRY_ADMIN_PROXY_TARGET || 'http://127.0.0.1:8000'
 const desktopStartupTokenFile = process.env.VESTRY_DESKTOP_STARTUP_TOKEN_FILE?.trim()
@@ -33,8 +37,7 @@ const configureDesktopStartupAuthorization: ProxyOptions['configure'] = (proxy) 
 
 const apiProxy: ProxyOptions = {
   target: apiProxyTarget,
-  changeOrigin: true,
-  secure: false,
+  ...devApiProxyTransportOptions(),
   configure: configureDesktopStartupAuthorization,
   bypass: (req: IncomingMessage) => {
     if (req.method === 'GET' && req.headers.accept?.includes('text/html')) {

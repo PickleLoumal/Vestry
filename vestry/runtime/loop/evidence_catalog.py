@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Collection
+from dataclasses import dataclass
 from decimal import Decimal
 
 from vestry.attribution.contracts import AttributionRunSnapshot, EvidenceItem
@@ -11,12 +14,97 @@ from vestry.attribution.references import (
     EvidenceRecordIndex,
     ModelEvidenceReferenceIndex,
 )
+from vestry.runtime.transcript_items import contextual_user_message
 
-ATTRIBUTION_CATALOG_DELTA_MAX_ITEMS = 64
-ATTRIBUTION_CATALOG_DELTA_MAX_CHARS = 12_000
-# A ready-to-copy [cite:…] pointer is only worth its prompt cost for small
-# groups; long repeated-amount runs report their size instead.
-IDENTICAL_DISPLAY_POINTER_MAX_REFS = 6
+RUNTIME_EVIDENCE_UPDATE_HEADER = (
+    "Runtime evidence update from completed tools; the original user request "
+    "is unchanged."
+)
+_MODEL_REFERENCE_MARKER_RE = re.compile(
+    r"\[(?:value|cite):(?P<refs>v[1-9][0-9]*(?:\s*,\s*v[1-9][0-9]*)*)\]"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceCatalogProjection:
+    text: str
+    evidence_ids: frozenset[str]
+
+
+def _expand_evidence_selection(
+    snapshot: AttributionRunSnapshot,
+    evidence_ids: Collection[str],
+) -> frozenset[str]:
+    selected = set(evidence_ids)
+    formula_by_output = {
+        formula.output_evidence_id: formula for formula in snapshot.formulas
+    }
+    records = EvidenceRecordIndex.from_snapshot(snapshot).records
+    changed = True
+    while changed:
+        changed = False
+        for evidence_id in tuple(selected):
+            formula = formula_by_output.get(evidence_id)
+            if formula is not None:
+                before = len(selected)
+                selected.update(formula.input_evidence_ids)
+                changed = changed or len(selected) != before
+        for record in records:
+            if selected.intersection(record.evidence_ids):
+                before = len(selected)
+                selected.update(record.evidence_ids)
+                changed = changed or len(selected) != before
+    return frozenset(selected)
+
+
+def select_initial_evidence_ids(
+    snapshot: AttributionRunSnapshot,
+) -> frozenset[str]:
+    """Select the initial model working set without mutating canonical evidence.
+
+    Retrieval must materialize selected historical facts into the current run.
+    Imported historical evidence remains durable but does not silently enter the
+    model projection merely because it exists in the attribution snapshot.
+    """
+
+    selected = {
+        item.evidence_id
+        for item in snapshot.evidence
+        if item.origin_run_id == snapshot.run_id
+    }
+    return _expand_evidence_selection(snapshot, selected)
+
+
+def evidence_ids_referenced_by_provider_input(
+    snapshot: AttributionRunSnapshot,
+    provider_input: Collection[object],
+) -> frozenset[str]:
+    """Resolve only evidence refs already exposed by a bounded model projection."""
+
+    rendered = json.dumps(
+        list(provider_input),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+    selected: set[str] = set()
+    for match in _MODEL_REFERENCE_MARKER_RE.finditer(rendered):
+        for reference in match.group("refs").split(","):
+            evidence = references.evidence_by_reference.get(reference.strip())
+            if evidence is not None:
+                selected.add(evidence.evidence_id)
+    return _expand_evidence_selection(snapshot, selected)
+
+
+def runtime_evidence_update_message(catalog: str) -> dict[str, str]:
+    """Build the provider-compatible internal evidence continuation message."""
+
+    return contextual_user_message(
+        source="runtime_evidence_update",
+        content=f"{RUNTIME_EVIDENCE_UPDATE_HEADER}\n\n{catalog}",
+    )
 
 
 def _quantity_identities(
@@ -105,7 +193,6 @@ def _catalog_line(
     *,
     reference: str,
     handle_required: bool,
-    identical_display_refs: tuple[str, ...] = (),
 ) -> str:
     scope = item.quantity
     marker = (
@@ -114,10 +201,6 @@ def _catalog_line(
     qualifiers = [f"field={item.locator}"]
     if handle_required:
         qualifiers.insert(0, "binding=handle_required")
-    if len(identical_display_refs) > IDENTICAL_DISPLAY_POINTER_MAX_REFS:
-        qualifiers.append(f"identical_display_count={len(identical_display_refs)}")
-    elif identical_display_refs:
-        qualifiers.append(f"source_pointer=[cite:{','.join(identical_display_refs)}]")
     if scope is not None and scope.temporal_scope:
         qualifiers.append(f"time={scope.temporal_scope}")
     if scope is not None and scope.entity_scope:
@@ -147,33 +230,6 @@ def _catalog_line(
     )
 
 
-def _identical_display_groups(
-    items: list[EvidenceItem],
-    *,
-    references: ModelEvidenceReferenceIndex,
-) -> dict[str, tuple[str, ...]]:
-    """Map each short ref to the ordered peer group sharing its display value."""
-
-    by_display: dict[str, list[str]] = {}
-    for item in items:
-        if item.quantity is None:
-            continue
-        reference = references.reference_for_evidence_id(item.evidence_id)
-        if reference is None:
-            continue
-        by_display.setdefault(item.display_value, []).append(reference)
-    groups = {
-        display: tuple(dict.fromkeys(refs))
-        for display, refs in by_display.items()
-        if len(refs) >= 2
-    }
-    result: dict[str, tuple[str, ...]] = {}
-    for refs in groups.values():
-        for reference in refs:
-            result[reference] = refs
-    return result
-
-
 def _record_catalog_line(
     record: EvidenceRecord,
     *,
@@ -197,14 +253,12 @@ def _record_catalog_line(
     return "- producer_record; " + "; ".join(qualifiers) + f"; fields=[{fields}]"
 
 
-def format_evidence_catalog(
+def project_evidence_catalog(
     snapshot: AttributionRunSnapshot,
     *,
     evidence_ids: Collection[str] | None = None,
-    max_items: int | None = None,
-    max_chars: int | None = None,
-) -> str:
-    """Render all or a selected delta from one canonical run snapshot."""
+) -> EvidenceCatalogProjection:
+    """Project the complete selected canonical evidence frontier."""
 
     selected_ids = set(evidence_ids) if evidence_ids is not None else None
     references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
@@ -223,34 +277,18 @@ def format_evidence_catalog(
         and item.evidence_id not in record_index.grouped_evidence_ids
         and (selected_ids is None or item.evidence_id in selected_ids)
     ]
-    # Ambiguous or derived quantities must remain selectable even when a large
-    # tool frontier requires a compact index. Preserve snapshot order within
-    # each priority class.
+    # Keep refs requiring explicit binding near the front while preserving
+    # canonical snapshot order inside each class.
     candidates.sort(
         key=lambda candidate: (
             candidate[1].evidence_id not in handle_required_ids,
             candidate[0],
         )
     )
-    candidate_items = [item for _, item in candidates]
-    identical_display_by_ref = _identical_display_groups(
-        candidate_items,
-        references=references,
-    )
-    lines: list[str] = []
-    partial = False
-    rendered_chars = 0
+    lines: list[tuple[str, tuple[str, ...]]] = []
     for record in record_candidates:
         line = _record_catalog_line(record, references=references)
-        if max_items is not None and len(lines) >= max_items:
-            partial = True
-            continue
-        additional_chars = len(line) + (1 if lines else 0)
-        if max_chars is not None and rendered_chars + additional_chars > max_chars:
-            partial = True
-            continue
-        lines.append(line)
-        rendered_chars += additional_chars
+        lines.append((line, record.evidence_ids))
     for _, item in candidates:
         reference = references.reference_for_evidence_id(item.evidence_id)
         if reference is None:
@@ -259,61 +297,62 @@ def format_evidence_catalog(
             item,
             reference=reference,
             handle_required=item.evidence_id in handle_required_ids,
-            identical_display_refs=identical_display_by_ref.get(reference, ()),
         )
-        if max_items is not None and len(lines) >= max_items:
-            partial = True
-            continue
-        additional_chars = len(line) + (1 if lines else 0)
-        if max_chars is not None and rendered_chars + additional_chars > max_chars:
-            partial = True
-            continue
-        lines.append(line)
-        rendered_chars += additional_chars
+        lines.append((line, (item.evidence_id,)))
     if not lines:
-        return ""
-    heading = "## AVAILABLE ATTRIBUTION EVIDENCE"
-    if partial:
-        heading += " (COMPACT, PARTIAL INDEX)"
-    prelude = [heading]
-    prelude.append(
-        "For every producer-backed quantitative value in the final draft, use "
-        "the complete copy=[value:vN] marker shown on its catalog line. The "
-        "brackets and value: prefix are mandatory: [value:v7] is valid; [v7] "
-        "is invalid. The server renders the canonical "
-        "value during streaming; never copy the number or unit into the draft. "
-        "Use prose or a real Markdown table, never a fenced code block. "
-        "[value:vN] is only for a visible quantity; source/引用 columns and "
-        "other evidence pointers must use [cite:vN,...]."
-    )
-    if identical_display_by_ref:
-        prelude.append(
-            "Refs marked source_pointer or identical_display_count share one "
-            "rendered amount with other refs. Do not stack those [value:] "
-            "markers side by side; keep one [value:vN] where the amount should "
-            "appear and point at the group with [cite:vN,...]."
-        )
+        return EvidenceCatalogProjection(text="", evidence_ids=frozenset())
+    prelude = [
+        "## AVAILABLE ATTRIBUTION EVIDENCE",
+        (
+            "For every producer-backed quantitative value in the final draft, "
+            "use the complete copy=[value:vN] marker shown on its catalog line. "
+            "The brackets and value: prefix are mandatory: [value:v7] is valid; "
+            "[v7] is invalid. The server renders the canonical value during "
+            "streaming; never copy the number or unit into the draft. Use prose "
+            "or a real Markdown table, never a fenced code block. [value:vN] is "
+            "only for a visible quantity; source/引用 columns and other evidence "
+            "pointers must use [cite:vN,...]."
+        ),
+    ]
     if record_candidates:
         prelude.append(
             "Producer record fields keep their own vN refs. When presenting a "
             "record, keep its scoped fields together and author every visible "
             "quantity with that field's [value:vN]."
         )
-    if partial:
-        lines.append(
-            "Additional refs remain in the canonical attribution frontier "
-            "and originating tool output; do not treat this index as complete."
-        )
     footer = (
         "FINAL AUTHORING CHECK: copy complete [value:vN] or [cite:vN] markers "
         "exactly as shown. Never shorten either form to [vN]."
     )
-    return "\n".join((*prelude, *lines, footer))
+    return EvidenceCatalogProjection(
+        text="\n".join((*prelude, *(line for line, _ids in lines), footer)),
+        evidence_ids=frozenset(
+            evidence_id
+            for _line, line_evidence_ids in lines
+            for evidence_id in line_evidence_ids
+        ),
+    )
+
+
+def format_evidence_catalog(
+    snapshot: AttributionRunSnapshot,
+    *,
+    evidence_ids: Collection[str] | None = None,
+) -> str:
+    """Render the model-facing text from one canonical evidence projection."""
+
+    return project_evidence_catalog(
+        snapshot,
+        evidence_ids=evidence_ids,
+    ).text
 
 
 __all__ = [
-    "ATTRIBUTION_CATALOG_DELTA_MAX_CHARS",
-    "ATTRIBUTION_CATALOG_DELTA_MAX_ITEMS",
+    "EvidenceCatalogProjection",
+    "evidence_ids_referenced_by_provider_input",
     "format_evidence_catalog",
     "handle_required_evidence_ids",
+    "project_evidence_catalog",
+    "runtime_evidence_update_message",
+    "select_initial_evidence_ids",
 ]

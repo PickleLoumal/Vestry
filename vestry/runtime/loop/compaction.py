@@ -4,26 +4,26 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
 
 from vestry.logging import get_logger
-from vestry.orchestrator.tool_runtime_context import get_active_tool_runtime_state
 from vestry.runtime.loop.context_assembly import (
     ContextBudget,
     approximate_token_count,
 )
+from vestry.runtime.providers.contracts import ProviderModelInfo
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
     ModelResponseItem,
+    is_contextual_user_message,
     response_item_from_message,
 )
 
 logger = get_logger(__name__)
 
 _APPROX_BYTES_PER_TOKEN = 4
-CONTEXT_WINDOW_TRUNCATED_OUTPUT_MESSAGE = (
-    "Output exceeded the available model context and was truncated"
-)
+COMPACT_USER_MESSAGE_MAX_TOKENS = 20_000
 SUMMARIZATION_PROMPT = (
     "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff "
     "summary for another LLM that will resume the task.\n\n"
@@ -43,16 +43,17 @@ SUMMARY_PREFIX = (
     "by the other language model, use the information in this summary to assist "
     "with your own analysis:"
 )
-ACTIVE_OBJECTIVE_RULE = (
-    "Checkpoint rule (runtime-authoritative): the last retained non-summary "
-    "user message is the current active objective. Treat older requests "
-    "mentioned in the narrative summary only as background unless that "
-    "message explicitly reactivates them."
-)
 
 
 class ContextCompactionLimitError(RuntimeError):
     """History could not be compacted safely after its trigger threshold."""
+
+
+class AutoCompactTokenLimitScope(StrEnum):
+    """Select which active-context region is charged to the soft limit."""
+
+    TOTAL = "total"
+    BODY_AFTER_PREFIX = "body_after_prefix"
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,101 +82,58 @@ def estimate_provider_input_budget(
     return ContextBudget.capture(provider_input)
 
 
-def trim_function_call_outputs_to_fit_context_window(
-    provider_input: Sequence[Mapping[str, Any]],
-    *,
-    context_window_tokens: int,
+def normalize_codex_provider_history(
+    messages: Sequence[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Port Codex's remote-compaction overflow rewrite.
+    """Apply Codex's function-call pairing rules before a local compact request."""
 
-    Starting from the newest item, contiguous function-call outputs are
-    replaced with Codex's fixed marker until the estimated history fits. The
-    scan stops at the first non-output item, matching
-    ``trim_function_call_history_to_fit_context_window`` exactly.
+    history = [dict(message) for message in messages]
+    output_call_ids = {
+        str(message["call_id"])
+        for message in history
+        if message.get("type") == "function_call_output"
+        and isinstance(message.get("call_id"), str)
+    }
+    with_missing_outputs: list[dict[str, Any]] = []
+    for message in history:
+        with_missing_outputs.append(message)
+        call_id = message.get("call_id")
+        if (
+            message.get("type") == "function_call"
+            and isinstance(call_id, str)
+            and call_id not in output_call_ids
+        ):
+            with_missing_outputs.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": call_id,
+                    "output": "aborted",
+                }
+            )
 
-    Source: openai/codex@95637f7056835fea66bdd0044414af480fc0fd74
-    ``codex-rs/core/src/compact_remote.rs``.
-    """
-
-    items = [dict(item) for item in provider_input]
-    limit = max(0, int(context_window_tokens))
-    item_tokens = [
-        estimate_provider_input_budget([item]).estimated_tokens for item in items
+    function_call_ids = {
+        str(message["call_id"])
+        for message in with_missing_outputs
+        if message.get("type") == "function_call"
+        and isinstance(message.get("call_id"), str)
+    }
+    return [
+        message
+        for message in with_missing_outputs
+        if message.get("type") != "function_call_output"
+        or message.get("call_id") in function_call_ids
     ]
-    estimated_tokens = sum(item_tokens)
-    rewritten_reversed: list[dict[str, Any]] = []
-
-    for item, tokens in reversed(list(zip(items, item_tokens, strict=True))):
-        if estimated_tokens <= limit:
-            break
-        if item.get("type") != "function_call_output":
-            break
-        rewritten = dict(item)
-        rewritten["output"] = CONTEXT_WINDOW_TRUNCATED_OUTPUT_MESSAGE
-        rewritten_tokens = estimate_provider_input_budget([rewritten]).estimated_tokens
-        estimated_tokens = max(0, estimated_tokens - tokens + rewritten_tokens)
-        rewritten_reversed.append(rewritten)
-
-    if not rewritten_reversed:
-        return items
-    retained_count = len(items) - len(rewritten_reversed)
-    return [*items[:retained_count], *reversed(rewritten_reversed)]
 
 
-def _turn_state_digest() -> str:
-    """Deterministic digest of already-completed setup work.
-
-    The LLM summary alone loses procedural state (loaded skills, discovered
-    capability grants), which makes the model redo skill loads and tool_search
-    after every compaction and re-inflate the context. This digest is built
-    from execution records, never from model output, so it cannot hallucinate.
-    """
-
-    state = get_active_tool_runtime_state()
-    if state is None:
-        return ""
-    lines: list[str] = []
-    if state.active_skills:
-        skills = ", ".join(state.active_skills)
-        lines.append(
-            f"- Skills already loaded this turn: {skills}. Their protocols "
-            "remain binding. Do NOT call Skill again for these ids; pass "
-            'args="reload" only if you must re-read a full protocol text.'
-        )
-    if state.discovered_capabilities:
-        refs = ", ".join(sorted(state.discovered_capabilities))
-        lines.append(
-            f"- Capabilities already discovered via tool_search: {refs}. "
-            "Invoke them directly with use_tool and these exact tool_refs; "
-            "do NOT run tool_search for them again."
-        )
-    if not lines:
-        return ""
-    return (
-        "Turn state (runtime-authoritative, derived from execution records "
-        "— trust this over the narrative summary above):\n" + "\n".join(lines)
-    )
-
-
-def _summary_message(
-    summary_text: str,
-    *,
-    has_active_user_objective: bool,
-) -> str:
-    summary = summary_text.strip() or "(no summary available)"
-    summary = f"{SUMMARY_PREFIX}\n{summary}"
-    if has_active_user_objective:
-        summary = f"{summary}\n\n{ACTIVE_OBJECTIVE_RULE}"
-    digest = _turn_state_digest()
-    if digest:
-        summary = f"{summary}\n\n{digest}"
-    return summary
+def _summary_message(summary_text: str) -> str:
+    summary = summary_text or "(no summary available)"
+    return f"{SUMMARY_PREFIX}\n{summary}"
 
 
 def _truncate_middle_with_token_budget(text: str, max_tokens: int) -> str:
     """Port Codex's UTF-8-safe middle truncation for retained messages.
 
-    Source: openai/codex@95637f7056835fea66bdd0044414af480fc0fd74
+    Source: local openai-codex@70b465323282e51b8843c6801b72359e6fa32e94
     ``codex-rs/utils/string/src/truncate.rs``.
     """
 
@@ -230,34 +188,36 @@ def build_compacted_history(
     max_user_message_tokens: int,
     created_for_run_id: str,
 ) -> list[ModelResponseItem]:
-    """Build a checkpoint from the active user objective plus prior-work summary.
+    """Build Codex-style replacement history from real user input and a summary.
 
-    The narrative summary owns historical context. Retaining multiple raw user
-    messages here can reactivate an earlier parent prompt after compaction, so
-    only the latest non-summary user message remains authoritative.
+    Codex first classifies real user items, then retains the newest messages
+    that fit the shared token budget and appends the summary last.
     """
+
+    candidate_user_messages: list[str] = []
+    for message in messages:
+        if message.get("role") != "user" or is_contextual_user_message(message):
+            continue
+        raw_content = message.get("content")
+        content = raw_content if isinstance(raw_content, str) else ""
+        if not content or content.startswith(f"{SUMMARY_PREFIX}\n"):
+            continue
+        candidate_user_messages.append(content)
 
     selected_user_messages: list[str] = []
     token_budget = max(0, int(max_user_message_tokens))
-    for message in reversed(messages):
+    for content in reversed(candidate_user_messages):
         if token_budget <= 0:
             break
-        if message.get("role") != "user":
-            continue
-        raw_content = message.get("content")
-        content = raw_content.strip() if isinstance(raw_content, str) else ""
-        if not content:
-            continue
-        if content.startswith(f"{SUMMARY_PREFIX}\n"):
-            continue
         tokens = approximate_token_count(content)
         if tokens <= token_budget:
             selected_user_messages.append(content)
+            token_budget = max(0, token_budget - tokens)
         else:
             selected_user_messages.append(
                 _truncate_middle_with_token_budget(content, token_budget)
             )
-        break
+            break
 
     selected_user_messages.reverse()
     history = [
@@ -267,13 +227,46 @@ def build_compacted_history(
     history.append(
         response_item_from_message(
             role="user",
-            content=_summary_message(
-                summary_text,
-                has_active_user_objective=bool(selected_user_messages),
-            ),
+            content=_summary_message(summary_text),
             run_id=created_for_run_id,
         )
     )
+    return history
+
+
+def insert_initial_context_before_last_real_user_or_summary(
+    compacted_history: Sequence[ModelResponseItem],
+    initial_context: Sequence[ModelResponseItem],
+) -> list[ModelResponseItem]:
+    """Insert current canonical context at Codex's mid-turn boundary.
+
+    The summary remains the last item. A real assistant message is the Vestry
+    equivalent of Codex's ``AgentMessage`` and is preferred over the fallback
+    summary boundary.
+    """
+
+    history = list(compacted_history)
+    fallback_index: int | None = None
+    insertion_index: int | None = None
+    for index in range(len(history) - 1, -1, -1):
+        item = history[index]
+        if item.role == "assistant" and not item.content.startswith(
+            "Message Type: FINAL_ANSWER\n"
+        ):
+            insertion_index = index
+            break
+        if item.role != "user":
+            continue
+        item_mapping = item.model_dump(mode="json", exclude_none=True)
+        if is_contextual_user_message(item_mapping):
+            continue
+        fallback_index = index if fallback_index is None else fallback_index
+        if not item.content.startswith(f"{SUMMARY_PREFIX}\n"):
+            insertion_index = index
+            break
+    if insertion_index is None:
+        insertion_index = fallback_index if fallback_index is not None else len(history)
+    history[insertion_index:insertion_index] = list(initial_context)
     return history
 
 
@@ -292,25 +285,45 @@ class ContextCompactor:
         messages: Sequence[Mapping[str, Any]],
         *,
         provider_input: Sequence[Mapping[str, Any]],
-        provider_prompt_tokens: int | None = None,
+        reported_active_context_tokens: int | None = None,
+        prefill_input_tokens: int | None = None,
+        token_limit_scope: AutoCompactTokenLimitScope = (
+            AutoCompactTokenLimitScope.TOTAL
+        ),
         run_id: str,
     ) -> ContextCompactionResult:
-        """Compact when the exact serialized provider input reaches policy limits."""
+        """Compact using Codex's body-after-prefix soft and full-window hard caps."""
 
         history = [dict(message) for message in messages]
         budget = estimate_provider_input_budget(provider_input)
-        active_context_tokens = max(
-            budget.estimated_tokens,
-            max(0, int(provider_prompt_tokens or 0)),
+        active_context_tokens = (
+            max(0, int(reported_active_context_tokens))
+            if reported_active_context_tokens is not None
+            else budget.estimated_tokens
         )
+        baseline_tokens = (
+            max(0, int(prefill_input_tokens))
+            if prefill_input_tokens is not None
+            else None
+        )
+        if token_limit_scope is AutoCompactTokenLimitScope.TOTAL:
+            auto_compact_scope_tokens = active_context_tokens
+        else:
+            baseline = (
+                baseline_tokens
+                if baseline_tokens is not None
+                else active_context_tokens
+            )
+            auto_compact_scope_tokens = max(0, active_context_tokens - baseline)
         if not self._policy.enabled:
             return ContextCompactionResult(messages=history, input_budget=budget)
 
-        threshold = min(
-            int(self._policy.max_prompt_tokens),
-            int(self._policy.compact_at_tokens),
-        )
-        if active_context_tokens < threshold:
+        full_context_window_limit = max(0, int(self._policy.max_prompt_tokens))
+        auto_compact_scope_limit = max(0, int(self._policy.compact_at_tokens))
+        if (
+            active_context_tokens < full_context_window_limit
+            and auto_compact_scope_tokens < auto_compact_scope_limit
+        ):
             return ContextCompactionResult(messages=history, input_budget=budget)
 
         try:
@@ -320,6 +333,8 @@ class ContextCompactor:
                 "context_compaction_summary_failed",
                 run_id=run_id,
                 active_context_tokens=active_context_tokens,
+                auto_compact_scope_tokens=auto_compact_scope_tokens,
+                prefill_input_tokens=baseline_tokens,
                 estimated_tokens=budget.estimated_tokens,
                 input_sha256=budget.input_sha256,
                 error=str(exc),
@@ -352,32 +367,34 @@ class ContextCompactor:
         )
 
 
-def policy_from_settings(settings: Any) -> ContextCompactionPolicy:
+def policy_from_model_info(
+    model_info: ProviderModelInfo,
+    *,
+    enabled: bool,
+) -> ContextCompactionPolicy:
+    context_window = model_info.effective_context_window()
+    compact_at = model_info.auto_compact_token_limit()
+    if context_window is None or compact_at is None:
+        raise ValueError("model metadata does not define a compaction window")
     return ContextCompactionPolicy(
-        enabled=bool(getattr(settings, "context_compaction_enabled", True)),
-        max_prompt_tokens=int(
-            getattr(settings, "context_compaction_max_prompt_tokens", 120_000)
-        ),
-        compact_at_tokens=int(
-            getattr(settings, "context_compaction_compact_at_tokens", 80_000)
-        ),
-        retained_user_message_tokens=int(
-            getattr(settings, "context_compaction_retained_user_message_tokens", 20_000)
-        ),
+        enabled=enabled,
+        max_prompt_tokens=context_window,
+        compact_at_tokens=compact_at,
+        retained_user_message_tokens=COMPACT_USER_MESSAGE_MAX_TOKENS,
     )
 
 
 __all__ = [
-    "ACTIVE_OBJECTIVE_RULE",
-    "CONTEXT_WINDOW_TRUNCATED_OUTPUT_MESSAGE",
     "SUMMARIZATION_PROMPT",
     "SUMMARY_PREFIX",
+    "AutoCompactTokenLimitScope",
     "ContextCompactionLimitError",
     "ContextCompactionPolicy",
     "ContextCompactionResult",
     "ContextCompactor",
     "build_compacted_history",
     "estimate_provider_input_budget",
-    "policy_from_settings",
-    "trim_function_call_outputs_to_fit_context_window",
+    "insert_initial_context_before_last_real_user_or_summary",
+    "normalize_codex_provider_history",
+    "policy_from_model_info",
 ]

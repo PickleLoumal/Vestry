@@ -3,7 +3,11 @@ import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowLeftRightIcon } from '@/components/common/sharpArrowIcons'
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
-import { DashedAddPill, MetaFilledPill } from '@/components/transactions/review-detail'
+import {
+  DashedAddPill,
+  MetaFilledPill,
+  MetaSuggestionPill,
+} from '@/components/transactions/review-detail'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { CategorySelectionCheckbox } from '@/features/categories/CategorySelectionCheckbox'
 import { defaultColorForName } from '@/features/categories/categoryTree'
@@ -25,12 +29,20 @@ import {
   type ReactNode,
   memo,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
-import { CsvImportTransactionTypeSelect } from './CsvImportTransactionTypeSelect'
+import {
+  CSV_IMPORT_TRANSACTION_TYPE_OPTIONS,
+  CsvImportTransactionTypeSelect,
+} from './CsvImportTransactionTypeSelect'
+import {
+  resolvedRowSuggestion,
+  suggestedAccount,
+  suggestedCategory,
+  suggestedTransactionType,
+} from './rowResolutionMeta'
 import type {
   CsvImportAssignmentField,
   CsvImportAssignmentOption,
@@ -38,6 +50,7 @@ import type {
   CsvImportRow,
   CsvImportRowTransactionType,
   CsvImportRowsResponse,
+  CsvReviewResolutionItem,
 } from './types'
 
 const CSV_IMPORT_REVIEW_QUEUE_COLUMNS = [
@@ -65,7 +78,7 @@ const QueueAmountCell = memo(function QueueAmountCell({
   amount,
   currency,
 }: {
-  amount?: number | null
+  amount?: string | null
   currency?: string | null
 }) {
   return (
@@ -88,20 +101,39 @@ function rowTitle(row: CsvImportRow): string {
   return row.description?.trim() || `Row ${row.row_number}`
 }
 
-const QueueAccountCell = memo(function QueueAccountCell({
+function assignedLedgerAccount(
+  entity: CsvImportRow['account'],
+  accountsById: Map<string, CsvImportLedgerAccount>,
+  accountsByName: Map<string, CsvImportLedgerAccount>
+): CsvImportLedgerAccount | null {
+  if (entity?.id && accountsById.has(entity.id)) return accountsById.get(entity.id) ?? null
+  const name = entity?.name?.trim().toLocaleLowerCase()
+  return name ? (accountsByName.get(name) ?? null) : null
+}
+
+function counterpartAccountId(row: CsvImportRow, destination: boolean): string | null {
+  if (destination) return row.account?.id ?? null
+  return row.transaction_type === 'transfer' ? (row.counter_account?.id ?? null) : null
+}
+
+function QueueAccountPicker({
   row,
+  field,
   accounts,
   accountsById,
   accountsByName,
   proposedOptions,
+  compact,
   disabled,
   onAssignEntity,
 }: {
   row: CsvImportRow
+  field: Extract<CsvImportAssignmentField, 'account' | 'counter_account'>
   accounts: CsvImportLedgerAccount[] | null
   accountsById: Map<string, CsvImportLedgerAccount>
   accountsByName: Map<string, CsvImportLedgerAccount>
   proposedOptions: CsvImportAssignmentOption[]
+  compact: boolean
   disabled: boolean
   onAssignEntity: (
     rowId: string,
@@ -109,38 +141,99 @@ const QueueAccountCell = memo(function QueueAccountCell({
     option: CsvImportAssignmentOption
   ) => void
 }) {
+  const destination = field === 'counter_account'
+  const entity = destination ? row.counter_account : row.account
+  const accountName = entity?.name?.trim() ?? ''
+  const account = assignedLedgerAccount(entity, accountsById, accountsByName)
+  return (
+    <AccountAssignmentPicker
+      label={accountName || 'Add account'}
+      filled={Boolean(accountName)}
+      account={account ?? null}
+      compact={compact}
+      ariaLabel={`Set ${destination ? 'destination ' : ''}account for row ${row.row_number}`}
+      disabled={disabled}
+      accounts={accounts}
+      proposedOptions={proposedOptions}
+      disabledAccountId={counterpartAccountId(row, destination)}
+      onSelect={(option) => onAssignEntity(row.id, field, option)}
+    />
+  )
+}
+
+const QueueAccountCell = memo(function QueueAccountCell({
+  row,
+  accounts,
+  accountsById,
+  accountsByName,
+  proposedOptions,
+  disabled,
+  suggestionActionsDisabled,
+  onAssignEntity,
+  onAcceptSuggestion,
+  onRejectSuggestion,
+}: {
+  row: CsvImportRow
+  accounts: CsvImportLedgerAccount[] | null
+  accountsById: Map<string, CsvImportLedgerAccount>
+  accountsByName: Map<string, CsvImportLedgerAccount>
+  proposedOptions: CsvImportAssignmentOption[]
+  disabled: boolean
+  suggestionActionsDisabled: boolean
+  onAssignEntity: (
+    rowId: string,
+    field: CsvImportAssignmentField,
+    option: CsvImportAssignmentOption
+  ) => void
+  onAcceptSuggestion: (item: CsvReviewResolutionItem) => void
+  onRejectSuggestion: (itemId: string) => void
+}) {
+  const typeSuggestion = resolvedRowSuggestion(row, 'transaction_type')
+  const isTransfer =
+    row.transaction_type === 'transfer' || suggestedTransactionType(typeSuggestion) === 'transfer'
   const picker = (field: Extract<CsvImportAssignmentField, 'account' | 'counter_account'>) => {
-    const entity = field === 'account' ? row.account : row.counter_account
-    const accountName = entity?.name?.trim() ?? ''
-    const account =
-      (entity?.id ? accountsById.get(entity.id) : undefined) ??
-      (accountName ? accountsByName.get(accountName.toLocaleLowerCase()) : undefined)
+    const target = field === 'account' ? 'source_account' : 'destination_account'
+    const suggestion = resolvedRowSuggestion(row, target)
+    const account = suggestedAccount(
+      suggestion,
+      field === 'account' ? 'source' : 'destination',
+      row.id
+    )
+    if (suggestion && account) {
+      return (
+        <MetaSuggestionPill
+          confirmLabel={`Accept AI ${field === 'account' ? 'source' : 'destination'} account ${account.name}`}
+          dismissLabel={`Reject AI ${field === 'account' ? 'source' : 'destination'} account ${account.name}`}
+          disabled={disabled || suggestionActionsDisabled}
+          onConfirm={() => onAcceptSuggestion(suggestion)}
+          onDismiss={() => onRejectSuggestion(suggestion.id)}
+          className="max-w-full"
+        >
+          <span className="truncate">{account.name}</span>
+        </MetaSuggestionPill>
+      )
+    }
     return (
-      <AccountAssignmentPicker
-        label={accountName || 'Add account'}
-        filled={Boolean(accountName)}
-        account={account ?? null}
-        ariaLabel={`Set ${field === 'counter_account' ? 'destination ' : ''}account for row ${row.row_number}`}
-        disabled={disabled}
+      <QueueAccountPicker
+        row={row}
+        field={field}
         accounts={accounts}
+        accountsById={accountsById}
+        accountsByName={accountsByName}
         proposedOptions={proposedOptions}
-        disabledAccountId={
-          field === 'counter_account'
-            ? (row.account?.id ?? null)
-            : row.transaction_type === 'transfer'
-              ? (row.counter_account?.id ?? null)
-              : null
-        }
-        onSelect={(option) => onAssignEntity(row.id, field, option)}
+        compact
+        disabled={disabled}
+        onAssignEntity={onAssignEntity}
       />
     )
   }
 
-  const isTransfer = row.transaction_type === 'transfer'
   if (isTransfer) {
     return (
-      <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-        {picker('account')}
+      <span className="flex w-full min-w-0 items-center gap-1 overflow-hidden">
+        <span className="min-w-0 flex-1 overflow-hidden [&>button]:w-full">
+          {picker('account')}
+        </span>
         <HugeiconsIcon
           icon={ArrowLeftRightIcon}
           size={10}
@@ -148,7 +241,9 @@ const QueueAccountCell = memo(function QueueAccountCell({
           className="shrink-0 text-zinc-400"
           aria-hidden
         />
-        {picker('counter_account')}
+        <span className="min-w-0 flex-1 overflow-hidden [&>button]:w-full">
+          {picker('counter_account')}
+        </span>
       </span>
     )
   }
@@ -158,19 +253,43 @@ const QueueAccountCell = memo(function QueueAccountCell({
 const QueueTypeCell = memo(function QueueTypeCell({
   row,
   disabled,
+  suggestionActionsDisabled,
   onUpdateTransactionType,
+  onAcceptSuggestion,
+  onRejectSuggestion,
 }: {
   row: CsvImportRow
   disabled: boolean
+  suggestionActionsDisabled: boolean
   onUpdateTransactionType: (rowId: string, value: CsvImportRowTransactionType) => void
+  onAcceptSuggestion: (item: CsvReviewResolutionItem) => void
+  onRejectSuggestion: (itemId: string) => void
 }) {
+  const suggestion = resolvedRowSuggestion(row, 'transaction_type')
+  const suggestedType = suggestedTransactionType(suggestion)
+  const suggestedLabel = CSV_IMPORT_TRANSACTION_TYPE_OPTIONS.find(
+    (option) => option.value === suggestedType
+  )?.label
   return (
     <div role="cell" className="relative z-[1] min-w-0">
-      <CsvImportTransactionTypeSelect
-        row={row}
-        pending={disabled}
-        onUpdateTransactionType={(value) => onUpdateTransactionType(row.id, value)}
-      />
+      {suggestion && suggestedLabel ? (
+        <MetaSuggestionPill
+          confirmLabel={`Accept AI transaction type ${suggestedLabel}`}
+          dismissLabel={`Reject AI transaction type ${suggestedLabel}`}
+          disabled={disabled || suggestionActionsDisabled}
+          onConfirm={() => onAcceptSuggestion(suggestion)}
+          onDismiss={() => onRejectSuggestion(suggestion.id)}
+          className="max-w-full"
+        >
+          <span className="truncate">{suggestedLabel}</span>
+        </MetaSuggestionPill>
+      ) : (
+        <CsvImportTransactionTypeSelect
+          row={row}
+          pending={disabled}
+          onUpdateTransactionType={(value) => onUpdateTransactionType(row.id, value)}
+        />
+      )}
     </div>
   )
 })
@@ -179,18 +298,26 @@ const QueueCategoryCell = memo(function QueueCategoryCell({
   row,
   categories,
   disabled,
+  suggestionActionsDisabled,
   onAssignEntity,
+  onAcceptSuggestion,
+  onRejectSuggestion,
 }: {
   row: CsvImportRow
   categories: CategoryRecord[]
   disabled: boolean
+  suggestionActionsDisabled: boolean
   onAssignEntity: (
     rowId: string,
     field: CsvImportAssignmentField,
     option: CsvImportAssignmentOption
   ) => void
+  onAcceptSuggestion: (item: CsvReviewResolutionItem) => void
+  onRejectSuggestion: (itemId: string) => void
 }) {
   const category = row.category
+  const suggestion = resolvedRowSuggestion(row, 'category')
+  const proposedCategory = suggestedCategory(suggestion, row.id)
   const commit = (categoryId: string) => {
     const next = categories.find((item) => item.id === categoryId)
     if (!next) return
@@ -203,29 +330,43 @@ const QueueCategoryCell = memo(function QueueCategoryCell({
   }
   return (
     <div role="cell" className="relative z-[1] min-w-0">
-      <CategoryPicker
-        value={category?.id ?? ''}
-        categories={categories}
-        allowClear={false}
-        disabled={disabled}
-        onValueChange={commit}
-        trigger={
-          category?.name ? (
-            <MetaFilledPill
-              label={category.path?.at(-1) || category.name}
-              leading={<CategoryTreeMarker color={defaultColorForName(category.name)} />}
-              aria-label={`Change category for row ${row.row_number}`}
-              disabled={disabled}
-            />
-          ) : (
-            <DashedAddPill
-              label="Add category"
-              aria-label={`Set category for row ${row.row_number}`}
-              disabled={disabled}
-            />
-          )
-        }
-      />
+      {suggestion && proposedCategory ? (
+        <MetaSuggestionPill
+          confirmLabel={`Accept AI category ${proposedCategory.name}`}
+          dismissLabel={`Reject AI category ${proposedCategory.name}`}
+          disabled={disabled || suggestionActionsDisabled}
+          onConfirm={() => onAcceptSuggestion(suggestion)}
+          onDismiss={() => onRejectSuggestion(suggestion.id)}
+          className="max-w-full"
+        >
+          <CategoryTreeMarker color={defaultColorForName(proposedCategory.name)} />
+          <span className="truncate">{proposedCategory.path.at(-1) || proposedCategory.name}</span>
+        </MetaSuggestionPill>
+      ) : (
+        <CategoryPicker
+          value={category?.id ?? ''}
+          categories={categories}
+          allowClear={false}
+          disabled={disabled}
+          onValueChange={commit}
+          trigger={
+            category?.name ? (
+              <MetaFilledPill
+                label={category.path?.at(-1) || category.name}
+                leading={<CategoryTreeMarker color={defaultColorForName(category.name)} />}
+                aria-label={`Change category for row ${row.row_number}`}
+                disabled={disabled}
+              />
+            ) : (
+              <DashedAddPill
+                label="Add category"
+                aria-label={`Set category for row ${row.row_number}`}
+                disabled={disabled}
+              />
+            )
+          }
+        />
+      )}
     </div>
   )
 })
@@ -263,6 +404,10 @@ const QUEUE_AI_STATUS_COPY: Record<
   NonNullable<CsvImportRow['ai_resolution_status']>,
   { label: string; tooltip: string }
 > = {
+  unprocessed: {
+    label: 'AI unprocessed',
+    tooltip: 'Ready for Intelligence Resolve.',
+  },
   queued: {
     label: 'AI resolution queued',
     tooltip: 'Resolve queued for this row.',
@@ -295,11 +440,12 @@ const QUEUE_AI_STATUS_COPY: Record<
 
 const QueueAiStatus = memo(function QueueAiStatus({ row }: { row: CsvImportRow }) {
   const status = row.ai_resolution_status
-  if (!status) {
+  if (!status || status === 'unprocessed') {
+    const copy = status ? QUEUE_AI_STATUS_COPY[status] : null
     return (
       <QueueAiStatusTooltip
-        label="AI unprocessed"
-        tooltip="Not yet run through Intelligence Resolve."
+        label={copy?.label ?? 'AI unprocessed'}
+        tooltip={copy?.tooltip ?? 'Ready for Intelligence Resolve.'}
         className="text-zinc-400"
       >
         <HugeiconsIcon icon={CircleIcon} size={12} strokeWidth={1.8} aria-hidden />
@@ -373,8 +519,6 @@ const QueueDescriptionCell = memo(function QueueDescriptionCell({
   disabled,
   onActivate,
   onUpdateDescription,
-  onAssignEntity,
-  onUpdateTransactionType,
   buttonRefs,
 }: {
   row: CsvImportRow
@@ -464,6 +608,7 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
   dimmed,
   showRecurringRuns,
   disabled,
+  suggestionActionsDisabled,
   accounts,
   accountsById,
   accountsByName,
@@ -473,10 +618,9 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
   onUpdateDescription,
   onAssignEntity,
   onUpdateTransactionType,
+  onAcceptSuggestion,
+  onRejectSuggestion,
   onToggleSelect,
-  onPaintStart,
-  onPaintEnter,
-  painting,
   buttonRefs,
 }: {
   row: CsvImportRow
@@ -489,6 +633,7 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
   /** The server compacted a recurring series to this representative row. */
   showRecurringRuns: boolean
   disabled: boolean
+  suggestionActionsDisabled: boolean
   accountsById: Map<string, CsvImportLedgerAccount>
   accountsByName: Map<string, CsvImportLedgerAccount>
   accounts: CsvImportLedgerAccount[] | null
@@ -502,35 +647,19 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
     option: CsvImportAssignmentOption
   ) => void
   onUpdateTransactionType: (rowId: string, value: CsvImportRowTransactionType) => void
+  onAcceptSuggestion: (item: CsvReviewResolutionItem) => void
+  onRejectSuggestion: (itemId: string) => void
   onToggleSelect: (rowId: string) => void
-  onPaintStart: (rowId: string) => void
-  onPaintEnter: (rowId: string) => void
-  painting: boolean
   buttonRefs: MutableRefObject<Map<string, HTMLButtonElement>>
 }) {
   const title = rowTitle(row)
+  const queueFieldRow = active ? { ...row, suggestions: [] } : row
 
   return (
     <div
       role="row"
       data-csv-review-row
       data-csv-review-row-dimmed={dimmed ? 'true' : undefined}
-      onPointerDown={(event) => {
-        if (
-          disabled ||
-          event.button !== 0 ||
-          (event.target as HTMLElement).closest(
-            'button, input, textarea, select, a, [role="checkbox"], [contenteditable="true"]'
-          )
-        ) {
-          return
-        }
-        event.preventDefault()
-        onPaintStart(row.id)
-      }}
-      onPointerEnter={() => {
-        if (!disabled) onPaintEnter(row.id)
-      }}
       onClick={(event) => {
         if (disabled) return
         const target = event.target as HTMLElement
@@ -539,7 +668,6 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
       }}
       className={cn(
         'group relative isolate grid h-11 cursor-pointer items-center gap-2 rounded-[10px] py-2 text-[13px]',
-        painting && '[&>*]:pointer-events-none',
         dimmed &&
           'text-zinc-400 [&_[role=cell]]:text-zinc-400 [&_button]:!text-zinc-400 [&_.text-zinc-900]:!text-zinc-400 [&_.text-zinc-700]:!text-zinc-400 [&_.text-zinc-600]:!text-zinc-400 [&_span]:!text-zinc-400'
       )}
@@ -566,7 +694,7 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
           onCheckedChange={() => onToggleSelect(row.id)}
           label={`Select row ${row.row_number}: ${title}`}
           className={cn(
-            'absolute -left-8 top-1/2 z-[3] -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+            "absolute -left-8 top-1/2 z-[3] -translate-y-1/2 opacity-0 after:absolute after:-inset-2 after:content-[''] group-hover:opacity-100 focus-visible:opacity-100",
             selected && 'opacity-100'
           )}
         />
@@ -602,29 +730,38 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
         buttonRefs={buttonRefs}
       />
 
-      <div role="cell" className="relative z-[1] min-w-0">
+      <div role="cell" className="relative z-[1] min-w-0 overflow-hidden">
         <QueueAccountCell
-          row={row}
+          row={queueFieldRow}
           accounts={accounts}
           accountsById={accountsById}
           accountsByName={accountsByName}
           proposedOptions={proposedAccountOptions}
           disabled={disabled}
+          suggestionActionsDisabled={suggestionActionsDisabled}
           onAssignEntity={onAssignEntity}
+          onAcceptSuggestion={onAcceptSuggestion}
+          onRejectSuggestion={onRejectSuggestion}
         />
       </div>
 
       <QueueAmountCell amount={row.amount} currency={row.currency} />
       <QueueTypeCell
-        row={row}
+        row={queueFieldRow}
         disabled={disabled}
+        suggestionActionsDisabled={suggestionActionsDisabled}
         onUpdateTransactionType={onUpdateTransactionType}
+        onAcceptSuggestion={onAcceptSuggestion}
+        onRejectSuggestion={onRejectSuggestion}
       />
       <QueueCategoryCell
-        row={row}
+        row={queueFieldRow}
         categories={categoryOptions}
         disabled={disabled}
+        suggestionActionsDisabled={suggestionActionsDisabled}
         onAssignEntity={onAssignEntity}
+        onAcceptSuggestion={onAcceptSuggestion}
+        onRejectSuggestion={onRejectSuggestion}
       />
     </div>
   )
@@ -640,10 +777,13 @@ export function CsvImportReviewQueue({
   selectedIds,
   dimmedRowIds,
   refreshing,
+  suggestionActionsDisabled,
   onActivate,
   onUpdateDescription,
   onAssignEntity,
   onUpdateTransactionType,
+  onAcceptSuggestion,
+  onRejectSuggestion,
   onToggleSelect,
   onToggleSelectAll,
   buttonRefs,
@@ -659,6 +799,7 @@ export function CsvImportReviewQueue({
   /** Rows pinned in the queue after leaving the active filter (still selected). */
   dimmedRowIds?: Set<string>
   refreshing: boolean
+  suggestionActionsDisabled: boolean
   onActivate: (rowId: string) => void
   onUpdateDescription: (rowId: string, description: string) => Promise<boolean>
   onAssignEntity: (
@@ -667,6 +808,8 @@ export function CsvImportReviewQueue({
     option: CsvImportAssignmentOption
   ) => void
   onUpdateTransactionType: (rowId: string, value: CsvImportRowTransactionType) => void
+  onAcceptSuggestion: (item: CsvReviewResolutionItem) => void
+  onRejectSuggestion: (itemId: string) => void
   onToggleSelect: (rowId: string) => void
   onToggleSelectAll: (ids: string[]) => void
   buttonRefs: MutableRefObject<Map<string, HTMLButtonElement>>
@@ -724,51 +867,6 @@ export function CsvImportReviewQueue({
     })
     return adjacency
   }, [selectedIds, visibleIds])
-  const [painting, setPainting] = useState(false)
-  const paintSelectRef = useRef<{
-    active: boolean
-    mode: 'add' | 'remove'
-    visited: Set<string>
-  } | null>(null)
-  const selectedIdsRef = useRef(selectedIds)
-  selectedIdsRef.current = selectedIds
-
-  useEffect(() => {
-    const endPaint = () => {
-      if (!paintSelectRef.current?.active) return
-      paintSelectRef.current = null
-      setPainting(false)
-    }
-    window.addEventListener('pointerup', endPaint)
-    window.addEventListener('pointercancel', endPaint)
-    return () => {
-      window.removeEventListener('pointerup', endPaint)
-      window.removeEventListener('pointercancel', endPaint)
-    }
-  }, [])
-
-  const startPaint = useCallback(
-    (rowId: string) => {
-      const mode = selectedIdsRef.current.has(rowId) ? 'remove' : 'add'
-      paintSelectRef.current = { active: true, mode, visited: new Set([rowId]) }
-      setPainting(true)
-      onToggleSelect(rowId)
-    },
-    [onToggleSelect]
-  )
-
-  const enterPaint = useCallback(
-    (rowId: string) => {
-      const session = paintSelectRef.current
-      if (!session?.active || session.visited.has(rowId)) return
-      session.visited.add(rowId)
-      const selected = selectedIdsRef.current.has(rowId)
-      if ((session.mode === 'add' && !selected) || (session.mode === 'remove' && selected)) {
-        onToggleSelect(rowId)
-      }
-    },
-    [onToggleSelect]
-  )
 
   if (data.items.length === 0) {
     return (
@@ -834,6 +932,7 @@ export function CsvImportReviewQueue({
               dimmed={dimmedRowIds?.has(row.id) ?? false}
               showRecurringRuns={showRecurringRuns}
               disabled={refreshing}
+              suggestionActionsDisabled={suggestionActionsDisabled}
               accounts={accounts}
               accountsById={accountsById}
               accountsByName={accountsByName}
@@ -843,10 +942,9 @@ export function CsvImportReviewQueue({
               onUpdateDescription={updateDescription}
               onAssignEntity={onAssignEntity}
               onUpdateTransactionType={onUpdateTransactionType}
+              onAcceptSuggestion={onAcceptSuggestion}
+              onRejectSuggestion={onRejectSuggestion}
               onToggleSelect={onToggleSelect}
-              onPaintStart={startPaint}
-              onPaintEnter={enterPaint}
-              painting={painting}
               buttonRefs={buttonRefs}
             />
           ))}

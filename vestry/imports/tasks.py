@@ -84,16 +84,8 @@ def commit_import_session(
     )
 
 
-@celery_app.task(
-    bind=True,
-    name=REVIEW_RESOLUTION_TASK_NAME,
-    autoretry_for=(RuntimeError, ConnectionError, TimeoutError),
-    retry_backoff=True,
-    retry_jitter=True,
-    retry_kwargs={"max_retries": 3},
-)
+@celery_app.task(name=REVIEW_RESOLUTION_TASK_NAME)
 def resolve_review_selection(
-    _task,
     *,
     run_id: str,
     session_id: str,

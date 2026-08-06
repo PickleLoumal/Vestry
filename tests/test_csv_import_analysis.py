@@ -219,7 +219,7 @@ async def test_analysis_blocks_foreign_purchase_when_historical_fx_is_missing() 
     assert analyzed.mapping["fx_preflight"]["missing_rows"] == 1
     assert analyzed.mapping["requires_historical_fx_input"] is True
     assert rows is not None
-    assert rows.items[0].decision == "pending"
+    assert rows.items[0].decision == "include"
     assert {issue["code"] for issue in rows.items[0].issues} >= {
         "missing_historical_fx_rate"
     }
@@ -316,7 +316,7 @@ async def test_analysis_uses_persisted_historical_fx_preflight_rate() -> None:
         version=session.version,
     )
 
-    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert analyzed.mapping["fx_preflight"] == {
         "required_rows": 1,
         "available_rows": 1,
@@ -366,7 +366,7 @@ async def test_analysis_prefers_statement_settlement_over_historical_fx() -> Non
         page_size=10,
     )
 
-    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert analyzed.mapping["fx_preflight"]["actual_settlement_rows"] == 1
     assert rows is not None
     assert rows.items[0].normalized_data["settled_amount"] == 78.25
@@ -405,10 +405,10 @@ async def test_analysis_materializes_mapped_executed_fx_rate() -> None:
         page_size=10,
     )
 
-    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert analyzed.mapping["fx_preflight"]["executed_rate_rows"] == 1
     assert rows is not None
-    assert rows.items[0].normalized_data["settled_amount"] == 78.25
+    assert rows.items[0].normalized_data["settled_amount"] == "78.25"
     assert rows.items[0].normalized_data["settled_currency"] == "HKD"
 
 
@@ -501,7 +501,7 @@ async def test_transfer_to_unknown_currency_account_assumes_same_currency() -> N
 
     assert result[0].decision == "include"
     assert result[0].issues == ()
-    assert result[0].normalized_data["settled_amount"] == 1000
+    assert result[0].normalized_data["settled_amount"] == "1000.00"
     assert result[0].normalized_data["settled_currency"] == "CNY"
     assert result[0].normalized_data["settlement_confirmed"] is False
     assert mapping["fx_preflight"]["assumed_same_currency_transfer_rows"] == 1
@@ -538,7 +538,7 @@ async def test_complete_structural_mapping_skips_file_schema_ai() -> None:
     )
 
     assert calls == 0
-    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert analyzed.mapping["analysis_strategy"] == {
         "schema": "deterministic",
         "ai_enabled": False,
@@ -603,7 +603,7 @@ async def test_new_user_confirms_default_account_currency_before_proposal() -> N
         supported_currency_codes()
     )
     assert rows is not None
-    assert rows.items[0].decision == "pending"
+    assert rows.items[0].decision == "include"
 
     saved = await store.update_mapping(
         session_id=session.id,
@@ -631,7 +631,7 @@ async def test_new_user_confirms_default_account_currency_before_proposal() -> N
         page_size=10,
     )
 
-    assert reanalyzed.status is CsvImportStatus.READY
+    assert reanalyzed.status is CsvImportStatus.NEEDS_INPUT
     assert reanalyzed.account_matches == (
         {
             "source_value": "HSBC current account",
@@ -643,6 +643,7 @@ async def test_new_user_confirms_default_account_currency_before_proposal() -> N
             "account_type": "asset",
             "card_last4": None,
             "proposal_key": "default-account",
+            "transaction_count": 1,
         },
     )
     assert reanalyzed.mapping["default_account_proposal"]["opening_balance"] == 0
@@ -971,8 +972,10 @@ async def test_transaction_currency_mix_uses_most_frequent_native_currency() -> 
     )
 
     assert rows is not None
-    assert analyzed.status is CsvImportStatus.READY
-    assert analyzed.mapping["questions"] == []
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
+    assert [question["field"] for question in analyzed.mapping["questions"]] == [
+        "rows"
+    ]
     assert [
         (match["source_value"], match["currency"]) for match in analyzed.account_matches
     ] == [("Wallet", "HKD")]
@@ -1034,7 +1037,7 @@ async def test_multicurrency_source_alias_reuses_one_fuzzy_ledger_account() -> N
         page_size=10,
     )
 
-    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert not any(
         str(question.get("id") or "").startswith("account_")
         for question in analyzed.mapping["questions"]
@@ -1073,7 +1076,7 @@ async def test_ambiguous_multi_currency_account_asks_in_file_setup() -> None:
         supported_currency_codes()
     )
     assert rows is not None
-    assert all(row.decision == "pending" for row in rows.items)
+    assert all(row.decision == "include" for row in rows.items)
     assert all(
         row.issues[0]["code"] == "unresolved_account_currency" for row in rows.items
     )
@@ -1142,8 +1145,10 @@ async def test_single_currency_source_uses_that_currency_as_native() -> None:
         page_size=10,
     )
 
-    assert analyzed.status is CsvImportStatus.READY
-    assert analyzed.mapping["questions"] == []
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
+    assert [question["field"] for question in analyzed.mapping["questions"]] == [
+        "rows"
+    ]
     assert [
         (match["source_value"], match["currency"]) for match in analyzed.account_matches
     ] == [("Travel card", "USD")]
@@ -1151,6 +1156,111 @@ async def test_single_currency_source_uses_that_currency_as_native() -> None:
     assert rows.items[0].normalized_data["account"]["proposal_key"] == (
         "account-816464282e17cdb7"
     )
+
+
+async def test_account_confirmation_replaces_fallback_but_preserves_csv_amount_currency(
+) -> None:
+    store, session = await _seed_import(
+        (
+            "交易时间,商品,收/支,金额,币种,支付方式\n"
+            "2026-07-01 10:00:00,咖啡,支出,24.90,,零钱\n"
+            "2026-07-01 11:00:00,车票,支出,20.00 US$,,旅行卡\n"
+            "2026-07-01 12:00:00,午餐,支出,10.00,N/A,\n"
+            "2026-07-01 13:00:00,酒店,支出,30.00,EUR,旅行卡\n"
+        ).encode()
+    )
+
+    analyzed = await CsvImportAnalysisService(store=store).analyze_import(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=session.version,
+    )
+    before = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+    assert before is not None
+    assert [row.normalized_data["_currency_provenance"] for row in before.items] == [
+        "fallback",
+        "csv_amount",
+        "fallback",
+        "csv_column",
+    ]
+
+    assignments = [
+        {
+            "source_value": match["source_value"],
+            "proposal_key": match["proposal_key"],
+            "name": match["entity_name"],
+            "account_type": "asset",
+            "currency": "CNY",
+        }
+        for match in analyzed.account_matches
+    ]
+    confirmed = await store.confirm_accounts(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=analyzed.version,
+        assignments=assignments,
+    )
+    after = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+
+    assert after is not None
+    assert [row.normalized_data["currency"] for row in after.items] == [
+        "CNY",
+        "USD",
+        "HKD",
+        "EUR",
+    ]
+    assert [row.normalized_data["_currency_provenance"] for row in after.items] == [
+        "account",
+        "csv_amount",
+        "fallback",
+        "csv_column",
+    ]
+
+    assigned = await store.assign_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=confirmed.version,
+        row_ids={after.items[2].id},
+        field="account",
+        entity=dict(after.items[0].normalized_data["account"]),
+    )
+    assigned_row = await store.get_row(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        row_id=after.items[2].id,
+    )
+    assert assigned.version > confirmed.version
+    assert assigned_row is not None
+    assert assigned_row.normalized_data["currency"] == "CNY"
+    assert assigned_row.normalized_data["_currency_provenance"] == "account"
+
+    # Open imports created before provenance tracking hydrate by the same
+    # mapping/account contract instead of retaining their reporting fallback.
+    legacy_data = dict(store._rows[session.id][0].normalized_data)
+    legacy_data.pop("_currency_provenance")
+    legacy_data["currency"] = "HKD"
+    store._rows[session.id][0] = replace(
+        store._rows[session.id][0],
+        normalized_data=legacy_data,
+    )
+    legacy = await store.get_row(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        row_id=store._rows[session.id][0].id,
+    )
+    assert legacy is not None
+    assert legacy.normalized_data["currency"] == "CNY"
+    assert legacy.normalized_data["_currency_provenance"] == "account"
 
 
 async def test_same_name_ledger_accounts_require_one_file_setup_choice() -> None:
@@ -1207,7 +1317,7 @@ async def test_same_name_ledger_accounts_require_one_file_setup_choice() -> None
         },
     ]
     assert rows is not None
-    assert all(row.decision == "pending" for row in rows.items)
+    assert all(row.decision == "include" for row in rows.items)
 
     saved = await store.update_mapping(
         session_id=session.id,
@@ -1290,6 +1400,7 @@ async def test_foreign_currency_row_reuses_unique_named_ledger_account() -> None
             "currency": "HKD",
             "account_type": None,
             "matched_via": "ledger_name",
+            "transaction_count": 1,
         },
     )
     assert rows is not None
@@ -1375,7 +1486,7 @@ async def test_wechat_export_is_fully_mapped_without_ai() -> None:
         page_size=10,
     )
 
-    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert "source_format" not in analyzed.mapping
     assert analyzed.mapping["analysis_strategy"]["schema"] == "deterministic"
     assert {match["source_value"] for match in analyzed.account_matches} == {
@@ -1493,7 +1604,7 @@ async def test_analysis_routes_complex_rows_through_layer_two_and_layer_three() 
         "source_account": None,
         "destination_account": None,
     }
-    assert rows.items[2].decision == "pending"
+    assert rows.items[2].decision == "include"
     assert rows.items[2].relationship["status"] == "needs_confirmation"
     assert rows.items[2].relationship["classification"] == "credit_card_payment"
     assert any(
@@ -1551,7 +1662,7 @@ async def test_more_than_one_hundred_pending_rows_trigger_deep_review_round() ->
     )
 
     assert calls == [(2, 101), (3, 101)]
-    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert analyzed.mapping["semantic_analysis"]["deep_review_triggered"] is True
     assert analyzed.mapping["semantic_analysis"]["manual_confirmation"] == 0
 
@@ -1604,7 +1715,7 @@ async def test_high_confidence_card_payment_becomes_deterministic_transfer() -> 
         page_size=10,
     )
 
-    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert rows is not None
     assert rows.items[0].decision == "include"
     assert rows.items[0].normalized_data["transaction_type"] == "transfer"
@@ -1672,7 +1783,7 @@ async def test_linked_two_sided_payment_collapses_to_one_transfer() -> None:
         page_size=10,
     )
 
-    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert rows is not None
     assert rows.items[0].decision == "include"
     assert rows.items[0].normalized_data["transaction_type"] == "transfer"
@@ -1783,7 +1894,7 @@ async def test_cookie_cross_currency_link_collapses_to_bilateral_transfer() -> N
     assert corrected.counts["to_review"] == 0
     assert corrected_rows is not None
     corrected_source = corrected_rows.items[1]
-    assert corrected_source.normalized_data["settled_amount"] == 50_000
+    assert corrected_source.normalized_data["settled_amount"] == "50000"
     assert corrected_source.normalized_data["settlement_confirmed"] is True
     assert corrected_source.issues == ()
 
@@ -2016,10 +2127,10 @@ async def test_fingerprint_duplicates_require_user_decision() -> None:
 
     assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert analyzed.counts["duplicates"] == 1
-    assert analyzed.counts["included"] == 0
+    assert analyzed.counts["included"] == 1
     assert analyzed.counts["excluded"] == 0
     assert rows is not None
-    assert rows.items[0].decision == "pending"
+    assert rows.items[0].decision == "include"
     assert rows.items[0].duplicate["status"] == "possible"
 
 
@@ -2129,17 +2240,27 @@ async def test_possible_duplicates_wait_for_user_decision() -> None:
 
     assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert rows is not None
-    assert rows.items[0].decision == "pending"
+    assert rows.items[0].decision == "include"
     assert rows.items[0].duplicate["status"] == "possible"
 
-    resolved = await store.apply_row_decisions(
+    resolved = await store.apply_duplicate_decisions(
         session_id=session.id,
         owner_user_id=session.owner_user_id,
         version=analyzed.version,
-        decisions={rows.items[0].id: "include"},
+        row_ids={rows.items[0].id},
+        decision="not_duplicate",
     )
-    assert resolved.status is CsvImportStatus.READY
-    assert "approve" in resolved.allowed_actions
+    resolved_rows = await store.list_rows(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        page=1,
+        page_size=10,
+    )
+    assert resolved.status is CsvImportStatus.NEEDS_INPUT
+    assert resolved_rows is not None
+    assert resolved_rows.items[0].duplicate["matches"][0]["decision"] == (
+        "not_duplicate"
+    )
 
 
 async def test_ai_candidates_refine_new_entities_and_persist_recurring_hints() -> None:
@@ -2493,9 +2614,9 @@ async def test_ai_schema_plan_compiles_to_deterministic_rules() -> None:
 
     assert analyzed.header_row == 2
     assert analyzed.status is CsvImportStatus.NEEDS_INPUT
-    assert analyzed.counts["included"] == 2
+    assert analyzed.counts["included"] == 3
     assert rows is not None
-    assert sum(row.decision == "pending" for row in rows.items) == 1
+    assert all(row.decision == "include" for row in rows.items)
     assert [row.normalized_data.get("transaction_type") for row in rows.items] == [
         "expense",
         "income",
@@ -2569,9 +2690,9 @@ async def test_unsigned_amounts_fail_closed_without_direction_rule() -> None:
     )
 
     assert analyzed.status is CsvImportStatus.NEEDS_INPUT
-    assert analyzed.counts["included"] == 0
+    assert analyzed.counts["included"] == 2
     assert analyzed.mapping["execution_blocked"] is True
     assert rows is not None
-    assert sum(row.decision == "pending" for row in rows.items) == 2
+    assert all(row.decision == "include" for row in rows.items)
     assert all(row.normalized_data == {} for row in rows.items)
     assert all(row.issues[0]["code"] == "incomplete_schema_plan" for row in rows.items)

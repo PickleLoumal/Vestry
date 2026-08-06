@@ -76,6 +76,7 @@ class CeleryCsvImportTaskDispatcher:
         run_id: str,
         session_id: str,
         owner_user_id: str,
+        task_id: str,
     ) -> str:
         result = self._app.send_task(
             REVIEW_RESOLUTION_TASK,
@@ -85,6 +86,7 @@ class CeleryCsvImportTaskDispatcher:
                 "owner_user_id": owner_user_id,
             },
             queue="csv_import",
+            task_id=task_id,
         )
         return str(result.id)
 
@@ -204,9 +206,10 @@ class LocalCsvImportTaskDispatcher:
         version: int,
         owner_user_id: str,
         operation: str,
+        task_id: str | None = None,
         review_run_id: str | None = None,
     ) -> str:
-        task_id = str(uuid.uuid4())
+        task_id = task_id or str(uuid.uuid4())
         task = asyncio.create_task(
             self._run_guarded(
                 workflow,
@@ -268,6 +271,7 @@ class LocalCsvImportTaskDispatcher:
         run_id: str,
         session_id: str,
         owner_user_id: str,
+        task_id: str,
     ) -> str:
         await self.prepare()
         return self._schedule(
@@ -280,6 +284,7 @@ class LocalCsvImportTaskDispatcher:
             version=0,
             owner_user_id=owner_user_id,
             operation="review-resolution",
+            task_id=task_id,
             review_run_id=run_id,
         )
 

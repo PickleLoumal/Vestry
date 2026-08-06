@@ -466,14 +466,35 @@ class _EmptyResult:
 
 
 class _SqliteFilterDatabase:
-    def __init__(self, connection: Connection) -> None:
+    def __init__(
+        self,
+        connection: Connection,
+        *,
+        session_id: UUID,
+        owner_user_id: str,
+    ) -> None:
         self._connection = connection
+        self._session_id = session_id
+        self._owner_user_id = owner_user_id
 
     async def scalar(self, statement):
+        if any(
+            description.get("entity") is store_module.CsvImportSessionModel
+            for description in getattr(statement, "column_descriptions", ())
+        ):
+            return SimpleNamespace(
+                id=self._session_id,
+                owner_user_id=self._owner_user_id,
+                account_matches=[],
+                mapping={},
+            )
         return self._connection.execute(statement).scalar()
 
     async def execute(self, _statement) -> _EmptyResult:
         return _EmptyResult()
+
+    async def flush(self) -> None:
+        return None
 
 
 async def test_postgres_rows_use_fact_span_confidence_boundaries(
@@ -519,7 +540,11 @@ async def test_postgres_rows_use_fact_span_confidence_boundaries(
                 for index, confidence in enumerate((0.90, 0.85, 0.70, 0.69), start=1)
             ],
         )
-        database = _SqliteFilterDatabase(connection)
+        database = _SqliteFilterDatabase(
+            connection,
+            session_id=session_id,
+            owner_user_id=owner_user_id,
+        )
 
         @asynccontextmanager
         async def fake_session_scope():

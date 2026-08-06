@@ -28,7 +28,6 @@ import type {
   CsvImportCategoriesConfirmRequest,
   CsvImportCategoryStrategyResponse,
   CsvImportMappingUpdateRequest,
-  CsvImportRecurringReviewRequest,
   CsvImportRowCurrencyUpdateRequest,
   CsvImportRowDecisionsRequest,
   CsvImportRowDuplicateDecisionRequest,
@@ -37,17 +36,18 @@ import type {
   CsvImportRowSettlementUpdateRequest,
   CsvImportRowUpdateRequest,
   CsvImportRowsAssignmentRequest,
+  CsvImportRowsBatchRequest,
   CsvImportSessionResponse,
   CsvImportVersionRequest,
-  CsvReviewResolutionAcceptResponse,
-  CsvReviewResolutionItemResponse,
-  CsvReviewResolutionRowsAcceptRequest,
-  CsvReviewResolutionRowsAcceptResponse,
+  CsvReviewResolutionItemAcceptResponse,
+  CsvReviewResolutionResultResponse,
   CsvReviewResolutionRunResponse,
   CsvReviewResolutionStartRequest,
+  GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet200,
   HTTPValidationError,
   ListCsvImportRowsImportsSessionIdRowsGetParams,
   ListCsvImportsImportsGetParams,
+  ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -797,6 +797,121 @@ export function useListCsvImportRowsImportsSessionIdRowsGet<
 }
 
 /**
+ * @summary Get Csv Import Rows Batch
+ */
+export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse200 = {
+  data: CsvImportRowResponse[]
+  status: 200
+}
+
+export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuccess =
+  getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse200 & {
+    headers: Headers
+  }
+export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseError =
+  getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse422 & {
+    headers: Headers
+  }
+
+export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse =
+  | getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuccess
+  | getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseError
+
+export const getGetCsvImportRowsBatchImportsSessionIdRowsBatchPostUrl = (sessionId: string) => {
+  return `/imports/${sessionId}/rows/batch`
+}
+
+export const getCsvImportRowsBatchImportsSessionIdRowsBatchPost = async (
+  sessionId: string,
+  csvImportRowsBatchRequest: CsvImportRowsBatchRequest,
+  options?: RequestInit
+): Promise<getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse> => {
+  return customFetch<getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse>(
+    getGetCsvImportRowsBatchImportsSessionIdRowsBatchPostUrl(sessionId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(csvImportRowsBatchRequest),
+    }
+  )
+}
+
+export const getGetCsvImportRowsBatchImportsSessionIdRowsBatchPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>,
+    TError,
+    { sessionId: string; data: CsvImportRowsBatchRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>,
+  TError,
+  { sessionId: string; data: CsvImportRowsBatchRequest },
+  TContext
+> => {
+  const mutationKey = ['getCsvImportRowsBatchImportsSessionIdRowsBatchPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>,
+    { sessionId: string; data: CsvImportRowsBatchRequest }
+  > = (props) => {
+    const { sessionId, data } = props ?? {}
+
+    return getCsvImportRowsBatchImportsSessionIdRowsBatchPost(sessionId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type GetCsvImportRowsBatchImportsSessionIdRowsBatchPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>
+>
+export type GetCsvImportRowsBatchImportsSessionIdRowsBatchPostMutationBody =
+  CsvImportRowsBatchRequest
+export type GetCsvImportRowsBatchImportsSessionIdRowsBatchPostMutationError = HTTPValidationError
+
+/**
+ * @summary Get Csv Import Rows Batch
+ */
+export const useGetCsvImportRowsBatchImportsSessionIdRowsBatchPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>,
+      TError,
+      { sessionId: string; data: CsvImportRowsBatchRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof getCsvImportRowsBatchImportsSessionIdRowsBatchPost>>,
+  TError,
+  { sessionId: string; data: CsvImportRowsBatchRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getGetCsvImportRowsBatchImportsSessionIdRowsBatchPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
  * @summary Get Csv Import Row
  */
 export type getCsvImportRowImportsSessionIdRowsRowIdGetResponse200 = {
@@ -1229,6 +1344,273 @@ export const useStartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPost
   return useMutation(mutationOptions, queryClient)
 }
 /**
+ * @summary Get Latest Active Csv Review Resolution
+ */
+export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse200 =
+  {
+    data: GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet200
+    status: 200
+  }
+
+export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse422 =
+  {
+    data: HTTPValidationError
+    status: 422
+  }
+
+export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseSuccess =
+  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse200 & {
+    headers: Headers
+  }
+export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseError =
+  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse422 & {
+    headers: Headers
+  }
+
+export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse =
+  | getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseSuccess
+  | getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseError
+
+export const getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetUrl =
+  (sessionId: string) => {
+    return `/imports/${sessionId}/review-resolution-runs/active`
+  }
+
+export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet =
+  async (
+    sessionId: string,
+    options?: RequestInit
+  ): Promise<getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse> => {
+    return customFetch<getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse>(
+      getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetUrl(
+        sessionId
+      ),
+      {
+        ...options,
+        method: 'GET',
+      }
+    )
+  }
+
+export const getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryKey =
+  (sessionId?: string) => {
+    return [`/imports/${sessionId}/review-resolution-runs/active`] as const
+  }
+
+export const getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+      >
+    >,
+    TError = HTTPValidationError,
+  >(
+    sessionId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >
+    }
+  ) => {
+    const { query: queryOptions } = options ?? {}
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryKey(
+        sessionId
+      )
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+        >
+      >
+    > = ({ signal }) =>
+      getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet(
+        sessionId,
+        signal
+      )
+
+    return { queryKey, queryFn, enabled: !!sessionId, ...queryOptions } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData> }
+  }
+
+export type GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+      >
+    >
+  >
+export type GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryError =
+  HTTPValidationError
+
+export function useGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+            >
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+            >
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Latest Active Csv Review Resolution
+ */
+
+export function useGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions =
+    getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetQueryOptions(
+      sessionId,
+      options
+    )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
  * @summary Get Csv Review Resolution
  */
 export type getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponse200 = {
@@ -1456,84 +1838,83 @@ export function useGetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRun
 }
 
 /**
- * @summary Accept Csv Review Resolution
+ * @summary Accept Csv Review Resolution Item
  */
-export type acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponse200 =
+export type acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse200 =
   {
-    data: CsvReviewResolutionAcceptResponse
+    data: CsvReviewResolutionItemAcceptResponse
     status: 200
   }
 
-export type acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponse422 =
+export type acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse422 =
   {
     data: HTTPValidationError
     status: 422
   }
 
-export type acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponseSuccess =
-  acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponse200 & {
+export type acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSuccess =
+  acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse200 & {
     headers: Headers
   }
-export type acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponseError =
-  acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponse422 & {
+export type acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseError =
+  acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse422 & {
     headers: Headers
   }
 
-export type acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponse =
-  | acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponseSuccess
-  | acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponseError
+export type acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse =
+  | acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSuccess
+  | acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseError
 
-export const getAcceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostUrl = (
-  sessionId: string,
-  runId: string
-) => {
-  return `/imports/${sessionId}/review-resolution-runs/${runId}/accept`
-}
+export const getAcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostUrl =
+  (sessionId: string, itemId: string) => {
+    return `/imports/${sessionId}/review-resolution-items/${itemId}/accept`
+  }
 
-export const acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPost = async (
-  sessionId: string,
-  runId: string,
-  csvImportVersionRequest: CsvImportVersionRequest,
-  options?: RequestInit
-): Promise<acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponse> => {
-  return customFetch<acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostResponse>(
-    getAcceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostUrl(
-      sessionId,
-      runId
-    ),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(csvImportVersionRequest),
-    }
-  )
-}
+export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPost =
+  async (
+    sessionId: string,
+    itemId: string,
+    csvImportVersionRequest: CsvImportVersionRequest,
+    options?: RequestInit
+  ): Promise<acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse> => {
+    return customFetch<acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse>(
+      getAcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostUrl(
+        sessionId,
+        itemId
+      ),
+      {
+        ...options,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...options?.headers },
+        body: JSON.stringify(csvImportVersionRequest),
+      }
+    )
+  }
 
-export const getAcceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostMutationOptions =
+export const getAcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostMutationOptions =
   <TError = HTTPValidationError, TContext = unknown>(options?: {
     mutation?: UseMutationOptions<
       Awaited<
         ReturnType<
-          typeof acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPost
+          typeof acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPost
         >
       >,
       TError,
-      { sessionId: string; runId: string; data: CsvImportVersionRequest },
+      { sessionId: string; itemId: string; data: CsvImportVersionRequest },
       TContext
     >
   }): UseMutationOptions<
     Awaited<
       ReturnType<
-        typeof acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPost
+        typeof acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPost
       >
     >,
     TError,
-    { sessionId: string; runId: string; data: CsvImportVersionRequest },
+    { sessionId: string; itemId: string; data: CsvImportVersionRequest },
     TContext
   > => {
     const mutationKey = [
-      'acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPost',
+      'acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPost',
     ]
     const { mutation: mutationOptions } = options
       ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
@@ -1544,16 +1925,16 @@ export const getAcceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRun
     const mutationFn: MutationFunction<
       Awaited<
         ReturnType<
-          typeof acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPost
+          typeof acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPost
         >
       >,
-      { sessionId: string; runId: string; data: CsvImportVersionRequest }
+      { sessionId: string; itemId: string; data: CsvImportVersionRequest }
     > = (props) => {
-      const { sessionId, runId, data } = props ?? {}
+      const { sessionId, itemId, data } = props ?? {}
 
-      return acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPost(
+      return acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPost(
         sessionId,
-        runId,
+        itemId,
         data
       )
     }
@@ -1561,204 +1942,60 @@ export const getAcceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRun
     return { mutationFn, ...mutationOptions }
   }
 
-export type AcceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostMutationResult =
+export type AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostMutationResult =
   NonNullable<
     Awaited<
       ReturnType<
-        typeof acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPost
+        typeof acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPost
       >
     >
   >
-export type AcceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostMutationBody =
+export type AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostMutationBody =
   CsvImportVersionRequest
-export type AcceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostMutationError =
+export type AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostMutationError =
   HTTPValidationError
 
 /**
- * @summary Accept Csv Review Resolution
+ * @summary Accept Csv Review Resolution Item
  */
-export const useAcceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<
-        ReturnType<
-          typeof acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPost
-        >
-      >,
-      TError,
-      { sessionId: string; runId: string; data: CsvImportVersionRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<
-    ReturnType<typeof acceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPost>
-  >,
-  TError,
-  { sessionId: string; runId: string; data: CsvImportVersionRequest },
-  TContext
-> => {
-  const mutationOptions =
-    getAcceptCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdAcceptPostMutationOptions(
-      options
-    )
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
- * @summary Accept Csv Review Resolution Rows
- */
-export type acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponse200 =
-  {
-    data: CsvReviewResolutionRowsAcceptResponse
-    status: 200
-  }
-
-export type acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponseSuccess =
-  acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponse200 & {
-    headers: Headers
-  }
-export type acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponseError =
-  acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponse422 & {
-    headers: Headers
-  }
-
-export type acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponse =
-  | acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponseSuccess
-  | acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponseError
-
-export const getAcceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostUrl = (
-  sessionId: string
-) => {
-  return `/imports/${sessionId}/review-resolution-rows/accept`
-}
-
-export const acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPost = async (
-  sessionId: string,
-  csvReviewResolutionRowsAcceptRequest: CsvReviewResolutionRowsAcceptRequest,
-  options?: RequestInit
-): Promise<acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponse> => {
-  return customFetch<acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostResponse>(
-    getAcceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostUrl(sessionId),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(csvReviewResolutionRowsAcceptRequest),
-    }
-  )
-}
-
-export const getAcceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostMutationOptions =
-  <TError = HTTPValidationError, TContext = unknown>(options?: {
-    mutation?: UseMutationOptions<
-      Awaited<
-        ReturnType<
-          typeof acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPost
-        >
-      >,
-      TError,
-      { sessionId: string; data: CsvReviewResolutionRowsAcceptRequest },
-      TContext
-    >
-  }): UseMutationOptions<
+export const useAcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPost =
+  <TError = HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPost
+          >
+        >,
+        TError,
+        { sessionId: string; itemId: string; data: CsvImportVersionRequest },
+        TContext
+      >
+    },
+    queryClient?: QueryClient
+  ): UseMutationResult<
     Awaited<
-      ReturnType<typeof acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPost>
+      ReturnType<
+        typeof acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPost
+      >
     >,
     TError,
-    { sessionId: string; data: CsvReviewResolutionRowsAcceptRequest },
+    { sessionId: string; itemId: string; data: CsvImportVersionRequest },
     TContext
   > => {
-    const mutationKey = [
-      'acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPost',
-    ]
-    const { mutation: mutationOptions } = options
-      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-        ? options
-        : { ...options, mutation: { ...options.mutation, mutationKey } }
-      : { mutation: { mutationKey } }
-
-    const mutationFn: MutationFunction<
-      Awaited<
-        ReturnType<
-          typeof acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPost
-        >
-      >,
-      { sessionId: string; data: CsvReviewResolutionRowsAcceptRequest }
-    > = (props) => {
-      const { sessionId, data } = props ?? {}
-
-      return acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPost(
-        sessionId,
-        data
+    const mutationOptions =
+      getAcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostMutationOptions(
+        options
       )
-    }
 
-    return { mutationFn, ...mutationOptions }
+    return useMutation(mutationOptions, queryClient)
   }
-
-export type AcceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostMutationResult =
-  NonNullable<
-    Awaited<
-      ReturnType<typeof acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPost>
-    >
-  >
-export type AcceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostMutationBody =
-  CsvReviewResolutionRowsAcceptRequest
-export type AcceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostMutationError =
-  HTTPValidationError
-
-/**
- * @summary Accept Csv Review Resolution Rows
- */
-export const useAcceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<
-        ReturnType<
-          typeof acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPost
-        >
-      >,
-      TError,
-      { sessionId: string; data: CsvReviewResolutionRowsAcceptRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<
-    ReturnType<typeof acceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPost>
-  >,
-  TError,
-  { sessionId: string; data: CsvReviewResolutionRowsAcceptRequest },
-  TContext
-> => {
-  const mutationOptions =
-    getAcceptCsvReviewResolutionRowsImportsSessionIdReviewResolutionRowsAcceptPostMutationOptions(
-      options
-    )
-
-  return useMutation(mutationOptions, queryClient)
-}
 /**
  * @summary Reject Csv Review Resolution Item
  */
 export type rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponse200 =
   {
-    data: CsvReviewResolutionItemResponse
+    data: CsvReviewResolutionResultResponse
     status: 200
   }
 
@@ -3125,7 +3362,7 @@ export const getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatch = async (
   sessionId: string,
   candidateId: string,
-  csvImportRecurringReviewRequest: CsvImportRecurringReviewRequest,
+  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody,
   options?: RequestInit
 ): Promise<reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse> => {
   return customFetch<reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse>(
@@ -3137,7 +3374,9 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
       ...options,
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(csvImportRecurringReviewRequest),
+      body: JSON.stringify(
+        reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody
+      ),
     }
   )
 }
@@ -3151,7 +3390,11 @@ export const getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
         >
       >,
       TError,
-      { sessionId: string; candidateId: string; data: CsvImportRecurringReviewRequest },
+      {
+        sessionId: string
+        candidateId: string
+        data: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody
+      },
       TContext
     >
   }): UseMutationOptions<
@@ -3159,7 +3402,11 @@ export const getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
       ReturnType<typeof reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatch>
     >,
     TError,
-    { sessionId: string; candidateId: string; data: CsvImportRecurringReviewRequest },
+    {
+      sessionId: string
+      candidateId: string
+      data: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody
+    },
     TContext
   > => {
     const mutationKey = [
@@ -3177,7 +3424,11 @@ export const getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
           typeof reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatch
         >
       >,
-      { sessionId: string; candidateId: string; data: CsvImportRecurringReviewRequest }
+      {
+        sessionId: string
+        candidateId: string
+        data: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody
+      }
     > = (props) => {
       const { sessionId, candidateId, data } = props ?? {}
 
@@ -3198,7 +3449,7 @@ export type ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateI
     >
   >
 export type ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchMutationBody =
-  CsvImportRecurringReviewRequest
+  ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody
 export type ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchMutationError =
   HTTPValidationError
 
@@ -3217,7 +3468,11 @@ export const useReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
         >
       >,
       TError,
-      { sessionId: string; candidateId: string; data: CsvImportRecurringReviewRequest },
+      {
+        sessionId: string
+        candidateId: string
+        data: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody
+      },
       TContext
     >
   },
@@ -3227,7 +3482,11 @@ export const useReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
     ReturnType<typeof reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatch>
   >,
   TError,
-  { sessionId: string; candidateId: string; data: CsvImportRecurringReviewRequest },
+  {
+    sessionId: string
+    candidateId: string
+    data: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody
+  },
   TContext
 > => {
   const mutationOptions =

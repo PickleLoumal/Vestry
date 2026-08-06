@@ -20,6 +20,7 @@ from vestry.orchestrator.tool_policy import (
     PendingToolPermission,
 )
 from vestry.runtime import ToolPermissionRequestEvent, ToolPermissionResolvedEvent
+from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.permission_session import (
     DurableToolContinuationLeaseLost,
     PermissionSession,
@@ -55,6 +56,7 @@ def _pending(**overrides: object) -> PendingToolPermission:
             session_id="sess-perm-1",
         ).model_dump(mode="json"),
         "original_query": "Record this transaction.",
+        "loop_state": ResponsesLoopState.create(),
     }
     values.update(overrides)
     return PendingToolPermission(**values)
@@ -99,6 +101,7 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
             "formulas": [],
         },
         "original_query": "Record this transaction.",
+        "loop_state": ResponsesLoopState.create().to_payload(),
     }
 
     restored = PermissionSession.pending_from_payload(
@@ -118,6 +121,33 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
         )
         is None
     )
+
+
+def test_permission_session_preserves_original_query_exactly() -> None:
+    original_query = "  Record this transaction.\n"
+    pending = _pending(original_query=original_query)
+
+    snapshot = PermissionSession.serialize_pending(pending)
+    restored = PermissionSession.pending_from_payload(
+        snapshot,
+        session_id="sess-perm-1",
+        call_id="call-perm-1",
+        actor="dev-token",
+    )
+
+    assert snapshot["original_query"] == original_query
+    assert restored is not None
+    assert restored.original_query == original_query
+
+
+def test_pending_permission_rejects_a_missing_original_query() -> None:
+    with pytest.raises(ValueError, match="exact original query"):
+        _pending(original_query=None)
+
+
+def test_pending_permission_rejects_a_missing_loop_state() -> None:
+    with pytest.raises(ValueError, match="schema 9 loop state"):
+        _pending(loop_state=None)
 
 
 def test_permission_snapshot_round_trips_provider_item_identity() -> None:
@@ -170,11 +200,15 @@ def test_permission_session_preserves_automation_resume_boundary() -> None:
                 {"tool_name": "dream_profile_commit", "resource_scope": {}}
             ],
         },
-        loop_state={
-            "schema_version": 1,
-            "accumulated_usage": {"input_tokens": 10, "output_tokens": 4},
-            "executed_tool_call_count": 2,
-        },
+        loop_state=ResponsesLoopState.create(
+            accumulated_usage={
+                "input_tokens": 10,
+                "cached_input_tokens": 0,
+                "output_tokens": 4,
+                "reasoning_tokens": 0,
+            },
+            executed_tool_call_count=2,
+        ),
     )
 
     snapshot = PermissionSession.serialize_pending(pending)
@@ -188,7 +222,8 @@ def test_permission_session_preserves_automation_resume_boundary() -> None:
     assert restored == pending
     assert snapshot["run_id"] == "automation-attempt:attempt-1"
     assert snapshot["runtime_metadata"] == pending.runtime_metadata
-    assert snapshot["loop_state"] == pending.loop_state
+    assert pending.loop_state is not None
+    assert snapshot["loop_state"] == pending.loop_state.to_payload()
 
 
 def test_permission_session_clears_resolved_pending() -> None:

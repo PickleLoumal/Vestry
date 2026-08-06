@@ -107,6 +107,7 @@ from vestry.runtime.loop.models import (
     TurnRoute,
     TurnStatus,
 )
+from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.model_routing import (
     UserModelPreferences,
     load_user_model_preferences,
@@ -249,37 +250,48 @@ def _merge_discovery_grants_from_prepared_outputs(
     tool_runtime_state: ToolRuntimeState,
     prepared_outputs: Iterable[dict[str, Any]],
     *,
-    loop_state: Mapping[str, Any] | None,
+    loop_state: ResponsesLoopState,
     tool_registry: ResponseToolRegistry,
 ) -> None:
     capability_registry = ToolRegistry(tuple(tool_registry.tool_defs))
     search_def = capability_registry.get("tool_search")
     if search_def is None:
         return
-    response_items = (
-        loop_state.get("response_items")
-        if isinstance(loop_state, Mapping)
-        else None
-    )
-    response_item_rows = response_items if isinstance(response_items, list) else []
-    search_turns = {
-        str(item["call_id"]): int(item.get("provider_turn") or 0)
-        for item in response_item_rows
-        if isinstance(item, Mapping)
-        and item.get("type") == "function_call"
-        and item.get("wire_tool_name") == "tool_search"
-        and item.get("effective_tool_name") == "tool_search"
-        and item.get("tool_ref") == search_def.tool_ref
-        and isinstance(item.get("call_id"), str)
-        and item.get("call_id")
-    }
-    if not search_turns:
+    response_item_rows = loop_state.response_items
+    search_calls: dict[str, tuple[int, dict[str, Any]]] = {}
+    for item in response_item_rows:
+        if not (
+            isinstance(item, Mapping)
+            and item.get("type") == "function_call"
+            and item.get("wire_tool_name") == "tool_search"
+            and item.get("effective_tool_name") == "tool_search"
+            and item.get("tool_ref") == search_def.tool_ref
+            and isinstance(item.get("call_id"), str)
+            and item.get("call_id")
+        ):
+            continue
+        raw_arguments = item.get("arguments")
+        try:
+            parsed_arguments = (
+                json.loads(raw_arguments)
+                if isinstance(raw_arguments, str)
+                else raw_arguments
+            )
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(parsed_arguments, dict):
+            continue
+        search_calls[str(item["call_id"])] = (
+            int(item.get("provider_turn") or 0),
+            parsed_arguments,
+        )
+    if not search_calls:
         return
     for prepared_output in prepared_outputs:
         if prepared_output.get("type") != "function_call_output":
             continue
         call_id = prepared_output.get("call_id")
-        if not isinstance(call_id, str) or call_id not in search_turns:
+        if not isinstance(call_id, str) or call_id not in search_calls:
             continue
         raw_output = prepared_output.get("output")
         if not isinstance(raw_output, str):
@@ -290,6 +302,12 @@ def _merge_discovery_grants_from_prepared_outputs(
             continue
         if not isinstance(parsed_output, dict) or parsed_output.get("error") is True:
             continue
+        if (
+            parsed_output.get("catalog_revision")
+            != capability_registry.discovery_catalog_revision
+        ):
+            continue
+        search_turn, _search_arguments = search_calls[call_id]
         raw_grants = parsed_output.get("discovery_grants")
         if not isinstance(raw_grants, list):
             continue
@@ -299,7 +317,7 @@ def _merge_discovery_grants_from_prepared_outputs(
             grant = validated_discovery_grant(
                 raw_grant=raw_grant,
                 registry=capability_registry,
-                discovered_at_turn=search_turns[call_id],
+                discovered_at_turn=search_turn,
             )
             if grant is None:
                 continue
@@ -342,33 +360,25 @@ def _summarize_markdown(markdown: str) -> str:
 
 
 def _loop_state_after_user_answer(
-    loop_state: Mapping[str, Any] | None,
+    loop_state: ResponsesLoopState,
     *,
     deferred_call_count: int,
-) -> dict[str, Any] | None:
+) -> ResponsesLoopState:
     """Start a fresh tool-call budget after a real human answer."""
 
-    if loop_state is None:
-        return None
-    updated = dict(loop_state)
-    updated["executed_tool_call_count"] = max(0, deferred_call_count)
-    updated["onboarding_text_only_closeout"] = False
-    return updated
+    return loop_state.updated(
+        executed_tool_call_count=max(0, deferred_call_count),
+        onboarding_text_only_closeout=False,
+    )
 
 
 def _loop_state_with_tool_outputs(
-    loop_state: Mapping[str, Any] | None,
+    loop_state: ResponsesLoopState,
     outputs: Iterable[Mapping[str, Any]],
-) -> dict[str, Any] | None:
+) -> ResponsesLoopState:
     """Commit cold-resume outputs into the canonical typed transcript state."""
 
-    if loop_state is None:
-        return None
-    updated = dict(loop_state)
-    raw_items = updated.get("response_items")
-    if not isinstance(raw_items, list):
-        return updated
-    response_items = [dict(item) for item in raw_items if isinstance(item, Mapping)]
+    response_items = [dict(item) for item in loop_state.response_items]
     calls_by_id = {
         str(item["call_id"]): item
         for item in response_items
@@ -416,8 +426,7 @@ def _loop_state_with_tool_outputs(
             }
         )
         recorded_outputs.add(call_id)
-    updated["response_items"] = response_items
-    return updated
+    return loop_state.updated(response_items=response_items)
 
 
 def _artifacts_from_events(
@@ -677,11 +686,6 @@ def _admission_route_from_events(
     return None
 
 
-def _tool_permission_history_query(tool_name: str, *, approved: bool) -> str:
-    action = "Approved" if approved else "Denied"
-    return f"{action} tool permission for {tool_name}."
-
-
 def _tool_result_status(output: Any) -> str:
     if isinstance(output, Mapping):
         if output.get("error") is True:
@@ -781,6 +785,7 @@ class TurnCoordinator:
         _intent_resume: Mapping[str, Any] | None = None,
         _preparation_started_at_ns: int | None = None,
         _actor_timezone: str | None = None,
+        _business_date: str | None = None,
         _parent_interaction_id: str | None = None,
         _branch_id: str | None = None,
         _branch_origin_id: str | None = None,
@@ -813,6 +818,7 @@ class TurnCoordinator:
                 actor=actor,
                 user_id=data_user_id,
                 timezone=_actor_timezone,
+                business_date=_business_date,
                 current_route=current_route,
                 active_ledger_id=active_ledger_id,
                 enable_web_search=enable_web_search,
@@ -879,41 +885,53 @@ class TurnCoordinator:
                     session_id,
                     user_id=data_user_id,
                 )
-                actor_timezone = _actor_timezone
-                if actor_timezone is None:
-                    from vestry.application.services.profiles import ProfileService
-
-                    actor_timezone = await ProfileService().get_timezone(data_user_id)
-                turn_context = TurnContextSnapshot.from_chat_stream(
-                    run_id=trace_run_id,
-                    query=query,
-                    provider=_normalize_provider(provider),
-                    provider_model=provider_model,
-                    provider_options=provider_options,
-                    session_id=session_id,
-                    actor=actor,
-                    user_id=data_user_id,
-                    timezone=actor_timezone,
-                    current_route=current_route,
-                    active_ledger_id=active_ledger_id,
-                    enable_web_search=enable_web_search,
-                    mentions=mentions,
-                    surface=_surface,
-                    parent_interaction_id=_parent_interaction_id,
-                    branch_id=_branch_id,
-                    branch_origin_id=_branch_origin_id,
-                    tool_runtime_state=restored_tool_runtime_state,
-                    extra_metadata=_runtime_metadata,
-                )
                 if _intent_resume is not None:
                     resume_tool_state = _intent_resume.get("tool_runtime_state")
-                    turn_context = turn_context.with_intent_resume(
-                        _intent_resume,
+                    turn_context = TurnContextSnapshot.from_resume_snapshot(
+                        run_id=trace_run_id,
+                        query=query,
+                        provider=_normalize_provider(provider),
+                        provider_model=provider_model,
+                        session_id=session_id,
+                        actor=actor,
+                        user_id=data_user_id,
                         tool_runtime_state=(
                             resume_tool_state
                             if isinstance(resume_tool_state, Mapping)
                             else restored_tool_runtime_state
                         ),
+                        intent_resume=_intent_resume,
+                        extra_metadata=_runtime_metadata,
+                    )
+                else:
+                    actor_timezone = _actor_timezone
+                    if actor_timezone is None:
+                        from vestry.application.services.profiles import ProfileService
+
+                        actor_timezone = await ProfileService().get_timezone(
+                            data_user_id
+                        )
+                    turn_context = TurnContextSnapshot.from_chat_stream(
+                        run_id=trace_run_id,
+                        query=query,
+                        provider=_normalize_provider(provider),
+                        provider_model=provider_model,
+                        provider_options=provider_options,
+                        session_id=session_id,
+                        actor=actor,
+                        user_id=data_user_id,
+                        timezone=actor_timezone,
+                        business_date=_business_date,
+                        current_route=current_route,
+                        active_ledger_id=active_ledger_id,
+                        enable_web_search=enable_web_search,
+                        mentions=mentions,
+                        surface=_surface,
+                        parent_interaction_id=_parent_interaction_id,
+                        branch_id=_branch_id,
+                        branch_origin_id=_branch_origin_id,
+                        tool_runtime_state=restored_tool_runtime_state,
+                        extra_metadata=_runtime_metadata,
                     )
                 with (
                     preferences_scope(model_preferences),
@@ -1151,6 +1169,7 @@ class TurnCoordinator:
         _runtime_metadata: Mapping[str, Any] | None = None,
         _preparation_started_at_ns: int | None = None,
         _actor_timezone: str | None = None,
+        _business_date: str | None = None,
         _sequence_start: int = 0,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         target = await self._get_branch_target(
@@ -1180,6 +1199,7 @@ class TurnCoordinator:
             _runtime_metadata=_runtime_metadata,
             _preparation_started_at_ns=_preparation_started_at_ns,
             _actor_timezone=_actor_timezone,
+            _business_date=_business_date,
             _surface="agents.ws.edit",
             _parent_interaction_id=target.parent_interaction_id,
             _branch_id=f"branch-{uuid.uuid4()}",
@@ -1208,6 +1228,7 @@ class TurnCoordinator:
         _runtime_metadata: Mapping[str, Any] | None = None,
         _preparation_started_at_ns: int | None = None,
         _actor_timezone: str | None = None,
+        _business_date: str | None = None,
         _sequence_start: int = 0,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         target = await self._get_branch_target(
@@ -1239,6 +1260,7 @@ class TurnCoordinator:
             _runtime_metadata=_runtime_metadata,
             _preparation_started_at_ns=_preparation_started_at_ns,
             _actor_timezone=_actor_timezone,
+            _business_date=_business_date,
             _surface="agents.ws.regenerate",
             _parent_interaction_id=target.parent_interaction_id,
             _branch_id=f"branch-{uuid.uuid4()}",
@@ -1325,10 +1347,7 @@ class TurnCoordinator:
         if durable_resolution is not None:
             approved = durable_resolution.approved
             answers = durable_resolution.answers
-        query = pending.original_query or _tool_permission_history_query(
-            pending.effective_tool_name,
-            approved=approved,
-        )
+        query = pending.original_query
         if pending.run_id is None:
             raise RuntimeError("Pending tool permission is missing its run identity")
         run_id = pending.run_id
@@ -1360,14 +1379,11 @@ class TurnCoordinator:
             user_id=data_user_id,
         )
         tool_runtime_state = ToolRuntimeState.from_dict(restored_tool_runtime_state)
-        from vestry.application.services.profiles import ProfileService
-
-        actor_timezone = await ProfileService().get_timezone(data_user_id)
         resume_metadata = {
             **(pending.runtime_metadata or {}),
             "intent_lease_id": _intent_lease_id,
         }
-        turn_context = TurnContextSnapshot.from_tool_permission_resume(
+        turn_context = TurnContextSnapshot.from_resume_snapshot(
             run_id=run_id,
             query=query,
             session_id=session_id,
@@ -1375,7 +1391,6 @@ class TurnCoordinator:
             provider_model=pending.provider_model,
             actor=actor,
             user_id=data_user_id,
-            timezone=actor_timezone,
             tool_runtime_state=tool_runtime_state.to_dict(),
             extra_metadata=resume_metadata,
         )
@@ -1441,9 +1456,7 @@ class TurnCoordinator:
         queued_resolved = await emitter.queue.get()
         assert queued_resolved is resolved_event
         yield resolved_event
-        loop_state = (
-            dict(pending.loop_state) if pending.loop_state is not None else None
-        )
+        loop_state = pending.loop_state
         replacement_pending: PendingToolPermission | None = None
         replacement_checkpointed = False
 
@@ -1652,7 +1665,7 @@ class TurnCoordinator:
                 "attribution_snapshot_before_permission": (
                     attribution_snapshot.model_dump(mode="json")
                 ),
-                "loop_state": loop_state,
+                "loop_state": loop_state.to_payload(),
             }
             resumed_context = turn_context.with_tool_permission_resume(
                 resume_payload,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -13,6 +14,104 @@ from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.models import TurnRequest
 from vestry.runtime.providers.contracts import ProviderName
+
+
+def test_business_date_is_pinned_at_admission_and_survives_resume(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.ledger.business_date import ledger_business_date
+    from vestry.runtime.loop import context as context_module
+
+    monkeypatch.setattr(
+        context_module,
+        "ledger_business_date",
+        lambda **_kwargs: date(2026, 8, 5),
+    )
+    admitted = TurnContextSnapshot.from_chat_stream(
+        run_id="run-midnight",
+        query="Review the last 90 days",
+        session_id="session-midnight",
+        provider="glm",
+        provider_model="glm-5.2",
+        actor="tenant-1",
+        timezone="Asia/Shanghai",
+    )
+
+    assert admitted.business_date == "2026-08-05"
+    resume_snapshot = admitted.to_resume_snapshot()
+    assert resume_snapshot["business_date"] == "2026-08-05"
+    assert resume_snapshot["turn_resume_schema_version"] == 2
+
+    monkeypatch.setattr(
+        context_module,
+        "ledger_business_date",
+        lambda **_kwargs: date(2026, 8, 6),
+    )
+    resumed = TurnContextSnapshot.from_resume_snapshot(
+        run_id=admitted.run_id,
+        query=admitted.query,
+        session_id=admitted.session_id or "",
+        provider=admitted.provider,
+        provider_model=admitted.provider_model,
+        actor="tenant-1",
+        intent_resume={"lease_id": "lease-1", "frontier_index": 2},
+        extra_metadata=resume_snapshot,
+    )
+
+    assert resumed.business_date == "2026-08-05"
+    assert resumed.timezone == "Asia/Shanghai"
+    assert resumed.intent_resume is not None
+    with resumed.install_runtime_scopes(memory_service=None):
+        assert ledger_business_date() == date(2026, 8, 5)
+
+
+def test_resume_snapshot_rejects_old_business_date_schema() -> None:
+    admitted = TurnContextSnapshot.from_chat_stream(
+        run_id="run-old-resume",
+        query="continue",
+        session_id="session-old-resume",
+        provider="glm",
+        provider_model="glm-5.2",
+        actor="tenant-1",
+    )
+    snapshot = admitted.to_resume_snapshot()
+    snapshot["turn_resume_schema_version"] = 1
+
+    with pytest.raises(ValueError, match="turn resume schema"):
+        TurnContextSnapshot.from_resume_snapshot(
+            run_id=admitted.run_id,
+            query=admitted.query,
+            provider=admitted.provider,
+            provider_model=admitted.provider_model,
+            session_id=admitted.session_id or "",
+            actor="tenant-1",
+            extra_metadata=snapshot,
+        )
+
+
+def test_resume_snapshot_requires_original_timezone() -> None:
+    admitted = TurnContextSnapshot.from_chat_stream(
+        run_id="run-missing-timezone",
+        query="continue",
+        session_id="session-missing-timezone",
+        provider="glm",
+        provider_model="glm-5.2",
+        actor="tenant-1",
+    )
+    snapshot = admitted.to_resume_snapshot()
+    snapshot.pop("timezone")
+
+    with pytest.raises(ValueError, match="missing timezone"):
+        TurnContextSnapshot.from_turn_request(
+            TurnRequest(
+                run_id=admitted.run_id,
+                query=admitted.query,
+                provider=admitted.provider,
+                provider_model=admitted.provider_model,
+                session_id=admitted.session_id,
+                metadata=snapshot,
+            )
+        )
 
 
 def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
@@ -53,6 +152,8 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
         provider_model="gemini-test",
         actor="dev-token",
         user_id="tenant-1",
+        timezone="Asia/Hong_Kong",
+        business_date="2026-08-05",
         current_route=" /budgets/2026-04 ",
         active_ledger_id=" demo ",
         enable_web_search=True,
@@ -70,6 +171,8 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
         "actor": "dev-token",
         "user_id": "tenant-1",
         "surface": "agents.ws.user_turn",
+        "timezone": "Asia/Hong_Kong",
+        "business_date": "2026-08-05",
         "branch_id": "branch-1",
         "parent_interaction_id": "parent-1",
         "branch_origin_id": "origin-1",
@@ -108,6 +211,8 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
         "actor": "dev-token",
         "user_id": "tenant-1",
         "surface": "agents.ws.user_turn",
+        "timezone": "Asia/Hong_Kong",
+        "business_date": "2026-08-05",
         "branch_id": "branch-1",
         "parent_interaction_id": "parent-1",
         "branch_origin_id": "origin-1",
@@ -124,14 +229,22 @@ def test_turn_request_preserves_session_and_metadata_shape() -> None:
         query="Hello",
         provider=ProviderName.XAI,
         session_id="session-1",
-        metadata={"surface": "test"},
+        metadata={
+            "surface": "test",
+            "timezone": "Asia/Hong_Kong",
+            "business_date": "2026-08-05",
+        },
     )
 
     context = TurnContextSnapshot.from_turn_request(request)
 
     assert context.session_id == "session-1"
     assert context.retrieval_session_id() == "session-1"
-    assert context.to_metadata() == {"surface": "test"}
+    assert context.to_metadata() == {
+        "surface": "test",
+        "timezone": "Asia/Hong_Kong",
+        "business_date": "2026-08-05",
+    }
 
 
 def test_turn_request_user_id_falls_back_to_actor() -> None:
@@ -188,7 +301,7 @@ def test_permission_resume_context_preserves_resume_payload_and_runtime_state() 
         },
     }
 
-    context = TurnContextSnapshot.from_tool_permission_resume(
+    context = TurnContextSnapshot.from_resume_snapshot(
         run_id="run-resume",
         query="Continue after approval",
         session_id="sess-resume",
@@ -198,6 +311,12 @@ def test_permission_resume_context_preserves_resume_payload_and_runtime_state() 
         user_id="tenant-1",
         tool_runtime_state=tool_runtime_state,
         tool_permission_resume=resume_payload,
+        extra_metadata={
+            "turn_resume_schema_version": 2,
+            "business_date": "2026-08-06",
+            "timezone": "Asia/Hong_Kong",
+            "surface": "agents.ws.tool_permission",
+        },
     )
 
     metadata = context.to_metadata()
@@ -222,6 +341,8 @@ def test_permission_resume_context_preserves_resume_payload_and_runtime_state() 
         "actor": "dev-token",
         "user_id": "tenant-1",
         "surface": "agents.ws.tool_permission",
+        "timezone": context.timezone,
+        "business_date": context.business_date,
         "provider": "xai",
     }
 
@@ -254,7 +375,7 @@ def test_permission_resume_restores_complete_original_turn_context() -> None:
         extra_metadata={"actor_role": "owner", "custom_scope": "private"},
     )
 
-    resumed = TurnContextSnapshot.from_tool_permission_resume(
+    resumed = TurnContextSnapshot.from_resume_snapshot(
         run_id=original.run_id,
         query=original.query,
         session_id=original.session_id or "",
@@ -485,8 +606,16 @@ def test_work_activity_ids_are_stable_within_and_distinct_across_frontiers() -> 
         extra_metadata={"intent_lease_id": "lease-initial"},
     )
     permission = initial.with_tool_permission_resume({"call_id": "call-1"})
-    recovered = initial.with_intent_resume(
-        {"lease_id": "lease-recovered", "frontier_index": 2}
+    recovered = TurnContextSnapshot.from_resume_snapshot(
+        run_id=initial.run_id,
+        query=initial.query,
+        session_id=initial.session_id or "",
+        provider=initial.provider,
+        provider_model=initial.provider_model,
+        actor=initial.actor or "tenant-1",
+        user_id=initial.user_id,
+        intent_resume={"lease_id": "lease-recovered", "frontier_index": 2},
+        extra_metadata=initial.to_resume_snapshot(),
     )
 
     initial_id = initial.work_activity_item_id("reviewing_context")

@@ -2,14 +2,28 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.imports.analysis import CsvImportAnalysisContext, CsvImportAnalysisService
-from vestry.imports.contracts import CsvImportRow, CsvImportStatus
+from vestry.imports.contracts import (
+    CsvImportRow,
+    CsvImportStatus,
+    CsvReviewResolutionItem,
+    CsvReviewResolutionItemStatus,
+)
 from vestry.imports.matching import ExistingAccount
+from vestry.imports.reconcile import reconcile_row_issues
+from vestry.imports.review_action_engine import build_review_basis
+from vestry.imports.review_actions import (
+    CSV_REVIEW_ACTION_CONTRACT_VERSION,
+    CategoryReference,
+    ClassifyRowAction,
+    ReviewScope,
+)
 from vestry.imports.service import CsvImportService
 from vestry.imports.store import InMemoryCsvImportStore
 from vestry.presentation import app as app_module
@@ -30,7 +44,7 @@ class RecordingTaskDispatcher:
     def __init__(self) -> None:
         self.analysis_jobs: list[tuple[str, int, str]] = []
         self.commit_jobs: list[tuple[str, int, str, str]] = []
-        self.review_resolution_jobs: list[tuple[str, str, str]] = []
+        self.review_resolution_jobs: list[tuple[str, str, str, str]] = []
 
     async def enqueue_analysis(
         self,
@@ -56,9 +70,10 @@ class RecordingTaskDispatcher:
         run_id: str,
         session_id: str,
         owner_user_id: str,
+        task_id: str,
     ) -> str:
-        self.review_resolution_jobs.append((run_id, session_id, owner_user_id))
-        return "task-review-resolution-1"
+        self.review_resolution_jobs.append((run_id, session_id, owner_user_id, task_id))
+        return task_id
 
 
 async def _resolve_ledger_id(_user_id: str) -> UUID:
@@ -174,9 +189,14 @@ def test_main_app_exposes_csv_import_routes() -> None:
 
     assert "post" in paths["/imports/csv"]
     assert "get" in paths["/imports/{session_id}"]
+    assert (
+        "/imports/{session_id}/review-resolution-items/{item_id}/accept" in paths
+    )
+    assert "/imports/{session_id}/review-resolution-runs/{run_id}/accept" not in paths
+    assert "/imports/{session_id}/review-resolution-rows/accept" not in paths
 
 
-def test_analysis_profiles_the_file_and_makes_a_complete_mapping_ready() -> None:
+def test_analysis_profiles_mapping_and_keeps_incomplete_row_in_review() -> None:
     app, _dispatcher, _service, store = _app()
     client = TestClient(app)
     created = client.post(
@@ -199,7 +219,7 @@ def test_analysis_profiles_the_file_and_makes_a_complete_mapping_ready() -> None
     )
 
     analyzed = client.get(f"/imports/{created['id']}").json()
-    assert analyzed["status"] == "ready"
+    assert analyzed["status"] == "needs_input"
     assert analyzed["counts"]["total"] == 1
     mappings = {item["canonical_field"]: item for item in analyzed["mapping"]["fields"]}
     assert mappings["date"]["source_columns"] == ["Date"]
@@ -216,7 +236,7 @@ def test_analysis_profiles_the_file_and_makes_a_complete_mapping_ready() -> None
                 "row_number": 1,
                 "date": "2026-07-01",
                 "description": "Coffee",
-                "amount": 42.0,
+                "amount": "42.0",
                 "currency": "HKD",
                 "settled_amount": None,
                 "settled_currency": None,
@@ -229,16 +249,25 @@ def test_analysis_profiles_the_file_and_makes_a_complete_mapping_ready() -> None
                 "category": None,
                 "transaction_type": "expense",
                 "semantic": None,
+                "recurring": None,
                 "decision": "include",
                 "duplicate_status": "none",
                 "duplicate_decision": "none",
                 "duplicate_matches": [],
                 "confidence": 1.0,
-                "issues": [],
-                "issue_details": [],
+                "issues": ["Choose a category for this row."],
+                "issue_details": [
+                    {
+                        "code": "missing_category",
+                        "message": "Choose a category for this row.",
+                        "field": "category",
+                    }
+                ],
                 "readiness": {
                     "complete": False,
-                    "blockers": [],
+                    "blockers": [
+                        {"code": "missing_category", "label": "a category"}
+                    ],
                     "checklist": [
                         {"id": "date", "label": "Date", "done": True},
                         {"id": "amount", "label": "Amount", "done": True},
@@ -259,6 +288,15 @@ def test_analysis_profiles_the_file_and_makes_a_complete_mapping_ready() -> None
         "page_size": 25,
         "total": 1,
         "pages": 1,
+        "transaction_type_counts": {"expense": 1, "income": 0, "transfer": 0},
+        "recurring_count": 0,
+        "resolution_status_counts": {
+            "unprocessed": 1,
+            "resolved": 0,
+            "applied": 0,
+            "needs_user": 0,
+            "failed": 0,
+        },
     }
 
 
@@ -391,9 +429,7 @@ def test_user_can_filter_detected_recurring_rows() -> None:
 
     session = client.get(f"/imports/{created['id']}").json()
     recurring = client.get(f"/imports/{created['id']}/rows?recurring_only=true")
-    to_review = client.get(
-        f"/imports/{created['id']}/rows?attention=incomplete"
-    )
+    to_review = client.get(f"/imports/{created['id']}/rows?attention=incomplete")
     recurring_to_review = client.get(
         f"/imports/{created['id']}/rows?attention=incomplete&recurring_only=true"
     )
@@ -404,10 +440,10 @@ def test_user_can_filter_detected_recurring_rows() -> None:
     assert candidate["id"].startswith("recurring-")
     assert candidate["detected_kind"] == "subscription"
     assert candidate["review_status"] == "pending"
-    assert candidate["classification"] is None
+    assert candidate["classification"] == "subscription"
     assert candidate["merchant"] == "Netflix Premium"
     assert candidate["cadence"] == "monthly"
-    assert candidate["amount"] == 88.0
+    assert candidate["amount"] == "88.0"
     assert candidate["currency"] == "HKD"
     assert candidate["occurrences"] == 3
     assert candidate["row_numbers"] == [3, 2, 1]
@@ -448,7 +484,7 @@ def test_user_can_filter_detected_recurring_rows() -> None:
         item["id"] for item in to_review.json()["items"][0]["readiness"]["checklist"]
     }.issuperset(
         {
-            "recurring_recurring_type",
+            "recurring_type",
             "recurring_schedule",
         }
     )
@@ -456,7 +492,7 @@ def test_user_can_filter_detected_recurring_rows() -> None:
         item["code"] for item in to_review.json()["items"][0]["issue_details"]
     }.issuperset(
         {
-            "recurring_recurring_type",
+            "recurring_type",
             "recurring_schedule",
         }
     )
@@ -529,9 +565,11 @@ def test_user_confirms_recurring_candidate_as_installment_before_import() -> Non
     assert partial_candidate["confirmed_fields"] == ["recurring_type"]
     assert partial_candidate["details"]["amount_basis"] == "repayment_per_period"
     assert partial_candidate["details"]["amount"] == "432.31"
-    assert partial_candidate["details"]["installments_total"] == 12
-    assert partial_candidate["details"]["installments_paid"] == 3
-    assert partial_candidate["details"]["fee_basis"] == "none"
+    assert {
+        "installments_total",
+        "installments_paid",
+        "fee_basis",
+    }.isdisjoint(partial_candidate["details"])
     assert partial.json()["counts"]["to_review"] == 1
 
     response = client.patch(
@@ -605,9 +643,78 @@ def test_user_confirms_recurring_candidate_as_installment_before_import() -> Non
             "version": session["version"],
             "classification": "not_recurring",
             "details": {},
+            "confirmed_fields": ["recurring_type"],
         },
     )
     assert stale.status_code == 409
+
+
+def test_recurring_review_api_requires_the_exact_canonical_contract() -> None:
+    app, _dispatcher, _service, _store = _app()
+    client = TestClient(app)
+    endpoint = (
+        "/imports/00000000-0000-0000-0000-000000000999/recurring/recurring-test"
+    )
+    base = {
+        "version": 1,
+        "classification": "installment",
+        "details": {
+            "amount_basis": "repayment_per_period",
+            "amount": "1000",
+        },
+        "confirmed_fields": ["recurring_type", "amount_basis", "amount"],
+    }
+
+    invalid_payloads = [
+        {key: value for key, value in base.items() if key != "confirmed_fields"},
+        {
+            **base,
+            "confirmed_fields": ["recurring_type", "recurring_type"],
+        },
+        {
+            **base,
+            "confirmed_fields": ["recurring_type", "installment_amount"],
+        },
+        {
+            **base,
+            "details": {"amount_basis": "repayment_per_period", "amount": 1000.0},
+        },
+        {
+            **base,
+            "details": {
+                "amount_basis": "repayment_per_period",
+                "amount": "1000",
+                "installment_amount": "1000",
+            },
+        },
+    ]
+    for payload in invalid_payloads:
+        response = client.patch(endpoint, json=payload)
+        assert response.status_code == 422, response.text
+
+    request_schema = app.openapi()["paths"][
+        "/imports/{session_id}/recurring/{candidate_id}"
+    ]["patch"]["requestBody"]["content"]["application/json"]["schema"]
+    assert request_schema["discriminator"]["propertyName"] == "classification"
+    assert len(request_schema["oneOf"]) == 3
+    components = app.openapi()["components"]["schemas"]
+    candidate_schema = components["CsvImportRecurringCandidateResponse"]
+    assert candidate_schema["discriminator"]["propertyName"] == "classification"
+    assert len(candidate_schema["oneOf"]) == 3
+    detail_refs: set[str] = set()
+    for reference in candidate_schema["oneOf"]:
+        variant = components[reference["$ref"].rsplit("/", 1)[-1]]
+        amount_schema = variant["properties"]["amount"]
+        assert {item["type"] for item in amount_schema["anyOf"]} == {
+            "string",
+            "null",
+        }
+        detail_refs.add(variant["properties"]["details"]["$ref"])
+    assert {reference.removesuffix("-Output") for reference in detail_refs} == {
+        "#/components/schemas/SubscriptionRecurringReviewDetails",
+        "#/components/schemas/InstallmentRecurringReviewDetails",
+        "#/components/schemas/NotRecurringReviewDetails",
+    }
 
 
 def test_user_can_edit_staged_row_description_with_optimistic_versioning() -> None:
@@ -739,7 +846,7 @@ def test_user_can_decide_transaction_type_on_a_neutral_row() -> None:
     assert response.json()["version"] == ready["version"] + 1
     refreshed = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
     assert refreshed["transaction_type"] == "income"
-    assert refreshed["amount"] == 42.0  # normalized amounts stay absolute
+    assert refreshed["amount"] == "42.0"  # exact normalized amount stays absolute
     assert "neutral_transaction" not in [
         issue["code"] for issue in refreshed["issue_details"]
     ]
@@ -1011,9 +1118,11 @@ def test_user_mapping_correction_is_versioned_and_reanalyzed() -> None:
             version=queued_version,
         )
     )
-    ready = client.get(f"/imports/{created['id']}").json()
-    assert ready["status"] == "ready"
-    mappings = {item["canonical_field"]: item for item in ready["mapping"]["fields"]}
+    reviewed = client.get(f"/imports/{created['id']}").json()
+    assert reviewed["status"] == "needs_input"
+    mappings = {
+        item["canonical_field"]: item for item in reviewed["mapping"]["fields"]
+    }
     assert mappings["date"]["source_columns"] == ["A"]
     assert mappings["amount"]["source_columns"] == ["C"]
 
@@ -1442,7 +1551,12 @@ def test_public_mapping_can_assign_and_remove_transaction_type() -> None:
     assert removed["custom_metadata"] == {"keep": True}
 
 
-def _confirm_entity_setup(client: TestClient, session_id: str) -> dict:
+def _confirm_entity_setup(
+    client: TestClient,
+    session_id: str,
+    *,
+    category_source_value: str | None = None,
+) -> dict:
     """Walk the accounts + categories confirmation steps required to approve."""
 
     session = client.get(f"/imports/{session_id}").json()
@@ -1461,12 +1575,23 @@ def _confirm_entity_setup(client: TestClient, session_id: str) -> dict:
         json={"version": session["version"], "accounts": accounts},
     )
     assert accounts_confirmed.status_code == 200, accounts_confirmed.text
+    category_tree = (
+        [
+            {
+                "name": "General expense",
+                "category_type": "expense",
+                "source_values": [category_source_value],
+            }
+        ]
+        if category_source_value is not None
+        else []
+    )
     categories_confirmed = client.post(
         f"/imports/{session_id}/categories/confirm",
         json={
             "version": accounts_confirmed.json()["version"],
             "source": "csv",
-            "tree": [],
+            "tree": category_tree,
         },
     )
     assert categories_confirmed.status_code == 200, categories_confirmed.text
@@ -1505,15 +1630,37 @@ def test_selected_review_rows_enqueue_one_ai_resolution_run() -> None:
     run = started.json()
     assert run["status"] == "queued"
     assert run["selected_row_ids"] == [row["id"]]
+    assert len(run["selection_hash"]) == 64
+    assert run["provider"]
+    assert run["model"]
+    repeated = client.post(
+        f"/imports/{created['id']}/review-resolution-runs",
+        json={"version": confirmed["version"], "row_ids": [row["id"]]},
+    )
+    assert repeated.status_code == 202, repeated.text
+    assert repeated.json()["id"] == run["id"]
     assert dispatcher.review_resolution_jobs == [
-        (run["id"], created["id"], str(USER_ID))
+        (run["id"], created["id"], str(USER_ID), run["id"])
     ]
+    active = client.get(f"/imports/{created['id']}/review-resolution-runs/active")
+    assert active.status_code == 200, active.text
+    assert active.json()["id"] == run["id"]
     overlay = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
     assert overlay["ai_resolution_status"] == "queued"
 
+    batch = client.post(
+        f"/imports/{created['id']}/rows/batch",
+        json={"row_ids": [row["id"]]},
+    )
+    assert batch.status_code == 200, batch.text
+    assert [item["id"] for item in batch.json()] == [row["id"]]
+    assert batch.json()[0]["ai_resolution_status"] == "queued"
 
-def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() -> None:
-    app, dispatcher, _service, store = _app()
+
+def test_invalidated_resolution_409_keeps_incomplete_rows_readable() -> None:
+    """VESTRY-SIDECAR-B: persisted unprocessed is a valid public row state."""
+
+    app, _dispatcher, _service, store = _app()
     client = TestClient(app)
     created = client.post(
         "/imports/csv",
@@ -1525,6 +1672,131 @@ def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() ->
             )
         },
     ).json()
+    session_id = UUID(created["id"])
+    asyncio.run(
+        _analysis_service(store).analyze_import(
+            session_id=session_id,
+            owner_user_id=str(USER_ID),
+            version=created["version"],
+        )
+    )
+    confirmed = _confirm_entity_setup(client, created["id"])
+    row = store._rows[session_id][0]
+    started = client.post(
+        f"/imports/{created['id']}/review-resolution-runs",
+        json={"version": confirmed["version"], "row_ids": [str(row.id)]},
+    )
+    assert started.status_code == 202, started.text
+    run_id = UUID(started.json()["id"])
+    now = datetime.now(timezone.utc)
+    item = CsvReviewResolutionItem(
+        id=UUID("00000000-0000-0000-0000-000000000919"),
+        run_id=run_id,
+        session_id=session_id,
+        row_id=row.id,
+        capability_id="category",
+        scope=ReviewScope(kind="row", row_ids=(row.id,), target_id=None),
+        action=ClassifyRowAction(
+            kind="classify_row",
+            transaction_type="expense",
+            category=CategoryReference(
+                reference_kind="existing_category",
+                id="category-expense",
+                name="Dining",
+                path=("Dining",),
+                transaction_type="expense",
+            ),
+        ),
+        required_input=None,
+        source="resolution_agent",
+        confidence=0.94,
+        evidence="Allowed leaf",
+        basis=build_review_basis(
+            session_version=confirmed["version"],
+            mapping=store._sessions[session_id].mapping,
+            rows=(
+                reconcile_row_issues(
+                    row,
+                    account_matches=store._sessions[session_id].account_matches,
+                    edited=False,
+                ),
+            ),
+            account_matches=store._sessions[session_id].account_matches,
+            category_matches=store._sessions[session_id].category_matches,
+        ),
+        contract_version=CSV_REVIEW_ACTION_CONTRACT_VERSION,
+        idempotency_key="category:row:919",
+        atomic_group_id=None,
+        status=CsvReviewResolutionItemStatus.RESOLVED,
+        created_at=now,
+        updated_at=now,
+    )
+    asyncio.run(
+        store.mark_review_resolution_working(
+            run_id=run_id,
+            owner_user_id=str(USER_ID),
+            lease_owner=str(run_id),
+        )
+    )
+    asyncio.run(
+        store.record_review_resolution_result(
+            run_id=run_id,
+            owner_user_id=str(USER_ID),
+            affected_row_ids=(row.id,),
+            items=(item,),
+            row_statuses={str(row.id): "ready"},
+        )
+    )
+    asyncio.run(
+        store.complete_review_resolution_run(
+            run_id=run_id,
+            owner_user_id=str(USER_ID),
+            row_statuses={str(row.id): "ready"},
+            token_usage={},
+        )
+    )
+
+    edited = client.patch(
+        f"/imports/{created['id']}/rows/{row.id}",
+        json={
+            "version": confirmed["version"],
+            "description": "Edited after resolve",
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    accepted = client.post(
+        f"/imports/{created['id']}/review-resolution-items/{item.id}/accept",
+        json={"version": edited.json()["version"]},
+    )
+
+    assert accepted.status_code == 409, accepted.text
+    assert accepted.json()["detail"] == (
+        "One or more review proposals are no longer current; resolve them again"
+    )
+
+    incomplete = client.get(
+        f"/imports/{created['id']}/rows",
+        params={"page": 1, "page_size": 50, "attention": "incomplete"},
+    )
+    assert incomplete.status_code == 200, incomplete.text
+    assert incomplete.json()["items"][0]["id"] == str(row.id)
+    assert incomplete.json()["items"][0]["ai_resolution_status"] == "stale"
+
+
+def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() -> None:
+    app, dispatcher, _service, store = _app()
+    client = TestClient(app)
+    created = client.post(
+        "/imports/csv",
+        files={
+            "file": (
+                "statement.csv",
+                "Date,Description,Amount,Category\n"
+                "2026-07-01,Coffee,-42.00,Dining\n",
+                "text/csv",
+            )
+        },
+    ).json()
     asyncio.run(
         _analysis_service(store).analyze_import(
             session_id=UUID(created["id"]),
@@ -1532,7 +1804,10 @@ def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() ->
             version=created["version"],
         )
     )
-    ready = _confirm_entity_setup(client, created["id"])
+    ready = _confirm_entity_setup(
+        client, created["id"], category_source_value="Dining"
+    )
+    assert ready["status"] == "ready"
     approval = {
         "version": ready["version"],
         "idempotency_key": "approve-statement-2026-07",
@@ -1566,7 +1841,8 @@ def test_approved_imports_reject_row_and_mapping_edits() -> None:
         files={
             "file": (
                 "statement.csv",
-                "Date,Description,Amount\n2026-07-01,Coffee,-42.00\n",
+                "Date,Description,Amount,Category\n"
+                "2026-07-01,Coffee,-42.00,Dining\n",
                 "text/csv",
             )
         },
@@ -1579,8 +1855,11 @@ def test_approved_imports_reject_row_and_mapping_edits() -> None:
             version=created["version"],
         )
     )
-    ready = _confirm_entity_setup(client, created["id"])
+    ready = _confirm_entity_setup(
+        client, created["id"], category_source_value="Dining"
+    )
     row = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
+    assert ready["status"] == "ready"
     approved = client.post(
         f"/imports/{created['id']}/approve",
         json={
@@ -1970,6 +2249,18 @@ def test_incomplete_rows_api_preserves_commit_rejection_for_review() -> None:
         "ledger_rejected"
     ]
     assert body["items"][0]["readiness"]["complete"] is False
+    included = client.get(
+        f"/imports/{session_id}/rows",
+        params={"attention": "incomplete", "decision": "include"},
+    )
+    excluded = client.get(
+        f"/imports/{session_id}/rows",
+        params={"attention": "incomplete", "decision": "exclude"},
+    )
+    assert included.status_code == 200, included.text
+    assert included.json()["total"] == 1
+    assert excluded.status_code == 200, excluded.text
+    assert excluded.json()["total"] == 0
     selected = client.get(f"/imports/{session_id}/rows/{row.id}")
     assert selected.status_code == 200, selected.text
     assert selected.json()["id"] == str(row.id)

@@ -5,8 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { CsvReviewResolutionItemResponseField } from './csvReviewResolutionItemResponseField'
-import type { CsvReviewResolutionItemResponseProposedValue } from './csvReviewResolutionItemResponseProposedValue'
+import type { CsvReviewResolutionItemResponseRowId } from './csvReviewResolutionItemResponseRowId'
+import type { CsvReviewResolutionItemResponseCapabilityId } from './csvReviewResolutionItemResponseCapabilityId'
+import type { ReviewScope } from './reviewScope'
+import type { CsvReviewResolutionItemResponseAction } from './csvReviewResolutionItemResponseAction'
+import type { CsvReviewResolutionItemResponseRequiredInput } from './csvReviewResolutionItemResponseRequiredInput'
+import type { ReviewBasis } from './reviewBasis'
+import type { CsvReviewResolutionItemResponseAtomicGroupId } from './csvReviewResolutionItemResponseAtomicGroupId'
 import type { CsvReviewResolutionItemResponseSource } from './csvReviewResolutionItemResponseSource'
 import type { CsvReviewResolutionItemResponseProvider } from './csvReviewResolutionItemResponseProvider'
 import type { CsvReviewResolutionItemResponseModel } from './csvReviewResolutionItemResponseModel'
@@ -17,10 +22,15 @@ import type { CsvReviewResolutionItemResponseStatus } from './csvReviewResolutio
 export interface CsvReviewResolutionItemResponse {
   id: string
   run_id: string
-  row_id: string
-  checklist_id: string
-  field: CsvReviewResolutionItemResponseField
-  proposed_value: CsvReviewResolutionItemResponseProposedValue
+  row_id: CsvReviewResolutionItemResponseRowId
+  capability_id: CsvReviewResolutionItemResponseCapabilityId
+  scope: ReviewScope
+  action: CsvReviewResolutionItemResponseAction
+  required_input: CsvReviewResolutionItemResponseRequiredInput
+  basis: ReviewBasis
+  contract_version: 'csv-review-action-v1'
+  idempotency_key: string
+  atomic_group_id: CsvReviewResolutionItemResponseAtomicGroupId
   source: CsvReviewResolutionItemResponseSource
   provider?: CsvReviewResolutionItemResponseProvider
   model?: CsvReviewResolutionItemResponseModel

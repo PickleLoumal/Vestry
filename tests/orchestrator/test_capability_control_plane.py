@@ -780,13 +780,19 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
     ):
         loop._record_discovery_grants(
             search_call,
-            {"discovery_grants": [invalid_grant]},
+            {
+                "discovery_grants": [invalid_grant],
+                "catalog_revision": capability_registry.discovery_catalog_revision,
+            },
         )
         assert state.capability_grant(target.tool_ref) is None
 
     loop._record_discovery_grants(
         search_call,
-        {"discovery_grants": [raw_grant]},
+        {
+            "discovery_grants": [raw_grant],
+            "catalog_revision": capability_registry.discovery_catalog_revision,
+        },
     )
 
     restored = ToolRuntimeState.from_dict(state.to_dict())
@@ -969,6 +975,99 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
         ["tool_search", "use_tool"],
         ["tool_search", "use_tool"],
     ]
+
+
+async def test_repeated_tool_searches_follow_codex_and_execute_normally(
+) -> None:
+    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
+
+    targets = tuple(
+        ToolDef(
+            name=name,
+            input_schema={"type": "object", "properties": {}},
+            handler=_handler,
+            description_builder=f"Run {name}.",
+            catalog=ToolCatalogSpec(exposure="searchable"),
+        )
+        for name in ("market_fx_rates", "quant_eval_formula")
+    )
+    base_catalog = ToolRegistry(tool_defs=targets)
+    search = _tool_search_def(handler=build_tool_search_handler(base_catalog))
+    use_tool = _use_tool_def()
+    search_executions: list[str] = []
+
+    async def search_handler(
+        arguments: dict[str, object],
+        *,
+        call_id: str,
+    ) -> dict[str, object]:
+        search_executions.append(call_id)
+        assert search.custom_handler is not None
+        return await search.custom_handler(arguments)
+
+    class Client:
+        def __init__(self) -> None:
+            self.turn = 0
+
+        async def create(self, **_kwargs: object):
+            self.turn += 1
+
+            async def stream():
+                if self.turn <= 3:
+                    exact = (
+                        "market_fx_rates"
+                        if self.turn in {1, 3}
+                        else "quant_eval_formula"
+                    )
+                    yield ResponseToolCall(
+                        call_id=f"search-{self.turn}",
+                        tool_name="tool_search",
+                        arguments=f'{{"exact":"{exact}"}}',
+                    )
+                else:
+                    yield ResponseTextDelta(text="done")
+                yield ResponseCompleted(
+                    response_id=f"response-{self.turn}", usage={}, sources=[]
+                )
+
+            return stream()
+
+    client = Client()
+    registry = ResponseToolRegistry(
+        tools=[search.render_tool(), use_tool.render_tool()],
+        custom_tool_handlers={"tool_search": search_handler},
+        tool_defs=(*targets, search, use_tool),
+        request_ctx=ToolPoolRequest(
+            provider="glm",
+            mode="chat",
+            enabled_tool_names=frozenset({"tool_search", "use_tool"}),
+        ),
+    )
+
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            tool_registry=registry,
+        ).run(
+            model="glm-test",
+            input=[{"role": "user", "content": "compare tools"}],
+            tools=registry.tools,
+        )
+    ]
+
+    assert search_executions == ["search-1", "search-2", "search-3"]
+    assert all(
+        not (
+            isinstance(event, RuntimeToolEnd)
+            and isinstance(event.output, dict)
+            and event.output.get("error_code") == "duplicate_tool_search"
+        )
+        for event in events
+    )
+    assert client.turn == 4
 
 
 def test_direct_and_use_tool_apply_the_same_target_permission_policy() -> None:

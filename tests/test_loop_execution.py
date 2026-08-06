@@ -127,6 +127,25 @@ async def test_automation_prompt_requires_complete_deliverable_after_memory_tool
 
 
 @pytest.mark.asyncio
+async def test_system_prompt_does_not_duplicate_active_intent_contract(
+) -> None:
+    from vestry.runtime.loop import execution
+
+    query = "请用中文排名过去 90 天商户, 找小额重复扣款并给削减顺序。"
+    executor = execution.AgentTurnExecutor(
+        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "system",
+    )
+
+    prompt = await executor._build_system_prompt(
+        _execution_context(query=query),
+        skill_preferences=UserSkillPreferences(),
+    )
+
+    assert prompt == "system"
+
+
+@pytest.mark.asyncio
 async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

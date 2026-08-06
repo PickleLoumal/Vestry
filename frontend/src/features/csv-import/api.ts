@@ -19,9 +19,9 @@ import type {
   CsvImportRowsAssignmentUpdate,
   CsvImportRowsResponse,
   CsvImportSession,
-  CsvReviewResolutionAcceptResponse,
-  CsvReviewResolutionItem,
-  CsvReviewResolutionRowsAcceptResponse,
+  CsvReviewResolutionItemAcceptRequest,
+  CsvReviewResolutionItemAcceptResponse,
+  CsvReviewResolutionResultEvent,
   CsvReviewResolutionRun,
 } from './types'
 
@@ -57,9 +57,8 @@ export function getCsvImportRows(
   const query = new URLSearchParams()
   if (filters.page !== undefined) query.set('page', String(filters.page))
   if (filters.page_size !== undefined) query.set('page_size', String(filters.page_size))
-  if (filters.attention) {
-    query.set('attention', filters.attention)
-  } else if (filters.decision && filters.decision !== 'all') {
+  if (filters.attention) query.set('attention', filters.attention)
+  if (filters.decision && filters.decision !== 'all') {
     query.set('decision', filters.decision)
   }
   if (filters.transaction_type) query.set('transaction_type', filters.transaction_type)
@@ -92,6 +91,18 @@ export function getCsvImportRow(
   )
 }
 
+export function getCsvImportRowsBatch(
+  id: string,
+  rowIds: string[],
+  signal?: AbortSignal
+): Promise<CsvImportRow[]> {
+  return customFetch<CsvImportRow[]>(
+    `/imports/${encodeURIComponent(id)}/rows/batch`,
+    { method: 'POST', body: { row_ids: rowIds } },
+    signal
+  )
+}
+
 export function startCsvReviewResolution(
   id: string,
   body: { version: number; row_ids: string[] }
@@ -102,45 +113,33 @@ export function startCsvReviewResolution(
   )
 }
 
-export function getCsvReviewResolution(
+export function getLatestActiveCsvReviewResolution(
   id: string,
-  runId: string,
   signal?: AbortSignal
-): Promise<CsvReviewResolutionRun> {
-  return customFetch<CsvReviewResolutionRun>(
-    `/imports/${encodeURIComponent(id)}/review-resolution-runs/${encodeURIComponent(runId)}`,
+): Promise<CsvReviewResolutionRun | null> {
+  return customFetch<CsvReviewResolutionRun | null>(
+    `/imports/${encodeURIComponent(id)}/review-resolution-runs/active`,
     { method: 'GET' },
     signal
   )
 }
 
-export function acceptCsvReviewResolution(
+export function acceptCsvReviewResolutionItem(
   id: string,
-  runId: string,
-  version: number
-): Promise<CsvReviewResolutionAcceptResponse> {
-  return customFetch<CsvReviewResolutionAcceptResponse>(
-    `/imports/${encodeURIComponent(id)}/review-resolution-runs/${encodeURIComponent(runId)}/accept`,
-    { method: 'POST', body: { version } }
-  )
-}
-
-export function acceptCsvReviewResolutionRows(
-  id: string,
-  version: number,
-  rowIds: string[]
-): Promise<CsvReviewResolutionRowsAcceptResponse> {
-  return customFetch<CsvReviewResolutionRowsAcceptResponse>(
-    `/imports/${encodeURIComponent(id)}/review-resolution-rows/accept`,
-    { method: 'POST', body: { version, row_ids: rowIds } }
+  itemId: string,
+  body: CsvReviewResolutionItemAcceptRequest
+): Promise<CsvReviewResolutionItemAcceptResponse> {
+  return customFetch<CsvReviewResolutionItemAcceptResponse>(
+    `/imports/${encodeURIComponent(id)}/review-resolution-items/${encodeURIComponent(itemId)}/accept`,
+    { method: 'POST', body }
   )
 }
 
 export function rejectCsvReviewResolutionItem(
   id: string,
   itemId: string
-): Promise<CsvReviewResolutionItem> {
-  return customFetch<CsvReviewResolutionItem>(
+): Promise<CsvReviewResolutionResultEvent> {
+  return customFetch<CsvReviewResolutionResultEvent>(
     `/imports/${encodeURIComponent(id)}/review-resolution-items/${encodeURIComponent(itemId)}/reject`,
     { method: 'POST' }
   )
@@ -264,9 +263,7 @@ export async function listCsvImportAccountOptions(): Promise<CsvImportAssignment
 
 /** Ledger account identities (card meta + balance) so row pills and pickers
  * render exactly like the system account pill / transaction-add picker. */
-export function csvImportLedgerAccountsFromResponse(
-  payload: unknown
-): CsvImportLedgerAccount[] {
+export function csvImportLedgerAccountsFromResponse(payload: unknown): CsvImportLedgerAccount[] {
   const rows =
     payload && typeof payload === 'object' && Array.isArray((payload as { data?: unknown }).data)
       ? ((payload as { data: unknown[] }).data ?? [])

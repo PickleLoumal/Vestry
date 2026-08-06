@@ -5,6 +5,8 @@ Transaction repository backed by self-hosted ledger tables.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
@@ -41,6 +43,15 @@ from vestry.ledger.transaction_query import (
     select_transaction_query_page,
     validate_selected_transaction_snapshot,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class MerchantExpenseRow:
+    id: str
+    amount: Decimal
+    currency: str
+    date: date
+    description: str
 
 
 class LedgerTransactionRepository(LedgerRepositoryBase):
@@ -149,6 +160,60 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             )
             rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
+
+    async def iter_expenses_for_merchant_summary(
+        self,
+        *,
+        start_date: date,
+        end_date: date,
+        account_ids: tuple[str, ...],
+        category_ids: tuple[str, ...],
+        currencies: tuple[str, ...],
+    ) -> AsyncIterator[MerchantExpenseRow]:
+        """Stream the complete expense frontier for server-side aggregation."""
+
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            conditions: list[Any] = [
+                TransactionModel.ledger_id == ledger_id,
+                TransactionModel.type == TransactionType.EXPENSE.value,
+                TransactionModel.date >= start_date,
+                TransactionModel.date <= end_date,
+            ]
+            if account_ids:
+                conditions.append(
+                    or_(
+                        cast(TransactionModel.account_id, String).in_(account_ids),
+                        cast(TransactionModel.counter_account_id, String).in_(
+                            account_ids
+                        ),
+                    )
+                )
+            if category_ids:
+                conditions.append(
+                    cast(TransactionModel.category_id, String).in_(category_ids)
+                )
+            if currencies:
+                conditions.append(func.upper(TransactionModel.currency).in_(currencies))
+            result = await session.stream(
+                select(
+                    TransactionModel.id,
+                    TransactionModel.amount,
+                    TransactionModel.currency,
+                    TransactionModel.date,
+                    TransactionModel.description,
+                )
+                .where(and_(*conditions))
+                .order_by(TransactionModel.date.asc(), TransactionModel.id.asc())
+            )
+            async for row in result.mappings():
+                yield MerchantExpenseRow(
+                    id=str(row["id"]),
+                    amount=Decimal(str(row["amount"])),
+                    currency=str(row["currency"]),
+                    date=row["date"],
+                    description=str(row["description"] or ""),
+                )
 
     async def get_by_id(self, transaction_id: str) -> Transaction | None:
         """Return one actor-ledger transaction with the full editable projection."""

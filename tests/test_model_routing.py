@@ -200,6 +200,31 @@ def test_open_llm_carries_deepseek_effort_into_the_client(
     }
 
 
+@pytest.mark.asyncio
+async def test_mode_bound_provider_allows_call_specific_option_override() -> None:
+    from vestry.runtime.model_routing.clients import _ModeBoundProviderClient
+
+    captured: dict[str, Any] = {}
+
+    class RecordingProvider:
+        async def create(self, **kwargs: Any) -> str:
+            captured.update(kwargs)
+            return "ok"
+
+    client = _ModeBoundProviderClient(
+        RecordingProvider(),
+        {"thinking": True, "reasoning_effort": "high"},
+    )
+
+    result = await client.create(extra_body={"provider_options": {"thinking": False}})
+
+    assert result == "ok"
+    assert captured["extra_body"]["provider_options"] == {
+        "thinking": False,
+        "reasoning_effort": "high",
+    }
+
+
 @pytest.mark.parametrize(
     ("slot", "expected_options"),
     [

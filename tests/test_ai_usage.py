@@ -18,6 +18,7 @@ from vestry.infrastructure.ai_usage import (
     normalize_ai_usage,
     normalize_usage_page,
     range_start,
+    reported_active_context_tokens,
     resolve_reasoning_effort,
     resolve_usage_date_bounds,
 )
@@ -62,6 +63,28 @@ def test_normalize_ai_usage_reads_gemini_cache_details() -> None:
     assert usage.cached_input_tokens == 160
     assert usage.output_tokens == 40
     assert usage.reasoning_tokens == 12
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ({"total_tokens": 155}, 155),
+        ({"totalTokenCount": 292}, 292),
+        ({"prompt_tokens": 10, "completion_tokens": 5}, None),
+    ],
+)
+def test_reported_active_context_tokens_uses_only_provider_total(
+    raw: object,
+    expected: int | None,
+) -> None:
+    assert reported_active_context_tokens(raw) == expected
+
+
+def test_reported_active_context_tokens_reads_sdk_usage_objects() -> None:
+    class Usage:
+        total_tokens = 91
+
+    assert reported_active_context_tokens(Usage()) == 91
 
 
 def test_normalize_ai_usage_reads_xai_responses_cache_details() -> None:

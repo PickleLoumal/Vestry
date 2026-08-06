@@ -127,7 +127,7 @@ describe('CsvImportWorkspace confirmation flow', () => {
     expect(screen.getAllByText('hsbc-june.csv').length).toBeGreaterThan(0)
     expect(screen.getByText('01 Jun 2026 – 30 Jun 2026')).toBeInTheDocument()
     expect(screen.getByText('HKD, USD')).toBeInTheDocument()
-    expect(screen.getByText('Included')).toBeInTheDocument()
+    expect(screen.getByText('Remaining')).toBeInTheDocument()
     expect(screen.getByText('Excluded')).toBeInTheDocument()
     expect(screen.getByText('Duplicates')).toBeInTheDocument()
     expect(screen.getByText('Exceptions')).toBeInTheDocument()

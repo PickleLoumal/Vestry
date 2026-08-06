@@ -6,4 +6,14 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type CsvReviewResolutionRunResponseRowStatuses = { [key: string]: string }
+export type CsvReviewResolutionRunResponseRowStatuses = {
+  [key: string]:
+    | 'unprocessed'
+    | 'queued'
+    | 'working'
+    | 'ready'
+    | 'needs_user'
+    | 'accepted'
+    | 'stale'
+    | 'failed'
+}

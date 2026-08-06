@@ -9,6 +9,7 @@ from vestry.config import Settings
 from vestry.imports import dispatch as dispatch_module
 from vestry.imports.dispatch import (
     ANALYZE_IMPORT_TASK,
+    REVIEW_RESOLUTION_TASK,
     CeleryCsvImportTaskDispatcher,
     LocalCsvImportTaskDispatcher,
     create_csv_import_task_dispatcher,
@@ -19,9 +20,19 @@ class RecordingCeleryApp:
     def __init__(self) -> None:
         self.sent: list[dict] = []
 
-    def send_task(self, name: str, *, kwargs: dict, queue: str):
-        self.sent.append({"name": name, "kwargs": kwargs, "queue": queue})
-        return SimpleNamespace(id="celery-task-42")
+    def send_task(
+        self,
+        name: str,
+        *,
+        kwargs: dict,
+        queue: str,
+        task_id: str | None = None,
+    ):
+        call = {"name": name, "kwargs": kwargs, "queue": queue}
+        if task_id is not None:
+            call["task_id"] = task_id
+        self.sent.append(call)
+        return SimpleNamespace(id=task_id or "celery-task-42")
 
 
 class RecordingRecoveryStore:
@@ -53,6 +64,32 @@ async def test_dispatcher_sends_owner_scoped_analysis_to_csv_queue() -> None:
                 "owner_user_id": "owner-7",
             },
             "queue": "csv_import",
+        }
+    ]
+
+
+async def test_dispatcher_preserves_claimed_review_resolution_task_id() -> None:
+    app = RecordingCeleryApp()
+    dispatcher = CeleryCsvImportTaskDispatcher(app=app)  # type: ignore[arg-type]
+
+    task_id = await dispatcher.enqueue_review_resolution(
+        "00000000-0000-0000-0000-000000000124",
+        "00000000-0000-0000-0000-000000000123",
+        "owner-7",
+        "resolution-task-42",
+    )
+
+    assert task_id == "resolution-task-42"
+    assert app.sent == [
+        {
+            "name": REVIEW_RESOLUTION_TASK,
+            "kwargs": {
+                "run_id": "00000000-0000-0000-0000-000000000124",
+                "session_id": "00000000-0000-0000-0000-000000000123",
+                "owner_user_id": "owner-7",
+            },
+            "queue": "csv_import",
+            "task_id": "resolution-task-42",
         }
     ]
 

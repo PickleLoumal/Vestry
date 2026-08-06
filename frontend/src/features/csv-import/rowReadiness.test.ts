@@ -8,7 +8,7 @@ function makeRow(readiness?: CsvImportRowReadiness): CsvImportRow {
     row_number: 1,
     date: '2026-07-01',
     description: '转账备注：微信转账',
-    amount: 50,
+    amount: '50',
     currency: 'CNY',
     account: { id: 'acct-1', name: '零钱' },
     transaction_type: 'income',

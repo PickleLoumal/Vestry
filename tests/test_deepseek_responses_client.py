@@ -561,6 +561,30 @@ async def test_deepseek_recovers_streamed_dsml_tool_call_and_replays_it() -> Non
     await client.close()
 
 
+def test_deepseek_dsml_decoder_emits_each_closed_invocation_online() -> None:
+    decoder = deepseek_module._DSMLContentDecoder(frozenset({"lookup", "commit"}))
+
+    visible, first_calls = decoder.feed(
+        "<||DSML||tool_calls>"
+        '<||DSML||invoke name="lookup">'
+        '<||DSML||parameter name="query" string="true">cashflow'
+        "</||DSML||parameter>"
+        "</||DSML||invoke>"
+    )
+
+    assert visible == []
+    assert [call.name for call in first_calls] == ["lookup"]
+    assert json.loads(first_calls[0].arguments) == {"query": "cashflow"}
+
+    visible, second_calls = decoder.feed(
+        '<||DSML||invoke name="commit"></||DSML||invoke></||DSML||tool_calls>'
+    )
+
+    assert visible == []
+    assert [call.name for call in second_calls] == ["commit"]
+    assert decoder.candidate_closed is True
+
+
 @pytest.mark.asyncio
 async def test_deepseek_recovers_multiple_dsml_calls_from_reasoning() -> None:
     dsml = (
@@ -701,15 +725,15 @@ async def test_deepseek_merges_native_and_dsml_calls_without_losing_repeats() ->
     events = [event async for event in stream]
 
     calls = [event for event in events if isinstance(event, ResponseToolCall)]
-    assert [call.tool_name for call in calls] == ["lookup", "commit", "commit"]
+    assert [call.tool_name for call in calls] == ["commit", "commit", "lookup"]
     completed = next(event for event in events if isinstance(event, ResponseCompleted))
     checkpoint = completed.continuation_state
     assert checkpoint is not None
     stored_calls = checkpoint["messages"][-1]["tool_calls"]
     assert [call["function"]["name"] for call in stored_calls] == [
+        "commit",
+        "commit",
         "lookup",
-        "commit",
-        "commit",
     ]
     assert all(call["id"] != "call_incomplete" for call in stored_calls)
     await client.close()
@@ -743,8 +767,7 @@ async def test_deepseek_rejects_tool_finish_without_a_complete_tool_call() -> No
         ]
         payload = (
             "".join(
-                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-                for chunk in chunks
+                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n" for chunk in chunks
             )
             + "data: [DONE]\n\n"
         )
@@ -880,7 +903,7 @@ async def test_deepseek_rejects_unsafe_dsml_and_deduplicates_native_calls() -> N
         event for event in native_events if isinstance(event, ResponseToolCall)
     ]
     assert len(native_calls) == 1
-    assert native_calls[0].call_id == "call_native"
+    assert native_calls[0].call_id.startswith("call_recovered_")
     assert all(
         "DSML" not in event.text
         for event in native_events
@@ -979,9 +1002,12 @@ async def test_deepseek_recovers_only_exact_terminal_plain_tool_call() -> None:
     assert [
         event for event in prose_events if isinstance(event, ResponseToolCall)
     ] == []
-    assert "".join(
-        event.text for event in prose_events if isinstance(event, ResponseTextDelta)
-    ) == 'I will explain lookup {"query":"cashflow"} in prose.'
+    assert (
+        "".join(
+            event.text for event in prose_events if isinstance(event, ResponseTextDelta)
+        )
+        == 'I will explain lookup {"query":"cashflow"} in prose.'
+    )
     await client.close()
 
 
@@ -1165,8 +1191,7 @@ async def test_deepseek_json_contract_retries_invalid_outputs_once(
 
     assert len(requests) == 2
     assert all(
-        request["response_format"] == {"type": "json_object"}
-        for request in requests
+        request["response_format"] == {"type": "json_object"} for request in requests
     )
     contract_prompt = requests[0]["messages"][0]["content"]
     assert "Return exactly one JSON object" in contract_prompt
@@ -1174,9 +1199,7 @@ async def test_deepseek_json_contract_retries_invalid_outputs_once(
     assert "Example JSON shape" in contract_prompt
     assert response["output"][0]["content"][0]["text"] == '{"ok":true}'
     assert len(recorded_credit_usage) == 2
-    assert all(
-        call["strict_credit_receipt"] is True for call in recorded_credit_usage
-    )
+    assert all(call["strict_credit_receipt"] is True for call in recorded_credit_usage)
     await client.close()
 
 

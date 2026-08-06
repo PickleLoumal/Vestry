@@ -358,6 +358,9 @@ async def test_commit_isolates_row_failures_and_returns_them_to_review() -> None
     assert failed_row.transaction_id is None
     assert failed_row.decision == "include"
     assert failed_row.issues[-1]["code"] == "ledger_rejected"
+    assert failed_row.issues[-1]["reason_code"] == "amount_precision"
+    assert failed_row.issues[-1]["owner"] == "ledger_precision"
+    assert failed_row.issues[-1]["field"] == "amount"
     assert "JPY supports 0 minor units" in failed_row.issues[-1]["message"]
     assert len(writer.payloads) == 2
 
@@ -505,8 +508,12 @@ async def test_commit_blocks_minor_unit_precision_rows_before_posting() -> None:
     assert writer.payloads == []
     assert rows is not None
     assert rows.items[0].decision == "include"
-    assert rows.items[0].issues[0]["code"] == "amount_precision"
-    assert "JPY supports 0 decimal places" in rows.items[0].issues[0]["message"]
+    precision_issue = next(
+        issue
+        for issue in rows.items[0].issues
+        if issue["code"] == "amount_precision"
+    )
+    assert "JPY supports 0 decimal places" in precision_issue["message"]
 
 
 async def test_commit_returns_cross_currency_transfer_to_row_review() -> None:

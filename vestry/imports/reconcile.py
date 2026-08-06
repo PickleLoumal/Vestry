@@ -18,8 +18,8 @@ subset of issues. Call it after **any** row mutation:
   unresolved and unapproved for the same field.
 - **Factual issues** record external facts the row data cannot re-derive
   (duplicate detection, semantic AI output, a commit-time ledger rejection).
-  They are preserved verbatim; their lifecycle belongs to explicit user
-  actions or pipeline stages.
+  They are preserved verbatim except for snapshot-bound semantic confirmation:
+  a changed confirmation basis deterministically restores its Review issue.
 
 New edit endpoints never need to know issue codes — they mutate
 ``normalized_data`` and reconcile.
@@ -27,9 +27,13 @@ New edit endpoints never need to know issue codes — they mutate
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import hashlib
+import json
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
+from decimal import Decimal, InvalidOperation
 from typing import Any
+from uuid import UUID
 
 from vestry.imports.contracts import CsvImportRow
 from vestry.imports.fx_preflight import (
@@ -46,6 +50,15 @@ from vestry.imports.ledger_precheck import (
 from vestry.imports.matching import ExistingAccount
 
 _VALID_TRANSACTION_TYPES = frozenset({"expense", "income", "transfer"})
+
+SEMANTIC_CONFIRMATION_BASIS_VERSION = "csv-semantic-confirmation-v1"
+_SEMANTIC_CONFIRMATION_FIELDS = frozenset(
+    {
+        "confirmation_basis",
+        "confirmation_fingerprint",
+        "confirmation_issue",
+    }
+)
 
 _DIRECTION_ISSUE_CODES = frozenset(
     {
@@ -120,6 +133,159 @@ _MISSING_CATEGORY_ISSUE = {
     "message": "Choose a category for this row.",
     "field": "category",
 }
+
+
+def _decimal_value(value: object) -> Decimal | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        decimal_value = value if isinstance(value, Decimal) else Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    if not decimal_value.is_finite():
+        return None
+    return decimal_value
+
+
+def _exact_decimal_text(value: object) -> str:
+    decimal_value = _decimal_value(value)
+    if decimal_value is None:
+        raise ValueError("Value is not a finite exact decimal amount")
+    if decimal_value == 0:
+        return "0"
+    text = format(decimal_value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
+
+
+def _confirmation_fact(value: object) -> Any:
+    if value is None or isinstance(value, (str, int, bool)):
+        return value
+    if isinstance(value, Decimal):
+        return _exact_decimal_text(value)
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, Mapping):
+        return {
+            str(key): _confirmation_fact(item)
+            for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
+        }
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        return [_confirmation_fact(item) for item in value]
+    raise TypeError(f"Unsupported semantic confirmation fact: {type(value).__name__}")
+
+
+def _reference_fact(
+    value: object,
+    *,
+    fields: tuple[str, ...],
+) -> Any:
+    if not isinstance(value, Mapping):
+        return _confirmation_fact(value)
+    return {
+        field: _confirmation_fact(value[field])
+        for field in fields
+        if field in value
+    }
+
+
+def semantic_confirmation_basis(
+    normalized_data: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Return the exact row facts that one semantic confirmation approves."""
+
+    amount = normalized_data.get("amount")
+    try:
+        exact_amount = None if amount is None else _exact_decimal_text(amount)
+    except ValueError:
+        # Invalid amounts still need a stable semantic snapshot so changing the
+        # source value invalidates the confirmation deterministically.
+        exact_amount = str(amount)
+    return {
+        "version": SEMANTIC_CONFIRMATION_BASIS_VERSION,
+        "description": _confirmation_fact(normalized_data.get("description")),
+        "amount": exact_amount,
+        "currency": str(normalized_data.get("currency") or "").strip().upper(),
+        "source_account": _reference_fact(
+            normalized_data.get("account"),
+            fields=("id", "proposal_key", "name", "currency"),
+        ),
+        "destination_account": _reference_fact(
+            normalized_data.get("counter_account"),
+            fields=("id", "proposal_key", "name", "currency"),
+        ),
+        "category": _reference_fact(
+            normalized_data.get("category"),
+            fields=(
+                "id",
+                "proposal_key",
+                "name",
+                "path",
+                "type",
+                "category_type",
+            ),
+        ),
+        "transaction_type": str(
+            normalized_data.get("transaction_type") or ""
+        ).strip(),
+    }
+
+
+def semantic_confirmation_fingerprint(basis: Mapping[str, Any]) -> str:
+    encoded = json.dumps(
+        _confirmation_fact(basis),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _reconcile_semantic_confirmation(
+    relationship: dict[str, Any] | None,
+    *,
+    data: Mapping[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    if not isinstance(relationship, dict) or not any(
+        field in relationship for field in _SEMANTIC_CONFIRMATION_FIELDS
+    ):
+        return relationship, None
+
+    stored_basis = relationship.get("confirmation_basis")
+    stored_fingerprint = relationship.get("confirmation_fingerprint")
+    current_basis = semantic_confirmation_basis(data)
+    current_fingerprint = semantic_confirmation_fingerprint(current_basis)
+    stored_basis_fingerprint = (
+        semantic_confirmation_fingerprint(stored_basis)
+        if isinstance(stored_basis, Mapping)
+        else None
+    )
+    if (
+        isinstance(stored_fingerprint, str)
+        and stored_fingerprint == stored_basis_fingerprint
+        and stored_fingerprint == current_fingerprint
+    ):
+        return relationship, None
+
+    restored_issue = relationship.get("confirmation_issue")
+    if not (
+        isinstance(restored_issue, Mapping)
+        and str(restored_issue.get("code") or "")
+        == "semantic_confirmation_required"
+    ):
+        restored_issue = {
+            "code": "semantic_confirmation_required",
+            "message": "Confirm the inferred transaction type.",
+            "field": "transaction_type",
+        }
+    invalidated = {
+        key: value
+        for key, value in relationship.items()
+        if key not in _SEMANTIC_CONFIRMATION_FIELDS
+    }
+    invalidated["status"] = "needs_confirmation"
+    return invalidated, dict(restored_issue)
 
 
 def _category_type_mismatch_issue(data: dict[str, Any]) -> dict[str, Any] | None:
@@ -297,18 +463,42 @@ def _derivable_issue_satisfied(
         return bool(data.get("date"))
 
     if code == "invalid_amount":
-        amount = data.get("amount")
+        amount = _decimal_value(data.get("amount"))
         return amount is not None and amount != 0
 
     if code == "invalid_currency":
         return _valid_currency(data.get("currency"))
 
     if code == "invalid_settled_amount":
-        settled_amount = data.get("settled_amount")
-        return settled_amount is not None and float(settled_amount) > 0
+        settled_amount = _decimal_value(data.get("settled_amount"))
+        return settled_amount is not None and settled_amount > 0
 
     if code == "invalid_settled_currency":
         return _valid_currency(data.get("settled_currency"))
+
+    if code == "invalid_executed_fx_rate":
+        executed_rate = _decimal_value(data.get("executed_fx_rate"))
+        if executed_rate is not None and executed_rate > 0:
+            return True
+        settled_amount = _decimal_value(data.get("settled_amount"))
+        return (
+            data.get("settlement_confirmed") is True
+            and settled_amount is not None
+            and settled_amount > 0
+            and _valid_currency(data.get("settled_currency"))
+        )
+
+    if code == "same_currency_transfer_amount_mismatch":
+        if transaction_type != "transfer":
+            return True
+        source_amount = _decimal_value(data.get("amount"))
+        settled_amount = _decimal_value(data.get("settled_amount"))
+        return (
+            data.get("settlement_confirmed") is True
+            and source_amount is not None
+            and settled_amount is not None
+            and source_amount == settled_amount
+        )
 
     if code == "settled_currency_mismatch":
         settled_currency = str(data.get("settled_currency") or "").upper()
@@ -377,6 +567,10 @@ def reconcile_row_issues(
     if suggestion is not None:
         data.update(suggestion)
 
+    next_relationship, restored_semantic_issue = _reconcile_semantic_confirmation(
+        row.relationship,
+        data=data,
+    )
     withdrawal_issue_resolved = False
     kept: list[dict[str, Any] | Any] = []
     for issue in row.issues:
@@ -399,6 +593,18 @@ def reconcile_row_issues(
                 withdrawal_issue_resolved = True
             continue
         kept.append(issue)
+
+    if restored_semantic_issue is not None:
+        kept = [
+            issue
+            for issue in kept
+            if not (
+                isinstance(issue, dict)
+                and str(issue.get("code") or "")
+                == "semantic_confirmation_required"
+            )
+        ]
+        kept.append(restored_semantic_issue)
 
     fresh: list[dict[str, Any]] = []
     has_draft = bool(data.get("date")) and data.get("amount") is not None
@@ -446,7 +652,6 @@ def reconcile_row_issues(
         kept.append(issue)
 
     next_issues = tuple(kept)
-    next_relationship = row.relationship
     if withdrawal_issue_resolved:
         if data.get("transaction_type") != "transfer":
             next_relationship = None
@@ -494,6 +699,9 @@ def reconcile_rows(
 
 __all__ = [
     "FACTUAL_ISSUE_CODES",
+    "SEMANTIC_CONFIRMATION_BASIS_VERSION",
     "reconcile_row_issues",
     "reconcile_rows",
+    "semantic_confirmation_basis",
+    "semantic_confirmation_fingerprint",
 ]

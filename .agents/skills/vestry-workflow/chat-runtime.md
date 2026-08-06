@@ -202,6 +202,11 @@ reconciled with the finalized answer through one stable answer identity.
 - Never clear the whole visible draft merely because one claim is uncertain.
 - Do not leave a preview mounted after the final answer arrives.
 - Finalization owns exactly one answer completion event.
+- A completed structured-only answer (for example, a proposal or artifact
+  reference with empty `plain_text`) still owns a durable model-visible
+  user/assistant envelope. Persist a deterministic summary of server-owned
+  reference IDs as typed response items on the canonical live path. Never
+  synthesize missing typed history from legacy emitted events.
 - A failed critic/verification dependency must not leave the run permanently
   active; apply the fail-soft policy in `citation-provenance.md`.
 
@@ -209,18 +214,28 @@ reconciled with the finalized answer through one stable answer identity.
 
 Compaction is part of the durable intent, not a new user turn.
 
-- Build one pinned summary from completed response-item history and the current
-  frontier, not from a lossy UI transcript. Enforce a UTF-8 byte budget and
-  deterministic truncation so a resume cannot split or corrupt multibyte text.
+- Append the pinned Codex compact prompt to the original completed
+  response-item history and current frontier; do not serialize that history
+  into a second synthetic user message. Retain recent real user messages with
+  Codex's UTF-8-safe 20,000-token shared budget.
+- Normalize the compact request exactly like Codex prompt history: add an
+  adjacent `aborted` output for a missing function-call result and remove an
+  orphan function-call output. Do not maintain a second pending-item policy.
 - Persist replacement history, the context checkpoint, and the durable intent
   frontier atomically before pruning earlier events.
 - Replay only committed alias frontiers. A partial compaction attempt must not
   become resumable history.
-- Carry forward the user objective, completed-work summary, unresolved work,
-  evidence catalog, tool/permission state, and provider continuation.
-- Pass `provider_options.thinking=false` for the short structured
-  intent-frontier rewrite. Compaction is state synthesis, not another reasoning
-  turn.
+- Carry forward the exact active user request, completed-work summary,
+  unresolved work, model-visible evidence working set, tool/permission state,
+  and provider continuation. Keep the full Evidence ledger durable outside the
+  prompt projection.
+- Reuse the active provider model/reasoning options and the canonical streaming
+  retry path. Do not install a compaction-only thinking mode, output cap, or
+  second retry loop.
+- Until the first compaction, strict schema-9 loop state owns the exact initial
+  provider input. Persist the current window prefill with its provenance:
+  replace an estimate with the first server-reported input count, then seed a
+  new compacted window from the exact replacement history.
 - A resumed provider receives one coherent continuation input; do not duplicate
   the original request or already-consumed tool result.
 - Test mid-turn compaction with a provider/tool loop, not only a text-only turn.

@@ -24,7 +24,11 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
-from vestry.infrastructure.ai_usage import normalized_usage_dict, record_ai_usage
+from vestry.infrastructure.ai_usage import (
+    normalized_usage_dict,
+    record_ai_usage,
+    reported_active_context_tokens,
+)
 from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_openai_chat,
 )
@@ -152,6 +156,112 @@ class _QwenConversationState:
 class _RecoveredQwenToolCall:
     name: str
     arguments: str
+
+
+@dataclass(frozen=True, slots=True)
+class _EmittedQwenToolCall:
+    call_id: str
+    name: str
+    arguments: str
+    output_index: int
+
+
+@dataclass
+class _QwenStreamingToolCallLedger:
+    """Own online raw/native deduplication and continuation projection."""
+
+    response_id: str
+    max_tool_calls: int | None
+    emitted: list[_EmittedQwenToolCall] = field(default_factory=list)
+    raw_counts: dict[tuple[str, str], int] = field(default_factory=dict)
+    native_counts: dict[tuple[str, str], int] = field(default_factory=dict)
+
+    def accept_recovered(
+        self,
+        calls: Iterable[_RecoveredQwenToolCall],
+    ) -> list[_EmittedQwenToolCall]:
+        accepted: list[_EmittedQwenToolCall] = []
+        for call in calls:
+            key = _canonical_tool_call_key(call.name, call.arguments)
+            ordinal = self.raw_counts.get(key, 0) + 1
+            self.raw_counts[key] = ordinal
+            if ordinal <= self.native_counts.get(key, 0):
+                continue
+            emitted = self._append(
+                call_id=f"call_qwen_{self.response_id}_{len(self.emitted) + 1}",
+                name=call.name,
+                arguments=call.arguments,
+            )
+            if emitted is not None:
+                accepted.append(emitted)
+        return accepted
+
+    def accept_native(
+        self,
+        calls: Iterable[tuple[str, str, str]],
+    ) -> list[_EmittedQwenToolCall]:
+        accepted: list[_EmittedQwenToolCall] = []
+        for call_id, name, arguments in calls:
+            key = _canonical_tool_call_key(name, arguments)
+            ordinal = self.native_counts.get(key, 0) + 1
+            self.native_counts[key] = ordinal
+            if ordinal <= self.raw_counts.get(key, 0):
+                continue
+            emitted = self._append(
+                call_id=call_id,
+                name=name,
+                arguments=arguments,
+            )
+            if emitted is not None:
+                accepted.append(emitted)
+        return accepted
+
+    def assistant_tool_calls_openai(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": call.call_id,
+                "type": "function",
+                "function": {
+                    "name": call.name,
+                    "arguments": call.arguments,
+                },
+            }
+            for call in self.emitted
+        ]
+
+    def _append(
+        self,
+        *,
+        call_id: str,
+        name: str,
+        arguments: str,
+    ) -> _EmittedQwenToolCall | None:
+        if (
+            self.max_tool_calls is not None
+            and len(self.emitted) >= self.max_tool_calls
+        ):
+            return None
+        call = _EmittedQwenToolCall(
+            call_id=call_id,
+            name=name,
+            arguments=arguments,
+            output_index=len(self.emitted) + 1,
+        )
+        self.emitted.append(call)
+        return call
+
+
+def _qwen_tool_call_event(
+    response_id: str,
+    call: _EmittedQwenToolCall,
+) -> ResponseToolCall:
+    return ResponseToolCall(
+        call_id=call.call_id,
+        tool_name=call.name,
+        arguments=call.arguments,
+        item_id=f"qwen_tool_{response_id}_{call.output_index}",
+        output_index=call.output_index,
+    )
 
 
 def _canonical_tool_call_key(name: str, arguments: str) -> tuple[str, str]:
@@ -623,7 +733,14 @@ class QwenResponsesClient:
         if openai_tools:
             body["tools"] = openai_tools
         if tool_choice is not None:
-            body["tool_choice"] = tool_choice
+            # The logical runtime still requires a tool result before it can
+            # complete.  This Qwen deployment returns an empty, zero-token
+            # completion when the OpenAI ``required`` wire value is used, so
+            # project that logical constraint to the compatible provider
+            # value and enforce completion in ModelToolLoop.
+            body["tool_choice"] = (
+                "auto" if tool_choice == "required" else tool_choice
+            )
         if parallel_tool_calls is not None:
             body["parallel_tool_calls"] = parallel_tool_calls
 
@@ -1020,8 +1137,11 @@ class QwenResponsesClient:
         )
         content_decoder = _QwenToolContentDecoder(allowed_tool_names)
         reasoning_decoder = _QwenToolContentDecoder(allowed_tool_names)
-        recovered_tool_calls: list[_RecoveredQwenToolCall] = []
-        emitted_tool_calls = 0
+        tool_call_ledger = _QwenStreamingToolCallLedger(
+            response_id=response_id,
+            max_tool_calls=max_tool_calls,
+        )
+        recovered_tool_call_count = 0
         usage = {
             "input_tokens": 0,
             "cached_input_tokens": 0,
@@ -1029,6 +1149,7 @@ class QwenResponsesClient:
             "reasoning_tokens": 0,
         }
         usage_reported = False
+        active_context_tokens: int | None = None
         finish_reason: str | None = None
         logger.info(
             "qwen_stream_start",
@@ -1091,6 +1212,7 @@ class QwenResponsesClient:
                 if isinstance(raw_usage, Mapping):
                     usage.update(normalized_usage_dict(raw_usage))
                     usage_reported = True
+                    active_context_tokens = reported_active_context_tokens(raw_usage)
 
                 reasoning_text, reasoning_field = _reasoning_delta(payload)
                 if reasoning_text:
@@ -1100,7 +1222,6 @@ class QwenResponsesClient:
                     reasoning_chunks, recovered = reasoning_decoder.feed(
                         reasoning_text
                     )
-                    recovered_tool_calls.extend(recovered)
                     for reasoning_chunk in reasoning_chunks:
                         if thinking:
                             assistant_reasoning += reasoning_chunk
@@ -1113,6 +1234,11 @@ class QwenResponsesClient:
                             # direct-mode final text through ``delta.reasoning``.
                             assistant_content += reasoning_chunk
                             yield ResponseTextDelta(text=reasoning_chunk)
+                    accepted_recovered = tool_call_ledger.accept_recovered(recovered)
+                    recovered_tool_call_count += len(accepted_recovered)
+                    for call in accepted_recovered:
+                        finish_reason = "tool_calls"
+                        yield _qwen_tool_call_event(response_id, call)
 
                 choices = payload.get("choices")
                 if not isinstance(choices, list):
@@ -1126,36 +1252,28 @@ class QwenResponsesClient:
                     content = delta.get("content")
                     if isinstance(content, str) and content:
                         content_chunks, recovered = content_decoder.feed(content)
-                        recovered_tool_calls.extend(recovered)
                         for content_chunk in content_chunks:
                             assistant_content += content_chunk
                             yield ResponseTextDelta(text=content_chunk)
+                        accepted_recovered = tool_call_ledger.accept_recovered(
+                            recovered
+                        )
+                        recovered_tool_call_count += len(accepted_recovered)
+                        for call in accepted_recovered:
+                            finish_reason = "tool_calls"
+                            yield _qwen_tool_call_event(response_id, call)
                     raw_tool_calls = delta.get("tool_calls")
                     if isinstance(raw_tool_calls, list):
                         for raw_tool_call in raw_tool_calls:
                             if isinstance(raw_tool_call, Mapping):
                                 tool_buffers.apply_delta(raw_tool_call)
-                        for call_id, name, arguments in tool_buffers.pop_completed(
-                            max_tool_calls=(
-                                None
-                                if max_tool_calls is None
-                                else max(0, max_tool_calls - emitted_tool_calls)
-                            ),
+                        completed_native = tool_buffers.pop_completed(
                             allowed_tool_names=allowed_tool_names,
-                        ):
-                            emitted_tool_calls += 1
-                            yield ResponseToolCall(
-                                call_id=call_id,
-                                tool_name=name,
-                                arguments=arguments,
-                                item_id=(
-                                    f"qwen_tool_{response_id}_{emitted_tool_calls}"
-                                ),
-                                output_index=emitted_tool_calls,
-                            )
+                        )
+                        for call in tool_call_ledger.accept_native(completed_native):
+                            yield _qwen_tool_call_event(response_id, call)
 
         final_reasoning_chunks, recovered = reasoning_decoder.feed("", eof=True)
-        recovered_tool_calls.extend(recovered)
         for reasoning_chunk in final_reasoning_chunks:
             if thinking:
                 assistant_reasoning += reasoning_chunk
@@ -1166,44 +1284,26 @@ class QwenResponsesClient:
             else:
                 assistant_content += reasoning_chunk
                 yield ResponseTextDelta(text=reasoning_chunk)
+        accepted_recovered = tool_call_ledger.accept_recovered(recovered)
+        recovered_tool_call_count += len(accepted_recovered)
+        for call in accepted_recovered:
+            finish_reason = "tool_calls"
+            yield _qwen_tool_call_event(response_id, call)
         final_content_chunks, recovered = content_decoder.feed("", eof=True)
-        recovered_tool_calls.extend(recovered)
         for content_chunk in final_content_chunks:
             assistant_content += content_chunk
             yield ResponseTextDelta(text=content_chunk)
-
-        native_tool_calls = tool_buffers.assistant_tool_calls_openai(
-            allowed_tool_names=allowed_tool_names
-        )
-        pending_recovered = _merge_recovered_tool_calls(
-            native_tool_calls,
-            recovered_tool_calls,
-        )
-        if max_tool_calls is not None:
-            pending_recovered = pending_recovered[
-                : max(0, max_tool_calls - emitted_tool_calls)
-            ]
-        next_buffer_index = max(tool_buffers.by_index, default=-1) + 1
-        for recovered_index, recovered_call in enumerate(pending_recovered):
-            synthetic_id = (
-                f"call_qwen_{response_id}_{recovered_index + 1}"
-            )
-            tool_buffers.apply_delta(
-                {
-                    "index": next_buffer_index + recovered_index,
-                    "id": synthetic_id,
-                    "function": {
-                        "name": recovered_call.name,
-                        "arguments": recovered_call.arguments,
-                    },
-                }
-            )
-        if pending_recovered:
+        accepted_recovered = tool_call_ledger.accept_recovered(recovered)
+        recovered_tool_call_count += len(accepted_recovered)
+        for call in accepted_recovered:
             finish_reason = "tool_calls"
+            yield _qwen_tool_call_event(response_id, call)
+
+        if recovered_tool_call_count:
             logger.warning(
                 "qwen_raw_tool_calls_recovered",
                 response_id=response_id,
-                count=len(pending_recovered),
+                count=recovered_tool_call_count,
                 sources={
                     "content": content_decoder.saw_candidate,
                     "reasoning": reasoning_decoder.saw_candidate,
@@ -1220,22 +1320,13 @@ class QwenResponsesClient:
                     source=decoder_name,
                 )
 
-        for call_id, name, arguments in tool_buffers.pop_completed(
-            max_tool_calls=(
-                None
-                if max_tool_calls is None
-                else max(0, max_tool_calls - emitted_tool_calls)
-            ),
+        completed_native = tool_buffers.pop_completed(
             allowed_tool_names=allowed_tool_names,
-        ):
-            emitted_tool_calls += 1
-            yield ResponseToolCall(
-                call_id=call_id,
-                tool_name=name,
-                arguments=arguments,
-                item_id=f"qwen_tool_{response_id}_{emitted_tool_calls}",
-                output_index=emitted_tool_calls,
-            )
+        )
+        for call in tool_call_ledger.accept_native(completed_native):
+            yield _qwen_tool_call_event(response_id, call)
+        if tool_call_ledger.emitted:
+            finish_reason = "tool_calls"
         if reasoning_started and usage["reasoning_tokens"] > 0:
             yield ResponseReasoningUpdate(reasoning_tokens=usage["reasoning_tokens"])
 
@@ -1247,10 +1338,7 @@ class QwenResponsesClient:
             assistant_message[
                 assistant_reasoning_field or "reasoning"
             ] = assistant_reasoning
-        assistant_tool_calls = tool_buffers.assistant_tool_calls_openai(
-            emitted_only=True,
-            allowed_tool_names=allowed_tool_names,
-        )
+        assistant_tool_calls = tool_call_ledger.assistant_tool_calls_openai()
         if assistant_tool_calls:
             assistant_message["tool_calls"] = assistant_tool_calls
         if not assistant_content.strip() and not assistant_tool_calls:
@@ -1259,7 +1347,7 @@ class QwenResponsesClient:
                 response_id=response_id,
                 finish_reason=finish_reason,
                 allowed_tool_count=len(allowed_tool_names),
-                emitted_tool_call_count=emitted_tool_calls,
+                emitted_tool_call_count=len(tool_call_ledger.emitted),
                 assistant_content_chars=len(assistant_content),
                 assistant_reasoning_chars=len(assistant_reasoning),
                 content_tool_candidate=content_decoder.saw_candidate,
@@ -1301,6 +1389,7 @@ class QwenResponsesClient:
             usage=usage,
             sources=[],
             usage_reported=usage_reported,
+            active_context_tokens=active_context_tokens,
             continuation_state=state.to_continuation_state(),
             finish_reason=finish_reason,
         )

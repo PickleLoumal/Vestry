@@ -85,6 +85,10 @@ class ToolSemanticsSpec:
     is_enabled: ToolBoolFn | None = None
     inputs_equivalent: InputComparator | None = None
     is_read_only: ToolBoolFn = always_true
+    # Explicitly permits a completed tool call to execute while the provider
+    # response is still streaming. Reserve this for idempotent, run-owned
+    # checkpoint materialization; external actions remain sealed by default.
+    can_execute_online: ToolBoolFn | None = None
     is_destructive: ToolBoolFn | None = None
     interrupt_behavior: Literal["cancel", "block"] = "block"
     deadline_seconds: float | None = None
@@ -104,8 +108,7 @@ class ToolPermissionSpec:
 class ToolResultSpec:
     output_schema: dict[str, Any] | None = None
     validate_output: ToolResultValidator | None = None
-    max_result_chars: int = 30_000
-    persist_above_chars: int | None = 12_000
+    persist_above_chars: int | None = None
     never_persist: bool = False
     fetch_tool_name: str | None = "tool_result_fetch"
     reference_kind: Literal["json_ref", "text_ref"] = "json_ref"

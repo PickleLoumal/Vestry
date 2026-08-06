@@ -7,6 +7,7 @@
  */
 
 export type CsvImportRowResponseAiResolutionStatus =
+  | 'unprocessed'
   | 'queued'
   | 'working'
   | 'ready'

@@ -7,6 +7,7 @@ export {
   META_PILL_EMPTY,
   META_PILL_FILLED,
   MetaFilledPill,
+  MetaSuggestionPill,
   MetaStaticPill,
   metaPillClassName,
 } from './metaPills'

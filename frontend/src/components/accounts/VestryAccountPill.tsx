@@ -113,6 +113,7 @@ export function VestryAccountPill({
   logoPaintedHeight,
   textClassName,
   last4ClassName,
+  compactLast4 = false,
   trailing,
   fallbackToText = true,
 }: {
@@ -131,6 +132,8 @@ export function VestryAccountPill({
   logoPaintedHeight?: number
   textClassName?: string
   last4ClassName?: string
+  /** Drop the decorative mask when the pill is rendered in a constrained table cell. */
+  compactLast4?: boolean
   /** Optional control affordance rendered after the account identity, such as a selection chevron. */
   trailing?: ReactNode
   fallbackToText?: boolean
@@ -149,7 +152,7 @@ export function VestryAccountPill({
         data-slot="vestry-account-pill"
         style={resolvedStyle}
         className={cn(
-          'inline-flex min-w-0 items-center rounded-full border border-zinc-200/70 bg-white',
+          'inline-flex min-w-0 max-w-full items-center overflow-hidden rounded-full border border-zinc-200/70 bg-white',
           SIZE_CLASS[size],
           interactive && 'transition-colors group-hover:border-zinc-300 group-hover:bg-zinc-50',
           muted &&
@@ -164,7 +167,7 @@ export function VestryAccountPill({
           className={cn(muted && 'opacity-45 grayscale', logoClassName)}
         />
         {accountLabel ? (
-          <span className={cn('min-w-0 max-w-[16rem] truncate', textClassName)}>
+          <span className={cn('min-w-0 max-w-[16rem] flex-1 truncate', textClassName)}>
             {accountLabel}
           </span>
         ) : null}
@@ -175,7 +178,7 @@ export function VestryAccountPill({
               last4ClassName
             )}
           >
-            {maskedLast4}
+            {compactLast4 ? maskedLast4.slice(-4) : maskedLast4}
           </span>
         ) : null}
         {trailing ? <span className="inline-flex shrink-0 items-center">{trailing}</span> : null}
@@ -195,7 +198,7 @@ export function VestryAccountPill({
       data-slot="vestry-account-pill"
       style={resolvedStyle}
       className={cn(
-        'inline-flex items-center rounded-full border border-zinc-200/70 bg-white',
+        'inline-flex min-w-0 max-w-full items-center overflow-hidden rounded-full border border-zinc-200/70 bg-white',
         SIZE_CLASS[size],
         interactive && 'transition-colors group-hover:border-zinc-300 group-hover:bg-zinc-50',
         muted &&

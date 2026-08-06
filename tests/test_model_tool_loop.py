@@ -5,6 +5,7 @@ import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from functools import wraps
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -415,6 +416,9 @@ async def test_retry_and_checkpoint_resume_next_frontier_without_repeating_tool(
     assert len(checkpoints) == 1
     assert checkpoints[0].previous_response_id == "resp_tools"
     assert checkpoints[0].next_input[0]["call_id"] == "call_once"
+    assert checkpoints[0].loop_state.compaction_initial_input == (
+        {"role": "user", "content": "lookup"},
+    )
     assert client.create_calls[2]["previous_response_id"] == "resp_tools"
     assert client.create_calls[2]["continuation_state"] == {
         "schema_version": 1,
@@ -424,9 +428,138 @@ async def test_retry_and_checkpoint_resume_next_frontier_without_repeating_tool(
 
 
 @pytest.mark.asyncio
+async def test_frontier_keeps_estimated_prefill_when_usage_is_unreported() -> None:
+    from vestry.runtime.loop.compaction import estimate_provider_input_budget
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+    from vestry.runtime.loop_state import CompactionPrefill
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call-unreported-usage",
+                    tool_name="lookup",
+                    arguments="{}",
+                ),
+                ResponseCompleted(
+                    response_id="resp-unreported-usage",
+                    usage={"input_tokens": 0},
+                    usage_reported=False,
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text="done"),
+                ResponseCompleted(
+                    response_id="resp-final",
+                    usage={"input_tokens": 0},
+                    usage_reported=False,
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+
+    @_runtime_tool_handler
+    async def lookup(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"ok": True}
+
+    committed = []
+
+    async def commit(state):
+        committed.append(state)
+
+    _ = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            custom_tool_handlers={"lookup": lookup},
+        ).run(
+            model="glm-5.2",
+            input=[{"role": "user", "content": "lookup"}],
+            tools=[_tool_schema("lookup")],
+            metadata={"run_id": "run-unreported-usage", "provider": "glm"},
+            frontier_checkpoint_sink=commit,
+        )
+    ]
+
+    assert committed[0].active_context_tokens is None
+    assert committed[0].loop_state.compaction_prefill == CompactionPrefill(
+        source="estimated",
+        input_tokens=estimate_provider_input_budget(
+            [{"role": "user", "content": "lookup"}]
+        ).estimated_tokens,
+    )
+
+
+@pytest.mark.asyncio
+async def test_frontier_active_context_matches_codex_server_total_and_local_items(
+) -> None:
+    from vestry.runtime.loop.compaction import estimate_provider_input_budget
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call-reported-usage",
+                    tool_name="lookup",
+                    arguments="{}",
+                ),
+                ResponseCompleted(
+                    response_id="resp-reported-usage",
+                    usage={"input_tokens": 100, "output_tokens": 25},
+                    usage_reported=True,
+                    active_context_tokens=140,
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text="done"),
+                ResponseCompleted(
+                    response_id="resp-final",
+                    usage={"input_tokens": 130, "output_tokens": 2},
+                    usage_reported=True,
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+
+    @_runtime_tool_handler
+    async def lookup(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"ok": True}
+
+    committed = []
+
+    async def commit(state):
+        committed.append(state)
+
+    _ = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            custom_tool_handlers={"lookup": lookup},
+        ).run(
+            model="glm-5.2",
+            input=[{"role": "user", "content": "lookup"}],
+            tools=[_tool_schema("lookup")],
+            metadata={"run_id": "run-reported-usage", "provider": "glm"},
+            frontier_checkpoint_sink=commit,
+        )
+    ]
+
+    assert committed[0].active_context_tokens == (
+        140
+        + estimate_provider_input_budget(committed[0].next_input).estimated_tokens
+    )
+
+
+@pytest.mark.asyncio
 async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink() -> None:
     from vestry.runtime.durable_intent import IntentFrontierCompaction
     from vestry.runtime.loop.model_loop import ModelToolLoop
+    from vestry.runtime.loop_state import CompactionPrefill
     from vestry.runtime.transcript_items import (
         ContextCheckpointItem,
         response_item_from_message,
@@ -482,6 +615,7 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink() -> N
                 summary_item.model_dump(mode="json", exclude_none=True),
             ),
             checkpoint=checkpoint,
+            prefill_input_tokens=123,
         )
 
     committed = []
@@ -511,6 +645,35 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink() -> N
     assert len(committed) == 1
     assert committed[0].compacted is True
     assert committed[0].compaction_checkpoint == checkpoint
+    assert committed[0].loop_state.compaction_prefill == CompactionPrefill(
+        source="estimated",
+        input_tokens=123,
+    )
+    assert committed[0].loop_state.compaction_initial_input == ()
+
+
+def test_compaction_prefill_state_round_trips_and_rejects_old_schema() -> None:
+    from vestry.runtime.loop_state import CompactionPrefill, ResponsesLoopState
+
+    current = ResponsesLoopState.create(
+        compaction_count=2,
+        compaction_initial_input=(
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "original request"},
+        ),
+        compaction_prefill=CompactionPrefill(
+            source="server_observed",
+            input_tokens=91_000,
+        ),
+    )
+
+    assert ResponsesLoopState.from_payload(current.to_payload()) == current
+    assert current.compaction_initial_input[-1]["content"] == "original request"
+
+    with pytest.raises(ValueError, match="schema_version"):
+        ResponsesLoopState.from_payload({"schema_version": 8})
+    with pytest.raises(ValueError, match="Field required"):
+        ResponsesLoopState.from_payload({"schema_version": 9})
 
 
 @pytest.mark.asyncio
@@ -930,6 +1093,7 @@ async def test_resumed_loop_accumulates_usage_and_deduplicates_prior_sources() -
         RuntimeCompleted,
         RuntimeSource,
     )
+    from vestry.runtime.loop_state import ResponsesLoopState
     from vestry.runtime.run_usage import run_usage_registry
 
     run_id = "run-resumed-usage"
@@ -967,19 +1131,16 @@ async def test_resumed_loop_accumulates_usage_and_deduplicates_prior_sources() -
             model="test-model",
             input=[],
             metadata={"run_id": run_id},
-            resume_state={
-                "schema_version": 3,
-                "emitted_source_urls": ["https://example.com/prior"],
-                "accumulated_usage": {
+            resume_state=ResponsesLoopState.create(
+                emitted_source_urls=("https://example.com/prior",),
+                accumulated_usage={
                     "input_tokens": 11,
+                    "cached_input_tokens": 0,
                     "output_tokens": 3,
                     "reasoning_tokens": 1,
                 },
-                "executed_tool_call_count": 0,
-                "turn_index": 2,
-                "onboarding_text_only_closeout": False,
-                "resolved_max_tool_calls": None,
-            },
+                turn_index=2,
+            ).to_payload(),
         )
     ]
 
@@ -1011,6 +1172,7 @@ async def test_resumed_loop_accumulates_usage_and_deduplicates_prior_sources() -
 @pytest.mark.asyncio
 async def test_resumed_loop_enforces_cumulative_tool_call_limit() -> None:
     from vestry.runtime.loop.model_loop import ModelToolLoop
+    from vestry.runtime.loop_state import ResponsesLoopState
 
     client = _FakeResponsesClient(
         streams=[
@@ -1048,15 +1210,11 @@ async def test_resumed_loop_enforces_cumulative_tool_call_limit() -> None:
                 model="test-model",
                 input=[],
                 tools=[_tool_schema("read_data")],
-                resume_state={
-                    "schema_version": 3,
-                    "emitted_source_urls": [],
-                    "accumulated_usage": {},
-                    "executed_tool_call_count": 1,
-                    "turn_index": 1,
-                    "onboarding_text_only_closeout": False,
-                    "resolved_max_tool_calls": 1,
-                },
+                resume_state=ResponsesLoopState.create(
+                    executed_tool_call_count=1,
+                    turn_index=1,
+                    resolved_max_tool_calls=1,
+                ).to_payload(),
             )
         ]
     assert handler_called is False
@@ -1671,6 +1829,7 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
                 "run_id": "run-permission-proposal",
                 "session_id": "session-permission-proposal",
                 "actor": "actor-permission-proposal",
+                "original_query": "create it",
             },
         ):
             events.append(event)
@@ -2725,6 +2884,7 @@ async def test_permission_request_persists_resume_state() -> None:
         ModelToolLoop,
         RuntimeToolPermissionRequest,
     )
+    from vestry.runtime.loop_state import ResponsesLoopState
 
     client = _FakeResponsesClient(
         streams=[
@@ -2834,21 +2994,22 @@ async def test_permission_request_persists_resume_state() -> None:
         tool_registry=registry,
         tool_permission_store=permission_store,
     )
-    resume_state = {
-        "schema_version": 3,
-        "emitted_source_urls": ["https://example.com/already-seen"],
-        "accumulated_usage": {
+    resume_state = ResponsesLoopState.create(
+        emitted_source_urls=("https://example.com/already-seen",),
+        accumulated_usage={
             "input_tokens": 5,
+            "cached_input_tokens": 0,
             "output_tokens": 4,
             "reasoning_tokens": 3,
         },
-        "executed_tool_call_count": 2,
-        "turn_index": 3,
-        "onboarding_text_only_closeout": False,
-        "resolved_max_tool_calls": 10,
-    }
+        executed_tool_call_count=2,
+        turn_index=3,
+        resolved_max_tool_calls=10,
+    ).to_payload()
     runtime_metadata = {
-        "turn_resume_schema_version": 1,
+        "turn_resume_schema_version": 2,
+        "timezone": "Asia/Shanghai",
+        "business_date": "2026-08-05",
         "session_id": "sess-1",
         "actor": "dev-token",
         "user_id": "tenant-1",
@@ -2936,14 +3097,15 @@ async def test_permission_request_persists_resume_state() -> None:
     assert pending.deferred_calls[0].provider_turn == 3
     assert pending.runtime_metadata == runtime_metadata
     assert pending.loop_state is not None
-    assert pending.loop_state["turn_index"] == 4
-    assert pending.loop_state["accumulated_usage"] == {
+    assert pending.loop_state is not None
+    assert pending.loop_state.turn_index == 4
+    assert pending.loop_state.accumulated_usage == {
         "input_tokens": 15,
         "cached_input_tokens": 0,
         "output_tokens": 12,
         "reasoning_tokens": 3,
     }
-    assert [item["type"] for item in pending.loop_state["response_items"]] == [
+    assert [item["type"] for item in pending.loop_state.response_items] == [
         "function_call",
         "function_call",
     ]
@@ -3119,9 +3281,11 @@ async def test_live_permission_resolution_wakes_turn() -> None:
             input=[{"role": "user", "content": "Record a transaction"}],
             tools=registry.tools,
             metadata={
+                "run_id": "run-live-permission",
                 "session_id": "sess-live",
                 "actor": "dev-token",
                 "provider": "xai",
+                "original_query": "Record a transaction",
             },
         ):
             events.append(event)
@@ -3364,9 +3528,11 @@ async def test_pending_question_defers_proposals() -> None:
         ],
         tools=registry.tools,
         metadata={
+            "run_id": "run-defer-ask-1",
             "session_id": "sess-defer-ask-1",
             "actor": "dev-token",
             "provider": "xai",
+            "original_query": "Record the spend, ask if account is unclear",
         },
     )
     non_reasoning_events = []
@@ -3983,3 +4149,50 @@ async def test_tool_result_fetch_rejects_evidence_ref_with_cursor_guidance() -> 
     assert output["error_code"] == "evidence_ref_is_not_tool_result_reference"
     assert "ledger_transactions_query" in output["summary"]
     assert "pagination.next_cursor" in output["summary"]
+
+
+def test_tool_frontier_fingerprint_ignores_volatile_call_ids() -> None:
+    from vestry.runtime.loop.model_loop import _tool_frontier_fingerprint
+
+    calls_a = [
+        SimpleNamespace(
+            effective_tool_name="tool_search",
+            arguments={"exact": "market_fx_rates"},
+        )
+    ]
+    calls_b = [
+        SimpleNamespace(
+            effective_tool_name="tool_search",
+            arguments={"exact": "market_fx_rates"},
+        )
+    ]
+    outputs_a = [
+        {
+            "type": "function_call_output",
+            "call_id": "call-first",
+            "output": '{"tool_ref":"market_fx_rates@1"}',
+        }
+    ]
+    outputs_b = [
+        {
+            "type": "function_call_output",
+            "call_id": "call-second",
+            "output": '{"tool_ref":"market_fx_rates@1"}',
+        }
+    ]
+
+    assert _tool_frontier_fingerprint(calls_a, outputs_a) == (
+        _tool_frontier_fingerprint(calls_b, outputs_b)
+    )
+    assert _tool_frontier_fingerprint(calls_a, outputs_a) != (
+        _tool_frontier_fingerprint(
+            calls_b,
+            [{**outputs_b[0], "output": '{"tool_ref":"different@1"}'}],
+        )
+    )
+    assert _tool_frontier_fingerprint(calls_a, outputs_a) != (
+        _tool_frontier_fingerprint(
+            calls_b,
+            [{**outputs_b[0], "id": "semantic-result-id"}],
+        )
+    )

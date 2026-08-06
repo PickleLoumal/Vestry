@@ -12,15 +12,18 @@ from vestry.runtime.chat_run_events import (
     ITEM_KIND_RESPONSE_ITEM,
 )
 from vestry.runtime.contracts import RunOutput
+from vestry.runtime.loop.compaction import SUMMARY_PREFIX
 from vestry.runtime.loop.context_assembly import (
     ChatRunEventsTranscriptStore,
     ContextAssembler,
+    ContextBudget,
     ConversationTurn,
     TranscriptReplayPolicy,
     approximate_token_count,
 )
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
+    contextual_user_message,
     response_item_from_function_call,
     response_item_from_function_call_output,
     response_item_from_message,
@@ -67,6 +70,31 @@ def test_context_assembler_assembles_system_history_query() -> None:
     ]
 
 
+def test_context_assembler_rebuilds_canonical_context_after_compaction() -> None:
+    assembler = ContextAssembler(
+        system_prompt="CURRENT SYS",
+        query="Q",
+        transcript_store=_FakeMessageStore(
+            [
+                {"role": "user", "content": "Original request"},
+                {"role": "system", "content": "STALE SYS"},
+                contextual_user_message(
+                    source="runtime_evidence_update",
+                    content="STALE EVIDENCE",
+                ),
+                {"role": "user", "content": f"{SUMMARY_PREFIX}\nSummary"},
+            ]
+        ),
+    )
+
+    assert assembler.assemble().provider_input() == [
+        {"role": "system", "content": "CURRENT SYS"},
+        {"role": "user", "content": "Original request"},
+        {"role": "user", "content": f"{SUMMARY_PREFIX}\nSummary"},
+        {"role": "user", "content": "Q"},
+    ]
+
+
 def test_context_snapshot_measures_exact_input_by_component():
     snapshot = ContextAssembler(
         system_prompt="SYS",
@@ -83,6 +111,14 @@ def test_context_snapshot_measures_exact_input_by_component():
 def test_approximate_token_count_matches_codex_utf8_byte_budget() -> None:
     assert approximate_token_count("abcd") == 1
     assert approximate_token_count("你好") == 2
+
+
+def test_context_budget_sums_codex_style_item_estimates() -> None:
+    budget = ContextBudget.capture([{"role": "user", "content": ""}])
+
+    assert budget.estimated_tokens == approximate_token_count(
+        '{"content":"","role":"user"}'
+    )
 
 
 def _rec(run_id, item_kind, event):
@@ -146,6 +182,30 @@ def _completed(run_id, text, visibility="user"):
     )
 
 
+def _structured_completed(run_id: str, group_id: str):
+    attribution_run = AttributionRun.open(
+        run_id=run_id,
+        session_id="session-context",
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"[proposal:{group_id}]",
+        evidence=attribution_run.freeze(),
+        visibility="user",
+    )
+    assert answer.document.plain_text == ""
+    return _rec(
+        run_id,
+        ITEM_KIND_EMITTED_EVENT,
+        {
+            "event": "run_completed",
+            "output": RunOutput(
+                document=answer.document,
+                attribution=answer.attribution,
+            ).model_dump(mode="json"),
+        },
+    )
+
+
 def _committed(run_id: str, user: str, assistant: str, visibility="user"):
     records = [_started(run_id, user)]
     if visibility == "user":
@@ -170,6 +230,54 @@ def test_chat_run_events_store_pairs_runs_in_order():
     assert store.history_pairs() == [
         ConversationTurn(user="u1", assistant="a1"),
         ConversationTurn(user="u2", assistant="a2"),
+    ]
+
+
+def test_context_assembler_replays_structured_only_completed_turn() -> None:
+    structured_answer = (
+        'Vestry structured result: {"blocks":'
+        '[{"group_id":"grp-bookkeeping","type":"proposal_ref"}]}'
+    )
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _started("proposal-run", "消费记账, 打车 66.8"),
+            _response_item("proposal-run", "user", "消费记账, 打车 66.8"),
+            _response_item("proposal-run", "assistant", structured_answer),
+            _structured_completed("proposal-run", "grp-bookkeeping"),
+        )
+    )
+
+    assert ContextAssembler(
+        system_prompt="SYS",
+        query="我刚才发了什么?",
+        transcript_store=store,
+    ).assemble().provider_input() == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "消费记账, 打车 66.8"},
+        {
+            "role": "assistant",
+            "content": structured_answer,
+            "phase": "final_answer",
+        },
+        {"role": "user", "content": "我刚才发了什么?"},
+    ]
+
+
+def test_context_assembler_drops_structured_turn_without_typed_items() -> None:
+    store = ChatRunEventsTranscriptStore(
+        records=(
+            _started("legacy-proposal-run", "消费记账, 打车 66.8"),
+            _structured_completed("legacy-proposal-run", "grp-bookkeeping"),
+        )
+    )
+
+    assert ContextAssembler(
+        system_prompt="SYS",
+        query="有没有提到一次性订阅?",
+        transcript_store=store,
+    ).assemble().provider_input() == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "有没有提到一次性订阅?"},
     ]
 
 

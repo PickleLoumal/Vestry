@@ -39,7 +39,6 @@ type JsonSchema = {
 
 type ToolResultMetadata = {
   outputSchema: JsonObject | null
-  maxResultChars: number
   persistAboveChars: number | null
   neverPersist: boolean
   referenceKind: 'json_ref' | 'text_ref'
@@ -123,7 +122,6 @@ const WIRE = {
   isExecutable: 'is_executable',
   isNative: 'is_native',
   isReadOnly: 'is_read_only',
-  maxResultChars: 'max_result_chars',
   namespace: 'namespace',
   neverPersist: 'never_persist',
   outputSchema: 'output_schema',
@@ -209,7 +207,6 @@ function mapResultMetadata(raw: Record<string, unknown>): ToolResultMetadata {
   const defaultSummaryValue = raw[WIRE.defaultSummary]
   return {
     outputSchema: (raw[WIRE.outputSchema] as JsonObject | null | undefined) ?? null,
-    maxResultChars: Number(raw[WIRE.maxResultChars] ?? 0),
     persistAboveChars: typeof persistAboveValue === 'number' ? persistAboveValue : null,
     neverPersist: Boolean(raw[WIRE.neverPersist]),
     referenceKind: raw[WIRE.referenceKind] === 'text_ref' ? 'text_ref' : 'json_ref',
@@ -1196,7 +1193,6 @@ export function ToolPlaygroundPage() {
                       <dl className="divide-y divide-zinc-100 border-y border-zinc-100">
                         {[
                           ['Reference', selectedTool.resultMetadata.referenceKind],
-                          ['Maximum result', `${selectedTool.resultMetadata.maxResultChars} chars`],
                           [
                             'Persist above',
                             selectedTool.resultMetadata.persistAboveChars == null

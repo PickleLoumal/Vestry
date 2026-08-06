@@ -456,34 +456,6 @@ class Settings(BaseSettings):
             "replacement history."
         ),
     )
-    context_compaction_max_prompt_tokens: int = Field(
-        default=120_000,
-        ge=1_000,
-        validation_alias=AliasChoices(
-            "context_compaction_max_prompt_tokens",
-            "CONTEXT_COMPACTION_MAX_PROMPT_TOKENS",
-        ),
-        description="Approximate maximum prompt budget used by compaction policy.",
-    )
-    context_compaction_compact_at_tokens: int = Field(
-        default=80_000,
-        ge=1_000,
-        validation_alias=AliasChoices(
-            "context_compaction_compact_at_tokens",
-            "CONTEXT_COMPACTION_COMPACT_AT_TOKENS",
-        ),
-        description="Approximate prompt-token threshold that triggers compaction.",
-    )
-    context_compaction_retained_user_message_tokens: int = Field(
-        default=20_000,
-        ge=0,
-        validation_alias=AliasChoices(
-            "context_compaction_retained_user_message_tokens",
-            "CONTEXT_COMPACTION_RETAINED_USER_MESSAGE_TOKENS",
-        ),
-        description="Budget for recent user messages retained beside the summary.",
-    )
-
     # =====================================================
     # Skill Discovery (Layer 3 — background fast classifier)
     # =====================================================
@@ -694,7 +666,32 @@ class Settings(BaseSettings):
         ),
         description="Maximum exponential cooldown between semantic-analysis retries.",
     )
-
+    csv_review_resolution_min_confidence: float = Field(
+        default=0.75,
+        ge=0.0,
+        le=1.0,
+        validation_alias=AliasChoices(
+            "csv_review_resolution_min_confidence",
+            "CSV_REVIEW_RESOLUTION_MIN_CONFIDENCE",
+        ),
+        description=(
+            "Minimum model confidence required before a CSV review proposal can "
+            "be marked resolved. Lower-confidence rows remain needs_user."
+        ),
+    )
+    csv_review_resolution_max_provider_turns: int = Field(
+        default=3,
+        ge=1,
+        le=5,
+        validation_alias=AliasChoices(
+            "csv_review_resolution_max_provider_turns",
+            "CSV_REVIEW_RESOLUTION_MAX_PROVIDER_TURNS",
+        ),
+        description=(
+            "Maximum provider turns for one CSV Review stream when a proposal is "
+            "rejected by the typed validator."
+        ),
+    )
     # =====================================================
     # Ledger PostgreSQL Configuration
     # =====================================================

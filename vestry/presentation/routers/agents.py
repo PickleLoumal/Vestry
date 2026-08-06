@@ -12,14 +12,11 @@ Chat runtime:
 from __future__ import annotations
 
 import asyncio
-import hmac
 import json
-import os
 import time
 import uuid
 from collections.abc import Mapping
 from typing import Annotated, Any
-from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
@@ -63,7 +60,6 @@ from vestry.presentation.dependencies import (
     get_tool_definition_registry,
 )
 from vestry.presentation.dependencies.auth import (
-    USER_SESSION_COOKIE_NAME,
     issue_tool_attribution_token,
     verify_tool_attribution_token,
 )
@@ -115,6 +111,21 @@ from vestry.presentation.schemas.ws import (
     SubscribeOp,
     ToolPermissionOpModel,
     UserTurnOpModel,
+)
+from vestry.presentation.websocket_auth import (
+    accepted_ws_subprotocol as _accepted_ws_subprotocol,
+)
+from vestry.presentation.websocket_auth import (
+    authorize_ws as _authorize_ws,
+)
+from vestry.presentation.websocket_auth import (
+    desktop_startup_token_valid,
+)
+from vestry.presentation.websocket_auth import (
+    has_legacy_bearer_subprotocol as _has_legacy_bearer_subprotocol,
+)
+from vestry.presentation.websocket_auth import (
+    ws_origin_allowed as _ws_origin_allowed,
 )
 from vestry.runtime.accounting_barrier import (
     ACCOUNTING_BARRIER_CONTRACT_FINGERPRINT,
@@ -229,18 +240,21 @@ def _tool_status(output: Any) -> str:
 
 
 def _tool_materialized_evidence(output: Any) -> list[MaterializedToolEvidence]:
-    return [
-        MaterializedToolEvidence.model_validate_json(
-            json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+    materialized: list[MaterializedToolEvidence] = []
+    for item in ToolOutcomeAdapter.evidence(output) or []:
+        public_item = dict(item)
+        public_item.pop("model_ref", None)
+        materialized.append(
+            MaterializedToolEvidence.model_validate_json(
+                json.dumps(public_item, ensure_ascii=False, separators=(",", ":"))
+            )
         )
-        for item in ToolOutcomeAdapter.evidence(output) or []
-    ]
+    return materialized
 
 
 def _tool_result_metadata(tool_def: ToolDef) -> ToolResultMetadata:
     return ToolResultMetadata(
         output_schema=tool_def.results.output_schema,
-        max_result_chars=tool_def.results.max_result_chars,
         persist_above_chars=tool_def.results.persist_above_chars,
         never_persist=tool_def.results.never_persist,
         reference_kind=tool_def.results.reference_kind,
@@ -299,86 +313,13 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
 # WebSocket session actor endpoint (VES-168)
 # =============================================================================
 
-_WS_MARKER_SUBPROTOCOL = "vestry.v1"
 _WS_WORK_ACTIVITY_CAPABILITY = "work_activity"
 
 
-def _parse_ws_subprotocols(websocket: WebSocket) -> list[str]:
-    raw = websocket.headers.get("sec-websocket-protocol", "")
-    return [part.strip() for part in raw.split(",") if part.strip()]
-
-
-def _accepted_ws_subprotocol(websocket: WebSocket) -> str | None:
-    offered = _parse_ws_subprotocols(websocket)
-    return _WS_MARKER_SUBPROTOCOL if _WS_MARKER_SUBPROTOCOL in offered else None
-
-
-def _has_legacy_bearer_subprotocol(websocket: WebSocket) -> bool:
-    return any(
-        proto.startswith("bearer.") for proto in _parse_ws_subprotocols(websocket)
-    )
-
-
-def _is_local_ws_origin(origin: str) -> bool:
-    try:
-        parsed = urlparse(origin)
-    except Exception:
-        return False
-    return parsed.hostname in {"localhost", "127.0.0.1", "::1"}
-
-
-def _ws_origin_allowed(websocket: WebSocket) -> bool:
-    origin = websocket.headers.get("origin")
-    if settings.is_local_app_runtime:
-        return bool(origin) and origin in set(settings.cors_allowed_origins)
-    if not origin:
-        return True
-    if _is_local_ws_origin(origin):
-        return True
-    return origin in set(settings.cors_allowed_origins)
-
-
 def _desktop_startup_token_valid(websocket: WebSocket) -> bool:
-    if not settings.is_local_app_runtime:
-        return True
-    expected = os.environ.get("VESTRY_DESKTOP_STARTUP_TOKEN", "")
-    supplied = websocket.cookies.get("vestry_desktop_startup", "")
-    return bool(expected and supplied) and hmac.compare_digest(supplied, expected)
+    """Compatibility name for the shared browser WebSocket auth contract."""
 
-
-async def _authorize_ws(
-    websocket: WebSocket,
-    *,
-    access_token: str | None,
-) -> tuple[bool, str]:
-    """Authenticate WS after the first subscribe frame.
-
-    The browser cannot set an ``Authorization`` header for WebSocket handshakes.
-    The old implementation put bearer tokens in ``Sec-WebSocket-Protocol``,
-    which can be logged by proxies. The connection now accepts only the stable
-    marker protocol and carries the bearer token in the first JSON frame.
-    """
-
-    if not _desktop_startup_token_valid(websocket):
-        return False, ""
-    authorization = f"Bearer {access_token}" if access_token else None
-    session_cookie = websocket.cookies.get(USER_SESSION_COOKIE_NAME)
-    try:
-        current_user = await get_current_user(
-            authorization=authorization,
-            session_cookie=session_cookie,
-        )
-    except HTTPException as exc:
-        logger.info(
-            "agents_ws_auth_rejected",
-            status=exc.status_code,
-            detail=str(exc.detail),
-        )
-        return False, ""
-    except Exception as exc:
-        logger.warning("agents_ws_auth_error", error=str(exc))
-        return False, ""
-    return True, current_user.actor
+    return desktop_startup_token_valid(websocket)
 
 
 def _ws_event_supported(event: Mapping[str, Any], capabilities: frozenset[str]) -> bool:

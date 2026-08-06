@@ -8,7 +8,7 @@ import {
 } from '@/components/common/CategoryTreeBranch'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
-import { MoneyParts } from '@/components/common/MoneyParts'
+import { MoneyDisplayParts, MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import {
   ArrowDown01Icon,
   ArrowLeftRightIcon,
@@ -23,6 +23,7 @@ import {
   DashedAddPill,
   DetailPropertyRow,
   MetaFilledPill,
+  MetaSuggestionPill,
   TransactionReviewDetailEmpty,
   TransactionReviewDetailShell,
   metaPillClassName,
@@ -56,7 +57,6 @@ import {
   ArrowDownLeft01Icon,
   ArrowUpRight01Icon,
   Calendar03Icon,
-  Cancel01Icon,
   Cash01Icon,
   CheckmarkCircle01Icon,
   CheckmarkCircle02Icon,
@@ -93,8 +93,7 @@ import {
 } from './CsvImportTransactionTypeSelect'
 import { RowStatusRing } from './RowStatusRing'
 import {
-  acceptCsvReviewResolution,
-  acceptCsvReviewResolutionRows,
+  acceptCsvReviewResolutionItem,
   approveCsvImport,
   approveCsvImportProposalGroup,
   assignCsvImportRows,
@@ -105,7 +104,8 @@ import {
   getCsvImportProposalGroup,
   getCsvImportRow,
   getCsvImportRows,
-  getCsvReviewResolution,
+  getCsvImportRowsBatch,
+  getLatestActiveCsvReviewResolution,
   reanalyzeCsvImport,
   rejectCsvImportProposalGroup,
   rejectCsvReviewResolutionItem,
@@ -120,7 +120,19 @@ import {
   updateCsvImportRowSettlement,
 } from './api'
 import { subcategoryRefineOptions } from './categoryRefine'
+import { subscribeCsvReviewResolution } from './reviewResolutionStream'
 import { rowReadiness } from './rowReadiness'
+import {
+  type CsvReviewActionSuggestion,
+  needsUserSuggestions,
+  resolvedActionSuggestion,
+  resolvedActionSuggestions,
+  resolvedRowSuggestion,
+  suggestedAccount,
+  suggestedCategory,
+  suggestedCurrency,
+  suggestedTransactionType,
+} from './rowResolutionMeta'
 import type {
   CsvImportAccountConfirmation,
   CsvImportAssignmentField,
@@ -132,24 +144,201 @@ import type {
   CsvImportLedgerAccount,
   CsvImportMapping,
   CsvImportQuestion,
+  CsvImportRecurringAmountBasis,
   CsvImportRecurringCandidate,
   CsvImportRecurringClassification,
-  CsvImportRecurringDetails,
+  CsvImportRecurringDraftDetails,
+  CsvImportRecurringFeeBasis,
   CsvImportRecurringReviewField,
+  CsvImportRecurringReviewRequest,
   CsvImportResolutionFilter,
   CsvImportRow,
   CsvImportRowReadinessBlocker,
   CsvImportRowTransactionType,
   CsvImportRowsResponse,
   CsvImportSession,
+  CsvReviewAccountRef,
+  CsvReviewResolutionItem,
+  CsvReviewResolutionResultEvent,
   CsvReviewResolutionRun,
 } from './types'
 
 const DEFAULT_PAGE_SIZE = 50
 const MAX_AI_RESOLUTION_ROWS = 500
 const CURRENCY_CODES = currencyCodes as string[]
+const POSITIVE_DECIMAL_PATTERN = /^\d+(?:\.\d+)?$/
+
+function accountReferenceEntity(reference: CsvReviewAccountRef): CsvImportRow['account'] {
+  return {
+    id: reference.reference_kind === 'existing_account' ? reference.id : null,
+    name: reference.name,
+  }
+}
+
+function absoluteDecimalString(value: string): string {
+  return value.startsWith('-') || value.startsWith('−') ? value.slice(1) : value
+}
+
+function isPositiveDecimalString(value: string): boolean {
+  const trimmed = value.trim()
+  return POSITIVE_DECIMAL_PATTERN.test(trimmed) && /[1-9]/.test(trimmed)
+}
+
+function optionalTrimmedString(value: string | null | undefined): string | undefined {
+  const trimmed = value?.trim()
+  return trimmed || undefined
+}
+
+function recurringReviewRequest(
+  version: number,
+  classification: CsvImportRecurringClassification,
+  details: CsvImportRecurringDraftDetails,
+  confirmedFields: CsvImportRecurringReviewField[]
+): CsvImportRecurringReviewRequest {
+  if (classification === 'not_recurring') {
+    return {
+      version,
+      classification,
+      details: {},
+      confirmed_fields: confirmedFields.filter(
+        (field): field is 'recurring_type' => field === 'recurring_type'
+      ),
+    }
+  }
+  const name = optionalTrimmedString(details.name)
+  const currency = /^[A-Z]{3}$/.test(details.currency ?? '') ? details.currency : undefined
+  const amount = isPositiveDecimalString(details.amount ?? '') ? details.amount?.trim() : undefined
+  if (classification === 'subscription') {
+    return {
+      version,
+      classification,
+      details: {
+        name,
+        currency,
+        amount,
+        schedule: details.schedule,
+      },
+      confirmed_fields: confirmedFields.filter(
+        (field): field is 'recurring_type' | 'schedule' =>
+          field === 'recurring_type' || field === 'schedule'
+      ),
+    }
+  }
+  const feeAmount = isPositiveDecimalString(details.fee_amount ?? '')
+    ? (details.fee_amount?.trim() ?? undefined)
+    : undefined
+  return {
+    version,
+    classification,
+    details: {
+      name,
+      currency,
+      frequency: details.frequency,
+      amount_basis: details.amount_basis,
+      amount,
+      fee_basis: details.fee_basis,
+      fee_amount: details.fee_basis === 'none' ? undefined : feeAmount,
+      installments_total:
+        typeof details.installments_total === 'number' &&
+        Number.isInteger(details.installments_total)
+          ? details.installments_total
+          : undefined,
+      installments_paid:
+        typeof details.installments_paid === 'number' && Number.isInteger(details.installments_paid)
+          ? details.installments_paid
+          : undefined,
+      start_date: /^\d{4}-\d{2}-\d{2}$/.test(details.start_date ?? '')
+        ? details.start_date
+        : undefined,
+    },
+    confirmed_fields: confirmedFields.filter(
+      (field): field is Exclude<CsvImportRecurringReviewField, 'schedule'> => field !== 'schedule'
+    ),
+  }
+}
 const POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
 const REVIEW_STATUSES = new Set(['needs_input', 'ready'])
+const TERMINAL_RESOLUTION_ROW_STATUSES = new Set([
+  'ready',
+  'needs_user',
+  'accepted',
+  'stale',
+  'failed',
+])
+
+function resolutionRunWithDerivedTerminalStatus(
+  run: CsvReviewResolutionRun
+): CsvReviewResolutionRun {
+  const terminal =
+    run.selected_row_ids.length > 0 &&
+    run.selected_row_ids.every((rowId) =>
+      TERMINAL_RESOLUTION_ROW_STATUSES.has(String(run.row_statuses[rowId]))
+    )
+  if (!terminal) return run
+  const failed = run.selected_row_ids.some((rowId) => run.row_statuses[rowId] === 'failed')
+  return {
+    ...run,
+    status: failed ? 'failed' : 'ready',
+    stage: failed ? 'failed' : 'ready',
+  }
+}
+
+function rowWithResolutionRun(row: CsvImportRow, run: CsvReviewResolutionRun): CsvImportRow {
+  if (!run.selected_row_ids.includes(row.id)) return row
+  const rowStatus = run.row_statuses[row.id] as CsvImportRow['ai_resolution_status']
+  const status = TERMINAL_RESOLUTION_ROW_STATUSES.has(String(rowStatus))
+    ? rowStatus
+    : run.status === 'failed'
+      ? 'failed'
+      : (rowStatus ?? (run.status === 'ready' ? 'needs_user' : run.status))
+  return {
+    ...row,
+    ai_resolution_status: status,
+    suggestions: run.items.filter(
+      (item) =>
+        item.scope.kind === 'session' ||
+        item.row_id === row.id ||
+        item.scope.row_ids.includes(row.id)
+    ),
+  }
+}
+
+function rowWithResolutionResult(
+  row: CsvImportRow,
+  event: CsvReviewResolutionResultEvent
+): CsvImportRow {
+  const appliesToRow = (item: CsvReviewResolutionItem) =>
+    item.scope.kind === 'session' || item.row_id === row.id || item.scope.row_ids.includes(row.id)
+  const eventItems = event.items.filter(appliesToRow)
+  const rowStatus = event.row_statuses[row.id]
+  if (!rowStatus && eventItems.length === 0) return row
+  const eventItemIds = new Set(eventItems.map((item) => item.id))
+  const suggestions = [
+    ...(row.suggestions ?? []).filter((item) => !eventItemIds.has(item.id)),
+    ...eventItems,
+  ].filter((item) => item.status === 'resolved' || item.status === 'needs_user')
+  return {
+    ...row,
+    ai_resolution_status: rowStatus ?? row.ai_resolution_status,
+    suggestions,
+  }
+}
+
+function rowMatchesResolutionFilter(
+  row: CsvImportRow,
+  filter: CsvImportResolutionFilter | null
+): boolean {
+  if (!filter) return true
+  const status = row.ai_resolution_status ?? 'unprocessed'
+  switch (filter) {
+    case 'resolved':
+      return status === 'ready'
+    case 'applied':
+      return status === 'accepted'
+    default:
+      return status === filter
+  }
+}
 
 function csvImportConflictVersion(error: unknown): number | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null
@@ -715,47 +904,61 @@ function proposalAssignmentOptions(matches: CsvImportEntityMatch[]): CsvImportAs
   return options
 }
 
-function PrefillPill({
-  children,
-  confirmLabel,
-  dismissLabel,
-  disabled,
-  onConfirm,
-  onDismiss,
-}: {
-  children: ReactNode
-  confirmLabel: string
-  dismissLabel: string
-  disabled?: boolean
-  onConfirm: () => void
-  onDismiss: () => void
-}) {
+const PrefillPill = MetaSuggestionPill
+
+function needsUserCapabilityLabel(capability: CsvReviewResolutionItem['capability_id']): string {
+  switch (capability) {
+    case 'mapping_parser':
+      return 'Mapping input required'
+    case 'source_account_currency':
+      return 'Account input required'
+    case 'type_semantic':
+      return 'Transaction type input required'
+    case 'category':
+      return 'Category input required'
+    case 'transfer_relationship':
+      return 'Transfer input required'
+    case 'fx_settlement':
+      return 'Settlement input required'
+    case 'duplicate':
+      return 'Duplicate decision required'
+    case 'recurring':
+      return 'Recurring input required'
+    case 'ledger_precision':
+      return 'Ledger correction required'
+    case 'unsupported_review_capability':
+      return 'Unsupported review input required'
+    default:
+      return 'Review input required'
+  }
+}
+
+const REVIEW_FLAG_ROW_CLASS_NAME =
+  'flex min-h-10 w-full items-start gap-2.5 rounded-md px-1 py-2 text-[13px] leading-5 text-zinc-600'
+
+function NeedsUserMetaItem({ item }: { item: CsvReviewResolutionItem }) {
+  if (!item.required_input) return null
+  const label = needsUserCapabilityLabel(item.capability_id)
   return (
-    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-dashed border-zinc-300 bg-white pl-2.5 pr-1 text-[12px] font-medium text-zinc-700">
-      {children}
-      <span className="ml-0.5 flex items-center">
-        <button
-          type="button"
-          aria-label={confirmLabel}
-          title={confirmLabel}
-          disabled={disabled}
-          onClick={onConfirm}
-          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
-        >
-          <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2} aria-hidden />
-        </button>
-        <button
-          type="button"
-          aria-label={dismissLabel}
-          title={dismissLabel}
-          disabled={disabled}
-          onClick={onDismiss}
-          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
-        >
-          <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} aria-hidden />
-        </button>
+    <li
+      className={cn(
+        REVIEW_FLAG_ROW_CLASS_NAME,
+        'outline outline-1 outline-dashed outline-amber-300'
+      )}
+      aria-label={`${label}: ${item.required_input.prompt}`}
+    >
+      <HugeiconsIcon
+        icon={AlertCircleIcon}
+        size={14}
+        strokeWidth={1.7}
+        className="mt-[3px] shrink-0 text-amber-500"
+        aria-hidden
+      />
+      <span className="min-w-0">
+        <span className="block font-medium text-zinc-800">{label}</span>
+        <span className="block text-pretty text-zinc-600">{item.required_input.prompt}</span>
       </span>
-    </span>
+    </li>
   )
 }
 
@@ -774,6 +977,25 @@ const CADENCE_OPTIONS = [
   { value: 'quarterly', label: 'Quarterly' },
   { value: 'yearly', label: 'Yearly' },
 ] as const
+
+const INSTALLMENT_FREQUENCY_OPTIONS = [
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'yearly', label: 'Yearly' },
+] as const
+
+const RECURRING_AMOUNT_BASIS_OPTIONS = [
+  { value: 'repayment_per_period', label: 'Payment per period' },
+  { value: 'repayment_total', label: 'Total repayment' },
+  { value: 'principal_per_period', label: 'Principal per period' },
+  { value: 'principal_total', label: 'Total principal' },
+] as const satisfies ReadonlyArray<{ value: CsvImportRecurringAmountBasis; label: string }>
+
+const RECURRING_FEE_BASIS_OPTIONS = [
+  { value: 'none', label: 'No fee' },
+  { value: 'per_period', label: 'Fee per period' },
+  { value: 'total', label: 'Total fee' },
+] as const satisfies ReadonlyArray<{ value: CsvImportRecurringFeeBasis; label: string }>
 
 function RecurringSelectPill<T extends string>({
   value,
@@ -849,8 +1071,10 @@ function RecurringValuePill({
     setEditing(false)
   }, [value])
 
+  const draftIsValid =
+    Boolean(draft.trim()) && (inputType !== 'number' || /^\d+$/.test(draft.trim()))
   const save = () => {
-    if (!draft.trim()) return
+    if (!draftIsValid) return
     onConfirm(draft.trim())
     setEditing(false)
   }
@@ -885,7 +1109,7 @@ function RecurringValuePill({
         />
         <button
           type="button"
-          disabled={disabled || !draft.trim()}
+          disabled={disabled || !draftIsValid}
           onClick={save}
           className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
         >
@@ -966,7 +1190,7 @@ function RecurringMoneyPill({
   }, [currency, value])
 
   const save = () => {
-    if (!draft.trim() || !draftCurrency) return
+    if (!isPositiveDecimalString(draft) || !draftCurrency) return
     onConfirm(draft.trim(), draftCurrency)
     setEditing(false)
   }
@@ -975,27 +1199,21 @@ function RecurringMoneyPill({
     setDraftCurrency(currency)
     setEditing(false)
   }
-  const numericValue = Number(value)
-  const moneyValue =
-    Number.isFinite(numericValue) && currency ? (
-      <MoneyParts
-        amount={numericValue}
-        currency={currency}
-        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-      />
-    ) : (
-      <span className="tabular-nums">
-        {value} {currency}
-      </span>
-    )
+  const moneyValue = (
+    <MoneyDisplayParts
+      value={moneyDisplayString(value, currency, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}
+    />
+  )
 
   if (editing) {
     return (
       <span className="flex min-w-0 items-center gap-1.5">
         <input
-          type="number"
-          min="0"
-          step="any"
+          type="text"
+          inputMode="decimal"
           value={draft}
           disabled={disabled}
           aria-label={fieldLabel}
@@ -1027,7 +1245,7 @@ function RecurringMoneyPill({
         />
         <button
           type="button"
-          disabled={disabled || !draft.trim() || !draftCurrency}
+          disabled={disabled || !isPositiveDecimalString(draft) || !draftCurrency}
           onClick={save}
           className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
         >
@@ -1087,44 +1305,56 @@ function RecurringReviewProperties({
   candidate,
   fallbackDate,
   pending,
+  suggestion,
+  onAcceptSuggestion,
+  onRejectSuggestion,
   onSave,
 }: {
   candidate: CsvImportRecurringCandidate
   fallbackDate?: string | null
   pending: boolean
+  suggestion?: CsvReviewActionSuggestion<'review_recurring'>
+  onAcceptSuggestion: (item: CsvReviewResolutionItem) => void
+  onRejectSuggestion: (itemId: string) => void
   onSave: (
     candidateId: string,
     classification: CsvImportRecurringClassification,
-    details: CsvImportRecurringDetails,
+    details: CsvImportRecurringDraftDetails,
     confirmedFields: CsvImportRecurringReviewField[]
   ) => void
 }) {
   const profileTimezone = useProfileTimezone()
-  const initialClassification = candidate.classification ?? candidate.detected_kind
+  const initialClassification = candidate.classification
   const [classification, setClassification] =
     useState<CsvImportRecurringClassification>(initialClassification)
-  const [details, setDetails] = useState<CsvImportRecurringDetails>(candidate.details)
+  const [details, setDetails] = useState<CsvImportRecurringDraftDetails>(candidate.details)
   const [confirmedFields, setConfirmedFields] = useState<CsvImportRecurringReviewField[]>(
     candidate.confirmed_fields ?? []
   )
   const [typeEditing, setTypeEditing] = useState(false)
   const [cadenceEditing, setCadenceEditing] = useState(false)
+  const [amountBasisEditing, setAmountBasisEditing] = useState(false)
+  const [feeBasisEditing, setFeeBasisEditing] = useState(false)
 
   useEffect(() => {
-    setClassification(candidate.classification ?? candidate.detected_kind)
+    setClassification(candidate.classification)
     setDetails(candidate.details)
     setConfirmedFields(candidate.confirmed_fields ?? [])
     setTypeEditing(false)
     setCadenceEditing(false)
+    setAmountBasisEditing(false)
+    setFeeBasisEditing(false)
   }, [candidate])
 
   const isConfirmed = (field: CsvImportRecurringReviewField) => confirmedFields.includes(field)
   const persist = (
     nextClassification: CsvImportRecurringClassification,
-    nextDetails: CsvImportRecurringDetails,
-    field: CsvImportRecurringReviewField
+    nextDetails: CsvImportRecurringDraftDetails,
+    fields: CsvImportRecurringReviewField | CsvImportRecurringReviewField[],
+    resetFields: CsvImportRecurringReviewField[] = []
   ) => {
-    let nextConfirmed = [...new Set([...confirmedFields, field])]
+    const confirmed = confirmedFields.filter((value) => !resetFields.includes(value))
+    let nextConfirmed = [...new Set([...confirmed, ...(Array.isArray(fields) ? fields : [fields])])]
     if (nextClassification !== classification) {
       nextConfirmed = nextConfirmed.filter((value) => value === 'recurring_type')
     }
@@ -1138,33 +1368,53 @@ function RecurringReviewProperties({
     persist(classification, nextDetails, field)
   }
   const updateMoneyField = (
-    field: Extract<CsvImportRecurringReviewField, 'installment_amount' | 'total_amount'>,
+    field: Extract<CsvImportRecurringReviewField, 'amount' | 'fee_amount'>,
     value: string,
     currency: string
   ) => {
     persist(classification, { ...details, [field]: value, currency }, field)
   }
+  const updateAmountBasis = (value: CsvImportRecurringAmountBasis) => {
+    setAmountBasisEditing(false)
+    persist(classification, { ...details, amount_basis: value }, 'amount_basis', ['amount'])
+  }
+  const updateFeeBasis = (value: CsvImportRecurringFeeBasis) => {
+    setFeeBasisEditing(false)
+    const nextDetails = { ...details, fee_basis: value }
+    if (value === 'none') delete nextDetails.fee_amount
+    persist(
+      classification,
+      nextDetails,
+      value === 'none' ? ['fee_basis', 'fee_amount'] : 'fee_basis',
+      ['fee_amount']
+    )
+  }
   const subscriptionSchedule = (
     frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly',
     effectiveFrom: string
-  ): NonNullable<CsvImportRecurringDetails['schedule']> => {
+  ): NonNullable<CsvImportRecurringDraftDetails['schedule']> => {
     const parsed = new Date(`${effectiveFrom}T00:00:00`)
     const dayOfMonth = parsed.getUTCDate()
     const month = parsed.getUTCMonth() + 1
     const base = {
-      frequency,
       effective_from: effectiveFrom,
       timezone: details.schedule?.timezone ?? profileTimezone,
     }
     if (frequency === 'weekly') {
-      return { ...base, weekday: (parsed.getUTCDay() + 6) % 7 }
+      return { ...base, frequency: 'weekly', weekday: (parsed.getUTCDay() + 6) % 7 }
     }
     const calendar = { ...base, day_mode: 'day_of_month' as const, day_of_month: dayOfMonth }
     if (frequency === 'quarterly') {
-      return { ...calendar, quarter_phase_month: ((month - 1) % 3) + 1 }
+      return {
+        ...calendar,
+        frequency: 'quarterly',
+        quarter_phase_month: ((month - 1) % 3) + 1,
+      }
     }
-    if (frequency === 'yearly') return { ...calendar, month_of_year: month }
-    return calendar
+    if (frequency === 'yearly') {
+      return { ...calendar, frequency: 'yearly', month_of_year: month }
+    }
+    return { ...calendar, frequency: 'monthly' }
   }
   const updateSubscriptionSchedule = (
     frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly',
@@ -1177,35 +1427,87 @@ function RecurringReviewProperties({
     )
   }
   const changeType = (nextClassification: CsvImportRecurringClassification) => {
-    const installmentTotal = details.installments_total ?? 12
-    const nextDetails =
-      nextClassification === 'installment'
-        ? {
-            ...details,
-            frequency: details.frequency ?? 'monthly',
-            installment_amount:
-              details.installment_amount ??
-              (candidate.amount !== null && candidate.amount !== undefined
-                ? String(candidate.amount)
-                : ''),
-            installments_total: installmentTotal,
-            installments_paid:
-              details.installments_paid ??
-              Math.min(candidate.occurrences, Math.max(1, installmentTotal - 1)),
-            total_amount: details.total_amount ?? '',
-          }
-        : details
+    const candidateFrequency = INSTALLMENT_FREQUENCY_OPTIONS.find(
+      (option) => option.value === candidate.cadence
+    )?.value
+    const commonDetails = {
+      name: details.name ?? candidate.merchant,
+      currency: details.currency ?? candidate.currency ?? undefined,
+    }
+    const nextDetails: CsvImportRecurringDraftDetails =
+      nextClassification === classification
+        ? details
+        : nextClassification === 'installment'
+          ? {
+              ...commonDetails,
+              frequency: candidateFrequency,
+              amount: candidate.amount ?? undefined,
+            }
+          : nextClassification === 'subscription'
+            ? {
+                ...commonDetails,
+                amount: candidate.amount ?? undefined,
+              }
+            : {}
     setTypeEditing(false)
     persist(nextClassification, nextDetails, 'recurring_type')
   }
+  const cadenceOptions =
+    classification === 'installment' ? INSTALLMENT_FREQUENCY_OPTIONS : CADENCE_OPTIONS
+  const candidateFrequency = cadenceOptions.find(
+    (option) => option.value === candidate.cadence
+  )?.value
   const cadence =
     classification === 'subscription'
-      ? (details.schedule?.frequency ?? 'monthly')
-      : (details.frequency ?? 'monthly')
+      ? (details.schedule?.frequency ?? candidateFrequency ?? null)
+      : (details.frequency ?? candidateFrequency ?? null)
   const typeLabel =
     RECURRING_TYPE_OPTIONS.find((option) => option.value === classification)?.label ??
     classification
-  const cadenceLabel = CADENCE_OPTIONS.find((option) => option.value === cadence)?.label ?? cadence
+  const cadenceLabel = cadenceOptions.find((option) => option.value === cadence)?.label ?? null
+  const amountBasisLabel = RECURRING_AMOUNT_BASIS_OPTIONS.find(
+    (option) => option.value === details.amount_basis
+  )?.label
+  const amountLabel = amountBasisLabel ?? 'Amount'
+  const feeBasisLabel = RECURRING_FEE_BASIS_OPTIONS.find(
+    (option) => option.value === details.fee_basis
+  )?.label
+  const feeAmountLabel =
+    details.fee_basis === 'per_period'
+      ? 'Fee per period'
+      : details.fee_basis === 'total'
+        ? 'Total fee'
+        : 'Fee amount'
+
+  if (suggestion) {
+    const suggestionLabel =
+      RECURRING_TYPE_OPTIONS.find((option) => option.value === suggestion.action.classification)
+        ?.label ?? suggestion.action.classification
+    return (
+      <DetailPropertyRow
+        label="Recurring"
+        icon={<HugeiconsIcon icon={GitPullRequestCreateArrow} size={14} strokeWidth={1.7} />}
+      >
+        <PrefillPill
+          confirmLabel={`Accept AI recurring classification ${suggestion.action.classification} for this review scope`}
+          dismissLabel={`Reject AI recurring classification ${suggestion.action.classification}`}
+          disabled={pending}
+          onConfirm={() => onAcceptSuggestion(suggestion)}
+          onDismiss={() => onRejectSuggestion(suggestion.id)}
+        >
+          <HugeiconsIcon icon={RepeatIcon} size={12} strokeWidth={1.7} aria-hidden />
+          <span>{suggestionLabel}</span>
+          <span
+            className="font-normal text-zinc-400"
+            title={suggestion.action.confirmed_fields.join(', ')}
+          >
+            {suggestion.action.confirmed_fields.length.toLocaleString()}{' '}
+            {suggestion.action.confirmed_fields.length === 1 ? 'field' : 'fields'}
+          </span>
+        </PrefillPill>
+      </DetailPropertyRow>
+    )
+  }
 
   return (
     <>
@@ -1247,7 +1549,8 @@ function RecurringReviewProperties({
             icon={<HugeiconsIcon icon={RepeatIcon} size={14} strokeWidth={1.7} />}
           >
             <span className="flex w-full min-w-0 items-center gap-2">
-              {!isConfirmed(classification === 'subscription' ? 'schedule' : 'frequency') &&
+              {cadence &&
+              !isConfirmed(classification === 'subscription' ? 'schedule' : 'frequency') &&
               !cadenceEditing ? (
                 <PrefillPill
                   confirmLabel={`Confirm cadence ${cadenceLabel}`}
@@ -1267,14 +1570,15 @@ function RecurringReviewProperties({
                 </PrefillPill>
               ) : (
                 <RecurringSelectPill
-                  value={cadence}
-                  options={CADENCE_OPTIONS}
+                  value={cadence ?? ''}
+                  options={[{ value: '', label: 'Choose cadence' }, ...cadenceOptions]}
                   ariaLabel="Recurring cadence"
                   disabled={pending}
                   dashed={
                     !isConfirmed(classification === 'subscription' ? 'schedule' : 'frequency')
                   }
                   onChange={(value) => {
+                    if (!value) return
                     setCadenceEditing(false)
                     if (classification === 'subscription') {
                       updateSubscriptionSchedule(
@@ -1302,11 +1606,11 @@ function RecurringReviewProperties({
                   value={details.schedule?.effective_from ?? fallbackDate ?? ''}
                   fieldLabel="Rule effective date"
                   inputType="date"
-                  disabled={pending}
+                  disabled={pending || !cadence}
                   confirmed={isConfirmed('schedule')}
-                  onConfirm={(value) =>
-                    updateSubscriptionSchedule(details.schedule?.frequency ?? 'monthly', value)
-                  }
+                  onConfirm={(value) => {
+                    if (cadence) updateSubscriptionSchedule(cadence, value)
+                  }}
                 />
                 {!isConfirmed('schedule') ? (
                   <FieldIssueIcon message="Confirm the recurring schedule." />
@@ -1320,22 +1624,124 @@ function RecurringReviewProperties({
       {classification === 'installment' ? (
         <>
           <DetailPropertyRow
-            label="Payment per period"
+            label="Amount basis"
+            icon={<HugeiconsIcon icon={Invoice02Icon} size={14} strokeWidth={1.7} />}
+          >
+            <span className="flex w-full min-w-0 items-center gap-2">
+              {details.amount_basis &&
+              amountBasisLabel &&
+              !isConfirmed('amount_basis') &&
+              !amountBasisEditing ? (
+                <PrefillPill
+                  confirmLabel={`Confirm amount basis ${amountBasisLabel}`}
+                  dismissLabel="Choose a different amount basis"
+                  disabled={pending}
+                  onConfirm={() => {
+                    if (details.amount_basis) updateAmountBasis(details.amount_basis)
+                  }}
+                  onDismiss={() => setAmountBasisEditing(true)}
+                >
+                  <span>{amountBasisLabel}</span>
+                </PrefillPill>
+              ) : (
+                <RecurringSelectPill
+                  value={details.amount_basis ?? ''}
+                  options={[
+                    { value: '', label: 'Choose basis' },
+                    ...RECURRING_AMOUNT_BASIS_OPTIONS,
+                  ]}
+                  ariaLabel="Recurring amount basis"
+                  disabled={pending}
+                  dashed={!isConfirmed('amount_basis')}
+                  onChange={(value) => {
+                    if (value) updateAmountBasis(value)
+                  }}
+                />
+              )}
+              {!isConfirmed('amount_basis') ? (
+                <FieldIssueIcon message="Confirm what the recurring amount represents." />
+              ) : null}
+            </span>
+          </DetailPropertyRow>
+          <DetailPropertyRow
+            label={amountLabel}
             icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
           >
             <span className="flex w-full min-w-0 items-center gap-2">
               <RecurringMoneyPill
-                value={details.installment_amount ?? ''}
+                value={details.amount ?? ''}
                 currency={details.currency ?? candidate.currency ?? ''}
-                fieldLabel="Payment per period"
-                disabled={pending}
-                confirmed={isConfirmed('installment_amount')}
-                onConfirm={(value, currency) =>
-                  updateMoneyField('installment_amount', value, currency)
-                }
+                fieldLabel={amountLabel}
+                disabled={pending || !details.amount_basis}
+                confirmed={isConfirmed('amount')}
+                onConfirm={(value, currency) => updateMoneyField('amount', value, currency)}
               />
-              {!isConfirmed('installment_amount') ? (
-                <FieldIssueIcon message="Confirm the payment per period." />
+              {!isConfirmed('amount') ? (
+                <FieldIssueIcon message="Enter the exact amount for the selected basis." />
+              ) : null}
+            </span>
+          </DetailPropertyRow>
+          <DetailPropertyRow
+            label="Fee basis"
+            icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
+          >
+            <span className="flex w-full min-w-0 items-center gap-2">
+              {details.fee_basis &&
+              feeBasisLabel &&
+              !isConfirmed('fee_basis') &&
+              !feeBasisEditing ? (
+                <PrefillPill
+                  confirmLabel={`Confirm fee basis ${feeBasisLabel}`}
+                  dismissLabel="Choose a different fee basis"
+                  disabled={pending}
+                  onConfirm={() => {
+                    if (details.fee_basis) updateFeeBasis(details.fee_basis)
+                  }}
+                  onDismiss={() => setFeeBasisEditing(true)}
+                >
+                  <span>{feeBasisLabel}</span>
+                </PrefillPill>
+              ) : (
+                <RecurringSelectPill
+                  value={details.fee_basis ?? ''}
+                  options={[
+                    { value: '', label: 'Choose fee basis' },
+                    ...RECURRING_FEE_BASIS_OPTIONS,
+                  ]}
+                  ariaLabel="Recurring fee basis"
+                  disabled={pending}
+                  dashed={!isConfirmed('fee_basis')}
+                  onChange={(value) => {
+                    if (value) updateFeeBasis(value)
+                  }}
+                />
+              )}
+              {!isConfirmed('fee_basis') ? (
+                <FieldIssueIcon message="Confirm whether fees are absent, total, or per period." />
+              ) : null}
+            </span>
+          </DetailPropertyRow>
+          <DetailPropertyRow
+            label={feeAmountLabel}
+            icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
+          >
+            <span className="flex w-full min-w-0 items-center gap-2">
+              {details.fee_basis === 'none' ? (
+                <span className={metaPillClassName(true, 'text-[12px] text-zinc-500')}>
+                  Not applicable
+                </span>
+              ) : (
+                <RecurringMoneyPill
+                  value={details.fee_amount ?? ''}
+                  currency={details.currency ?? candidate.currency ?? ''}
+                  fieldLabel={feeAmountLabel}
+                  disabled={pending || !details.fee_basis}
+                  confirmed={isConfirmed('fee_amount')}
+                  onConfirm={(value, currency) => updateMoneyField('fee_amount', value, currency)}
+                />
+              )}
+              {details.fee_basis && details.fee_basis !== 'none' && !isConfirmed('fee_amount') ? (
+                <FieldIssueIcon message="Enter the exact fee amount for the selected basis." />
               ) : null}
             </span>
           </DetailPropertyRow>
@@ -1356,7 +1762,14 @@ function RecurringReviewProperties({
                 step="1"
                 disabled={pending}
                 confirmed={isConfirmed('installments_total')}
-                onConfirm={(value) => updateField('installments_total', Number(value))}
+                onConfirm={(value) =>
+                  persist(
+                    classification,
+                    { ...details, installments_total: Number(value) },
+                    'installments_total',
+                    ['installments_paid']
+                  )
+                }
               />
               {!isConfirmed('installments_total') ? (
                 <FieldIssueIcon message="Confirm the total number of installments." />
@@ -1387,25 +1800,6 @@ function RecurringReviewProperties({
               ) : null}
             </span>
           </DetailPropertyRow>
-          <DetailPropertyRow
-            label="Total repayment"
-            iconTooltip="Total repayment"
-            icon={<HugeiconsIcon icon={Invoice02Icon} size={14} strokeWidth={1.7} />}
-          >
-            <span className="flex w-full min-w-0 items-center gap-2">
-              <RecurringMoneyPill
-                value={details.total_amount ?? ''}
-                currency={details.currency ?? candidate.currency ?? ''}
-                fieldLabel="Total repayment"
-                disabled={pending}
-                confirmed={isConfirmed('total_amount')}
-                onConfirm={(value, currency) => updateMoneyField('total_amount', value, currency)}
-              />
-              {!isConfirmed('total_amount') ? (
-                <FieldIssueIcon message="Enter the total repayment; it cannot be inferred reliably." />
-              ) : null}
-            </span>
-          </DetailPropertyRow>
         </>
       ) : null}
     </>
@@ -1426,8 +1820,9 @@ function RowDetail({
   onUpdateSettlement,
   onUpdateTransactionType,
   onDuplicateDecision,
-  onAcceptSuggestionRun,
+  onAcceptSuggestion,
   onRejectSuggestion,
+  suggestionActionsDisabled = false,
   recurringPending = false,
   onReviewRecurring,
 }: {
@@ -1442,22 +1837,24 @@ function RowDetail({
   onAssignEntity: (field: CsvImportAssignmentField, option: CsvImportAssignmentOption) => void
   proposedAccountOptions?: CsvImportAssignmentOption[]
   onUpdateCurrency: (currency: string) => void
-  onUpdateSettlement: (amount: number, currency: string) => void
+  onUpdateSettlement: (amount: string, currency: string) => void
   onUpdateTransactionType: (transactionType: CsvImportRowTransactionType) => void
   onDuplicateDecision: (
     decision: 'not_duplicate' | 'confirmed_duplicate',
     matchTransactionId?: string | null
   ) => void
-  onAcceptSuggestionRun: (runId: string) => void
+  onAcceptSuggestion: (item: CsvReviewResolutionItem) => void
   onRejectSuggestion: (itemId: string) => void
+  suggestionActionsDisabled?: boolean
   recurringPending?: boolean
   onReviewRecurring: (
     candidateId: string,
     classification: CsvImportRecurringClassification,
-    details: CsvImportRecurringDetails,
+    details: CsvImportRecurringDraftDetails,
     confirmedFields: CsvImportRecurringReviewField[]
   ) => void
 }) {
+  const aiSuggestionDisabled = pending || suggestionActionsDisabled
   const [settlementEditing, setSettlementEditing] = useState(false)
   const [settlementAmount, setSettlementAmount] = useState('')
   const [settlementCurrency, setSettlementCurrency] = useState('')
@@ -1499,52 +1896,28 @@ function RowDetail({
   const needsRowCurrency =
     !row.currency || currencyNeedsChange || reasons.some((reason) => reason.field === 'currency')
   const categoryPresent = Boolean(row.category)
-  const categorySuggestion = row.suggestions?.find(
-    (suggestion) => suggestion.field === 'category' && suggestion.status === 'resolved'
-  )
-  const typeSuggestion = row.suggestions?.find(
-    (suggestion) => suggestion.field === 'transaction_type' && suggestion.status === 'resolved'
-  )
-  const destinationSuggestion = row.suggestions?.find(
-    (suggestion) => suggestion.field === 'counter_account' && suggestion.status === 'resolved'
-  )
-  const currencySuggestion = row.suggestions?.find(
-    (suggestion) => suggestion.field === 'currency' && suggestion.status === 'resolved'
-  )
-  const settlementSuggestion = row.suggestions?.find(
-    (suggestion) =>
-      suggestion.field === 'settlement_confirmation' && suggestion.status === 'resolved'
-  )
-  const suggestedCategoryName =
-    typeof categorySuggestion?.proposed_value.name === 'string'
-      ? categorySuggestion.proposed_value.name
-      : null
-  const proposedTransactionType = typeSuggestion?.proposed_value.value
-  const suggestedTransactionType =
-    proposedTransactionType === 'expense' ||
-    proposedTransactionType === 'income' ||
-    proposedTransactionType === 'transfer'
-      ? proposedTransactionType
-      : null
-  const suggestedTransactionTypeLabel = suggestedTransactionType
+  const categorySuggestion = resolvedRowSuggestion(row, 'category')
+  const typeSuggestion = resolvedRowSuggestion(row, 'transaction_type')
+  const sourceAccountSuggestion = resolvedRowSuggestion(row, 'source_account')
+  const destinationSuggestion = resolvedRowSuggestion(row, 'destination_account')
+  const currencySuggestion = resolvedRowSuggestion(row, 'currency')
+  const settlementSuggestion = resolvedRowSuggestion(row, 'settlement')
+  const dispositionSuggestion = resolvedActionSuggestion(row, 'set_disposition')
+  const duplicateSuggestions = resolvedActionSuggestions(row, 'decide_duplicate')
+  const recurringSuggestion = resolvedActionSuggestion(row, 'review_recurring')
+  const mappingSuggestion = resolvedActionSuggestion(row, 'update_mapping')
+  const requiredInputSuggestions = needsUserSuggestions(row)
+  const proposedCategory = suggestedCategory(categorySuggestion, row.id)
+  const suggestedCategoryName = proposedCategory?.name ?? null
+  const proposedTransactionType = suggestedTransactionType(typeSuggestion)
+  const suggestedTransactionTypeLabel = proposedTransactionType
     ? (CSV_IMPORT_TRANSACTION_TYPE_OPTIONS.find(
-        (option) => option.value === suggestedTransactionType
-      )?.label ?? suggestedTransactionType)
+        (option) => option.value === proposedTransactionType
+      )?.label ?? proposedTransactionType)
     : null
-  const suggestedDestinationName =
-    typeof destinationSuggestion?.proposed_value.name === 'string'
-      ? destinationSuggestion.proposed_value.name
-      : null
-  const suggestedDestinationId =
-    typeof destinationSuggestion?.proposed_value.id === 'string'
-      ? destinationSuggestion.proposed_value.id
-      : null
-  const suggestedDestinationCurrency =
-    typeof destinationSuggestion?.proposed_value.currency === 'string'
-      ? destinationSuggestion.proposed_value.currency
-      : null
-  const proposedCurrency = currencySuggestion?.proposed_value.value
-  const suggestedCurrency = typeof proposedCurrency === 'string' ? proposedCurrency : null
+  const proposedSourceAccount = suggestedAccount(sourceAccountSuggestion, 'source', row.id)
+  const proposedDestinationAccount = suggestedAccount(destinationSuggestion, 'destination', row.id)
+  const proposedCurrency = suggestedCurrency(currencySuggestion)
   const currencyIssue = fieldFlag(reasons, readinessBlockers, 'currency')
   const settlementIssue = fieldFlag(reasons, readinessBlockers, 'settlement')
   const amountIssue = fieldFlag(reasons, readinessBlockers, 'amount')
@@ -1570,40 +1943,41 @@ function RowDetail({
     setSettlementCurrency(row.settled_currency ?? row.currency ?? '')
     setSettlementAmount(
       row.settled_amount !== null && row.settled_amount !== undefined
-        ? String(Math.abs(row.settled_amount))
+        ? absoluteDecimalString(row.settled_amount)
         : ''
     )
     setSettlementEditing(true)
   }
   const settlementSaveReady =
-    !pending &&
-    Boolean(settlementCurrency) &&
-    Number.isFinite(Number(settlementAmount)) &&
-    Number(settlementAmount) > 0
+    !pending && Boolean(settlementCurrency) && isPositiveDecimalString(settlementAmount)
   const saveSettlement = () => {
     if (!settlementSaveReady) return
-    onUpdateSettlement(Number(settlementAmount), settlementCurrency)
+    onUpdateSettlement(settlementAmount.trim(), settlementCurrency)
     setSettlementEditing(false)
   }
   const needsSettlementConfirm = reasons.some(
     (reason) => reason.code === 'settlement_confirmation_required'
   )
+  const proposedSettlement =
+    settlementSuggestion?.action?.kind === 'set_settlement' ? settlementSuggestion.action : null
   const suggestedSettledAmount =
-    row.settled_amount !== null && row.settled_amount !== undefined
-      ? Math.abs(row.settled_amount)
-      : null
-  const suggestedSettledCurrency = row.settled_currency ?? null
+    proposedSettlement?.settled_amount ??
+    (row.settled_amount !== null && row.settled_amount !== undefined
+      ? absoluteDecimalString(row.settled_amount)
+      : null)
+  const suggestedSettledCurrency =
+    proposedSettlement?.settled_currency ?? row.settled_currency ?? null
   const currencyControl =
-    currencySuggestion && suggestedCurrency ? (
+    currencySuggestion && proposedCurrency ? (
       <PrefillPill
-        confirmLabel={`Accept suggested currency ${suggestedCurrency} and the other fixes in this run`}
-        dismissLabel={`Reject suggested currency ${suggestedCurrency}`}
-        disabled={pending}
-        onConfirm={() => onAcceptSuggestionRun(currencySuggestion.run_id)}
+        confirmLabel={`Accept suggested currency ${proposedCurrency} for this review scope`}
+        dismissLabel={`Reject suggested currency ${proposedCurrency}`}
+        disabled={aiSuggestionDisabled}
+        onConfirm={() => onAcceptSuggestion(currencySuggestion)}
         onDismiss={() => onRejectSuggestion(currencySuggestion.id)}
       >
-        <CurrencyFlag code={suggestedCurrency} variant="small" className="size-3" />
-        <span>{suggestedCurrency}</span>
+        <CurrencyFlag code={proposedCurrency} variant="small" className="size-3" />
+        <span>{proposedCurrency}</span>
       </PrefillPill>
     ) : row.currency && !currencyPrefillDismissed && !currencyNeedsChange ? (
       <PrefillPill
@@ -1684,6 +2058,9 @@ function RowDetail({
               candidate={row.recurring}
               fallbackDate={row.date}
               pending={pending || recurringPending}
+              suggestion={recurringSuggestion}
+              onAcceptSuggestion={onAcceptSuggestion}
+              onRejectSuggestion={onRejectSuggestion}
               onSave={onReviewRecurring}
             />
           ) : null}
@@ -1698,17 +2075,18 @@ function RowDetail({
                     needsRowCurrency ? (
                       <>
                         <span className="truncate">
-                          {Math.abs(row.amount).toLocaleString('en-US', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}
+                          <MoneyParts
+                            amount={absoluteDecimalString(row.amount)}
+                            currency={null}
+                            options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                          />
                         </span>
                         {currencyControl}
                       </>
                     ) : row.currency ? (
                       <span className="truncate">
                         <MoneyParts
-                          amount={Math.abs(row.amount)}
+                          amount={absoluteDecimalString(row.amount)}
                           currency={row.currency}
                           options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
                         />
@@ -1729,14 +2107,14 @@ function RowDetail({
                 />
                 <span className="min-w-0">
                   {!settlementEditing &&
-                  needsSettlementConfirm &&
+                  (settlementSuggestion || needsSettlementConfirm) &&
                   !settlementPrefillDismissed &&
                   suggestedSettledAmount !== null &&
                   suggestedSettledCurrency ? (
                     <PrefillPill
                       confirmLabel={
                         settlementSuggestion
-                          ? `Accept received amount ${suggestedSettledAmount} ${suggestedSettledCurrency} and the other fixes in this run`
+                          ? `Accept received amount ${suggestedSettledAmount} ${suggestedSettledCurrency} for this review scope`
                           : `Confirm received amount ${suggestedSettledAmount} ${suggestedSettledCurrency} for row ${row.row_number}`
                       }
                       dismissLabel={
@@ -1744,10 +2122,10 @@ function RowDetail({
                           ? `Reject suggested received amount for row ${row.row_number}`
                           : `Clear suggested received amount for row ${row.row_number}`
                       }
-                      disabled={pending}
+                      disabled={settlementSuggestion ? aiSuggestionDisabled : pending}
                       onConfirm={() => {
                         if (settlementSuggestion) {
-                          onAcceptSuggestionRun(settlementSuggestion.run_id)
+                          onAcceptSuggestion(settlementSuggestion)
                           return
                         }
                         // Do NOT dismiss here — that hid the filled amount and
@@ -1763,10 +2141,8 @@ function RowDetail({
                         setSettlementPrefillDismissed(true)
                       }}
                     >
-                      <MoneyParts
-                        amount={suggestedSettledAmount}
-                        currency={suggestedSettledCurrency}
-                        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                      <MoneyDisplayParts
+                        value={`${suggestedSettledAmount} ${suggestedSettledCurrency}`}
                       />
                     </PrefillPill>
                   ) : !settlementEditing &&
@@ -1784,18 +2160,15 @@ function RowDetail({
                         'tabular-nums text-zinc-700 hover:text-zinc-900'
                       )}
                     >
-                      <MoneyParts
-                        amount={Math.abs(row.settled_amount)}
-                        currency={row.settled_currency}
-                        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                      <MoneyDisplayParts
+                        value={`${absoluteDecimalString(row.settled_amount)} ${row.settled_currency}`}
                       />
                     </button>
                   ) : settlementEditing ? (
                     <span className="flex items-center gap-1.5">
                       <input
-                        type="number"
-                        min="0"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         value={settlementAmount}
                         disabled={pending}
                         onChange={(event) => setSettlementAmount(event.target.value)}
@@ -1839,7 +2212,7 @@ function RowDetail({
                             row.amount !== null &&
                             row.amount !== undefined
                           ) {
-                            setSettlementAmount(String(Math.abs(row.amount)))
+                            setSettlementAmount(absoluteDecimalString(row.amount))
                           }
                         }}
                       />
@@ -1882,10 +2255,11 @@ function RowDetail({
               needsRowCurrency ? (
                 <span className="flex w-full min-w-0 items-center gap-2 tabular-nums">
                   <span className="truncate">
-                    {row.amount.toLocaleString('en-US', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
+                    <MoneyParts
+                      amount={row.amount}
+                      currency={null}
+                      options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                    />
                   </span>
                   {currencyControl}
                   {amountRowIssue ? (
@@ -1928,17 +2302,38 @@ function RowDetail({
           >
             {transfer ? (
               <span className="flex w-full min-w-0 items-center gap-2">
-                <AccountAssignmentPicker
-                  label={row.account ? entityName(row.account) : 'Add account'}
-                  filled={Boolean(row.account)}
-                  account={row.account ? accountMetaFor(row.account) : null}
-                  ariaLabel={`Set source account for row ${row.row_number}`}
-                  disabled={pending}
-                  accounts={ledgerAccounts}
-                  proposedOptions={proposedAccountOptions}
-                  disabledAccountId={accountMetaFor(row.counter_account)?.id ?? null}
-                  onSelect={(option) => onAssignEntity('account', option)}
-                />
+                {sourceAccountSuggestion && proposedSourceAccount ? (
+                  <PrefillPill
+                    confirmLabel={`Accept AI source account ${proposedSourceAccount.name} for this review scope`}
+                    dismissLabel={`Reject AI source account ${proposedSourceAccount.name}`}
+                    disabled={aiSuggestionDisabled}
+                    onConfirm={() => onAcceptSuggestion(sourceAccountSuggestion)}
+                    onDismiss={() => onRejectSuggestion(sourceAccountSuggestion.id)}
+                  >
+                    <AccountNetworkMark
+                      account={accountMetaFor(accountReferenceEntity(proposedSourceAccount))}
+                    />
+                    <span>{proposedSourceAccount.name}</span>
+                    <span className="font-normal text-zinc-400">
+                      {proposedSourceAccount.currency}
+                    </span>
+                    {proposedSourceAccount.reference_kind === 'pending_account' ? (
+                      <span className="font-normal text-zinc-400">New</span>
+                    ) : null}
+                  </PrefillPill>
+                ) : (
+                  <AccountAssignmentPicker
+                    label={row.account ? entityName(row.account) : 'Add account'}
+                    filled={Boolean(row.account)}
+                    account={row.account ? accountMetaFor(row.account) : null}
+                    ariaLabel={`Set source account for row ${row.row_number}`}
+                    disabled={pending}
+                    accounts={ledgerAccounts}
+                    proposedOptions={proposedAccountOptions}
+                    disabledAccountId={accountMetaFor(row.counter_account)?.id ?? null}
+                    onSelect={(option) => onAssignEntity('account', option)}
+                  />
+                )}
                 <HugeiconsIcon
                   icon={ArrowLeftRightIcon}
                   size={12}
@@ -1946,25 +2341,23 @@ function RowDetail({
                   className="shrink-0 text-zinc-400"
                   aria-hidden
                 />
-                {destinationSuggestion && suggestedDestinationName ? (
+                {destinationSuggestion && proposedDestinationAccount ? (
                   <PrefillPill
-                    confirmLabel={`Accept AI destination account ${suggestedDestinationName} and the other fixes in this run`}
-                    dismissLabel={`Reject AI destination account ${suggestedDestinationName}`}
-                    disabled={pending}
-                    onConfirm={() => onAcceptSuggestionRun(destinationSuggestion.run_id)}
+                    confirmLabel={`Accept AI destination account ${proposedDestinationAccount.name} for this review scope`}
+                    dismissLabel={`Reject AI destination account ${proposedDestinationAccount.name}`}
+                    disabled={aiSuggestionDisabled}
+                    onConfirm={() => onAcceptSuggestion(destinationSuggestion)}
                     onDismiss={() => onRejectSuggestion(destinationSuggestion.id)}
                   >
                     <AccountNetworkMark
-                      account={accountMetaFor({
-                        id: suggestedDestinationId,
-                        name: suggestedDestinationName,
-                      })}
+                      account={accountMetaFor(accountReferenceEntity(proposedDestinationAccount))}
                     />
-                    <span>{suggestedDestinationName}</span>
-                    {suggestedDestinationCurrency ? (
-                      <span className="font-normal text-zinc-400">
-                        {suggestedDestinationCurrency}
-                      </span>
+                    <span>{proposedDestinationAccount.name}</span>
+                    <span className="font-normal text-zinc-400">
+                      {proposedDestinationAccount.currency}
+                    </span>
+                    {proposedDestinationAccount.reference_kind === 'pending_account' ? (
+                      <span className="font-normal text-zinc-400">New</span>
                     ) : null}
                   </PrefillPill>
                 ) : (
@@ -1992,16 +2385,37 @@ function RowDetail({
               </span>
             ) : (
               <span className="flex w-full min-w-0 items-center gap-2">
-                <AccountAssignmentPicker
-                  label={row.account ? entityName(row.account) : 'Add account'}
-                  filled={Boolean(row.account)}
-                  account={row.account ? accountMetaFor(row.account) : null}
-                  ariaLabel={`Set account for row ${row.row_number}`}
-                  disabled={pending}
-                  accounts={ledgerAccounts}
-                  proposedOptions={proposedAccountOptions}
-                  onSelect={(option) => onAssignEntity('account', option)}
-                />
+                {sourceAccountSuggestion && proposedSourceAccount ? (
+                  <PrefillPill
+                    confirmLabel={`Accept AI account ${proposedSourceAccount.name} for this review scope`}
+                    dismissLabel={`Reject AI account ${proposedSourceAccount.name}`}
+                    disabled={aiSuggestionDisabled}
+                    onConfirm={() => onAcceptSuggestion(sourceAccountSuggestion)}
+                    onDismiss={() => onRejectSuggestion(sourceAccountSuggestion.id)}
+                  >
+                    <AccountNetworkMark
+                      account={accountMetaFor(accountReferenceEntity(proposedSourceAccount))}
+                    />
+                    <span>{proposedSourceAccount.name}</span>
+                    <span className="font-normal text-zinc-400">
+                      {proposedSourceAccount.currency}
+                    </span>
+                    {proposedSourceAccount.reference_kind === 'pending_account' ? (
+                      <span className="font-normal text-zinc-400">New</span>
+                    ) : null}
+                  </PrefillPill>
+                ) : (
+                  <AccountAssignmentPicker
+                    label={row.account ? entityName(row.account) : 'Add account'}
+                    filled={Boolean(row.account)}
+                    account={row.account ? accountMetaFor(row.account) : null}
+                    ariaLabel={`Set account for row ${row.row_number}`}
+                    disabled={pending}
+                    accounts={ledgerAccounts}
+                    proposedOptions={proposedAccountOptions}
+                    onSelect={(option) => onAssignEntity('account', option)}
+                  />
+                )}
                 {accountIssue ? (
                   <FieldIssueIcon message={accountIssue.message} blocker={accountIssue.blocker} />
                 ) : null}
@@ -2015,10 +2429,10 @@ function RowDetail({
             <span className="flex w-full min-w-0 items-center gap-2">
               {typeSuggestion && suggestedTransactionTypeLabel ? (
                 <PrefillPill
-                  confirmLabel={`Accept AI transaction type ${suggestedTransactionTypeLabel} and the other fixes in this run`}
+                  confirmLabel={`Accept AI transaction type ${suggestedTransactionTypeLabel} for this review scope`}
                   dismissLabel={`Reject AI transaction type ${suggestedTransactionTypeLabel}`}
-                  disabled={pending}
-                  onConfirm={() => onAcceptSuggestionRun(typeSuggestion.run_id)}
+                  disabled={aiSuggestionDisabled}
+                  onConfirm={() => onAcceptSuggestion(typeSuggestion)}
                   onDismiss={() => onRejectSuggestion(typeSuggestion.id)}
                 >
                   <span>{suggestedTransactionTypeLabel}</span>
@@ -2051,14 +2465,17 @@ function RowDetail({
           {categorySuggestion && suggestedCategoryName ? (
             <div className="flex min-h-7 w-full items-center gap-2 px-1">
               <PrefillPill
-                confirmLabel={`Accept AI category ${suggestedCategoryName} and the other fixes in this run`}
+                confirmLabel={`Accept AI category ${suggestedCategoryName} for this review scope`}
                 dismissLabel={`Reject AI category ${suggestedCategoryName}`}
-                disabled={pending}
-                onConfirm={() => onAcceptSuggestionRun(categorySuggestion.run_id)}
+                disabled={aiSuggestionDisabled}
+                onConfirm={() => onAcceptSuggestion(categorySuggestion)}
                 onDismiss={() => onRejectSuggestion(categorySuggestion.id)}
               >
                 <CategoryTreeMarker color={defaultColorForName(suggestedCategoryName)} />
                 <span>{suggestedCategoryName}</span>
+                {proposedCategory?.reference_kind === 'pending_category' ? (
+                  <span className="font-normal text-zinc-400">New</span>
+                ) : null}
               </PrefillPill>
               {categoryIssue ? (
                 <FieldIssueIcon message={categoryIssue.message} blocker={categoryIssue.blocker} />
@@ -2218,30 +2635,53 @@ function RowDetail({
         </section>
       ) : null}
 
-      {reasons.length > 0 ? (
+      {reasons.length > 0 || mappingSuggestion || requiredInputSuggestions.length > 0 ? (
         <section className="mt-8" aria-labelledby="csv-row-review-title">
           <h3 id="csv-row-review-title" className="mb-2 text-[12px] font-medium text-zinc-500">
             Review
           </h3>
-          <ul className="space-y-1">
-            {reasons.map((reason) => (
-              <li
-                key={reason.key}
-                data-issue-code={reason.code}
-                data-issue-field={reason.field ?? undefined}
-                className="flex min-h-10 items-center gap-2.5 rounded-md px-1 text-[13px] leading-5 text-zinc-600"
+          {reasons.length > 0 || requiredInputSuggestions.length > 0 ? (
+            <ul className="space-y-1">
+              {reasons.map((reason) => (
+                <li
+                  key={reason.key}
+                  data-issue-code={reason.code}
+                  data-issue-field={reason.field ?? undefined}
+                  className={REVIEW_FLAG_ROW_CLASS_NAME}
+                >
+                  <HugeiconsIcon
+                    icon={AlertCircleIcon}
+                    size={14}
+                    strokeWidth={1.7}
+                    className="mt-[3px] shrink-0 text-amber-500"
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 text-pretty">{reason.message}</span>
+                </li>
+              ))}
+              {requiredInputSuggestions.map((item) => (
+                <NeedsUserMetaItem key={item.id} item={item} />
+              ))}
+            </ul>
+          ) : null}
+          {mappingSuggestion ? (
+            <div
+              className={cn(
+                'px-1',
+                (reasons.length > 0 || requiredInputSuggestions.length > 0) && 'mt-2'
+              )}
+            >
+              <PrefillPill
+                confirmLabel="Accept AI mapping update and reanalyze this import"
+                dismissLabel="Reject AI mapping update"
+                disabled={aiSuggestionDisabled}
+                onConfirm={() => onAcceptSuggestion(mappingSuggestion)}
+                onDismiss={() => onRejectSuggestion(mappingSuggestion.id)}
               >
-                <HugeiconsIcon
-                  icon={AlertCircleIcon}
-                  size={14}
-                  strokeWidth={1.7}
-                  className="shrink-0 text-amber-500"
-                  aria-hidden
-                />
-                <span className="min-w-0 flex-1 text-pretty">{reason.message}</span>
-              </li>
-            ))}
-          </ul>
+                <span>Update mapping and reanalyze</span>
+              </PrefillPill>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
@@ -2250,26 +2690,44 @@ function RowDetail({
           Actions
         </h3>
         <div className="flex min-h-9 items-center justify-between gap-3">
-          <label
-            htmlFor={`csv-row-${row.id}-include`}
-            className="min-w-0 text-[13px] leading-5 text-zinc-700"
-          >
-            {row.decision === 'include' ? 'Include row' : 'Exclude row'}
-          </label>
-          <Switch
-            id={`csv-row-${row.id}-include`}
-            checked={row.decision === 'include'}
-            disabled={pending}
-            onCheckedChange={(checked) => onDecision(checked ? 'include' : 'exclude')}
-            aria-label="Include row"
-            className={cn(
-              'h-4 w-7 focus-visible:ring-0 focus-visible:ring-offset-0',
-              'data-[state=checked]:bg-zinc-900 data-[state=unchecked]:bg-zinc-200',
-              '[&>span]:h-3 [&>span]:w-3 [&>span]:shadow-sm',
-              '[&>span[data-state=checked]]:translate-x-3',
-              '[&>span[data-state=unchecked]]:translate-x-0'
-            )}
-          />
+          {dispositionSuggestion ? (
+            <span className="min-w-0 text-[13px] leading-5 text-zinc-700">
+              Suggested disposition
+            </span>
+          ) : (
+            <label
+              htmlFor={`csv-row-${row.id}-include`}
+              className="min-w-0 text-[13px] leading-5 text-zinc-700"
+            >
+              {row.decision === 'include' ? 'Include row' : 'Exclude row'}
+            </label>
+          )}
+          {dispositionSuggestion ? (
+            <PrefillPill
+              confirmLabel={`Accept AI disposition ${dispositionSuggestion.action.decision} for this review scope`}
+              dismissLabel={`Reject AI disposition ${dispositionSuggestion.action.decision}`}
+              disabled={aiSuggestionDisabled}
+              onConfirm={() => onAcceptSuggestion(dispositionSuggestion)}
+              onDismiss={() => onRejectSuggestion(dispositionSuggestion.id)}
+            >
+              <span className="capitalize">{dispositionSuggestion.action.decision}</span>
+            </PrefillPill>
+          ) : (
+            <Switch
+              id={`csv-row-${row.id}-include`}
+              checked={row.decision === 'include'}
+              disabled={pending}
+              onCheckedChange={(checked) => onDecision(checked ? 'include' : 'exclude')}
+              aria-label="Include row"
+              className={cn(
+                'h-4 w-7 focus-visible:ring-0 focus-visible:ring-offset-0',
+                'data-[state=checked]:bg-zinc-900 data-[state=unchecked]:bg-zinc-200',
+                '[&>span]:h-3 [&>span]:w-3 [&>span]:shadow-sm',
+                '[&>span[data-state=checked]]:translate-x-3',
+                '[&>span[data-state=unchecked]]:translate-x-0'
+              )}
+            />
+          )}
         </div>
       </section>
 
@@ -2366,7 +2824,7 @@ function RowDetail({
                           <>
                             {factParts.length > 0 ? ' · ' : ''}
                             <MoneyParts
-                              amount={Math.abs(relatedAmount.amount as number)}
+                              amount={absoluteDecimalString(relatedAmount.amount as string)}
                               currency={relatedAmount.currency as string}
                               options={{
                                 minimumFractionDigits: 2,
@@ -2404,6 +2862,11 @@ function RowDetail({
                       Boolean(match?.currency)
                     const matchKey = match?.transaction_id ?? `duplicate-${index}`
                     const matchDecision = match?.decision ?? 'none'
+                    const duplicateSuggestion = match
+                      ? duplicateSuggestions.find(
+                          (item) => item.action.match_transaction_id === match.transaction_id
+                        )
+                      : undefined
                     return (
                       <div
                         key={matchKey}
@@ -2438,7 +2901,7 @@ function RowDetail({
                                   <>
                                     {detailParts.length > 0 ? ' · ' : ''}
                                     <MoneyParts
-                                      amount={Math.abs(match.amount as number)}
+                                      amount={absoluteDecimalString(match.amount as string)}
                                       currency={match.currency as string}
                                       options={{
                                         minimumFractionDigits: 2,
@@ -2456,34 +2919,52 @@ function RowDetail({
                               className="mt-1.5 flex flex-wrap items-center gap-1.5"
                               data-testid={`csv-row-${row.id}-duplicate-actions-${matchKey}`}
                             >
-                              <button
-                                type="button"
-                                aria-pressed={matchDecision === 'not_duplicate'}
-                                disabled={pending || matchDecision === 'not_duplicate'}
-                                onClick={() =>
-                                  onDuplicateDecision(
-                                    'not_duplicate',
-                                    match?.transaction_id ?? null
-                                  )
-                                }
-                                className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
-                              >
-                                Not a duplicate
-                              </button>
-                              <button
-                                type="button"
-                                aria-pressed={matchDecision === 'confirmed_duplicate'}
-                                disabled={pending || matchDecision === 'confirmed_duplicate'}
-                                onClick={() =>
-                                  onDuplicateDecision(
-                                    'confirmed_duplicate',
-                                    match?.transaction_id ?? null
-                                  )
-                                }
-                                className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
-                              >
-                                Skip as duplicate
-                              </button>
+                              {duplicateSuggestion ? (
+                                <PrefillPill
+                                  confirmLabel={`Accept AI duplicate decision ${duplicateSuggestion.action.decision} for this review scope`}
+                                  dismissLabel={`Reject AI duplicate decision ${duplicateSuggestion.action.decision}`}
+                                  disabled={aiSuggestionDisabled}
+                                  onConfirm={() => onAcceptSuggestion(duplicateSuggestion)}
+                                  onDismiss={() => onRejectSuggestion(duplicateSuggestion.id)}
+                                >
+                                  <span>
+                                    {duplicateSuggestion.action.decision === 'confirmed_duplicate'
+                                      ? 'Skip as duplicate'
+                                      : 'Not a duplicate'}
+                                  </span>
+                                </PrefillPill>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    aria-pressed={matchDecision === 'not_duplicate'}
+                                    disabled={pending || matchDecision === 'not_duplicate'}
+                                    onClick={() =>
+                                      onDuplicateDecision(
+                                        'not_duplicate',
+                                        match?.transaction_id ?? null
+                                      )
+                                    }
+                                    className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
+                                  >
+                                    Not a duplicate
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-pressed={matchDecision === 'confirmed_duplicate'}
+                                    disabled={pending || matchDecision === 'confirmed_duplicate'}
+                                    onClick={() =>
+                                      onDuplicateDecision(
+                                        'confirmed_duplicate',
+                                        match?.transaction_id ?? null
+                                      )
+                                    }
+                                    className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
+                                  >
+                                    Skip as duplicate
+                                  </button>
+                                </>
+                              )}
                               {matchDecision === 'not_duplicate' ? (
                                 <span className="text-[12px] text-zinc-400">
                                   Kept — marked not a duplicate
@@ -3285,7 +3766,8 @@ export function CsvImportReviewWorkspace({
   const reduceMotion = Boolean(useReducedMotion())
   const queryClient = useQueryClient()
   const ledgerAccountsState = useLedgerAccounts()
-  type RowFilter = 'to_review' | 'all' | 'include' | 'exclude'
+  type RowFilter = 'to_review' | 'all'
+  type DecisionFilter = 'include' | 'exclude'
   type TransactionTypeFilter = Extract<CsvImportRowTransactionType, 'expense' | 'income'>
   const sessionRowReviewCount =
     typeof session.counts.to_review === 'number'
@@ -3299,6 +3781,7 @@ export function CsvImportReviewWorkspace({
   const [refreshing, setRefreshing] = useState(false)
   const [page, setPage] = useState(1)
   const [rowFilter, setRowFilter] = useState<RowFilter>(initialRowFilter)
+  const [decisionFilter, setDecisionFilter] = useState<DecisionFilter | null>(null)
   const [transactionTypeFilter, setTransactionTypeFilter] = useState<TransactionTypeFilter | null>(
     null
   )
@@ -3342,6 +3825,8 @@ export function CsvImportReviewWorkspace({
   )
   const [bulkPending, setBulkPending] = useState(false)
   const [resolutionRun, setResolutionRun] = useState<CsvReviewResolutionRun | null>(null)
+  const resolutionRunRef = useRef<CsvReviewResolutionRun | null>(null)
+  const resolutionRequestEpochRef = useRef(0)
   const [resolverPending, setResolverPending] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
   const [requestNotice, setRequestNotice] = useState<string | null>(null)
@@ -3381,6 +3866,10 @@ export function CsvImportReviewWorkspace({
   }, [activeRow])
 
   useEffect(() => {
+    resolutionRunRef.current = resolutionRun
+  }, [resolutionRun])
+
+  useEffect(() => {
     retainedSelectedRowsRef.current = retainedSelectedRows
   }, [retainedSelectedRows])
 
@@ -3406,7 +3895,7 @@ export function CsvImportReviewWorkspace({
     })
   }, [checkedRowIds, data?.items])
 
-  // Fallback: checked ids with no cached body (rare) — hydrate by identity.
+  // Checked ids with no cached body are hydrated in one bounded request.
   useEffect(() => {
     if (!REVIEW_STATUSES.has(session.status)) return
     const missing = [...checkedRowIds].filter(
@@ -3414,7 +3903,7 @@ export function CsvImportReviewWorkspace({
     )
     if (missing.length === 0) return
     const controller = new AbortController()
-    void Promise.all(missing.map((id) => getCsvImportRow(session.id, id, controller.signal)))
+    void getCsvImportRowsBatch(session.id, missing, controller.signal)
       .then((rows) => {
         if (controller.signal.aborted) return
         setRetainedSelectedRows((prev) => {
@@ -3451,41 +3940,66 @@ export function CsvImportReviewWorkspace({
     },
     []
   )
-  const patchResolutionRows = useCallback((run: CsvReviewResolutionRun) => {
-    const patch = (row: CsvImportRow): CsvImportRow => {
-      if (!run.selected_row_ids.includes(row.id)) return row
-      const rowStatus = run.row_statuses[row.id] as CsvImportRow['ai_resolution_status']
-      const status =
-        run.status === 'failed'
-          ? 'failed'
-          : (rowStatus ?? (run.status === 'ready' ? 'needs_user' : run.status))
-      return {
-        ...row,
-        ai_resolution_status: status,
-        suggestions: run.items.filter(
-          (item) => item.row_id === row.id && item.status === 'resolved'
-        ),
-      }
-    }
-    setData((current) =>
-      current ? { ...current, items: current.items.map((row) => patch(row)) } : current
-    )
-    setActiveRow((current) => (current ? patch(current) : current))
-    setRetainedSelectedRows((prev) => {
-      const next = new Map(prev)
-      let changed = false
-      for (const id of run.selected_row_ids) {
-        const base = next.get(id) ?? dataRef.current?.items.find((row) => row.id === id) ?? null
-        if (!base) continue
-        const patched = patch(base)
-        if (next.get(id) !== patched) {
-          next.set(id, patched)
+  const patchResolutionRows = useCallback(
+    (run: CsvReviewResolutionRun) => {
+      const patch = (row: CsvImportRow): CsvImportRow => rowWithResolutionRun(row, run)
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              items: current.items
+                .map((row) => patch(row))
+                .filter((row) => rowMatchesResolutionFilter(row, resolutionFilter)),
+              resolution_status_counts: run.resolution_status_counts,
+            }
+          : current
+      )
+      setActiveRow((current) => (current ? patch(current) : current))
+      setRetainedSelectedRows((prev) => {
+        const next = new Map(prev)
+        let changed = false
+        for (const id of run.selected_row_ids) {
+          const base = next.get(id) ?? dataRef.current?.items.find((row) => row.id === id) ?? null
+          if (!base) continue
+          const patched = patch(base)
+          if (next.get(id) !== patched) {
+            next.set(id, patched)
+            changed = true
+          }
+        }
+        return changed ? next : prev
+      })
+    },
+    [resolutionFilter]
+  )
+  const hydrateResolutionRows = useCallback(
+    async (rowIds: Iterable<string>) => {
+      const ids = [...new Set(rowIds)]
+      if (ids.length === 0) return
+      const rows = await getCsvImportRowsBatch(session.id, ids)
+      const byId = new Map(rows.map((row) => [row.id, row]))
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              items: current.items.map((row) => byId.get(row.id) ?? row),
+            }
+          : current
+      )
+      setActiveRow((current) => (current ? (byId.get(current.id) ?? current) : current))
+      setRetainedSelectedRows((current) => {
+        const next = new Map(current)
+        let changed = false
+        for (const row of rows) {
+          if (!checkedRowIds.has(row.id) && !next.has(row.id)) continue
+          next.set(row.id, row)
           changed = true
         }
-      }
-      return changed ? next : prev
-    })
-  }, [])
+        return changed ? next : current
+      })
+    },
+    [checkedRowIds, session.id]
+  )
   const approvalKeysRef = useRef(new Map<string, string>())
   const committedProposalRefreshesRef = useRef(new Set<string>())
   const onSessionChangeRef = useRef(onSessionChange)
@@ -3555,40 +4069,18 @@ export function CsvImportReviewWorkspace({
       : session.status === 'committing' || localCommitting
         ? 'committing'
         : 'review'
-  const resolverWorking =
-    resolverPending || resolutionRun?.status === 'queued' || resolutionRun?.status === 'working'
-  const requestedResolutionMatchesSelection = Boolean(
-    resolutionRun &&
+  const resolutionRunMatchesCurrentVersion = resolutionRun?.base_session_version === currentVersion
+  const resolutionRunInProgress = Boolean(
+    resolutionRunMatchesCurrentVersion &&
+      (resolutionRun?.status === 'queued' || resolutionRun?.status === 'working')
+  )
+  const resolverWorking = resolverPending || resolutionRunInProgress
+  const activeResolutionMatchesSelection = Boolean(
+    resolutionRunMatchesCurrentVersion &&
+      resolutionRun &&
       resolutionRun.selected_row_ids.length === checkedRowIds.size &&
       resolutionRun.selected_row_ids.every((rowId) => checkedRowIds.has(rowId))
   )
-  const resolvedRunRowIds = new Set(
-    Object.entries(resolutionRun?.row_statuses ?? {})
-      .filter(([, status]) => status === 'ready')
-      .map(([rowId]) => rowId)
-  )
-  const resolvedResolutionMatchesSelection = Boolean(
-    resolutionRun?.status === 'ready' &&
-      resolvedRunRowIds.size > 0 &&
-      resolvedRunRowIds.size === checkedRowIds.size &&
-      [...resolvedRunRowIds].every((rowId) => checkedRowIds.has(rowId))
-  )
-  const resolutionMatchesSelection =
-    requestedResolutionMatchesSelection || resolvedResolutionMatchesSelection
-  const selectedResolutionRun = resolutionMatchesSelection ? resolutionRun : null
-  const selectedRows = useMemo(() => {
-    const byId = new Map<string, CsvImportRow>()
-    for (const row of data?.items ?? []) {
-      if (checkedRowIds.has(row.id)) byId.set(row.id, row)
-    }
-    for (const [id, row] of retainedSelectedRows) {
-      if (checkedRowIds.has(id) && !byId.has(id)) byId.set(id, row)
-    }
-    return [...checkedRowIds]
-      .map((id) => byId.get(id))
-      .filter((row): row is CsvImportRow => Boolean(row))
-  }, [checkedRowIds, data?.items, retainedSelectedRows])
-
   const queueData = useMemo(() => {
     if (!data) return null
     const serverIds = new Set(data.items.map((row) => row.id))
@@ -3606,46 +4098,24 @@ export function CsvImportReviewWorkspace({
     const serverIds = new Set(data.items.map((row) => row.id))
     return new Set([...checkedRowIds].filter((id) => !serverIds.has(id)))
   }, [checkedRowIds, data])
-  // A resolution run may leave one selection split between ready rows and
-  // rows that still need the user. The accept endpoint is intentionally
-  // atomic for its payload, so submit only rows with actionable ready fixes.
-  const selectedReadyResolutions = useMemo(() => {
-    const suggestionIdsByRow = new Map<string, Set<string>>()
-    const addSuggestion = (rowId: string, suggestionId: string) => {
-      if (!checkedRowIds.has(rowId)) return
-      const suggestionIds = suggestionIdsByRow.get(rowId) ?? new Set<string>()
-      suggestionIds.add(suggestionId)
-      suggestionIdsByRow.set(rowId, suggestionIds)
-    }
-
-    for (const row of selectedRows) {
-      if (row.ai_resolution_status !== 'ready') continue
-      for (const item of row.suggestions ?? []) {
-        if (item.status === 'resolved') addSuggestion(row.id, item.id)
-      }
-    }
-    if (selectedResolutionRun?.status === 'ready') {
-      for (const item of selectedResolutionRun.items) {
-        if (
-          item.status === 'resolved' &&
-          selectedResolutionRun.row_statuses[item.row_id] === 'ready'
-        ) {
-          addSuggestion(item.row_id, item.id)
+  const selectedActionableSuggestions = useMemo(() => {
+    const items = new Map<string, CsvReviewResolutionItem>()
+    for (const row of queueData?.items ?? []) {
+      if (!checkedRowIds.has(row.id)) continue
+      for (const suggestion of row.suggestions ?? []) {
+        if (suggestion.status === 'resolved' && suggestion.action) {
+          items.set(suggestion.atomic_group_id || suggestion.id, suggestion)
         }
       }
     }
-
-    return {
-      rowIds: [...checkedRowIds].filter((rowId) => suggestionIdsByRow.has(rowId)),
-      suggestionCount: [...suggestionIdsByRow.values()].reduce(
-        (count, suggestionIds) => count + suggestionIds.size,
-        0
-      ),
-    }
-  }, [checkedRowIds, selectedResolutionRun, selectedRows])
+    return [...items.values()]
+  }, [checkedRowIds, queueData?.items])
   const bulkResolverStatus =
-    selectedReadyResolutions.rowIds.length > 0 ? 'ready' : (selectedResolutionRun?.status ?? null)
-  const resolvedSuggestionCount = selectedReadyResolutions.suggestionCount
+    activeResolutionMatchesSelection && resolutionRunInProgress
+      ? resolutionRun?.status ?? null
+      : selectedActionableSuggestions.length > 0
+        ? 'ready'
+        : null
 
   const rawHeaders = useMemo(() => {
     const populated = new Set<string>()
@@ -3679,12 +4149,15 @@ export function CsvImportReviewWorkspace({
   // last to-review issue flips needs_input → ready via onSessionChange; that
   // must NOT clear activeRow or the sticky sidebar unmounts mid-edit.
   useEffect(() => {
+    resolutionRequestEpochRef.current += 1
+    resolutionRunRef.current = null
     setData(null)
     hasLoadedRowsRef.current = false
     setPage(1)
     setRowFilter(
       session.status === 'needs_input' || sessionRowReviewCount > 0 ? 'to_review' : 'all'
     )
+    setDecisionFilter(null)
     setTransactionTypeFilter(null)
     setResolutionFilter(null)
     setRecurringOnly(false)
@@ -3706,6 +4179,29 @@ export function CsvImportReviewWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- session.id is the reset key
   }, [session.id, setShowSetup])
 
+  useEffect(() => {
+    if (!REVIEW_STATUSES.has(session.status)) return
+    const controller = new AbortController()
+    const requestEpoch = ++resolutionRequestEpochRef.current
+    void getLatestActiveCsvReviewResolution(session.id, controller.signal)
+      .then((run) => {
+        if (
+          controller.signal.aborted ||
+          requestEpoch !== resolutionRequestEpochRef.current ||
+          run === null ||
+          resolutionRunRef.current !== null
+        ) {
+          return
+        }
+        resolutionRunRef.current = run
+        setResolutionRun(run)
+        setCheckedRowIds(new Set(run.selected_row_ids))
+        patchResolutionRows(run)
+      })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [patchResolutionRows, session.id, session.status])
+
   // Analysis can finish without changing the session id. Route to the one
   // unified review queue when its authoritative count becomes non-zero.
   useEffect(() => {
@@ -3713,6 +4209,7 @@ export function CsvImportReviewWorkspace({
     previousReviewCountRef.current = sessionRowReviewCount
     if (previousCount === 0 && sessionRowReviewCount > 0) {
       setRowFilter('to_review')
+      setDecisionFilter(null)
       setRecurringOnly(false)
       setTransactionTypeFilter(null)
       setResolutionFilter(null)
@@ -3734,7 +4231,13 @@ export function CsvImportReviewWorkspace({
 
   useEffect(() => {
     setCurrentVersion(session.version)
-  }, [session.version])
+    const activeRun = resolutionRunRef.current
+    if (activeRun && activeRun.base_session_version !== session.version) {
+      resolutionRunRef.current = null
+      setResolutionRun(null)
+      requestRowsRefresh({ silent: true })
+    }
+  }, [requestRowsRefresh, session.version])
 
   useEffect(() => {
     setQuestionAnswers(session.mapping?.answers ?? {})
@@ -3849,60 +4352,164 @@ export function CsvImportReviewWorkspace({
     }
   }, [onSessionChange, session.id, session.status])
 
-  useEffect(() => {
-    if (!resolutionRun || !['queued', 'working'].includes(resolutionRun.status)) return
-    const controller = new AbortController()
-    let polling = false
-    const poll = () => {
-      if (polling) return
-      polling = true
-      getCsvReviewResolution(session.id, resolutionRun.id, controller.signal)
-        .then((latest) => {
-          if (controller.signal.aborted) return
-          setResolutionRun(latest)
-          patchResolutionRows(latest)
-          if (latest.status === 'ready') {
-            const readyRowIds = new Set(
-              Object.entries(latest.row_statuses)
-                .filter(([, status]) => status === 'ready')
-                .map(([rowId]) => rowId)
-            )
-            const readyFixCount = latest.items.filter(
-              (item) => item.status === 'resolved' && readyRowIds.has(item.row_id)
-            ).length
-            const needsUserCount = Object.values(latest.row_statuses).filter(
-              (status) => status === 'needs_user'
-            ).length
-            setActionAnnouncement(
-              readyFixCount > 0
-                ? `AI prepared ${readyFixCount.toLocaleString()} ${readyFixCount === 1 ? 'fix' : 'fixes'} for ${readyRowIds.size.toLocaleString()} ${readyRowIds.size === 1 ? 'row' : 'rows'}.${needsUserCount > 0 ? ` ${needsUserCount.toLocaleString()} ${needsUserCount === 1 ? 'row still needs' : 'rows still need'} your input.` : ''}`
-                : 'AI found no safe fixes in the selected rows.'
-            )
-            if (readyFixCount === 0) {
-              setCheckedRowIds(new Set())
+  const applyResolutionResult = useCallback(
+    (event: CsvReviewResolutionResultEvent): CsvReviewResolutionRun | null => {
+      if (event.session_id !== session.id) return null
+      setCheckedRowIds((current) => {
+        const next = new Set(current)
+        for (const [rowId, status] of Object.entries(event.row_statuses)) {
+          if (status === 'accepted') next.delete(rowId)
+        }
+        return next.size === current.size ? current : next
+      })
+      const current = resolutionRunRef.current
+      if (!current || current.id !== event.run_id) {
+        const patch = (row: CsvImportRow) => rowWithResolutionResult(row, event)
+        setData((currentData) =>
+          currentData
+            ? {
+                ...currentData,
+                items: currentData.items.map(patch),
+                resolution_status_counts: event.resolution_status_counts,
+              }
+            : currentData
+        )
+        setActiveRow((row) => (row ? patch(row) : row))
+        setRetainedSelectedRows((rows) => {
+          const next = new Map(rows)
+          let changed = false
+          for (const [rowId, row] of rows) {
+            const patched = patch(row)
+            if (patched !== row) {
+              next.set(rowId, patched)
+              changed = true
             }
-            requestRowsRefresh({ silent: true })
-          } else if (latest.status === 'failed') {
-            setRequestError(latest.error || 'AI could not resolve the selected reviews')
-            setCheckedRowIds(new Set())
           }
+          return changed ? next : rows
         })
-        .catch((error: unknown) => {
-          if (!controller.signal.aborted) {
-            setRequestError(error instanceof Error ? error.message : 'Unable to check AI progress')
+        return null
+      }
+      const patch = (row: CsvImportRow) => rowWithResolutionResult(row, event)
+      setData((currentData) =>
+        currentData
+          ? {
+              ...currentData,
+              items: currentData.items.map(patch),
+              resolution_status_counts: event.resolution_status_counts,
+            }
+          : currentData
+      )
+      setActiveRow((row) => (row ? patch(row) : row))
+      setRetainedSelectedRows((rows) => {
+        const next = new Map(rows)
+        let changed = false
+        for (const [rowId, row] of rows) {
+          const patched = patch(row)
+          if (patched !== row) {
+            next.set(rowId, patched)
+            changed = true
           }
-        })
-        .finally(() => {
-          polling = false
-        })
+        }
+        return changed ? next : rows
+      })
+      const eventItemIds = new Set(event.items.map((item) => item.id))
+      const latest = resolutionRunWithDerivedTerminalStatus({
+        ...current,
+        row_statuses: {
+          ...current.row_statuses,
+          ...event.row_statuses,
+        },
+        resolution_status_counts: {
+          ...current.resolution_status_counts,
+          ...event.resolution_status_counts,
+        },
+        items: [...current.items.filter((item) => !eventItemIds.has(item.id)), ...event.items],
+      })
+      resolutionRunRef.current = latest
+      setResolutionRun(latest)
+      patchResolutionRows(latest)
+      return latest
+    },
+    [patchResolutionRows, session.id]
+  )
+
+  const activeResolutionRunId =
+    resolutionRun && ['queued', 'working'].includes(resolutionRun.status) ? resolutionRun.id : null
+
+  useEffect(() => {
+    if (!activeResolutionRunId) return
+    const reflectTerminalRun = (latest: CsvReviewResolutionRun) => {
+      if (latest.status === 'failed') {
+        setRequestError(latest.error || 'AI could not resolve the selected reviews')
+        requestRowsRefresh({ silent: true })
+        return
+      }
+      if (latest.status !== 'ready') return
+      const readyRowIds = new Set(
+        Object.entries(latest.row_statuses)
+          .filter(([, status]) => status === 'ready')
+          .map(([rowId]) => rowId)
+      )
+      const readyFixCount = latest.items.filter(
+        (item) =>
+          item.status === 'resolved' &&
+          (item.scope.kind === 'session' ||
+            item.scope.row_ids.some((rowId) => readyRowIds.has(rowId)))
+      ).length
+      const needsUserCount = Object.values(latest.row_statuses).filter(
+        (status) => status === 'needs_user'
+      ).length
+      setActionAnnouncement(
+        readyFixCount > 0
+          ? `AI prepared ${readyFixCount.toLocaleString()} ${readyFixCount === 1 ? 'fix' : 'fixes'} for ${readyRowIds.size.toLocaleString()} ${readyRowIds.size === 1 ? 'row' : 'rows'}.${needsUserCount > 0 ? ` ${needsUserCount.toLocaleString()} ${needsUserCount === 1 ? 'row still needs' : 'rows still need'} your input.` : ''}`
+          : 'AI found no safe fixes in the selected rows.'
+      )
+      requestRowsRefresh({ silent: true })
     }
-    poll()
-    const timer = window.setInterval(poll, 1000)
-    return () => {
-      controller.abort()
-      window.clearInterval(timer)
-    }
-  }, [patchResolutionRows, requestRowsRefresh, resolutionRun, session.id])
+    return subscribeCsvReviewResolution(session.id, activeResolutionRunId, {
+      onSnapshot: (latest) => {
+        if (resolutionRunRef.current?.id !== activeResolutionRunId) return
+        const projected = resolutionRunWithDerivedTerminalStatus(latest)
+        resolutionRunRef.current = projected
+        setResolutionRun(projected)
+        patchResolutionRows(projected)
+        reflectTerminalRun(projected)
+      },
+      onResult: (event) => {
+        const latest = applyResolutionResult(event)
+        if (latest) reflectTerminalRun(latest)
+      },
+      onProtocolError: (error) => {
+        const current = resolutionRunRef.current
+        if (current?.id === activeResolutionRunId) {
+          const failed = {
+            ...current,
+            status: 'failed' as const,
+            error: error.message,
+            row_statuses: Object.fromEntries(
+              current.selected_row_ids.map((rowId) => {
+                const status = current.row_statuses[rowId]
+                return [
+                  rowId,
+                  TERMINAL_RESOLUTION_ROW_STATUSES.has(String(status)) ? status : 'failed',
+                ]
+              })
+            ),
+          }
+          resolutionRunRef.current = failed
+          setResolutionRun(failed)
+          patchResolutionRows(failed)
+        }
+        setRequestError(error.message)
+      },
+    })
+  }, [
+    activeResolutionRunId,
+    applyResolutionResult,
+    patchResolutionRows,
+    requestRowsRefresh,
+    session.id,
+  ])
 
   useEffect(() => {
     if (!REVIEW_STATUSES.has(session.status)) return
@@ -3921,9 +4528,8 @@ export function CsvImportReviewWorkspace({
         page_size: pageSize,
         ...(rowFilter === 'to_review'
           ? { attention: 'incomplete' as const }
-          : rowFilter === 'all'
-            ? {}
-            : { decision: rowFilter }),
+          : {}),
+        ...(decisionFilter ? { decision: decisionFilter } : {}),
         ...(transactionTypeFilter ? { transaction_type: transactionTypeFilter } : {}),
         ...(resolutionFilter ? { resolution_status: resolutionFilter } : {}),
         ...(recurringOnly ? { recurring_only: true } : {}),
@@ -3931,14 +4537,26 @@ export function CsvImportReviewWorkspace({
       controller.signal
     )
       .then((response) => {
+        const activeRun = resolutionRunRef.current
+        const projectedResponse = activeRun
+          ? {
+              ...response,
+              items: response.items.map((row) => rowWithResolutionRun(row, activeRun)),
+              resolution_status_counts:
+                activeRun.resolution_status_counts ?? response.resolution_status_counts,
+            }
+          : response
         hasLoadedRowsRef.current = true
-        setData(response)
+        setData(projectedResponse)
         // Refresh may drop the open row from the filtered queue — keep it
         // pinned so the sidebar stays mounted across include/exclude *and*
         // issue-resolution (category/currency/settlement/duplicate, …).
         const current = activeRowRef.current
-        if (current) {
-          const refreshed = response.items.find((row) => row.id === current.id)
+        if (!current && firstLoad && projectedResponse.items[0]) {
+          setActiveRow(projectedResponse.items[0])
+          setDetailSidebarOpen(true)
+        } else if (current) {
+          const refreshed = projectedResponse.items.find((row) => row.id === current.id)
           if (refreshed) {
             setActiveRow(refreshed)
           } else {
@@ -3948,7 +4566,10 @@ export function CsvImportReviewWorkspace({
             getCsvImportRow(session.id, current.id, controller.signal)
               .then((row) => {
                 if (!controller.signal.aborted && activeRowRef.current?.id === row.id) {
-                  setActiveRow(row)
+                  const latestRun = resolutionRunRef.current
+                  setActiveRow(
+                    latestRun ? rowWithResolutionRun(row, latestRun) : row
+                  )
                 }
               })
               .catch((error: unknown) => {
@@ -3979,6 +4600,7 @@ export function CsvImportReviewWorkspace({
     return () => controller.abort()
   }, [
     rowFilter,
+    decisionFilter,
     transactionTypeFilter,
     resolutionFilter,
     recurringOnly,
@@ -4038,9 +4660,8 @@ export function CsvImportReviewWorkspace({
     if (currentData) {
       const inQueue = currentData.items.some((item) => item.id === row.id)
       const staysInFilter =
-        rowFilter === 'all' ||
-        rowFilter === nextDecision ||
-        (rowFilter === 'to_review' && nextDecision !== 'exclude')
+        (rowFilter === 'all' || nextDecision !== 'exclude') &&
+        (decisionFilter === null || decisionFilter === nextDecision)
       const items = staysInFilter
         ? inQueue
           ? currentData.items.map((item) => (item.id === row.id ? updatedRow : item))
@@ -4147,7 +4768,7 @@ export function CsvImportReviewWorkspace({
 
   const handleSettlementUpdate = async (
     rowId: string,
-    settledAmount: number,
+    settledAmount: string,
     settledCurrency: string
   ) => {
     if (pendingRowId || refreshing || !data) return
@@ -4339,6 +4960,7 @@ export function CsvImportReviewWorkspace({
       return
     }
     const rowIds = [...checkedRowIds]
+    const requestEpoch = ++resolutionRequestEpochRef.current
     setResolverPending(true)
     setRequestError(null)
     setRequestNotice(null)
@@ -4347,13 +4969,15 @@ export function CsvImportReviewWorkspace({
         version: currentVersion,
         row_ids: rowIds,
       })
+      if (requestEpoch !== resolutionRequestEpochRef.current) return
+      resolutionRunRef.current = run
       setResolutionRun(run)
       patchResolutionRows(run)
       setActionAnnouncement(
-        `GLM 4.7 is resolving ${rowIds.length.toLocaleString()} selected ${rowIds.length === 1 ? 'row' : 'rows'}.`
+        `${run.model || run.provider || 'AI'} is resolving ${rowIds.length.toLocaleString()} selected ${rowIds.length === 1 ? 'row' : 'rows'}.`
       )
-      if (run.status === 'ready') requestRowsRefresh({ silent: true })
     } catch (error: unknown) {
+      if (requestEpoch !== resolutionRequestEpochRef.current) return
       if (!(await synchronizeAfterConflict(error))) {
         setRequestError(
           error instanceof Error ? error.message : 'Unable to start AI review resolution'
@@ -4364,75 +4988,35 @@ export function CsvImportReviewWorkspace({
     }
   }
 
-  const handleAcceptAiFixes = async () => {
-    if (
-      selectedReadyResolutions.rowIds.length === 0 ||
-      resolvedSuggestionCount === 0 ||
-      bulkPending
-    ) {
-      return
-    }
-    if (selectedReadyResolutions.rowIds.length > MAX_AI_RESOLUTION_ROWS) {
-      setRequestError(
-        `Accept at most ${MAX_AI_RESOLUTION_ROWS.toLocaleString()} resolved rows at a time.`
-      )
-      return
-    }
-    const acceptedRowIds = selectedReadyResolutions.rowIds
-    setBulkPending(true)
-    setRequestError(null)
-    setRequestNotice(null)
-    try {
-      const response = await acceptCsvReviewResolutionRows(
-        session.id,
-        currentVersion,
-        acceptedRowIds
-      )
-      setCurrentVersion(response.session.version)
-      setResolutionRun(null)
-      onSessionChange(response.session)
-      const acceptedIds = new Set(acceptedRowIds)
-      setCheckedRowIds(
-        (current) => new Set([...current].filter((rowId) => !acceptedIds.has(rowId)))
-      )
-      requestRowsRefresh({ silent: true })
-      setActionAnnouncement(
-        `${response.accepted_item_count.toLocaleString()} AI ${response.accepted_item_count === 1 ? 'fix' : 'fixes'} applied.`
-      )
-    } catch (error: unknown) {
-      if (!(await synchronizeAfterConflict(error))) {
-        setResolutionRun(null)
-        requestRowsRefresh({ silent: true })
-        setRequestError(error instanceof Error ? error.message : 'Unable to accept AI fixes')
-      }
-    } finally {
-      setBulkPending(false)
-    }
-  }
-
-  const handleAcceptSuggestionRun = async (runId: string) => {
+  const handleAcceptSuggestion = async (suggestion: CsvReviewResolutionItem) => {
     if (bulkPending) return
     setBulkPending(true)
     setRequestError(null)
     try {
-      const run =
-        resolutionRun?.id === runId
-          ? resolutionRun
-          : await getCsvReviewResolution(session.id, runId)
-      const count = run.items.filter((item) => item.status === 'resolved').length
-      const response = await acceptCsvReviewResolution(session.id, runId, currentVersion)
+      if (suggestion.status !== 'resolved') {
+        throw new Error('This AI suggestion is no longer actionable')
+      }
+      const response = await acceptCsvReviewResolutionItem(session.id, suggestion.id, {
+        version: currentVersion,
+      })
       setCurrentVersion(response.session.version)
-      setResolutionRun(response.run)
       onSessionChange(response.session)
-      setCheckedRowIds(new Set())
+      applyResolutionResult(response.result)
+      try {
+        await hydrateResolutionRows(response.result.affected_row_ids)
+      } catch {
+        // The mutation response is authoritative. The queued rows refresh below
+        // reconciles fields when the optional targeted read is unavailable.
+      }
       requestRowsRefresh({ silent: true })
+      const acceptedCount = response.result.items.filter(
+        (item) => item.status === 'accepted'
+      ).length
       setActionAnnouncement(
-        `${count.toLocaleString()} AI ${count === 1 ? 'fix' : 'fixes'} applied.`
+        `${acceptedCount.toLocaleString()} AI ${acceptedCount === 1 ? 'fix' : 'fixes'} applied.`
       )
     } catch (error: unknown) {
       if (!(await synchronizeAfterConflict(error))) {
-        setResolutionRun(null)
-        requestRowsRefresh({ silent: true })
         setRequestError(error instanceof Error ? error.message : 'Unable to accept AI fixes')
       }
     } finally {
@@ -4445,30 +5029,9 @@ export function CsvImportReviewWorkspace({
     setBulkPending(true)
     setRequestError(null)
     try {
-      const rejected = await rejectCsvReviewResolutionItem(session.id, itemId)
-      setResolutionRun((current) =>
-        current
-          ? (() => {
-              const items = current.items.map((item) => (item.id === itemId ? rejected : item))
-              return {
-                ...current,
-                row_statuses: {
-                  ...current.row_statuses,
-                  [rejected.row_id]: 'needs_user',
-                },
-                items,
-              }
-            })()
-          : current
-      )
-      patchLoadedRow(rejected.row_id, (row) => {
-        const suggestions = (row.suggestions ?? []).filter((item) => item.id !== itemId)
-        return {
-          ...row,
-          ai_resolution_status: 'needs_user',
-          suggestions,
-        }
-      })
+      const result = await rejectCsvReviewResolutionItem(session.id, itemId)
+      applyResolutionResult(result)
+      setActionAnnouncement('AI suggestion rejected. This review now needs your input.')
     } catch (error: unknown) {
       setRequestError(error instanceof Error ? error.message : 'Unable to reject AI suggestion')
     } finally {
@@ -4498,9 +5061,8 @@ export function CsvImportReviewWorkspace({
       setCheckedRowIds(new Set())
 
       const staysInFilter =
-        rowFilter === 'all' ||
-        rowFilter === nextDecision ||
-        (rowFilter === 'to_review' && nextDecision !== 'exclude')
+        (rowFilter === 'all' || nextDecision !== 'exclude') &&
+        (decisionFilter === null || decisionFilter === nextDecision)
       const items = staysInFilter
         ? currentData.items.map((item) =>
             checkedRowIds.has(item.id) ? { ...item, decision: nextDecision } : item
@@ -4777,7 +5339,7 @@ export function CsvImportReviewWorkspace({
   const handleRecurringReview = async (
     candidateId: string,
     classification: CsvImportRecurringClassification,
-    details: CsvImportRecurringDetails,
+    details: CsvImportRecurringDraftDetails,
     confirmedFields: CsvImportRecurringReviewField[]
   ) => {
     if (pendingRecurringCandidateId) return
@@ -4785,12 +5347,11 @@ export function CsvImportReviewWorkspace({
     setRequestError(null)
     setRequestNotice(null)
     try {
-      const updatedSession = await reviewCsvImportRecurringCandidate(session.id, candidateId, {
-        version: currentVersion,
-        classification,
-        details: classification === 'not_recurring' ? {} : details,
-        confirmed_fields: confirmedFields,
-      })
+      const updatedSession = await reviewCsvImportRecurringCandidate(
+        session.id,
+        candidateId,
+        recurringReviewRequest(currentVersion, classification, details, confirmedFields)
+      )
       setCurrentVersion(updatedSession.version)
       const updatedCandidate = updatedSession.recurring_candidates?.find(
         (candidate) => candidate.id === candidateId
@@ -5054,7 +5615,6 @@ export function CsvImportReviewWorkspace({
                     selected={rowFilter === option.value}
                     onClick={() => {
                       setRowFilter(option.value)
-                      setResolutionFilter(null)
                       setPage(1)
                     }}
                     icon={
@@ -5093,10 +5653,11 @@ export function CsvImportReviewWorkspace({
                     key={option.value}
                     label={option.label}
                     count={option.count}
-                    selected={rowFilter === option.value}
+                    selected={decisionFilter === option.value}
                     onClick={() => {
-                      setRowFilter(option.value)
-                      setResolutionFilter(null)
+                      setDecisionFilter((current) =>
+                        current === option.value ? null : option.value
+                      )
                       setPage(1)
                     }}
                     icon={
@@ -5235,7 +5796,6 @@ export function CsvImportReviewWorkspace({
                   selected={recurringOnly}
                   onClick={() => {
                     setRecurringOnly((current) => !current)
-                    setResolutionFilter(null)
                     setCheckedRowIds(new Set())
                     setRequestedBulkView(null)
                     setPage(1)
@@ -5271,7 +5831,7 @@ export function CsvImportReviewWorkspace({
           ) : null}
           {queueData &&
           queueData.items.length === 0 &&
-          (!selectedRow || resolutionFilter !== null) ? (
+          !selectedRow ? (
             <div className="relative flex min-h-0 flex-1 flex-col">
               <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center">
                 <div>
@@ -5312,12 +5872,15 @@ export function CsvImportReviewWorkspace({
                       selectedIds={checkedRowIds}
                       dimmedRowIds={dimmedRowIds}
                       refreshing={refreshing}
+                      suggestionActionsDisabled={bulkPending}
                       onActivate={activateRow}
                       onUpdateDescription={handleDescriptionUpdate}
                       onAssignEntity={handleRowAssignment}
                       onUpdateTransactionType={(rowId, transactionType) =>
                         void handleTransactionTypeUpdate(rowId, transactionType)
                       }
+                      onAcceptSuggestion={(item) => void handleAcceptSuggestion(item)}
+                      onRejectSuggestion={(itemId) => void handleRejectSuggestion(itemId)}
                       onToggleSelect={toggleCheckedRow}
                       onToggleSelectAll={toggleCheckedAll}
                       buttonRefs={queueButtonRefs}
@@ -5328,9 +5891,7 @@ export function CsvImportReviewWorkspace({
                   selectedCount={checkedRowIds.size}
                   busy={bulkPending || Boolean(pendingRowId) || refreshing || resolverWorking}
                   resolverStatus={bulkResolverStatus}
-                  resolvedCount={resolvedSuggestionCount}
                   onResolveWithAi={() => void handleResolveWithAi()}
-                  onAcceptAiFixes={() => void handleAcceptAiFixes()}
                   onClear={() => {
                     setCheckedRowIds(new Set())
                     setRequestedBulkView(null)
@@ -5440,8 +6001,9 @@ export function CsvImportReviewWorkspace({
                           matchTransactionId
                         )
                       }
-                      onAcceptSuggestionRun={(runId) => void handleAcceptSuggestionRun(runId)}
+                      onAcceptSuggestion={(item) => void handleAcceptSuggestion(item)}
                       onRejectSuggestion={(itemId) => void handleRejectSuggestion(itemId)}
+                      suggestionActionsDisabled={bulkPending}
                       onReviewRecurring={handleRecurringReview}
                     />
                   ) : (

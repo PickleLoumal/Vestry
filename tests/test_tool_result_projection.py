@@ -235,6 +235,123 @@ def test_evidence_catalog_preserves_matcher_scope_facets() -> None:
     assert "never a fenced code block" in catalog
 
 
+def test_evidence_working_set_does_not_project_unrelated_historical_evidence() -> None:
+    from vestry.attribution import AttributionRun
+    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+    from vestry.runtime.loop.evidence_catalog import (
+        project_evidence_catalog,
+        select_initial_evidence_ids,
+    )
+
+    previous = AttributionRun.open(run_id="run-previous", session_id="session-a")
+    previous.ingest_tool_result(
+        call_id="call-previous",
+        tool_name="ledger",
+        drafts=tuple(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label=f"Previous evidence {index}",
+                display_value=f"HKD {index}.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal(index),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="previous-v1",
+                locator=f"previous.{index}",
+            )
+            for index in range(1, 101)
+        ),
+    )
+    current = AttributionRun.open(run_id="run-current", session_id="session-a")
+    previous_snapshot = previous.freeze()
+    current.import_snapshot(
+        previous_snapshot,
+        evidence_ids=tuple(
+            item.evidence_id for item in previous_snapshot.evidence
+        ),
+    )
+    current.ingest_tool_result(
+        call_id="call-current",
+        tool_name="ledger",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Current-run evidence",
+                display_value="HKD 999.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("999"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="current-v1",
+                locator="current.total",
+            ),
+        ),
+    )
+    snapshot = current.freeze()
+
+    selected_ids = select_initial_evidence_ids(snapshot)
+    projection = project_evidence_catalog(snapshot, evidence_ids=selected_ids)
+    catalog = projection.text
+
+    assert len(snapshot.evidence) == 101
+    assert "Current-run evidence" in catalog
+    assert "Previous evidence 1" not in catalog
+    assert "Previous evidence 100" not in catalog
+    assert projection.evidence_ids == selected_ids
+    assert len(current.freeze().evidence) == 101
+
+
+def test_evidence_delta_selects_only_refs_visible_in_provider_input() -> None:
+    from vestry.attribution import AttributionRun
+    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+    from vestry.runtime.loop.evidence_catalog import (
+        evidence_ids_referenced_by_provider_input,
+    )
+
+    run = AttributionRun.open(run_id="run-visible", session_id="session-visible")
+    run.ingest_tool_result(
+        call_id="call-visible",
+        tool_name="ledger",
+        drafts=tuple(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label=f"Merchant {index}",
+                display_value=f"HKD {index}.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal(index),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="revision-1",
+                locator=f"merchants.{index}",
+            )
+            for index in (1, 2)
+        ),
+    )
+    snapshot = run.freeze()
+
+    selected = evidence_ids_referenced_by_provider_input(
+        snapshot,
+        [
+            {
+                "type": "function_call_output",
+                "call_id": "call-visible",
+                "output": '{"value_marker":"[value:v2]"}',
+            }
+        ],
+    )
+
+    assert selected == frozenset({snapshot.evidence[1].evidence_id})
+
+
 def test_project_model_output_interaction_ref_keeps_anchor_not_rich_card() -> None:
     from vestry.orchestrator.tool_result_store import project_model_output
 
@@ -542,7 +659,9 @@ def test_formula_projection_surfaces_runtime_failure_envelopes() -> None:
         {
             "error": True,
             "error_type": "ValueError",
-            "error_message": "normalized Quant tools require a ledger-scoped repository",
+            "error_message": (
+                "normalized Quant tools require a ledger-scoped repository"
+            ),
             "summary": (
                 "Tool 'quant_eval_formula' failed: ValueError: "
                 "normalized Quant tools require a ledger-scoped repository"
@@ -587,9 +706,16 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
     from vestry.orchestrator.tools.handlers import budget as budget_handlers
 
     class FakeBudgetRepo:
-        async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
+        async def get_plan(
+            self,
+            *,
+            month: str,
+            as_of_date=None,
+            assume_total=None,
+        ) -> dict[str, object]:
             assert month == "2026-07"
             assert as_of_date == date(2026, 7, 22)
+            assert assume_total is None
             query_scope = {
                 "ledger_id": "ledger-test",
                 "month": month,
@@ -1132,3 +1258,118 @@ def test_market_evidence_only_has_no_bare_numbers_outside_facts(tool_name: str) 
     assert parse_visible_quantities(json.dumps(non_fact_blob, default=str)) == (), (
         f"{tool_name}: bare numbers leaked outside evidence -> {non_fact_blob!r}"
     )
+
+
+def test_merchant_spending_projection_uses_server_rankings_and_value_refs() -> None:
+    from vestry.attribution.scope import scope_payload_with_fingerprint
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from vestry.orchestrator.tools.model_projection import (
+        project_merchant_spending_summary_for_model,
+    )
+
+    identity = {
+            "ledger_id": "ledger-test",
+            "entity_scope": "ledger:ledger-test",
+            "tool_name": "ledger_merchant_spending_summary",
+            "as_of": "2026-06-10",
+            "timezone": "Asia/Hong_Kong",
+            "start_date": "2026-04-01",
+            "end_date": "2026-06-10",
+            "transaction_types": ["expense"],
+            "account_ids": [],
+            "category_ids": [],
+            "currencies": ["HKD"],
+            "small_charge_max_by_currency": {"HKD": "50"},
+    }
+    scope = scope_payload_with_fingerprint(
+        {
+            **identity,
+            "cursor_after_currency": None,
+            "cursor_after_rank": None,
+            "cursor_after_merchant_key": None,
+            "limit": 50,
+            "query_fingerprint": scope_payload_with_fingerprint(identity)[
+                "scope_fingerprint"
+            ],
+        }
+    )
+    merchant = {
+        "rank": 1,
+        "merchant_key": "starbucks central",
+        "merchant": "Starbucks Central",
+        "currency": "HKD",
+        "total_amount": "120.00",
+        "transaction_count": 2,
+        "average_amount": "60.00",
+        "minimum_amount": "60.00",
+        "maximum_amount": "60.00",
+        "first_transaction_date": "2026-05-10",
+        "last_transaction_date": "2026-06-01",
+        "is_repeated": True,
+        "is_small_repeated": False,
+        "reduction_rank": None,
+    }
+    hidden_repeated = {
+        **merchant,
+        "rank": 2,
+        "merchant_key": "corner tea",
+        "merchant": "Corner Tea",
+        "total_amount": "18.00",
+        "average_amount": "9.00",
+        "minimum_amount": "9.00",
+        "maximum_amount": "9.00",
+        "is_small_repeated": True,
+        "reduction_rank": 1,
+    }
+    attached = _attach_evidence(
+        "ledger_merchant_spending_summary",
+        {
+            "availability": "available",
+            "summary_text": "Merchant spending aggregation completed.",
+            "query_scope": scope,
+            "scope_fingerprint": scope["scope_fingerprint"],
+            "source_revision": "revision-1",
+            "matched_transaction_count": 4,
+            "merchant_count": 2,
+            "returned_merchant_count": 2,
+            "next_cursor": "cursor-next",
+            "has_more": True,
+            "excluded_unidentified_count": 0,
+            "currency_totals": [
+                {"currency": "HKD", "amount": "138.00", "count": 4}
+            ],
+            "merchants": [merchant, hidden_repeated],
+        },
+    )
+    projected = project_merchant_spending_summary_for_model(
+        _materialize_model_evidence(
+            tool_name="ledger_merchant_spending_summary",
+            output=attached,
+        )
+    )
+
+    item = projected["merchants"][0]
+    assert item["rank"]["value_marker"].startswith("[value:v")
+    assert item["reduction_rank"] is None
+    assert item["total_amount"]["value_marker"].startswith("[value:v")
+    assert item["transaction_count"]["value_marker"].startswith("[value:v")
+    assert item["first_transaction_date"]["citation_marker"].startswith(
+        "[cite:v"
+    )
+    assert item["last_transaction_date"]["citation_marker"].startswith("[cite:v")
+    assert projected["merchant_count"]["value_marker"].startswith("[value:v")
+    assert projected["returned_merchant_count"]["value_marker"].startswith(
+        "[value:v"
+    )
+    assert projected["excluded_unidentified_count"]["value_marker"].startswith(
+        "[value:v"
+    )
+    assert projected["currency_totals"][0]["amount"]["value_marker"].startswith(
+        "[value:v"
+    )
+    assert projected["next_cursor"] == "cursor-next"
+    reduction = projected["merchants"][1]
+    assert reduction["merchant_key"] == "corner tea"
+    assert reduction["rank"]["value_marker"].startswith("[value:v")
+    assert reduction["reduction_rank"]["value_marker"].startswith("[value:v")
+    assert reduction["total_amount"]["value_marker"].startswith("[value:v")

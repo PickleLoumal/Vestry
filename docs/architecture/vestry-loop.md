@@ -35,27 +35,45 @@ syntax or introduce a compatibility facade around the previous graph.
 ### Context compaction parity
 
 Context compaction is pinned separately to OpenAI Codex revision
-[`95637f70`](https://github.com/openai/codex/tree/95637f7056835fea66bdd0044414af480fc0fd74).
+[`70b46532`](https://github.com/openai/codex/tree/70b465323282e51b8843c6801b72359e6fa32e94).
 The Python implementation is a semantic port of these exact source contracts:
 
-- [`compact.rs`](https://github.com/openai/codex/blob/95637f7056835fea66bdd0044414af480fc0fd74/codex-rs/core/src/compact.rs):
-  the compaction prompt and summary prefix, newest-first user-message
-  retention, first-boundary middle truncation, previous-summary filtering, and
-  summary-last replacement history.
-- [`compact_remote.rs`](https://github.com/openai/codex/blob/95637f7056835fea66bdd0044414af480fc0fd74/codex-rs/core/src/compact_remote.rs):
-  newest contiguous function-output rewriting with the fixed context-window
-  truncation marker.
-- [`context_window.rs`](https://github.com/openai/codex/blob/95637f7056835fea66bdd0044414af480fc0fd74/codex-rs/core/src/session/context_window.rs):
+- [`compact.rs`](https://github.com/openai/codex/blob/70b465323282e51b8843c6801b72359e6fa32e94/codex-rs/core/src/compact.rs):
+  the compact prompt appended to the original provider history, summary
+  prefix, newest-first user-message retention, first-boundary middle
+  truncation, previous-summary filtering, summary-last replacement history,
+  and mid-turn initial-context insertion boundary.
+- [`context_manager/normalize.rs`](https://github.com/openai/codex/blob/70b465323282e51b8843c6801b72359e6fa32e94/codex-rs/core/src/context_manager/normalize.rs):
+  missing function-call outputs become an adjacent `aborted` output and orphan
+  outputs are removed before the compact request is sent.
+- [`context_window.rs`](https://github.com/openai/codex/blob/70b465323282e51b8843c6801b72359e6fa32e94/codex-rs/core/src/session/context_window.rs):
   provider-reported active-context usage takes precedence over a local prompt
   estimate, while the configured hard context limit remains independent.
-- [`utils/string/src/truncate.rs`](https://github.com/openai/codex/blob/95637f7056835fea66bdd0044414af480fc0fd74/codex-rs/utils/string/src/truncate.rs):
+- [`auto_compact_window.rs`](https://github.com/openai/codex/blob/70b465323282e51b8843c6801b72359e6fa32e94/codex-rs/core/src/state/auto_compact_window.rs):
+  the first server-observed input count replaces the estimated prefill for the
+  current compaction window; a newly compacted window starts with the exact
+  replacement-history estimate.
+- [`utils/string/src/truncate.rs`](https://github.com/openai/codex/blob/70b465323282e51b8843c6801b72359e6fa32e94/codex-rs/utils/string/src/truncate.rs):
   `ceil(UTF-8 bytes / 4)` token estimation and UTF-8-safe middle truncation.
 
-Vestry adds only its product-owned boundaries: the immutable financial system
-contract and Evidence catalog are re-injected as canonical context; an
-unpaired pending provider item prevents chain reset; and the private durable
-frontier plus public context checkpoint commit in one database transaction.
-Already-committed tool outputs are not copied into the replacement prompt.
+Vestry uses Codex's local compaction path because its providers do not expose a
+remote compact endpoint. Remote-compaction output rewriting is therefore not
+mixed into the local summarizer path.
+
+Vestry adds only its product-owned boundaries: the immutable active user
+request is integrity-bound to the durable turn contract; the full Evidence
+ledger remains canonical while only current-run or explicitly projected refs
+form the model working set; the exact initial provider input is retained in the
+strict schema-9 loop frontier until the first compaction; and the private
+durable frontier plus public context checkpoint commit in one database
+transaction. Already-committed tool outputs are not copied into the replacement
+prompt.
+
+Compaction capacity comes from exact provider/model metadata. Unknown or
+private model IDs do not inherit a guessed window. The soft trigger is charged
+to the compactable body after its fixed prefix; if the fixed system, active
+request, tools, and evidence working set cannot fit the hard window, the run
+fails before persisting another checkpoint.
 
 ## Runtime ownership
 

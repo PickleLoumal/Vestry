@@ -29,6 +29,24 @@ describe('AccountCardPill', () => {
     expect(screen.getByText('•••• 4821')).toBeInTheDocument()
   })
 
+  it('keeps a compact card tail inside constrained account pills', () => {
+    const { container } = render(
+      <AccountCardPill
+        variant="account"
+        value="HSBC Visa Gold Card"
+        cardLast4="4821"
+        network="visa"
+        compactLast4
+      />
+    )
+
+    const pill = container.querySelector('[data-slot="vestry-account-pill"]')
+    expect(pill).toHaveClass('max-w-full', 'overflow-hidden')
+    expect(screen.getByText('HSBC Visa Gold Card')).toHaveClass('flex-1', 'truncate')
+    expect(screen.getByText('4821')).toBeInTheDocument()
+    expect(screen.queryByText('•••• 4821')).not.toBeInTheDocument()
+  })
+
   it('uses a wallet icon for account pills without an issuer network', () => {
     const { container } = render(
       <AccountCardPill variant="account" value="京东白条" network="generic" />

@@ -46,6 +46,7 @@ function makeSession(overrides: Partial<CsvImportSession> = {}): CsvImportSessio
     },
     progress: { stage: 'validate', completed: 248, total: 248, percent: 100 },
     entity_setup: {
+      mapping_confirmed_at: '2026-07-11T01:00:30Z',
       accounts_confirmed_at: '2026-07-11T01:01:00Z',
       categories_confirmed_at: '2026-07-11T01:01:30Z',
       category_source: 'csv',
@@ -89,13 +90,15 @@ describe('CSV import API', () => {
     await getCsvImportRows('import/1', {
       page: 2,
       page_size: 50,
+      attention: 'incomplete',
       decision: 'include',
+      resolution_status: 'failed',
       confidence: 'low',
       account_id: 'account 1',
     })
 
     expect(customFetch).toHaveBeenCalledWith(
-      '/imports/import%2F1/rows?page=2&page_size=50&decision=include&confidence=low&account_id=account+1',
+      '/imports/import%2F1/rows?page=2&page_size=50&attention=incomplete&decision=include&resolution_status=failed&confidence=low&account_id=account+1',
       { method: 'GET' },
       undefined
     )
@@ -480,7 +483,7 @@ describe('CsvImportWorkspace', () => {
               row_number: 18,
               date: '2026-06-14',
               description: 'Coffee House',
-              amount: -68,
+              amount: '-68',
               currency: 'HKD',
               account: { id: 'account-1', name: 'HSBC Visa •••• 4242' },
               category: {
@@ -570,7 +573,7 @@ describe('CsvImportWorkspace', () => {
               row_number: 18,
               date: '2026-06-14',
               description: 'Coffee House',
-              amount: -68,
+              amount: '-68',
               currency: 'HKD',
               decision: 'include',
               duplicate_status: 'none',
