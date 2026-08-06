@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from fastapi import FastAPI
@@ -11,7 +12,7 @@ from vestry.application.services.ledger_transaction_query_contract import (
     make_ledger_transaction_query_scope,
 )
 from vestry.attribution.run import AttributionRun
-from vestry.attribution.scope import scope_fingerprint
+from vestry.attribution.scope import scope_fingerprint, scope_payload_with_fingerprint
 from vestry.ledger.payment_obligations import obligation_scope_fingerprint
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
@@ -80,6 +81,34 @@ def _card_payment_scope(*, account_id: str | None = None) -> dict[str, object]:
         "source_types": ["credit_card_statement", "asset_account"],
     }
     return {**payload, "scope_fingerprint": scope_fingerprint(payload)}
+
+
+def _merchant_spending_scope() -> dict[str, object]:
+    identity = {
+        "ledger_id": "ledger-test",
+        "entity_scope": "ledger:ledger-test",
+        "tool_name": "ledger_merchant_spending_summary",
+        "as_of": "2026-06-10",
+        "timezone": "Asia/Hong_Kong",
+        "start_date": "2026-04-01",
+        "end_date": "2026-06-10",
+        "transaction_types": ["expense"],
+        "account_ids": [],
+        "category_ids": [],
+        "currencies": ["HKD"],
+        "small_charge_max_by_currency": {"HKD": "50"},
+    }
+    query_fingerprint = scope_fingerprint(identity)
+    return scope_payload_with_fingerprint(
+        {
+            **identity,
+            "cursor_after_currency": None,
+            "cursor_after_rank": None,
+            "cursor_after_merchant_key": None,
+            "limit": 20,
+            "query_fingerprint": query_fingerprint,
+        }
+    )
 
 
 def test_accounts_fact_labels_profile_amount_as_forecast_not_due() -> None:
@@ -1261,3 +1290,72 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
         assert item.metadata["account_name"] == "HSBC Pulse HKD"
         assert item.metadata["card_network"] == "visa"
         assert item.metadata["card_last4"] == "1234"
+
+
+@pytest.mark.asyncio
+async def test_merchant_spending_tool_pins_range_and_emits_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+    scope = _merchant_spending_scope()
+
+    class _MerchantReadService:
+        async def merchant_spending_summary(self, **kwargs):
+            captured.update(kwargs)
+            merchant = {
+                "rank": 1,
+                "merchant_key": "starbucks central",
+                "merchant": "Starbucks Central",
+                "currency": "HKD",
+                "total_amount": "50.00",
+                "transaction_count": 2,
+                "average_amount": "25.00",
+                "minimum_amount": "25.00",
+                "maximum_amount": "25.00",
+                "first_transaction_date": "2026-05-10",
+                "last_transaction_date": "2026-06-01",
+                "is_repeated": True,
+                "is_small_repeated": True,
+                "reduction_rank": 1,
+            }
+            return {
+                "availability": "available",
+                "summary_text": "Merchant spending aggregation completed.",
+                "query_scope": scope,
+                "scope_fingerprint": scope["scope_fingerprint"],
+                "source_revision": "revision-1",
+                "matched_transaction_count": 2,
+                "merchant_count": 1,
+                "returned_merchant_count": 1,
+                "next_cursor": None,
+                "has_more": False,
+                "excluded_unidentified_count": 0,
+                "currency_totals": [
+                    {"currency": "HKD", "amount": "50.00", "count": 2}
+                ],
+                "merchants": [merchant],
+            }
+
+    monkeypatch.setattr(
+        ledger_read_handlers,
+        "LedgerReadService",
+        _MerchantReadService,
+    )
+    output = await ledger_read_handlers.build_ledger_read_handlers()[
+        "ledger_merchant_spending_summary"
+    ](
+        {
+            "as_of": "2026-06-10",
+            "start_date": "2026-04-01",
+            "currencies": ["HKD"],
+            "small_charge_max_by_currency": {"HKD": 50},
+        }
+    )
+
+    assert captured["as_of"] == date(2026, 6, 10)
+    assert captured["start_date"] == date(2026, 4, 1)
+    assert captured["small_charge_max_by_currency"] == {"HKD": Decimal("50")}
+    assert captured["cursor"] is None
+    assert captured["limit"] == 20
+    assert output["tool_name"] == "ledger_merchant_spending_summary"
+    assert output["evidence"]

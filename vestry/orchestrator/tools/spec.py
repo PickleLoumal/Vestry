@@ -51,6 +51,7 @@ from vestry.orchestrator.tools.model_projection import (
     project_credit_card_payment_options_for_model,
     project_formula_for_model,
     project_goals_for_model,
+    project_merchant_spending_summary_for_model,
     project_quant_accounts_for_model,
     project_subscriptions_for_model,
     project_transactions_query_for_model,
@@ -475,6 +476,89 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                 },
             },
             "required": ["as_of"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="ledger_merchant_spending_summary",
+        description=(
+            "Aggregate the complete expense frontier by canonical merchant on the "
+            "server. Returns merchant totals and ranks separately per currency, plus "
+            "a reduction rank on repeated small-charge rows when explicit "
+            "per-currency thresholds are supplied. Use this for merchant spending "
+            "rankings, repeated small charges, and spending-cut prioritization. Do "
+            "not issue one ledger_transactions_query call per merchant or add rows "
+            "in model reasoning. Cross-currency amounts are never combined."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "as_of": {
+                    "type": "string",
+                    "description": (
+                        "Required fixed ledger business date for this run in "
+                        "YYYY-MM-DD."
+                    ),
+                },
+                "start_date": {
+                    "type": "string",
+                    "description": "Required inclusive YYYY-MM-DD range start.",
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": (
+                        "Optional inclusive YYYY-MM-DD range end; defaults to as_of."
+                    ),
+                },
+                "account_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "uniqueItems": True,
+                },
+                "category_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "uniqueItems": True,
+                },
+                "currencies": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z]{3}$",
+                    },
+                    "uniqueItems": True,
+                },
+                "small_charge_max_by_currency": {
+                    "type": "object",
+                    "description": (
+                        "Optional ISO-currency to maximum small-charge amount map. "
+                        "Only repeated merchant groups whose every charge is at or "
+                        "below that currency's threshold are reduction candidates."
+                    ),
+                    "additionalProperties": {
+                        "type": "number",
+                        "minimum": 0,
+                    },
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 20,
+                    "description": (
+                        "Page size for the single cross-currency merchant sequence."
+                    ),
+                },
+                "cursor": {
+                    "type": "string",
+                    "description": (
+                        "Opaque cursor returned by the preceding call. Continue with "
+                        "this exact cursor and unchanged filters; restart if the "
+                        "ledger frontier changed."
+                    ),
+                },
+            },
+            "required": ["as_of", "start_date"],
             "additionalProperties": False,
         },
     ),
@@ -2182,6 +2266,9 @@ def _ledger_read_tool_def(
     model_projectors = {
         "ledger_transactions_query": project_transactions_query_for_model,
         "ledger_accounts_read": project_accounts_read_for_model,
+        "ledger_merchant_spending_summary": (
+            project_merchant_spending_summary_for_model
+        ),
         "ledger_subscriptions_read": project_subscriptions_for_model,
         "ledger_card_statement_read": project_card_statement_for_model,
         "ledger_credit_card_payment_options_read": (

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import defaultdict
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from difflib import SequenceMatcher
@@ -25,6 +28,10 @@ from vestry.application.services.ledger_transaction_query_contract import (
     make_ledger_transaction_query_scope,
     validate_ledger_transaction_query_result,
 )
+from vestry.application.services.merchant_spending_query_contract import (
+    decode_merchant_spending_cursor,
+    encode_merchant_spending_cursor,
+)
 from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.business_date import (
@@ -35,6 +42,10 @@ from vestry.ledger.business_date import (
 from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
+)
+from vestry.ledger.merchant_normalization import (
+    is_generic_merchant_key,
+    normalize_merchant_key,
 )
 from vestry.ledger.payment_obligations import (
     ObligationProjectionIssue,
@@ -53,7 +64,10 @@ from vestry.ledger.repositories.credit_card_statement import (
 )
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
-from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.ledger.repositories.transaction import (
+    LedgerTransactionRepository,
+    MerchantExpenseRow,
+)
 from vestry.ledger.services.credit_card_statements import compute_due_date
 from vestry.ledger.tag_query import (
     long_business_tag_label,
@@ -62,6 +76,40 @@ from vestry.ledger.tag_query import (
 from vestry.ledger.transaction_query import LedgerTransactionQueryRequest
 
 SpendingPeriod = Literal["this_week", "recent"]
+
+
+@dataclass(slots=True)
+class _MerchantAccumulator:
+    total: Decimal = Decimal("0")
+    count: int = 0
+    minimum: Decimal | None = None
+    maximum: Decimal | None = None
+    first_date: date | None = None
+    last_date: date | None = None
+    label: str | None = None
+
+    def add(self, row: MerchantExpenseRow) -> None:
+        amount = abs(row.amount)
+        self.total += amount
+        self.count += 1
+        self.minimum = amount if self.minimum is None else min(self.minimum, amount)
+        self.maximum = amount if self.maximum is None else max(self.maximum, amount)
+        self.first_date = row.date if self.first_date is None else min(
+            self.first_date, row.date
+        )
+        self.last_date = row.date if self.last_date is None else max(
+            self.last_date, row.date
+        )
+        candidate = row.description.strip()
+        if candidate and (
+            self.label is None
+            or (len(candidate), candidate.casefold())
+            < (len(self.label), self.label.casefold())
+        ):
+            self.label = candidate
+
+    def merchant_label(self, fallback: str) -> str:
+        return self.label or fallback
 
 
 class LedgerReadService:
@@ -238,6 +286,281 @@ class LedgerReadService:
         if category_id:
             return [category_id] if category_id in matched_ids else ["__no_match__"]
         return matched_ids or ["__no_match__"]
+
+    async def merchant_spending_summary(
+        self,
+        *,
+        as_of: date,
+        start_date: date,
+        end_date: date | None = None,
+        account_ids: list[str] | None = None,
+        category_ids: list[str] | None = None,
+        currencies: list[str] | None = None,
+        small_charge_max_by_currency: Mapping[str, Decimal] | None = None,
+        cursor: str | None = None,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        """Aggregate the complete expense frontier by canonical merchant."""
+
+        effective_end = end_date or as_of
+        if start_date > effective_end:
+            raise ValueError("merchant summary date window is inverted")
+        if effective_end > as_of:
+            raise ValueError("merchant summary end_date exceeds as_of")
+        normalized_accounts = tuple(self._normalized_values(account_ids))
+        normalized_categories = tuple(self._normalized_values(category_ids))
+        normalized_currencies = tuple(
+            value.upper() for value in self._normalized_values(currencies)
+        )
+        if any(
+            len(currency) != 3 or not currency.isascii() or not currency.isalpha()
+            for currency in normalized_currencies
+        ):
+            raise ValueError("currencies must contain three-letter ISO codes")
+        thresholds: dict[str, Decimal] = {}
+        for raw_currency, raw_amount in (small_charge_max_by_currency or {}).items():
+            currency = str(raw_currency).strip().upper()
+            amount = Decimal(str(raw_amount))
+            if (
+                len(currency) != 3
+                or not currency.isascii()
+                or not currency.isalpha()
+                or not amount.is_finite()
+                or amount < 0
+            ):
+                raise ValueError("small-charge thresholds are invalid")
+            thresholds[currency] = amount
+
+        ledger_id = await self._transaction_repo.resolved_ledger_id()
+        grouped: dict[tuple[str, str], _MerchantAccumulator] = {}
+        matched_transaction_count = 0
+        excluded_unidentified_count = 0
+        currency_totals: dict[str, tuple[Decimal, int]] = {}
+        source_hasher = hashlib.sha256()
+        source_hasher.update(b"[")
+        async for row in self._transaction_repo.iter_expenses_for_merchant_summary(
+            start_date=start_date,
+            end_date=effective_end,
+            account_ids=normalized_accounts,
+            category_ids=normalized_categories,
+            currencies=normalized_currencies,
+        ):
+            if matched_transaction_count:
+                source_hasher.update(b",")
+            source_hasher.update(
+                json.dumps(
+                    {
+                        "id": row.id,
+                        "date": row.date.isoformat(),
+                        "amount": format(row.amount, "f"),
+                        "currency": row.currency.upper(),
+                        "description": row.description,
+                    },
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            )
+            matched_transaction_count += 1
+            currency = row.currency.upper()
+            currency_amount, currency_count = currency_totals.get(
+                currency, (Decimal("0"), 0)
+            )
+            currency_totals[currency] = (
+                currency_amount + abs(row.amount),
+                currency_count + 1,
+            )
+            merchant_key = normalize_merchant_key(row.description)
+            if not merchant_key or is_generic_merchant_key(merchant_key):
+                excluded_unidentified_count += 1
+                continue
+            grouped.setdefault(
+                (currency, merchant_key), _MerchantAccumulator()
+            ).add(row)
+        source_hasher.update(b"]")
+
+        ranked_merchants: list[dict[str, Any]] = []
+        for currency in sorted({key[0] for key in grouped}):
+            currency_groups: list[tuple[str, _MerchantAccumulator]] = []
+            for (group_currency, merchant_key), aggregate in grouped.items():
+                if group_currency != currency:
+                    continue
+                currency_groups.append((merchant_key, aggregate))
+            currency_groups.sort(key=lambda item: (-item[1].total, item[0]))
+            for rank, (merchant_key, aggregate) in enumerate(
+                currency_groups,
+                start=1,
+            ):
+                threshold = thresholds.get(currency)
+                if (
+                    aggregate.minimum is None
+                    or aggregate.maximum is None
+                    or aggregate.first_date is None
+                    or aggregate.last_date is None
+                ):
+                    raise RuntimeError("merchant accumulator is incomplete")
+                ranked_merchants.append(
+                    {
+                        "rank": rank,
+                        "merchant_key": merchant_key,
+                        "merchant": aggregate.merchant_label(merchant_key),
+                        "currency": currency,
+                        "total_amount": format(aggregate.total, "f"),
+                        "transaction_count": aggregate.count,
+                        "average_amount": format(
+                            aggregate.total / aggregate.count, "f"
+                        ),
+                        "minimum_amount": format(aggregate.minimum, "f"),
+                        "maximum_amount": format(aggregate.maximum, "f"),
+                        "first_transaction_date": aggregate.first_date.isoformat(),
+                        "last_transaction_date": aggregate.last_date.isoformat(),
+                        "is_repeated": aggregate.count >= 2,
+                        "is_small_repeated": bool(
+                            aggregate.count >= 2
+                            and threshold is not None
+                            and aggregate.maximum <= threshold
+                        ),
+                    }
+                )
+
+        reduction_rank_by_key: dict[tuple[str, str], int] = {}
+        for currency in sorted({item["currency"] for item in ranked_merchants}):
+            candidates = [
+                item
+                for item in ranked_merchants
+                if item["currency"] == currency and item["is_small_repeated"]
+            ]
+            candidates.sort(
+                key=lambda item: (
+                    -Decimal(str(item["total_amount"])),
+                    str(item["merchant_key"]),
+                )
+            )
+            reduction_rank_by_key.update(
+                {
+                    (currency, str(item["merchant_key"])): rank
+                    for rank, item in enumerate(candidates, start=1)
+                }
+            )
+        ranked_merchants = [
+            {
+                **item,
+                "reduction_rank": reduction_rank_by_key.get(
+                    (str(item["currency"]), str(item["merchant_key"]))
+                ),
+            }
+            for item in ranked_merchants
+        ]
+        ranked_merchants.sort(
+            key=lambda item: (
+                str(item["currency"]),
+                int(item["rank"]),
+                str(item["merchant_key"]),
+            )
+        )
+
+        query_identity = {
+            "ledger_id": ledger_id,
+            "entity_scope": f"ledger:{ledger_id}",
+            "tool_name": "ledger_merchant_spending_summary",
+            "as_of": as_of.isoformat(),
+            "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+            "start_date": start_date.isoformat(),
+            "end_date": effective_end.isoformat(),
+            "transaction_types": ["expense"],
+            "account_ids": list(normalized_accounts),
+            "category_ids": list(normalized_categories),
+            "currencies": list(normalized_currencies),
+            "small_charge_max_by_currency": {
+                currency: format(amount, "f")
+                for currency, amount in sorted(thresholds.items())
+            },
+        }
+        query_fingerprint = str(
+            scope_payload_with_fingerprint(query_identity)["scope_fingerprint"]
+        )
+        source_revision = source_hasher.hexdigest()
+        start_index = 0
+        cursor_after_currency: str | None = None
+        cursor_after_rank: int | None = None
+        cursor_after_merchant_key: str | None = None
+        if cursor not in (None, ""):
+            decoded_cursor = decode_merchant_spending_cursor(str(cursor))
+            if decoded_cursor.query_fingerprint != query_fingerprint:
+                raise ValueError("cursor does not belong to this merchant query")
+            if decoded_cursor.source_revision != source_revision:
+                raise ValueError(
+                    "merchant ranking changed; restart from the first page"
+                )
+            after_key = (
+                decoded_cursor.after_currency,
+                decoded_cursor.after_rank,
+                decoded_cursor.after_merchant_key,
+            )
+            (
+                cursor_after_currency,
+                cursor_after_rank,
+                cursor_after_merchant_key,
+            ) = after_key
+            for index, item in enumerate(ranked_merchants):
+                item_key = (
+                    str(item["currency"]),
+                    int(item["rank"]),
+                    str(item["merchant_key"]),
+                )
+                if item_key == after_key:
+                    start_index = index + 1
+                    break
+            else:
+                raise ValueError(
+                    "merchant ranking changed; restart from the first page"
+                )
+
+        safe_limit = max(1, min(int(limit), 50))
+        query_scope = scope_payload_with_fingerprint(
+            {
+                **query_identity,
+                "cursor_after_currency": cursor_after_currency,
+                "cursor_after_rank": cursor_after_rank,
+                "cursor_after_merchant_key": cursor_after_merchant_key,
+                "limit": safe_limit,
+                "query_fingerprint": query_fingerprint,
+            }
+        )
+        merchants = ranked_merchants[start_index : start_index + safe_limit]
+        has_more = start_index + len(merchants) < len(ranked_merchants)
+        next_cursor = None
+        if has_more and merchants:
+            last = merchants[-1]
+            next_cursor = encode_merchant_spending_cursor(
+                after_currency=str(last["currency"]),
+                after_rank=int(last["rank"]),
+                after_merchant_key=str(last["merchant_key"]),
+                query_fingerprint=query_fingerprint,
+                source_revision=source_revision,
+            )
+        return {
+            "availability": "available",
+            "summary_text": "Merchant spending aggregation completed.",
+            "query_scope": query_scope,
+            "scope_fingerprint": query_scope["scope_fingerprint"],
+            "source_revision": source_revision,
+            "matched_transaction_count": matched_transaction_count,
+            "merchant_count": len(ranked_merchants),
+            "returned_merchant_count": len(merchants),
+            "next_cursor": next_cursor,
+            "has_more": has_more,
+            "excluded_unidentified_count": excluded_unidentified_count,
+            "currency_totals": [
+                {
+                    "currency": currency,
+                    "amount": format(amount, "f"),
+                    "count": count,
+                }
+                for currency, (amount, count) in sorted(currency_totals.items())
+            ],
+            "merchants": merchants,
+        }
 
     async def query_transactions(
         self,

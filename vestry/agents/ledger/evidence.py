@@ -396,7 +396,6 @@ def extract_transactions_query_evidence(
             entity_scope=str(query_scope.get("entity_scope") or "ledger_transactions"),
             measure="transaction_count",
         )
-
     activity_date_count = payload.get("distinct_transaction_date_count")
     if _coerce_decimal(activity_date_count) is not None:
         _add_scalar_evidence(
@@ -1565,6 +1564,238 @@ def extract_upcoming_payments_read_evidence(
     return _materialize_observations(rows)
 
 
+def extract_merchant_spending_summary_evidence(
+    payload: dict[str, Any],
+) -> list[EvidenceObservation]:
+    rows: list[dict[str, Any]] = []
+    raw_scope = payload.get("query_scope")
+    query_scope = raw_scope if isinstance(raw_scope, dict) else {}
+    start_date = str(query_scope.get("start_date") or "").strip()
+    end_date = str(query_scope.get("end_date") or "").strip()
+    temporal_scope = (
+        f"{start_date}/{end_date}"
+        if start_date and end_date
+        else start_date or end_date or None
+    )
+    scope_metadata = {
+        "query_scope_fingerprint": payload.get("scope_fingerprint"),
+        "scope_payload": canonical_scope_payload(query_scope),
+        "source_revision": payload.get("source_revision"),
+    }
+    matched_count = payload.get("matched_transaction_count")
+    if _coerce_decimal(matched_count) is not None:
+        _add_scalar_evidence(
+            rows,
+            label="Merchant-summary transaction count",
+            value=matched_count,
+            display_value=str(matched_count),
+            unit="count",
+            locator="matched_transaction_count",
+            api_endpoint="tool:ledger_merchant_spending_summary",
+            calculation_method=(
+                "Count of expense rows in the complete merchant frontier"
+            ),
+            group="merchant_spending_summary",
+            metadata=scope_metadata,
+            temporal_scope=temporal_scope,
+            entity_scope=str(query_scope.get("entity_scope") or "ledger_merchants"),
+            measure="transaction_count",
+        )
+    for field_name, label, measure in (
+        ("merchant_count", "Merchant count", "merchant_count"),
+        (
+            "returned_merchant_count",
+            "Returned merchant count",
+            "returned_merchant_count",
+        ),
+        (
+            "excluded_unidentified_count",
+            "Excluded unidentified transaction count",
+            "excluded_transaction_count",
+        ),
+    ):
+        value = payload.get(field_name)
+        if _coerce_decimal(value) is None:
+            continue
+        _add_scalar_evidence(
+            rows,
+            label=label,
+            value=value,
+            display_value=str(value),
+            unit="count",
+            locator=field_name,
+            api_endpoint="tool:ledger_merchant_spending_summary",
+            calculation_method="Count returned by server-side merchant aggregation",
+            group="merchant_spending_summary",
+            metadata=scope_metadata,
+            temporal_scope=temporal_scope,
+            entity_scope=str(query_scope.get("entity_scope") or "ledger_merchants"),
+            measure=measure,
+        )
+    for index, total in enumerate(payload.get("currency_totals") or []):
+        if not isinstance(total, dict):
+            continue
+        currency = str(total.get("currency") or "").strip()
+        _add_currency_evidence(
+            rows,
+            label=f"Merchant-summary expense total ({currency})",
+            value=total.get("amount"),
+            currency=currency,
+            locator=f"currency_totals.{index}.amount",
+            api_endpoint="tool:ledger_merchant_spending_summary",
+            calculation_method="Sum of the complete expense frontier by currency",
+            group="merchant_spending_summary",
+            metadata=scope_metadata,
+            temporal_scope=temporal_scope,
+            entity_scope=f"ledger_expenses:{currency}",
+            aggregation="sum",
+            measure="expense_total",
+        )
+        _add_scalar_evidence(
+            rows,
+            label=f"Merchant-summary expense count ({currency})",
+            value=total.get("count"),
+            display_value=str(total.get("count")),
+            unit="count",
+            locator=f"currency_totals.{index}.count",
+            api_endpoint="tool:ledger_merchant_spending_summary",
+            calculation_method="Count of complete expense rows by currency",
+            group="merchant_spending_summary",
+            metadata=scope_metadata,
+            temporal_scope=temporal_scope,
+            entity_scope=f"ledger_expenses:{currency}",
+            measure="transaction_count",
+        )
+    def append_merchant(merchant: dict[str, Any], *, locator_root: str) -> None:
+        merchant_key = str(merchant.get("merchant_key") or "").strip()
+        merchant_name = _safe_name(merchant.get("merchant"), "Merchant")
+        currency = str(merchant.get("currency") or "").strip()
+        metadata = _clean_metadata(
+            {
+                **scope_metadata,
+                "merchant_key": merchant_key,
+                "rank": merchant.get("rank"),
+                "reduction_rank": merchant.get("reduction_rank"),
+                "transaction_count": merchant.get("transaction_count"),
+                "is_repeated": merchant.get("is_repeated"),
+                "is_small_repeated": merchant.get("is_small_repeated"),
+            }
+        )
+        merchant_entity = f"merchant:{currency}:{merchant_key}"
+        _add_scalar_evidence(
+            rows,
+            label=f"{merchant_name} merchant rank",
+            value=merchant.get("rank"),
+            display_value=str(merchant.get("rank")),
+            unit="count",
+            locator=f"{locator_root}.rank",
+            api_endpoint="tool:ledger_merchant_spending_summary",
+            calculation_method="Rank by merchant spend within one currency",
+            group="merchant_spending",
+            metadata=metadata,
+            temporal_scope=temporal_scope,
+            entity_scope=merchant_entity,
+            measure="merchant_spend_rank",
+        )
+        _add_currency_evidence(
+            rows,
+            label=f"{merchant_name} merchant spend",
+            value=merchant.get("total_amount"),
+            currency=currency,
+            locator=f"{locator_root}.total_amount",
+            api_endpoint="tool:ledger_merchant_spending_summary",
+            calculation_method=(
+                "Sum of canonical expense amounts for the normalized merchant"
+            ),
+            group="merchant_spending",
+            metadata=metadata,
+            temporal_scope=temporal_scope,
+            entity_scope=merchant_entity,
+            aggregation="sum",
+            measure="merchant_spend",
+        )
+        _add_scalar_evidence(
+            rows,
+            label=f"{merchant_name} transaction count",
+            value=merchant.get("transaction_count"),
+            display_value=str(merchant.get("transaction_count")),
+            unit="count",
+            locator=f"{locator_root}.transaction_count",
+            api_endpoint="tool:ledger_merchant_spending_summary",
+            calculation_method="Count of expense rows for the normalized merchant",
+            group="merchant_spending",
+            metadata=metadata,
+            temporal_scope=temporal_scope,
+            entity_scope=merchant_entity,
+            measure="transaction_count",
+        )
+        for field_name, label_suffix, measure in (
+            ("average_amount", "average charge", "average_charge"),
+            ("minimum_amount", "minimum charge", "minimum_charge"),
+            ("maximum_amount", "maximum charge", "maximum_charge"),
+        ):
+            _add_currency_evidence(
+                rows,
+                label=f"{merchant_name} {label_suffix}",
+                value=merchant.get(field_name),
+                currency=currency,
+                locator=f"{locator_root}.{field_name}",
+                api_endpoint="tool:ledger_merchant_spending_summary",
+                calculation_method=(
+                    f"Server-calculated {label_suffix} for the normalized merchant"
+                ),
+                group="merchant_spending",
+                metadata=metadata,
+                temporal_scope=temporal_scope,
+                entity_scope=merchant_entity,
+                measure=measure,
+            )
+        for field_name, label_suffix in (
+            ("first_transaction_date", "first transaction date"),
+            ("last_transaction_date", "last transaction date"),
+        ):
+            _add_literal_evidence(
+                rows,
+                label=f"{merchant_name} {label_suffix}",
+                value=merchant.get(field_name),
+                datatype="date",
+                field_id=field_name,
+                entity_id=merchant_entity,
+                locator=f"{locator_root}.{field_name}",
+                api_endpoint="tool:ledger_merchant_spending_summary",
+                calculation_method=(
+                    "Date boundary from the canonical merchant transaction group"
+                ),
+                group="merchant_spending",
+                metadata=metadata,
+                period_id=temporal_scope,
+            )
+        if merchant.get("reduction_rank") is not None:
+            _add_scalar_evidence(
+                rows,
+                label=f"{merchant_name} reduction rank",
+                value=merchant.get("reduction_rank"),
+                display_value=str(merchant.get("reduction_rank")),
+                unit="count",
+                locator=f"{locator_root}.reduction_rank",
+                api_endpoint="tool:ledger_merchant_spending_summary",
+                calculation_method=(
+                    "Rank among repeated small-charge candidates within one currency"
+                ),
+                group="merchant_spending",
+                metadata=metadata,
+                temporal_scope=temporal_scope,
+                entity_scope=merchant_entity,
+                measure="merchant_reduction_rank",
+            )
+
+    for index, merchant in enumerate(payload.get("merchants") or []):
+        if not isinstance(merchant, dict):
+            continue
+        append_merchant(merchant, locator_root=f"merchants.{index}")
+    return _materialize_observations(rows)
+
+
 def extract_budget_plan_evidence(
     payload: dict[str, Any],
 ) -> list[EvidenceObservation]:
@@ -2202,6 +2433,7 @@ __all__ = [
     "extract_budget_plan_evidence",
     "extract_card_statement_read_evidence",
     "extract_credit_card_payment_options_evidence",
+    "extract_merchant_spending_summary_evidence",
     "extract_subscriptions_read_evidence",
     "extract_transactions_query_evidence",
     "extract_upcoming_payments_read_evidence",

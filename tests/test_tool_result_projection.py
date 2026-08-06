@@ -1132,3 +1132,118 @@ def test_market_evidence_only_has_no_bare_numbers_outside_facts(tool_name: str) 
     assert parse_visible_quantities(json.dumps(non_fact_blob, default=str)) == (), (
         f"{tool_name}: bare numbers leaked outside evidence -> {non_fact_blob!r}"
     )
+
+
+def test_merchant_spending_projection_uses_server_rankings_and_value_refs() -> None:
+    from vestry.attribution.scope import scope_payload_with_fingerprint
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from vestry.orchestrator.tools.model_projection import (
+        project_merchant_spending_summary_for_model,
+    )
+
+    identity = {
+            "ledger_id": "ledger-test",
+            "entity_scope": "ledger:ledger-test",
+            "tool_name": "ledger_merchant_spending_summary",
+            "as_of": "2026-06-10",
+            "timezone": "Asia/Hong_Kong",
+            "start_date": "2026-04-01",
+            "end_date": "2026-06-10",
+            "transaction_types": ["expense"],
+            "account_ids": [],
+            "category_ids": [],
+            "currencies": ["HKD"],
+            "small_charge_max_by_currency": {"HKD": "50"},
+    }
+    scope = scope_payload_with_fingerprint(
+        {
+            **identity,
+            "cursor_after_currency": None,
+            "cursor_after_rank": None,
+            "cursor_after_merchant_key": None,
+            "limit": 50,
+            "query_fingerprint": scope_payload_with_fingerprint(identity)[
+                "scope_fingerprint"
+            ],
+        }
+    )
+    merchant = {
+        "rank": 1,
+        "merchant_key": "starbucks central",
+        "merchant": "Starbucks Central",
+        "currency": "HKD",
+        "total_amount": "120.00",
+        "transaction_count": 2,
+        "average_amount": "60.00",
+        "minimum_amount": "60.00",
+        "maximum_amount": "60.00",
+        "first_transaction_date": "2026-05-10",
+        "last_transaction_date": "2026-06-01",
+        "is_repeated": True,
+        "is_small_repeated": False,
+        "reduction_rank": None,
+    }
+    hidden_repeated = {
+        **merchant,
+        "rank": 2,
+        "merchant_key": "corner tea",
+        "merchant": "Corner Tea",
+        "total_amount": "18.00",
+        "average_amount": "9.00",
+        "minimum_amount": "9.00",
+        "maximum_amount": "9.00",
+        "is_small_repeated": True,
+        "reduction_rank": 1,
+    }
+    attached = _attach_evidence(
+        "ledger_merchant_spending_summary",
+        {
+            "availability": "available",
+            "summary_text": "Merchant spending aggregation completed.",
+            "query_scope": scope,
+            "scope_fingerprint": scope["scope_fingerprint"],
+            "source_revision": "revision-1",
+            "matched_transaction_count": 4,
+            "merchant_count": 2,
+            "returned_merchant_count": 2,
+            "next_cursor": "cursor-next",
+            "has_more": True,
+            "excluded_unidentified_count": 0,
+            "currency_totals": [
+                {"currency": "HKD", "amount": "138.00", "count": 4}
+            ],
+            "merchants": [merchant, hidden_repeated],
+        },
+    )
+    projected = project_merchant_spending_summary_for_model(
+        _materialize_model_evidence(
+            tool_name="ledger_merchant_spending_summary",
+            output=attached,
+        )
+    )
+
+    item = projected["merchants"][0]
+    assert item["rank"]["value_marker"].startswith("[value:v")
+    assert item["reduction_rank"] is None
+    assert item["total_amount"]["value_marker"].startswith("[value:v")
+    assert item["transaction_count"]["value_marker"].startswith("[value:v")
+    assert item["first_transaction_date"]["citation_marker"].startswith(
+        "[cite:v"
+    )
+    assert item["last_transaction_date"]["citation_marker"].startswith("[cite:v")
+    assert projected["merchant_count"]["value_marker"].startswith("[value:v")
+    assert projected["returned_merchant_count"]["value_marker"].startswith(
+        "[value:v"
+    )
+    assert projected["excluded_unidentified_count"]["value_marker"].startswith(
+        "[value:v"
+    )
+    assert projected["currency_totals"][0]["amount"]["value_marker"].startswith(
+        "[value:v"
+    )
+    assert projected["next_cursor"] == "cursor-next"
+    reduction = projected["merchants"][1]
+    assert reduction["merchant_key"] == "corner tea"
+    assert reduction["rank"]["value_marker"].startswith("[value:v")
+    assert reduction["reduction_rank"]["value_marker"].startswith("[value:v")
+    assert reduction["total_amount"]["value_marker"].startswith("[value:v")

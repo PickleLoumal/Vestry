@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
-import unicodedata
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
@@ -35,6 +33,10 @@ from vestry.ledger.business_date import (
     get_actor_timezone,
     ledger_business_date,
     normalize_timezone_name,
+)
+from vestry.ledger.merchant_normalization import (
+    is_generic_merchant_key,
+    normalize_merchant_key,
 )
 from vestry.ledger.subscription_recurrence import (
     SubscriptionScheduleRule,
@@ -580,17 +582,6 @@ def with_recurring_review(
     return updated
 
 
-_GENERIC_MERCHANT_KEYS = {
-    "card payment",
-    "expense",
-    "payment",
-    "purchase",
-    "transaction",
-    "付款",
-    "消费",
-    "消費",
-    "支出",
-}
 _SUBSCRIPTION_SEMANTIC_TOKENS = (
     "subscription",
     "membership",
@@ -614,13 +605,6 @@ _CADENCE_WINDOWS = (
 )
 
 
-def _merchant_key(value: object) -> str:
-    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
-    text = re.sub(r"\b(?:[a-f0-9]{8,}|\d{4,})\b", " ", text)
-    text = re.sub(r"[^\w]+", " ", text, flags=re.UNICODE)
-    return " ".join(text.split())
-
-
 def _account_key(value: object) -> str:
     if not isinstance(value, Mapping):
         return ""
@@ -632,7 +616,7 @@ def _account_key(value: object) -> str:
 
 
 def _has_subscription_semantics(*values: object) -> bool:
-    text = _merchant_key(" ".join(str(value or "") for value in values))
+    text = normalize_merchant_key(" ".join(str(value or "") for value in values))
     return any(token in text for token in _SUBSCRIPTION_SEMANTIC_TOKENS)
 
 
@@ -662,7 +646,7 @@ def _row_occurrence(row: CsvImportRow) -> _RecurringOccurrence | None:
     ):
         return None
     merchant = str(data.get("description") or "").strip()
-    merchant_key = _merchant_key(merchant)
+    merchant_key = normalize_merchant_key(merchant)
     account_key = _account_key(data.get("account"))
     try:
         booked_on = date.fromisoformat(str(data.get("date") or ""))
@@ -672,7 +656,7 @@ def _row_occurrence(row: CsvImportRow) -> _RecurringOccurrence | None:
     currency = str(data.get("currency") or "").strip().upper()
     if (
         not merchant_key
-        or merchant_key in _GENERIC_MERCHANT_KEYS
+        or is_generic_merchant_key(merchant_key)
         or not account_key
         or not currency
         or amount <= 0
@@ -697,13 +681,13 @@ def _historical_occurrence(
     if transaction_type not in {None, "expense"}:
         return None
     merchant = str(transaction.description or "").strip()
-    merchant_key = _merchant_key(merchant)
+    merchant_key = normalize_merchant_key(merchant)
     account_key = str(transaction.account_id or "").strip().casefold()
     currency = str(transaction.currency or "").strip().upper()
     amount = abs(Decimal(str(transaction.amount)))
     if (
         not merchant_key
-        or merchant_key in _GENERIC_MERCHANT_KEYS
+        or is_generic_merchant_key(merchant_key)
         or not account_key
         or not currency
         or amount <= 0

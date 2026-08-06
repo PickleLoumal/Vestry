@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -15,6 +16,7 @@ from vestry.presentation.schemas.ledger_reads import (
     LedgerAccountsReadResponse,
     LedgerCardStatementReadResponse,
     LedgerCreditCardPaymentOptionsReadResponse,
+    LedgerMerchantSpendingSummaryResponse,
     LedgerSubscriptionsReadResponse,
     LedgerUpcomingPaymentsReadResponse,
 )
@@ -112,6 +114,36 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         )
         return _attach_evidence("ledger_accounts_read", result)
 
+    async def ledger_merchant_spending_summary(
+        arguments: dict[str, Any],
+    ) -> dict[str, Any]:
+        raw_thresholds = arguments.get("small_charge_max_by_currency")
+        thresholds = (
+            {
+                str(currency): Decimal(str(amount))
+                for currency, amount in raw_thresholds.items()
+            }
+            if isinstance(raw_thresholds, Mapping)
+            else None
+        )
+        result = await LedgerReadService().merchant_spending_summary(
+            as_of=date.fromisoformat(str(arguments["as_of"])),
+            start_date=date.fromisoformat(str(arguments["start_date"])),
+            end_date=_parse_optional_date(arguments.get("end_date")),
+            account_ids=_parse_optional_string_list(arguments.get("account_ids")),
+            category_ids=_parse_optional_string_list(
+                arguments.get("category_ids")
+            ),
+            currencies=_parse_optional_string_list(arguments.get("currencies")),
+            small_charge_max_by_currency=thresholds,
+            cursor=arguments.get("cursor"),
+            limit=int(arguments.get("limit") or 20),
+        )
+        result = LedgerMerchantSpendingSummaryResponse.model_validate(
+            result
+        ).model_dump(mode="json")
+        return _attach_evidence("ledger_merchant_spending_summary", result)
+
     async def ledger_subscriptions_read(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().subscriptions_summary(
             active_only=bool(arguments.get("active_only", True)),
@@ -165,6 +197,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
     return {
         "ledger_transactions_query": ledger_transactions_query,
         "ledger_accounts_read": ledger_accounts_read,
+        "ledger_merchant_spending_summary": ledger_merchant_spending_summary,
         "ledger_subscriptions_read": ledger_subscriptions_read,
         "ledger_card_statement_read": ledger_card_statement_read,
         "ledger_credit_card_payment_options_read": (

@@ -921,6 +921,79 @@ def project_transactions_query_for_model(output: Any) -> Any:
     }
 
 
+def project_merchant_spending_summary_for_model(output: Any) -> Any:
+    """Expose server-owned merchant rankings through attributable value cells."""
+
+    if not isinstance(output, dict):
+        return output
+    locators = _locator_index(_materialized_evidence(output))
+    raw_merchants = [
+        item for item in output.get("merchants") or [] if isinstance(item, dict)
+    ]
+
+    def project_item(
+        item: dict[str, Any],
+        *,
+        locator_root: str,
+    ) -> dict[str, Any]:
+        return {
+            "rank": locators.get(f"{locator_root}.rank"),
+            "merchant_key": item.get("merchant_key"),
+            "merchant": item.get("merchant"),
+            "currency": item.get("currency"),
+            "total_amount": locators.get(f"{locator_root}.total_amount"),
+            "transaction_count": locators.get(
+                f"{locator_root}.transaction_count"
+            ),
+            "average_amount": locators.get(f"{locator_root}.average_amount"),
+            "minimum_amount": locators.get(f"{locator_root}.minimum_amount"),
+            "maximum_amount": locators.get(f"{locator_root}.maximum_amount"),
+            "first_transaction_date": locators.get(
+                f"{locator_root}.first_transaction_date"
+            ),
+            "last_transaction_date": locators.get(
+                f"{locator_root}.last_transaction_date"
+            ),
+            "is_repeated": item.get("is_repeated"),
+            "is_small_repeated": item.get("is_small_repeated"),
+            "reduction_rank": locators.get(f"{locator_root}.reduction_rank"),
+        }
+
+    merchants = []
+    for position, item in enumerate(raw_merchants):
+        merchants.append(
+            project_item(
+                item,
+                locator_root=f"merchants.{position}",
+            )
+        )
+    return {
+        "tool_name": output.get("tool_name"),
+        "summary_text": output.get("summary_text")
+        or "Merchant spending was aggregated on the server.",
+        "availability": output.get("availability"),
+        "scope": output.get("query_scope"),
+        "matched_transaction_count": locators.get("matched_transaction_count"),
+        "merchant_count": locators.get("merchant_count"),
+        "returned_merchant_count": locators.get("returned_merchant_count"),
+        "has_more": output.get("has_more"),
+        "next_cursor": output.get("next_cursor"),
+        "excluded_unidentified_count": locators.get(
+            "excluded_unidentified_count"
+        ),
+        "currency_totals": [
+            {
+                "currency": item.get("currency"),
+                "amount": locators.get(f"currency_totals.{position}.amount"),
+                "count": locators.get(f"currency_totals.{position}.count"),
+            }
+            for position, item in enumerate(output.get("currency_totals") or [])
+            if isinstance(item, dict)
+        ],
+        "merchants": merchants,
+    }
+
+
 def project_quant_accounts_for_model(output: Any) -> Any:
     """Expose the legacy category-name catalog without its bare count."""
 
