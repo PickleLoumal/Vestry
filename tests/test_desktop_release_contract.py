@@ -590,6 +590,17 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "runs-on: ubuntu-" not in workflow
 
 
+def test_desktop_release_ui_tests_serialize_files_without_relaxing_timeouts() -> None:
+    package = json.loads(
+        (ROOT / "frontend/package.json").read_text(encoding="utf-8")
+    )
+    release_test = package["scripts"]["test:desktop-release"]
+
+    assert "--no-file-parallelism" in release_test
+    assert "testTimeout" not in release_test
+    assert package["scripts"]["test"] == "vitest run"
+
+
 def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
         encoding="utf-8"
