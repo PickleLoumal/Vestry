@@ -672,7 +672,7 @@ async def test_update_row_transaction_type_reconciles_and_keeps_amount_absolute(
 
     stored = store._rows[session_id][0]
     assert stored.normalized_data["transaction_type"] == "transfer"
-    assert stored.normalized_data["amount"] == 25.0  # absolute, no sign flip
+    assert stored.normalized_data["amount"] == "25.0"  # Decimal string, no sign flip
     assert "category" not in stored.normalized_data  # transfers carry none
     codes = [issue["code"] for issue in stored.issues]
     assert "neutral_transaction" not in codes

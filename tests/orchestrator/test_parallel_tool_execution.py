@@ -696,6 +696,7 @@ async def test_model_tool_loop_does_not_execute_calls_after_permission_pause() -
             "session_id": "sess-1",
             "actor": "tester",
             "provider": "gemini",
+            "original_query": "Run tool a, then request approval, then tool b",
         },
     )
     non_reasoning_events = []

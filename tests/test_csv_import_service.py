@@ -75,6 +75,26 @@ async def _ledger_id(_owner_user_id: str) -> UUID:
     return UUID(int=42)
 
 
+async def _confirm_required_entities(
+    store: InMemoryCsvImportStore,
+    session,
+):
+    accounts_confirmed = await store.confirm_accounts(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=session.version,
+        assignments=[],
+    )
+    return await store.confirm_categories(
+        session_id=accounts_confirmed.id,
+        owner_user_id=accounts_confirmed.owner_user_id,
+        version=accounts_confirmed.version,
+        source="new",
+        strategy_id=None,
+        tree=[],
+    )
+
+
 async def test_analysis_dispatch_failure_leaves_created_import_retryable() -> None:
     store = InMemoryCsvImportStore()
     dispatcher = SwitchableDispatcher(fail_analysis=True)
@@ -138,6 +158,11 @@ async def test_commit_dispatch_failure_releases_committing_claim_for_retry() -> 
                     "currency": "HKD",
                     "transaction_type": "expense",
                     "account": {"id": str(UUID(int=779))},
+                    "category": {
+                        "id": str(UUID(int=784)),
+                        "name": "Coffee",
+                        "type": "expense",
+                    },
                 },
                 confidence=1.0,
                 decision="include",
@@ -150,6 +175,7 @@ async def test_commit_dispatch_failure_releases_committing_claim_for_retry() -> 
         ),
     )
     assert ready.status is CsvImportStatus.READY
+    ready = await _confirm_required_entities(store, ready)
     dispatcher.fail_commit = True
 
     with pytest.raises(ConnectionError, match="broker unavailable"):
@@ -267,6 +293,11 @@ async def test_lost_publish_ack_preserves_completed_commit() -> None:
                     "currency": "HKD",
                     "transaction_type": "expense",
                     "account": {"id": str(UUID(int=783))},
+                    "category": {
+                        "id": str(UUID(int=785)),
+                        "name": "Coffee",
+                        "type": "expense",
+                    },
                 },
                 confidence=1.0,
                 decision="include",
@@ -278,6 +309,7 @@ async def test_lost_publish_ack_preserves_completed_commit() -> None:
             ),
         ),
     )
+    ready = await _confirm_required_entities(store, ready)
 
     committed = await service.approve(
         owner_user_id="owner-1",
