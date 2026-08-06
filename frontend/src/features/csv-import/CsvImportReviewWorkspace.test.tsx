@@ -618,6 +618,43 @@ describe('CsvImportReviewWorkspace', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('opens row details without changing bulk selection until its checkbox is checked', async () => {
+    const rows = [
+      makeRow(),
+      makeRow({ id: 'row-2', row_number: 2, description: 'Groceries', confidence: 0.94 }),
+    ]
+    vi.mocked(getCsvImportRows).mockResolvedValue(page(rows, { page_size: 2, total: 2 }))
+
+    render(
+      <CsvImportReviewWorkspace
+        session={makeSession()}
+        pageSize={2}
+        onSessionChange={vi.fn()}
+      />
+    )
+
+    const secondRowButton = await screen.findByRole('button', {
+      name: 'Review row 2: Groceries',
+    })
+    const secondRow = secondRowButton.closest('[role="row"]')
+    expect(secondRow).not.toBeNull()
+    const amountCell = within(secondRow as HTMLElement).getAllByRole('cell')[4]
+
+    fireEvent.pointerDown(amountCell, { button: 0 })
+    fireEvent.pointerUp(amountCell, { button: 0 })
+    fireEvent.click(amountCell)
+
+    expect(secondRowButton).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByLabelText('Select row 1: Coffee')).not.toBeChecked()
+    expect(screen.getByLabelText('Select row 2: Groceries')).not.toBeChecked()
+    expect(screen.queryByText('1 selected')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText('Select row 2: Groceries'))
+
+    expect(screen.getByLabelText('Select row 2: Groceries')).toBeChecked()
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+  })
+
   it('defaults needs-input imports to the to-review queue and keeps the sidebar on the edited row', async () => {
     const rows = [
       makeRow({ decision: 'exclude' }),
@@ -718,6 +755,63 @@ describe('CsvImportReviewWorkspace', () => {
       within(screen.getByTestId('csv-row-detail-summary')).getByRole('heading', { name: 'Coffee' })
     ).toBeInTheDocument()
     expect(onSessionChange).toHaveBeenCalledWith(updatedSession)
+  })
+
+  it('keeps both transfer account controls inside the account column', async () => {
+    const row = makeRow({
+      transaction_type: 'transfer',
+      account: {
+        id: 'account-source',
+        name: 'Industrial and Commercial Bank savings account with a long name',
+      },
+      counter_account: {
+        id: 'account-destination',
+        name: 'Destination investment account with another long name',
+      },
+      category: null,
+    })
+    vi.mocked(getCsvImportRows).mockResolvedValue(page([row]))
+
+    render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
+
+    const queue = await screen.findByRole('table', { name: 'CSV rows awaiting review' })
+    const source = within(queue).getByRole('button', { name: 'Set account for row 1' })
+    const destination = within(queue).getByRole('button', {
+      name: 'Set destination account for row 1',
+    })
+    const accountCell = source.closest('[role="cell"]')
+
+    expect(accountCell).not.toBeNull()
+    expect(accountCell).toBe(destination.closest('[role="cell"]'))
+    expect(accountCell).toHaveClass('overflow-hidden')
+    expect(source.parentElement).toHaveClass('min-w-0', 'flex-1', 'overflow-hidden')
+    expect(destination.parentElement).toHaveClass('min-w-0', 'flex-1', 'overflow-hidden')
+  })
+
+  it('keeps a card account tail inside an ordinary queue pill', async () => {
+    accountsQueryMocks.useListAccountsAccountsGet.mockReturnValue({
+      data: [
+        {
+          id: 'account-card',
+          name: 'HSBC Visa Gold Card',
+          card_last4: '4821',
+          card_network: 'visa',
+        },
+      ],
+    })
+    vi.mocked(getCsvImportRows).mockResolvedValue(
+      page([
+        makeRow({
+          account: { id: 'account-card', name: 'HSBC Visa Gold Card' },
+        }),
+      ])
+    )
+
+    render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
+
+    const queue = await screen.findByRole('table', { name: 'CSV rows awaiting review' })
+    expect(within(queue).getByText('4821')).toBeInTheDocument()
+    expect(within(queue).queryByText('•••• 4821')).not.toBeInTheDocument()
   })
 
   it('resolves only selected rows and accepts from the existing Meta suggestion', async () => {
@@ -1990,7 +2084,13 @@ describe('CsvImportReviewWorkspace', () => {
     const appliedRequest = vi
       .mocked(getCsvImportRows)
       .mock.calls.find(([, filters]) => filters?.resolution_status === 'applied')
-    expect(appliedRequest?.[1]).not.toHaveProperty('attention')
+    expect(appliedRequest?.[1]).toEqual(
+      expect.objectContaining({ attention: 'incomplete', resolution_status: 'applied' })
+    )
+    expect(screen.getByRole('button', { name: /To review/i })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
     expect(await screen.findByLabelText('Select row 32: Already applied')).toBeInTheDocument()
     expect(screen.queryByLabelText('Select row 31: Ready to accept')).not.toBeInTheDocument()
     expect(screen.getByLabelText('AI fixes applied')).toBeInTheDocument()
@@ -2104,6 +2204,7 @@ describe('CsvImportReviewWorkspace', () => {
         {
           page: 1,
           page_size: 50,
+          attention: 'incomplete',
           decision: 'include',
           transaction_type: 'expense',
         },
@@ -2115,7 +2216,7 @@ describe('CsvImportReviewWorkspace', () => {
     await waitFor(() => {
       expect(getCsvImportRows).toHaveBeenLastCalledWith(
         session.id,
-        { page: 1, page_size: 50, decision: 'include' },
+        { page: 1, page_size: 50, attention: 'incomplete', decision: 'include' },
         expect.any(AbortSignal)
       )
     })
@@ -2124,7 +2225,13 @@ describe('CsvImportReviewWorkspace', () => {
     await waitFor(() => {
       expect(getCsvImportRows).toHaveBeenLastCalledWith(
         session.id,
-        { page: 1, page_size: 50, decision: 'include', recurring_only: true },
+        {
+          page: 1,
+          page_size: 50,
+          attention: 'incomplete',
+          decision: 'include',
+          recurring_only: true,
+        },
         expect.any(AbortSignal)
       )
     })

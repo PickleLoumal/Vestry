@@ -57,9 +57,8 @@ export function getCsvImportRows(
   const query = new URLSearchParams()
   if (filters.page !== undefined) query.set('page', String(filters.page))
   if (filters.page_size !== undefined) query.set('page_size', String(filters.page_size))
-  if (filters.attention) {
-    query.set('attention', filters.attention)
-  } else if (filters.decision && filters.decision !== 'all') {
+  if (filters.attention) query.set('attention', filters.attention)
+  if (filters.decision && filters.decision !== 'all') {
     query.set('decision', filters.decision)
   }
   if (filters.transaction_type) query.set('transaction_type', filters.transaction_type)

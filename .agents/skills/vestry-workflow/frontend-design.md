@@ -1634,8 +1634,10 @@ table.
 
 ### Review queue
 
-- Match Categories selection behavior: hover-reveal checkbox gutter, row click,
-  multi-select, select-all, and bulk floating action bar.
+- Reuse Categories checkbox geometry: hover-reveal checkbox gutter,
+  checkbox-only multi-select, select-all, and bulk floating action bar. The
+  row body opens its detail sidebar but must not toggle bulk selection; only
+  the row checkbox hit region or the Select all checkbox changes selection.
 - CSV review checkbox gutter is tighter than Categories: outer
   `pl-6 pr-6 lg:pr-8` (right edge aligns with the filter-bar collapse
   button), table `pl-10`, checkbox at `-left-8`, hover `-left-11 right-0`
@@ -1721,6 +1723,10 @@ table.
   account/category assign).
 - The Review list shows unresolved issue text only. **No buttons on the right
   of Review rows.**
+- AI required-input warnings are rows in the same Review list as backend issue
+  flags. They reuse the list's full width, icon/text columns, row height, and
+  vertical rhythm; a dashed outline may distinguish the AI state but must not
+  create an intrinsic-width nested card or a separately spaced warning stack.
 - After the owning field is fixed, that review item disappears automatically.
 - Do not redirect row-level fixes (set currency, map received amount, change
   account/category) into a blank or generic File setup page. File setup is for
@@ -2486,6 +2492,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Profile success feedback uses Sonner toast rather than inline status copy.
 - [ ] Compact picker empty copy is centered with tight vertical padding.
 - [ ] CSV review reuses Categories selection/gutter language 1:1; queue columns stay Row → Confidence (bars) → Transaction → Account (`AccountCardPill`) → Amount → Status → Include.
+- [ ] CSV review row clicks only open detail; bulk selection changes only from the row checkbox hit region or Select all.
 - [ ] CSV detail is a persistent right sidebar (toolbar collapse only; no floating overlay/in-panel close); Review is display-only; field pills own the fixes.
 - [ ] Transfer accounts share one Properties row with a sharp arrow; Category uses the curved tree; Related names the concrete match.
 - [ ] Stage confirm CTAs are `CsvImportConfirmPill` (bottom-right floating, not sticky footers): green `CheckmarkCircle01Icon` + `N accounts|categories|maps` on Mapping/Accounts/Categories; Review keeps its status icons; CTA has sharp arrow.

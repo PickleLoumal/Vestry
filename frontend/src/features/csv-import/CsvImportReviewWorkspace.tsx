@@ -933,28 +933,32 @@ function needsUserCapabilityLabel(capability: CsvReviewResolutionItem['capabilit
   }
 }
 
+const REVIEW_FLAG_ROW_CLASS_NAME =
+  'flex min-h-10 w-full items-start gap-2.5 rounded-md px-1 py-2 text-[13px] leading-5 text-zinc-600'
+
 function NeedsUserMetaItem({ item }: { item: CsvReviewResolutionItem }) {
   if (!item.required_input) return null
   const label = needsUserCapabilityLabel(item.capability_id)
-  const fields = item.required_input.fields.join(', ')
   return (
-    <span
-      className="inline-flex min-h-7 max-w-full items-start gap-2 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 px-2.5 py-1.5 text-[12px] leading-5 text-zinc-700"
+    <li
+      className={cn(
+        REVIEW_FLAG_ROW_CLASS_NAME,
+        'outline outline-1 outline-dashed outline-amber-300'
+      )}
       aria-label={`${label}: ${item.required_input.prompt}`}
     >
       <HugeiconsIcon
         icon={AlertCircleIcon}
-        size={13}
-        strokeWidth={1.8}
-        className="mt-0.5 shrink-0 text-amber-500"
+        size={14}
+        strokeWidth={1.7}
+        className="mt-[3px] shrink-0 text-amber-500"
         aria-hidden
       />
       <span className="min-w-0">
         <span className="block font-medium text-zinc-800">{label}</span>
         <span className="block text-pretty text-zinc-600">{item.required_input.prompt}</span>
-        {fields ? <span className="block text-zinc-400">Required: {fields}</span> : null}
       </span>
-    </span>
+    </li>
   )
 }
 
@@ -2636,43 +2640,46 @@ function RowDetail({
           <h3 id="csv-row-review-title" className="mb-2 text-[12px] font-medium text-zinc-500">
             Review
           </h3>
-          {reasons.length > 0 ? (
+          {reasons.length > 0 || requiredInputSuggestions.length > 0 ? (
             <ul className="space-y-1">
               {reasons.map((reason) => (
                 <li
                   key={reason.key}
                   data-issue-code={reason.code}
                   data-issue-field={reason.field ?? undefined}
-                  className="flex min-h-10 items-center gap-2.5 rounded-md px-1 text-[13px] leading-5 text-zinc-600"
+                  className={REVIEW_FLAG_ROW_CLASS_NAME}
                 >
                   <HugeiconsIcon
                     icon={AlertCircleIcon}
                     size={14}
                     strokeWidth={1.7}
-                    className="shrink-0 text-amber-500"
+                    className="mt-[3px] shrink-0 text-amber-500"
                     aria-hidden
                   />
                   <span className="min-w-0 flex-1 text-pretty">{reason.message}</span>
                 </li>
               ))}
-            </ul>
-          ) : null}
-          {mappingSuggestion || requiredInputSuggestions.length > 0 ? (
-            <div className="flex flex-col items-start gap-2 px-1">
-              {mappingSuggestion ? (
-                <PrefillPill
-                  confirmLabel="Accept AI mapping update and reanalyze this import"
-                  dismissLabel="Reject AI mapping update"
-                  disabled={aiSuggestionDisabled}
-                  onConfirm={() => onAcceptSuggestion(mappingSuggestion)}
-                  onDismiss={() => onRejectSuggestion(mappingSuggestion.id)}
-                >
-                  <span>Update mapping and reanalyze</span>
-                </PrefillPill>
-              ) : null}
               {requiredInputSuggestions.map((item) => (
                 <NeedsUserMetaItem key={item.id} item={item} />
               ))}
+            </ul>
+          ) : null}
+          {mappingSuggestion ? (
+            <div
+              className={cn(
+                'px-1',
+                (reasons.length > 0 || requiredInputSuggestions.length > 0) && 'mt-2'
+              )}
+            >
+              <PrefillPill
+                confirmLabel="Accept AI mapping update and reanalyze this import"
+                dismissLabel="Reject AI mapping update"
+                disabled={aiSuggestionDisabled}
+                onConfirm={() => onAcceptSuggestion(mappingSuggestion)}
+                onDismiss={() => onRejectSuggestion(mappingSuggestion.id)}
+              >
+                <span>Update mapping and reanalyze</span>
+              </PrefillPill>
             </div>
           ) : null}
         </section>
@@ -3759,7 +3766,8 @@ export function CsvImportReviewWorkspace({
   const reduceMotion = Boolean(useReducedMotion())
   const queryClient = useQueryClient()
   const ledgerAccountsState = useLedgerAccounts()
-  type RowFilter = 'to_review' | 'all' | 'include' | 'exclude'
+  type RowFilter = 'to_review' | 'all'
+  type DecisionFilter = 'include' | 'exclude'
   type TransactionTypeFilter = Extract<CsvImportRowTransactionType, 'expense' | 'income'>
   const sessionRowReviewCount =
     typeof session.counts.to_review === 'number'
@@ -3773,6 +3781,7 @@ export function CsvImportReviewWorkspace({
   const [refreshing, setRefreshing] = useState(false)
   const [page, setPage] = useState(1)
   const [rowFilter, setRowFilter] = useState<RowFilter>(initialRowFilter)
+  const [decisionFilter, setDecisionFilter] = useState<DecisionFilter | null>(null)
   const [transactionTypeFilter, setTransactionTypeFilter] = useState<TransactionTypeFilter | null>(
     null
   )
@@ -4067,7 +4076,7 @@ export function CsvImportReviewWorkspace({
   )
   const resolverWorking = resolverPending || resolutionRunInProgress
   const activeResolutionMatchesSelection = Boolean(
-    resolutionRunInProgress &&
+    resolutionRunMatchesCurrentVersion &&
       resolutionRun &&
       resolutionRun.selected_row_ids.length === checkedRowIds.size &&
       resolutionRun.selected_row_ids.every((rowId) => checkedRowIds.has(rowId))
@@ -4101,11 +4110,12 @@ export function CsvImportReviewWorkspace({
     }
     return [...items.values()]
   }, [checkedRowIds, queueData?.items])
-  const bulkResolverStatus = activeResolutionMatchesSelection
-    ? resolutionRun?.status ?? null
-    : selectedActionableSuggestions.length > 0
-      ? 'ready'
-      : null
+  const bulkResolverStatus =
+    activeResolutionMatchesSelection && resolutionRunInProgress
+      ? resolutionRun?.status ?? null
+      : selectedActionableSuggestions.length > 0
+        ? 'ready'
+        : null
 
   const rawHeaders = useMemo(() => {
     const populated = new Set<string>()
@@ -4147,6 +4157,7 @@ export function CsvImportReviewWorkspace({
     setRowFilter(
       session.status === 'needs_input' || sessionRowReviewCount > 0 ? 'to_review' : 'all'
     )
+    setDecisionFilter(null)
     setTransactionTypeFilter(null)
     setResolutionFilter(null)
     setRecurringOnly(false)
@@ -4198,6 +4209,7 @@ export function CsvImportReviewWorkspace({
     previousReviewCountRef.current = sessionRowReviewCount
     if (previousCount === 0 && sessionRowReviewCount > 0) {
       setRowFilter('to_review')
+      setDecisionFilter(null)
       setRecurringOnly(false)
       setTransactionTypeFilter(null)
       setResolutionFilter(null)
@@ -4219,7 +4231,13 @@ export function CsvImportReviewWorkspace({
 
   useEffect(() => {
     setCurrentVersion(session.version)
-  }, [session.version])
+    const activeRun = resolutionRunRef.current
+    if (activeRun && activeRun.base_session_version !== session.version) {
+      resolutionRunRef.current = null
+      setResolutionRun(null)
+      requestRowsRefresh({ silent: true })
+    }
+  }, [requestRowsRefresh, session.version])
 
   useEffect(() => {
     setQuestionAnswers(session.mapping?.answers ?? {})
@@ -4337,6 +4355,13 @@ export function CsvImportReviewWorkspace({
   const applyResolutionResult = useCallback(
     (event: CsvReviewResolutionResultEvent): CsvReviewResolutionRun | null => {
       if (event.session_id !== session.id) return null
+      setCheckedRowIds((current) => {
+        const next = new Set(current)
+        for (const [rowId, status] of Object.entries(event.row_statuses)) {
+          if (status === 'accepted') next.delete(rowId)
+        }
+        return next.size === current.size ? current : next
+      })
       const current = resolutionRunRef.current
       if (!current || current.id !== event.run_id) {
         const patch = (row: CsvImportRow) => rowWithResolutionResult(row, event)
@@ -4364,6 +4389,29 @@ export function CsvImportReviewWorkspace({
         })
         return null
       }
+      const patch = (row: CsvImportRow) => rowWithResolutionResult(row, event)
+      setData((currentData) =>
+        currentData
+          ? {
+              ...currentData,
+              items: currentData.items.map(patch),
+              resolution_status_counts: event.resolution_status_counts,
+            }
+          : currentData
+      )
+      setActiveRow((row) => (row ? patch(row) : row))
+      setRetainedSelectedRows((rows) => {
+        const next = new Map(rows)
+        let changed = false
+        for (const [rowId, row] of rows) {
+          const patched = patch(row)
+          if (patched !== row) {
+            next.set(rowId, patched)
+            changed = true
+          }
+        }
+        return changed ? next : rows
+      })
       const eventItemIds = new Set(event.items.map((item) => item.id))
       const latest = resolutionRunWithDerivedTerminalStatus({
         ...current,
@@ -4379,14 +4427,6 @@ export function CsvImportReviewWorkspace({
       })
       resolutionRunRef.current = latest
       setResolutionRun(latest)
-      setData((currentData) =>
-        currentData
-          ? {
-              ...currentData,
-              resolution_status_counts: event.resolution_status_counts,
-            }
-          : currentData
-      )
       patchResolutionRows(latest)
       return latest
     },
@@ -4401,6 +4441,7 @@ export function CsvImportReviewWorkspace({
     const reflectTerminalRun = (latest: CsvReviewResolutionRun) => {
       if (latest.status === 'failed') {
         setRequestError(latest.error || 'AI could not resolve the selected reviews')
+        requestRowsRefresh({ silent: true })
         return
       }
       if (latest.status !== 'ready') return
@@ -4423,6 +4464,7 @@ export function CsvImportReviewWorkspace({
           ? `AI prepared ${readyFixCount.toLocaleString()} ${readyFixCount === 1 ? 'fix' : 'fixes'} for ${readyRowIds.size.toLocaleString()} ${readyRowIds.size === 1 ? 'row' : 'rows'}.${needsUserCount > 0 ? ` ${needsUserCount.toLocaleString()} ${needsUserCount === 1 ? 'row still needs' : 'rows still need'} your input.` : ''}`
           : 'AI found no safe fixes in the selected rows.'
       )
+      requestRowsRefresh({ silent: true })
     }
     return subscribeCsvReviewResolution(session.id, activeResolutionRunId, {
       onSnapshot: (latest) => {
@@ -4461,7 +4503,13 @@ export function CsvImportReviewWorkspace({
         setRequestError(error.message)
       },
     })
-  }, [activeResolutionRunId, applyResolutionResult, patchResolutionRows, session.id])
+  }, [
+    activeResolutionRunId,
+    applyResolutionResult,
+    patchResolutionRows,
+    requestRowsRefresh,
+    session.id,
+  ])
 
   useEffect(() => {
     if (!REVIEW_STATUSES.has(session.status)) return
@@ -4480,9 +4528,8 @@ export function CsvImportReviewWorkspace({
         page_size: pageSize,
         ...(rowFilter === 'to_review'
           ? { attention: 'incomplete' as const }
-          : rowFilter === 'all'
-            ? {}
-            : { decision: rowFilter }),
+          : {}),
+        ...(decisionFilter ? { decision: decisionFilter } : {}),
         ...(transactionTypeFilter ? { transaction_type: transactionTypeFilter } : {}),
         ...(resolutionFilter ? { resolution_status: resolutionFilter } : {}),
         ...(recurringOnly ? { recurring_only: true } : {}),
@@ -4495,7 +4542,8 @@ export function CsvImportReviewWorkspace({
           ? {
               ...response,
               items: response.items.map((row) => rowWithResolutionRun(row, activeRun)),
-              resolution_status_counts: activeRun.resolution_status_counts,
+              resolution_status_counts:
+                activeRun.resolution_status_counts ?? response.resolution_status_counts,
             }
           : response
         hasLoadedRowsRef.current = true
@@ -4519,7 +4567,9 @@ export function CsvImportReviewWorkspace({
               .then((row) => {
                 if (!controller.signal.aborted && activeRowRef.current?.id === row.id) {
                   const latestRun = resolutionRunRef.current
-                  setActiveRow(latestRun ? rowWithResolutionRun(row, latestRun) : row)
+                  setActiveRow(
+                    latestRun ? rowWithResolutionRun(row, latestRun) : row
+                  )
                 }
               })
               .catch((error: unknown) => {
@@ -4550,6 +4600,7 @@ export function CsvImportReviewWorkspace({
     return () => controller.abort()
   }, [
     rowFilter,
+    decisionFilter,
     transactionTypeFilter,
     resolutionFilter,
     recurringOnly,
@@ -4609,9 +4660,8 @@ export function CsvImportReviewWorkspace({
     if (currentData) {
       const inQueue = currentData.items.some((item) => item.id === row.id)
       const staysInFilter =
-        rowFilter === 'all' ||
-        rowFilter === nextDecision ||
-        (rowFilter === 'to_review' && nextDecision !== 'exclude')
+        (rowFilter === 'all' || nextDecision !== 'exclude') &&
+        (decisionFilter === null || decisionFilter === nextDecision)
       const items = staysInFilter
         ? inQueue
           ? currentData.items.map((item) => (item.id === row.id ? updatedRow : item))
@@ -4951,8 +5001,13 @@ export function CsvImportReviewWorkspace({
       })
       setCurrentVersion(response.session.version)
       onSessionChange(response.session)
-      await hydrateResolutionRows(response.result.affected_row_ids)
       applyResolutionResult(response.result)
+      try {
+        await hydrateResolutionRows(response.result.affected_row_ids)
+      } catch {
+        // The mutation response is authoritative. The queued rows refresh below
+        // reconciles fields when the optional targeted read is unavailable.
+      }
       requestRowsRefresh({ silent: true })
       const acceptedCount = response.result.items.filter(
         (item) => item.status === 'accepted'
@@ -4961,47 +5016,6 @@ export function CsvImportReviewWorkspace({
         `${acceptedCount.toLocaleString()} AI ${acceptedCount === 1 ? 'fix' : 'fixes'} applied.`
       )
     } catch (error: unknown) {
-      requestRowsRefresh({ silent: true })
-      if (!(await synchronizeAfterConflict(error))) {
-        setRequestError(error instanceof Error ? error.message : 'Unable to accept AI fixes')
-      }
-    } finally {
-      setBulkPending(false)
-    }
-  }
-
-  const handleApplySelectedSuggestions = async () => {
-    if (selectedActionableSuggestions.length === 0 || bulkPending) return
-    setBulkPending(true)
-    setRequestError(null)
-    let version = currentVersion
-    let acceptedCount = 0
-    let latestSession: CsvImportSession | null = null
-    const results: CsvReviewResolutionResultEvent[] = []
-    const affectedRowIds = new Set<string>()
-    try {
-      for (const suggestion of selectedActionableSuggestions) {
-        const response = await acceptCsvReviewResolutionItem(session.id, suggestion.id, {
-          version,
-        })
-        version = response.session.version
-        latestSession = response.session
-        results.push(response.result)
-        for (const rowId of response.result.affected_row_ids) affectedRowIds.add(rowId)
-        acceptedCount += response.result.items.filter((item) => item.status === 'accepted').length
-      }
-      if (latestSession) {
-        setCurrentVersion(latestSession.version)
-        onSessionChange(latestSession)
-      }
-      await hydrateResolutionRows(affectedRowIds)
-      for (const result of results) applyResolutionResult(result)
-      requestRowsRefresh({ silent: true })
-      setActionAnnouncement(
-        `${acceptedCount.toLocaleString()} AI ${acceptedCount === 1 ? 'fix' : 'fixes'} applied.`
-      )
-    } catch (error: unknown) {
-      requestRowsRefresh({ silent: true })
       if (!(await synchronizeAfterConflict(error))) {
         setRequestError(error instanceof Error ? error.message : 'Unable to accept AI fixes')
       }
@@ -5019,7 +5033,6 @@ export function CsvImportReviewWorkspace({
       applyResolutionResult(result)
       setActionAnnouncement('AI suggestion rejected. This review now needs your input.')
     } catch (error: unknown) {
-      requestRowsRefresh({ silent: true })
       setRequestError(error instanceof Error ? error.message : 'Unable to reject AI suggestion')
     } finally {
       setBulkPending(false)
@@ -5048,9 +5061,8 @@ export function CsvImportReviewWorkspace({
       setCheckedRowIds(new Set())
 
       const staysInFilter =
-        rowFilter === 'all' ||
-        rowFilter === nextDecision ||
-        (rowFilter === 'to_review' && nextDecision !== 'exclude')
+        (rowFilter === 'all' || nextDecision !== 'exclude') &&
+        (decisionFilter === null || decisionFilter === nextDecision)
       const items = staysInFilter
         ? currentData.items.map((item) =>
             checkedRowIds.has(item.id) ? { ...item, decision: nextDecision } : item
@@ -5603,7 +5615,6 @@ export function CsvImportReviewWorkspace({
                     selected={rowFilter === option.value}
                     onClick={() => {
                       setRowFilter(option.value)
-                      setResolutionFilter(null)
                       setPage(1)
                     }}
                     icon={
@@ -5642,10 +5653,11 @@ export function CsvImportReviewWorkspace({
                     key={option.value}
                     label={option.label}
                     count={option.count}
-                    selected={rowFilter === option.value}
+                    selected={decisionFilter === option.value}
                     onClick={() => {
-                      setRowFilter(option.value)
-                      setResolutionFilter(null)
+                      setDecisionFilter((current) =>
+                        current === option.value ? null : option.value
+                      )
                       setPage(1)
                     }}
                     icon={
@@ -5758,9 +5770,6 @@ export function CsvImportReviewWorkspace({
                       count={count}
                       selected={selected}
                       onClick={() => {
-                        // Resolution lifecycle filters span complete and incomplete
-                        // rows; combining them with To review makes Applied empty.
-                        setRowFilter('all')
                         setResolutionFilter((current) =>
                           current === option.value ? null : option.value
                         )
@@ -5787,7 +5796,6 @@ export function CsvImportReviewWorkspace({
                   selected={recurringOnly}
                   onClick={() => {
                     setRecurringOnly((current) => !current)
-                    setResolutionFilter(null)
                     setCheckedRowIds(new Set())
                     setRequestedBulkView(null)
                     setPage(1)
@@ -5883,9 +5891,7 @@ export function CsvImportReviewWorkspace({
                   selectedCount={checkedRowIds.size}
                   busy={bulkPending || Boolean(pendingRowId) || refreshing || resolverWorking}
                   resolverStatus={bulkResolverStatus}
-                  actionableSuggestionCount={selectedActionableSuggestions.length}
                   onResolveWithAi={() => void handleResolveWithAi()}
-                  onApplyAiFixes={() => void handleApplySelectedSuggestions()}
                   onClear={() => {
                     setCheckedRowIds(new Set())
                     setRequestedBulkView(null)

@@ -71,9 +71,7 @@ export function CsvImportReviewBulkBar({
   proposedAccountOptions,
   proposedCategoryOptions,
   resolverStatus,
-  actionableSuggestionCount = 0,
   onResolveWithAi,
-  onApplyAiFixes,
 }: {
   selectedCount: number
   busy?: boolean
@@ -92,9 +90,7 @@ export function CsvImportReviewBulkBar({
   proposedAccountOptions?: CsvImportAssignmentOption[]
   proposedCategoryOptions?: CsvImportAssignmentOption[]
   resolverStatus?: 'queued' | 'working' | 'ready' | 'failed' | null
-  actionableSuggestionCount?: number
   onResolveWithAi: () => void
-  onApplyAiFixes: () => void
 }) {
   const [actionsOpen, setActionsOpen] = useState(false)
   const [view, setView] = useState<'actions' | 'account' | 'category' | 'type'>('actions')
@@ -212,20 +208,16 @@ export function CsvImportReviewBulkBar({
 
       <Button
         type="button"
-        variant={actionableSuggestionCount > 0 ? 'default' : 'outline'}
+        variant="outline"
         size="sm"
         disabled={
           busy ||
           resolverStatus === 'queued' ||
-          resolverStatus === 'working'
+          resolverStatus === 'working' ||
+          resolverStatus === 'ready'
         }
-        onClick={actionableSuggestionCount > 0 ? onApplyAiFixes : onResolveWithAi}
-        className={cn(
-          'h-7 rounded-full border-transparent px-2.5 text-[12px] shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_2px_-1px_rgba(0,0,0,0.06),0px_2px_4px_0px_rgba(0,0,0,0.04)] hover:shadow-[0px_0px_0px_1px_rgba(0,0,0,0.08),0px_1px_2px_-1px_rgba(0,0,0,0.08),0px_2px_4px_0px_rgba(0,0,0,0.06)]',
-          actionableSuggestionCount > 0
-            ? 'bg-zinc-900 text-white hover:bg-zinc-800'
-            : 'bg-white text-zinc-700'
-        )}
+        onClick={onResolveWithAi}
+        className="h-7 rounded-full border-transparent bg-white px-2.5 text-[12px] text-zinc-700 shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_2px_-1px_rgba(0,0,0,0.06),0px_2px_4px_0px_rgba(0,0,0,0.04)] hover:shadow-[0px_0px_0px_1px_rgba(0,0,0,0.08),0px_1px_2px_-1px_rgba(0,0,0,0.08),0px_2px_4px_0px_rgba(0,0,0,0.06)]"
       >
         {resolverStatus === 'queued' || resolverStatus === 'working' ? (
           <LoaderCircle className="size-3 animate-spin" aria-hidden />
@@ -234,8 +226,8 @@ export function CsvImportReviewBulkBar({
         )}
         {resolverStatus === 'queued' || resolverStatus === 'working'
           ? 'Resolving…'
-          : actionableSuggestionCount > 0
-            ? `Apply ${actionableSuggestionCount.toLocaleString()} ${actionableSuggestionCount === 1 ? 'fix' : 'fixes'}`
+          : resolverStatus === 'ready'
+            ? 'Suggestions ready'
             : 'Intelligence Resolve'}
       </Button>
 

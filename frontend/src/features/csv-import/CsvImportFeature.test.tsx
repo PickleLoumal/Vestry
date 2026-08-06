@@ -90,13 +90,15 @@ describe('CSV import API', () => {
     await getCsvImportRows('import/1', {
       page: 2,
       page_size: 50,
+      attention: 'incomplete',
       decision: 'include',
+      resolution_status: 'failed',
       confidence: 'low',
       account_id: 'account 1',
     })
 
     expect(customFetch).toHaveBeenCalledWith(
-      '/imports/import%2F1/rows?page=2&page_size=50&decision=include&confidence=low&account_id=account+1',
+      '/imports/import%2F1/rows?page=2&page_size=50&attention=incomplete&decision=include&resolution_status=failed&confidence=low&account_id=account+1',
       { method: 'GET' },
       undefined
     )

@@ -29,7 +29,6 @@ import {
   type ReactNode,
   memo,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -124,6 +123,7 @@ function QueueAccountPicker({
   accountsById,
   accountsByName,
   proposedOptions,
+  compact,
   disabled,
   onAssignEntity,
 }: {
@@ -133,6 +133,7 @@ function QueueAccountPicker({
   accountsById: Map<string, CsvImportLedgerAccount>
   accountsByName: Map<string, CsvImportLedgerAccount>
   proposedOptions: CsvImportAssignmentOption[]
+  compact: boolean
   disabled: boolean
   onAssignEntity: (
     rowId: string,
@@ -149,6 +150,7 @@ function QueueAccountPicker({
       label={accountName || 'Add account'}
       filled={Boolean(accountName)}
       account={account ?? null}
+      compact={compact}
       ariaLabel={`Set ${destination ? 'destination ' : ''}account for row ${row.row_number}`}
       disabled={disabled}
       accounts={accounts}
@@ -186,6 +188,9 @@ const QueueAccountCell = memo(function QueueAccountCell({
   onAcceptSuggestion: (item: CsvReviewResolutionItem) => void
   onRejectSuggestion: (itemId: string) => void
 }) {
+  const typeSuggestion = resolvedRowSuggestion(row, 'transaction_type')
+  const isTransfer =
+    row.transaction_type === 'transfer' || suggestedTransactionType(typeSuggestion) === 'transfer'
   const picker = (field: Extract<CsvImportAssignmentField, 'account' | 'counter_account'>) => {
     const target = field === 'account' ? 'source_account' : 'destination_account'
     const suggestion = resolvedRowSuggestion(row, target)
@@ -216,19 +221,19 @@ const QueueAccountCell = memo(function QueueAccountCell({
         accountsById={accountsById}
         accountsByName={accountsByName}
         proposedOptions={proposedOptions}
+        compact
         disabled={disabled}
         onAssignEntity={onAssignEntity}
       />
     )
   }
 
-  const typeSuggestion = resolvedRowSuggestion(row, 'transaction_type')
-  const isTransfer =
-    row.transaction_type === 'transfer' || suggestedTransactionType(typeSuggestion) === 'transfer'
   if (isTransfer) {
     return (
-      <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-        {picker('account')}
+      <span className="flex w-full min-w-0 items-center gap-1 overflow-hidden">
+        <span className="min-w-0 flex-1 overflow-hidden [&>button]:w-full">
+          {picker('account')}
+        </span>
         <HugeiconsIcon
           icon={ArrowLeftRightIcon}
           size={10}
@@ -236,7 +241,9 @@ const QueueAccountCell = memo(function QueueAccountCell({
           className="shrink-0 text-zinc-400"
           aria-hidden
         />
-        {picker('counter_account')}
+        <span className="min-w-0 flex-1 overflow-hidden [&>button]:w-full">
+          {picker('counter_account')}
+        </span>
       </span>
     )
   }
@@ -614,9 +621,6 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
   onAcceptSuggestion,
   onRejectSuggestion,
   onToggleSelect,
-  onPaintStart,
-  onPaintEnter,
-  painting,
   buttonRefs,
 }: {
   row: CsvImportRow
@@ -646,34 +650,16 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
   onAcceptSuggestion: (item: CsvReviewResolutionItem) => void
   onRejectSuggestion: (itemId: string) => void
   onToggleSelect: (rowId: string) => void
-  onPaintStart: (rowId: string) => void
-  onPaintEnter: (rowId: string) => void
-  painting: boolean
   buttonRefs: MutableRefObject<Map<string, HTMLButtonElement>>
 }) {
   const title = rowTitle(row)
+  const queueFieldRow = active ? { ...row, suggestions: [] } : row
 
   return (
     <div
       role="row"
       data-csv-review-row
       data-csv-review-row-dimmed={dimmed ? 'true' : undefined}
-      onPointerDown={(event) => {
-        if (
-          disabled ||
-          event.button !== 0 ||
-          (event.target as HTMLElement).closest(
-            'button, input, textarea, select, a, [role="checkbox"], [contenteditable="true"]'
-          )
-        ) {
-          return
-        }
-        event.preventDefault()
-        onPaintStart(row.id)
-      }}
-      onPointerEnter={() => {
-        if (!disabled) onPaintEnter(row.id)
-      }}
       onClick={(event) => {
         if (disabled) return
         const target = event.target as HTMLElement
@@ -682,7 +668,6 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
       }}
       className={cn(
         'group relative isolate grid h-11 cursor-pointer items-center gap-2 rounded-[10px] py-2 text-[13px]',
-        painting && '[&>*]:pointer-events-none',
         dimmed &&
           'text-zinc-400 [&_[role=cell]]:text-zinc-400 [&_button]:!text-zinc-400 [&_.text-zinc-900]:!text-zinc-400 [&_.text-zinc-700]:!text-zinc-400 [&_.text-zinc-600]:!text-zinc-400 [&_span]:!text-zinc-400'
       )}
@@ -709,7 +694,7 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
           onCheckedChange={() => onToggleSelect(row.id)}
           label={`Select row ${row.row_number}: ${title}`}
           className={cn(
-            'absolute -left-8 top-1/2 z-[3] -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+            "absolute -left-8 top-1/2 z-[3] -translate-y-1/2 opacity-0 after:absolute after:-inset-2 after:content-[''] group-hover:opacity-100 focus-visible:opacity-100",
             selected && 'opacity-100'
           )}
         />
@@ -745,9 +730,9 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
         buttonRefs={buttonRefs}
       />
 
-      <div role="cell" className="relative z-[1] min-w-0">
+      <div role="cell" className="relative z-[1] min-w-0 overflow-hidden">
         <QueueAccountCell
-          row={row}
+          row={queueFieldRow}
           accounts={accounts}
           accountsById={accountsById}
           accountsByName={accountsByName}
@@ -762,7 +747,7 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
 
       <QueueAmountCell amount={row.amount} currency={row.currency} />
       <QueueTypeCell
-        row={row}
+        row={queueFieldRow}
         disabled={disabled}
         suggestionActionsDisabled={suggestionActionsDisabled}
         onUpdateTransactionType={onUpdateTransactionType}
@@ -770,7 +755,7 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
         onRejectSuggestion={onRejectSuggestion}
       />
       <QueueCategoryCell
-        row={row}
+        row={queueFieldRow}
         categories={categoryOptions}
         disabled={disabled}
         suggestionActionsDisabled={suggestionActionsDisabled}
@@ -882,51 +867,6 @@ export function CsvImportReviewQueue({
     })
     return adjacency
   }, [selectedIds, visibleIds])
-  const [painting, setPainting] = useState(false)
-  const paintSelectRef = useRef<{
-    active: boolean
-    mode: 'add' | 'remove'
-    visited: Set<string>
-  } | null>(null)
-  const selectedIdsRef = useRef(selectedIds)
-  selectedIdsRef.current = selectedIds
-
-  useEffect(() => {
-    const endPaint = () => {
-      if (!paintSelectRef.current?.active) return
-      paintSelectRef.current = null
-      setPainting(false)
-    }
-    window.addEventListener('pointerup', endPaint)
-    window.addEventListener('pointercancel', endPaint)
-    return () => {
-      window.removeEventListener('pointerup', endPaint)
-      window.removeEventListener('pointercancel', endPaint)
-    }
-  }, [])
-
-  const startPaint = useCallback(
-    (rowId: string) => {
-      const mode = selectedIdsRef.current.has(rowId) ? 'remove' : 'add'
-      paintSelectRef.current = { active: true, mode, visited: new Set([rowId]) }
-      setPainting(true)
-      onToggleSelect(rowId)
-    },
-    [onToggleSelect]
-  )
-
-  const enterPaint = useCallback(
-    (rowId: string) => {
-      const session = paintSelectRef.current
-      if (!session?.active || session.visited.has(rowId)) return
-      session.visited.add(rowId)
-      const selected = selectedIdsRef.current.has(rowId)
-      if ((session.mode === 'add' && !selected) || (session.mode === 'remove' && selected)) {
-        onToggleSelect(rowId)
-      }
-    },
-    [onToggleSelect]
-  )
 
   if (data.items.length === 0) {
     return (
@@ -1005,9 +945,6 @@ export function CsvImportReviewQueue({
               onAcceptSuggestion={onAcceptSuggestion}
               onRejectSuggestion={onRejectSuggestion}
               onToggleSelect={onToggleSelect}
-              onPaintStart={startPaint}
-              onPaintEnter={enterPaint}
-              painting={painting}
               buttonRefs={buttonRefs}
             />
           ))}
