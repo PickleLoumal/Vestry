@@ -23,6 +23,7 @@ Desktop can open directly into the authenticated product; the browser landing pa
 | Transactions | `/transactions` | Add, filter, inspect, edit, and delete ledger activity |
 | Accounts | `/accounts` | Account roster and creation |
 | Account detail | `/accounts/:id` | Balance, activity, reconciliation, card statements and repayment |
+| Categories | `/categories` | Income and expense hierarchy, search, editing, and dependency-safe moves |
 | Budgeting | `/budgeting` | Monthly plan and allocations |
 | Goals | `/goals` | Account-backed Savings Goals and metric-backed Quantified Goals |
 | Vestry Intelligence | `/chat` | Conversational analysis, tools, sources, and proposals |
@@ -42,15 +43,16 @@ Desktop can open directly into the authenticated product; the browser landing pa
 | Desktop | `/settings/desktop` | macOS menu-bar preference |
 | Privacy | `/settings/privacy` | Data flows, diagnostics, feedback, backup |
 | AI models | `/settings/ai-models` | Models used by supporting Chat, transaction, import, and research features |
-| API Keys | `/settings/ai-providers` | Encrypted xAI and Gemini credentials; GLM and Voyage are Vestry-funded |
+| API Keys | `/settings/ai-providers` | Encrypted xAI, Gemini, GLM / Z.ai, DeepSeek, Voyage, and Qwen credentials |
 | AI usage | `/settings/ai-usage` | Requests, tokens, shadow Credits, and provider cost |
-| Categories | `/settings/categories` | Income and expense hierarchy |
 | CSV imports | `/settings/imports/csv` | Upload and review transaction files |
 | Skills | `/settings/skills` | Skill catalog and protocol previews |
 | Memory | `/settings/memory` | Curated memory manager |
 | Dream | `/settings/memory/dream` | DREAM long-term profile and revision comparison |
 | Tools | `/settings/tools` | Developer tool catalog and inspector |
 | Archived chats | `/settings/archived-chats` | Restore or permanently delete sessions |
+
+Archived financial accounts are managed from **Accounts → Archived accounts** rather than a separate route. They remain outside active balances and account pickers until restored.
 
 ## Move through the docs
 

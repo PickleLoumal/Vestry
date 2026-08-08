@@ -28,7 +28,7 @@ During the beta:
 
 `1 Vestry Credit = $0.0025`
 
-**Shadow credits** are observational. They are not deducted from a balance and are not a payment request. GLM, DeepSeek, and Voyage requests are Vestry-funded during the beta. **Provider cost** is not a provider invoice; provider promotions, allowances, taxes, and account-level adjustments can be handled separately.
+**Shadow credits** are observational. They are not deducted from a balance and are not a payment request. GLM, DeepSeek, and Voyage keep the same metered usage view when Vestry resolves an actor-scoped encrypted key. A deployment fallback can exist outside an actor scope, but it does not change the local-first BYOK contract for an authenticated desktop user. **Provider cost** is not a provider invoice; provider promotions, allowances, taxes, and account-level adjustments can be handled separately.
 
 ## Understand token activity
 
@@ -57,6 +57,8 @@ Common operation types include:
 | Unreceipted | The request is outside the current Vestry Credit display boundary |
 
 The model column records what handled that request. Use it to investigate activity; use the current picker on the owning product surface to see what can be selected now.
+
+Background **CSV Intelligence** resolution is recorded against the signed-in workspace and durable review run. Its entries retain provider, model, request, input, cached, output, reasoning, and duration totals when reported. Refreshing or reconnecting to the same run does not intentionally create a second usage event for an already completed provider attempt, while a selective retry can appear as a separate request.
 
 ## Change the range and table
 

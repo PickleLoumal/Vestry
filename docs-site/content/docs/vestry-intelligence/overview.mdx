@@ -149,7 +149,7 @@ Vestry Intelligence keeps sources connected to the exact claims and values that 
 
 Evidence-backed numbers can be selected in the answer to inspect their source, unit, scope, confidence, and relevant record properties. Sentence-level citations show the Evidence supporting a broader conclusion or comparison.
 
-Before publishing, Guardian deterministically checks the answer document and its attribution graph. It validates claim relationships, source identities, visible quantities, units, scopes, and formula dependencies. Localized problems can remain visible as claim-level flags; unsafe graph corruption blocks the affected answer from publication.
+Before publishing, Guardian deterministically checks the answer document and its attribution graph. It validates claim relationships, source identities, visible quantities, units, scopes, and formula dependencies. Localized problems remain visible as claim-level flags. Unsafe graph corruption fails the affected Evidence relationship closed, while a non-blank draft still publishes as one canonical answer with an explicit verification state.
 
 For supported cited numbers, the answer toolbar also provides post-hoc verification. This checks the saved answer against the immutable tool-result snapshots captured during generation. It does not reread today's ledger and pretend it was the source used by an older answer.
 

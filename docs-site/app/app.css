@@ -51,6 +51,7 @@ body {
   font-weight: 400;
   color: #1b1c1e;
   letter-spacing: -0.011em;
+  overflow-x: hidden;
 }
 
 .vestry-docs-brand {
@@ -1051,7 +1052,9 @@ body {
 #nd-sidebar [data-id$="-viewport"] {
   padding: 6px 8px 16px;
   mask-image: none;
+  overscroll-behavior-y: contain;
   scrollbar-width: none;
+  touch-action: pan-y;
 }
 
 #nd-sidebar [data-id$="-viewport"]::-webkit-scrollbar {
@@ -1299,6 +1302,14 @@ body {
     --fd-header-height: 0px;
   }
 
+  #nd-docs-layout > [data-sidebar-placeholder] {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: var(--vestry-docs-sidebar-width);
+    height: 100dvh;
+  }
+
   .vestry-sidebar-resizer {
     display: block;
   }
@@ -1332,8 +1343,33 @@ body {
     display: flex;
     width: 280px;
     margin-left: clamp(76px, 6vw, 112px);
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: calc(
+      var(--vestry-docs-sidebar-width) +
+      max(
+        0px,
+        calc((100vw - var(--vestry-docs-sidebar-width) - 650px - 356px) / 2)
+      ) +
+      650px
+    );
+    height: 100dvh;
+    overflow: hidden;
     padding: 112px 0 16px;
     transform: translateX(clamp(0px, calc(27vw - 345.6px), 250px));
+  }
+
+  #nd-toc > .vestry-toc-links {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: none;
+    touch-action: pan-y;
+  }
+
+  #nd-toc > .vestry-toc-links::-webkit-scrollbar {
+    display: none;
   }
 
   .vestry-toc-popover {

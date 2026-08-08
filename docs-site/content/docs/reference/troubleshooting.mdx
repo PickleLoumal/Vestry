@@ -65,9 +65,11 @@ Typing approval text does not apply the proposal.
 - select Stop if the run is no longer useful;
 - refresh the session and inspect the last durable event;
 - test a short read-only request with the same model;
-- check provider key and AI model settings.
+- check the matching provider key and AI model settings.
 
 Do not assume a backend task is still running solely because an animation is visible.
+
+During long conversations, visible Thinking can pause while Vestry compacts the model-facing context. Reopen or refresh the same session before retrying: committed tool results, the active objective, and a pending permission continuation can recover from the durable turn state. Starting the same action again can create a separate proposal even when the original turn is still recoverable.
 
 ## Sources are missing or weak
 
@@ -119,9 +121,11 @@ Open its run and linked chat. Check instruction, schedule, tools, skills, access
 3. save the changed settings;
 4. try one small request using a mode shown in the current picker;
 5. inspect **AI usage** for a successful request;
-6. for xAI or Gemini features, confirm the matching user-managed key is saved.
+6. confirm the matching xAI, Gemini, GLM / Z.ai, DeepSeek, Voyage, or Qwen key is saved.
 
-Do not add a Z.ai or Voyage key during the beta. Vestry supplies those credentials.
+Save each credential only in its matching provider field. A deployment fallback used outside an authenticated actor scope does not replace the missing user key for local desktop work.
+
+If the problem began after resetting a feature model, reopen the setting and confirm the resolved provider, model, and reasoning mode. Reset removes the user override and returns the feature to the current catalog default; it should not leave the feature with a blank or incompatible mode. Long-lived supporting features such as Memory extraction resolve the current setting when they run, so a process restart should not be required merely to pick up a valid preference change.
 
 See [AI settings](/docs/models-and-usage/ai-settings) for supporting features. Chat model selection belongs to the conversation composer, and Automation model selection belongs to that Automation.
 
