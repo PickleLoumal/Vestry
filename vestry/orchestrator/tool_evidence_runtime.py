@@ -26,6 +26,9 @@ def attach_tool_evidence(
     """Attach canonical evidence drafts using a ToolDef-owned specification."""
 
     enriched = dict(payload)
+    # Evidence is owned by ToolDef. Producer-authored drafts are never trusted
+    # across live execution or durable replay.
+    enriched.pop("evidence", None)
     if spec.extractors:
         observations: list[EvidenceObservation] = []
         for extractor in spec.extractors:
@@ -51,44 +54,112 @@ def attach_tool_evidence(
             )
         raw_query_scope = enriched.get("query_scope")
         if isinstance(raw_query_scope, dict) and tool_name != "quant_eval_formula":
-            scope_payload = canonical_scope_payload(raw_query_scope)
+            query_scope_payload = canonical_scope_payload(raw_query_scope)
             query_fingerprint = str(
                 raw_query_scope.get("scope_fingerprint") or ""
             ).strip()
-            result_fingerprint = str(enriched.get("scope_fingerprint") or "").strip()
-            declared_fingerprints = tuple(
-                value
-                for value in (query_fingerprint, result_fingerprint)
-                if value
+            expected_query_fingerprint = scope_fingerprint(
+                query_scope_payload,
+                digest_length=len(query_fingerprint) if query_fingerprint else 64,
             )
-            for declared in declared_fingerprints:
-                expected = scope_fingerprint(
-                    scope_payload,
-                    digest_length=len(declared),
+            if query_fingerprint and query_fingerprint != expected_query_fingerprint:
+                raise ValueError(
+                    f"Tool '{tool_name}' query scope fingerprint does not "
+                    "match its canonical scope"
                 )
-                if declared != expected:
+
+            raw_result_scope = enriched.get("scope_payload")
+            result_fingerprint = str(enriched.get("scope_fingerprint") or "").strip()
+            if isinstance(raw_result_scope, dict):
+                result_scope_payload = canonical_scope_payload(raw_result_scope)
+                expected_result_fingerprint = scope_fingerprint(
+                    result_scope_payload,
+                    digest_length=(
+                        len(result_fingerprint) if result_fingerprint else 64
+                    ),
+                )
+                if (
+                    result_fingerprint
+                    and result_fingerprint != expected_result_fingerprint
+                ):
                     raise ValueError(
-                        f"Tool '{tool_name}' query scope fingerprint does not "
+                        f"Tool '{tool_name}' producer scope fingerprint does not "
                         "match its canonical scope"
                     )
-            canonical_fingerprint = (
-                query_fingerprint
-                or result_fingerprint
-                or scope_fingerprint(scope_payload)
-            )
+                fallback_scope = result_scope_payload
+                fallback_fingerprint = (
+                    result_fingerprint or expected_result_fingerprint
+                )
+            else:
+                if (
+                    result_fingerprint
+                    and result_fingerprint != expected_query_fingerprint
+                ):
+                    raise ValueError(
+                        f"Tool '{tool_name}' result scope fingerprint does not "
+                        "match its canonical query scope"
+                    )
+                fallback_scope = query_scope_payload
+                fallback_fingerprint = (
+                    query_fingerprint
+                    or result_fingerprint
+                    or expected_query_fingerprint
+                )
             scoped_observations: list[EvidenceObservation] = []
             for observation in observations:
+                observation_metadata = dict(observation.metadata or {})
+                raw_observation_scope = observation_metadata.get("scope_payload")
+                if isinstance(raw_observation_scope, dict):
+                    observation_scope = canonical_scope_payload(raw_observation_scope)
+                    observation_fingerprint = str(
+                        observation_metadata.get("scope_fingerprint") or ""
+                    ).strip()
+                    expected_observation_fingerprint = scope_fingerprint(
+                        observation_scope,
+                        digest_length=(
+                            len(observation_fingerprint)
+                            if observation_fingerprint
+                            else 64
+                        ),
+                    )
+                    if (
+                        observation_fingerprint
+                        and observation_fingerprint
+                        != expected_observation_fingerprint
+                    ):
+                        raise ValueError(
+                            f"Tool '{tool_name}' observation scope fingerprint "
+                            "does not match its canonical scope"
+                        )
+                    query_ledger_id = query_scope_payload.get("ledger_id")
+                    observation_ledger_id = observation_scope.get("ledger_id")
+                    if (
+                        query_ledger_id not in (None, "")
+                        and observation_ledger_id != query_ledger_id
+                    ):
+                        raise ValueError(
+                            f"Tool '{tool_name}' observation belongs to another ledger"
+                        )
+                    evidence_scope = observation_scope
+                    evidence_fingerprint = (
+                        observation_fingerprint
+                        or expected_observation_fingerprint
+                    )
+                else:
+                    evidence_scope = fallback_scope
+                    evidence_fingerprint = fallback_fingerprint
                 scoped_observations.append(
                     observation.model_copy(
                         update={
                             "metadata": {
-                                **(observation.metadata or {}),
-                                "scope_kind": (
-                                    observation.metadata or {}
-                                ).get("scope_kind", "financial_query"),
-                                "scope_payload": scope_payload,
-                                "scope_fingerprint": canonical_fingerprint,
-                                "ledger_id": scope_payload.get("ledger_id"),
+                                **observation_metadata,
+                                "scope_kind": observation_metadata.get(
+                                    "scope_kind",
+                                    "financial_query",
+                                ),
+                                "scope_payload": evidence_scope,
+                                "scope_fingerprint": evidence_fingerprint,
+                                "ledger_id": evidence_scope.get("ledger_id"),
                             }
                         }
                     )
@@ -108,7 +179,12 @@ def attach_tool_evidence(
             try:
                 for locator in locators:
                     resolve_source_locator(enriched, locator)
-            except (IndexError, KeyError, TypeError):
+            except (IndexError, KeyError, TypeError) as exc:
+                if spec.fail_on_unresolved_locator:
+                    raise ValueError(
+                        f"Tool '{tool_name}' evidence locator {locator!r} "
+                        "does not resolve against its immutable result payload"
+                    ) from exc
                 logger.warning(
                     "tool_evidence_unverifiable_observation_dropped",
                     tool_name=tool_name,
@@ -117,6 +193,11 @@ def attach_tool_evidence(
                 )
                 continue
             verifiable_observations.append(observation)
+        if not verifiable_observations and spec.requires_nonempty:
+            raise ValueError(
+                f"Tool '{tool_name}' returned an available factual result "
+                "without verifiable evidence"
+            )
         if verifiable_observations:
             source_revision = source_revision_for_tool_result(
                 tool_name=tool_name,

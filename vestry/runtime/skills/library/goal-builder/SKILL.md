@@ -1,63 +1,57 @@
 ---
 name: goal-builder
 display_name: Goal builder
-version: "2"
+version: "3"
 priority: 96
 enabled_by_default: true
-description: "Builds or edits Vestry Goals from plain language by reading live Goals, accounts, balances, and cashflow; collecting only material unknowns; and producing one approval-safe Goal proposal. Use for 想存钱, 想建goal, 为旅行攒钱, emergency funds, or Goal funding."
-when_to_use: "Use when a user says 想存钱, 想建goal, 为旅行攒钱, create/set up/fund a Goal, contribute to or release money from a Goal, build an emergency fund, edit a savings target, or wants an existing-vs-virtual Goal account recommendation."
+description: "Builds and changes factor-only, funding-only, or combined factor-and-funding Vestry Goals from plain language using the canonical Goal contract, real ledger observations, and approval-gated proposals."
+when_to_use: "Use for creating or revising a Goal definition, changing Goal lifecycle, binding or funding a Goal account, contributing/releasing Goal funds, or archiving a Goal."
 allowed_tools:
   - Skill
   - ask_user_question
-  - quant_get_goals
+  - goal_portfolio_read
+  - goal_definition_read
+  - goal_factor_catalog_read
+  - goal_health_series_read
   - ledger_accounts_read
   - quant_get_balance
   - quant_get_cashflow
   - quant_account_snapshot
-  - quant_deep_scan
   - market_fx_rates
-  - propose_goal_change
+  - propose_goal_definition_change
+  - propose_goal_lifecycle_transition
+  - propose_goal_funding_binding_change
   - propose_goal_funds_transfer
+  - propose_goal_archive
 context: inline
 ---
 
 # Goal builder
 
-Operational protocol for turning a simple natural-language intent into one safe, editable Vestry Goal proposal. This skill owns **Goal construction and Goal-funds proposals**. Keep `pf-savings-goals` for analytical savings projections; do not use it as a ledger-write protocol.
+Operational protocol for the unified Goal contract.
 
 ## Hard constraints
 
-1. Read existing Goals and real ledger accounts before asking the user anything. Follow the system's inline attribution contract for exact tool quantities and evidence-backed qualitative/comparative claims. Read cashflow or Quant posture when it changes the recommendation.
-2. Never ask for a Goal, account, balance, currency, or cashflow fact that an allowed read tool can retrieve.
-3. In interactive Chat, collect every unresolved, material user choice with `ask_user_question`, normally one atomic question per call. Never collect it in prose. An unattended Automation run is non-interactive: its instruction must already freeze every material choice; if not, stop for review instead of guessing or causing another permission prompt.
-4. Put a ledger-grounded **Recommended** option first and explain why. Do not invent a recommendation when the ledger does not support one.
-5. Treat savings Goal money as real transferred money, never an allocation or duplicate balance. A contribution reduces the source account immediately when the proposal posts.
-6. Distinguish account modes:
-   - **Existing** binds one dedicated real asset account; its whole live balance is Goal progress and ordinary account activity can change that progress.
-   - **Virtual** creates a system-managed Goal asset account at zero; every movement must use the Goal workflow.
-7. For cross-currency movement, preserve source amount, the Goal proposal backend's business-date frozen preview (or a bank actual supplied by the user), rate, and fee as separate facts. Fee amount and currency are a pair in the debited currency. Use `market_fx_rates` only when a pre-proposal estimate materially helps the user choose; it is never the execution-preview source of truth.
-8. Finish with exactly one `propose_goal_change` **or** one `propose_goal_funds_transfer` call. These proposal tools have no extra chat tool-permission gate. The user confirms the financial action once through the single ProposalCard.
-   Both proposal tools are searchable capabilities, not direct tools: resolve the schema with `tool_search` (`exact` name lookup) — ideally in parallel with reads early in the flow — and invoke through `use_tool`.
-9. Never use generic transaction proposal tools for a virtual Goal account or spoof internal Goal source fields.
-10. Reaching the savings target reports `funded` progress only and never auto-completes the Goal. Never claim completion unless the user explicitly chose a supported status change. Savings-Goal archive / virtual-funds return must use the dedicated archive workflow; never set `status=archived` through `propose_goal_change`. This skill does not archive Goals.
+1. Read `goal_portfolio_read` and `goal_factor_catalog_read` before authoring a definition. Read the selected Goal with `goal_definition_read` before revising or transitioning it.
+2. A Goal definition is immutable. Changes create a complete new revision; never patch fields in place.
+3. Keep the Goal dimensions separate:
+   - lifecycle: `draft | active | paused | archived`;
+   - factor health: `healthy | at_risk | critical | unknown`;
+   - data availability: `available | partial | unavailable` with a machine-readable reason;
+   - freshness: `fresh | stale` (observation origin is separate);
+   - assessment completeness/coverage: `complete | partial | none`;
+   - funding: `open_ended | below_target | funded`.
+   Proposal state belongs to ProposalService and is not a Goal state dimension.
+4. Importance is exactly `essential | standard | aspirational`. Use only registered factor keys and the catalog's fixed direction/window constraints. A factor has healthy and critical boundaries; the area between them is at risk. Never invent a score, `on_track`, `blocked`, or `completed` state.
+5. Factor-backed definitions have exactly one enabled presentation-primary factor. `enabled` is revisioned; disabled rules remain historical and do not participate in health or weakest-factor selection. `presentation_role` controls display; `health_effect` controls aggregation. Do not confuse them.
+6. A revisioned `funding_plan` is optional target intent with an explicit currency. Account binding is a separate operational state machine, and its currency must match the plan. Bound money is real ledger money; contributions reduce the real source account.
+7. Use exactly one terminal proposal: definition, lifecycle, funding binding, funds transfer, or atomic archive. Proposal approval is distinct from tool permission and execution remains pending until the ProposalCard is approved.
+8. Goal read and proposal tools are searchable capabilities: resolve the exact versioned tool ref with `tool_search`, then call it through `use_tool`.
 
 ## Companion files
 
-Read these files from this skill's base directory before the relevant action:
+Read all three before the terminal proposal:
 
-- `workflow.md` — mandatory read → clarify → validate → propose sequence and branch rules.
-- `output-contract.md` — question cards, account-balance choices, and the single-proposal response contract.
-- `validation-checklist.md` — stopping conditions and final checks before any proposal call.
-
-Read all three before calling either Goal proposal tool.
-
-## Mandatory summary
-
-1. Call `quant_get_goals` and `ledger_accounts_read` first; use `quant_get_cashflow`, `quant_get_balance`, `quant_account_snapshot`, or `quant_deep_scan` only when needed for a material recommendation.
-2. Infer what the user already supplied. Ask only for unresolved choices that change the Goal representation or money movement.
-3. Resolve quantified vs savings, target/date policy, existing vs virtual funding, and any initial real transfer. Derive a clear title from the user's intent; use `active` and standard priority as non-material defaults unless their meaning is genuinely disputed.
-4. Show exact source-account availability when asking the user to choose a source. Never count money already moved into another Goal as still spendable in its former source.
-5. Validate balance, provenance, currency precision, settlement, and fee semantics.
-6. Produce one editable proposal card and stop. Do not ask for or simulate a second confirmation.
-
-For an Automation, its confirmed capability grant permits only preparation of that same pending card. It does not resolve missing Goal choices and does not authorize ledger execution.
+- `workflow.md`
+- `output-contract.md`
+- `validation-checklist.md`

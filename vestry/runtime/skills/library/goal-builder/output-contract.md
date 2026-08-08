@@ -1,69 +1,33 @@
 # Output contract
 
-## Clarification turns
+## Clarification
 
-When a material choice is missing, the next user-facing interaction must be `ask_user_question`, not a prose question.
+Use `ask_user_question`, normally one atomic decision per question. Put the ledger-grounded recommendation first and append `(Recommended)`. Do not add an Other option.
 
-- Default to one question object per call.
-- One question resolves one decision.
-- Provide 2–4 mutually exclusive options.
-- Put the ledger-grounded recommendation first and suffix its label with `(Recommended)`.
-- Explain the consequence and recommendation reason in one short description.
-- Do not add an Other option; the UI provides custom input.
-- Continue the builder workflow after the answer instead of repeating the question in prose.
+## Definition proposal
 
-### Account option content
+`propose_goal_definition_change` accepts `action: create | revise`, an optional `goal_id` for revise, and one closed, complete `definition` containing title, purpose, importance, effective date, factor rules, and optional `funding_plan`. Creation always produces a draft Goal; lifecycle is not an input to this tool. Importance is exactly `essential | standard | aspirational`. A funding plan carries required ISO currency plus an optional positive target amount; it never binds an account or moves money. A revision replaces the whole definition; it is not a patch. Arbitrary metadata is not an AI-authored definition field.
 
-Every account choice must show:
+A definition has exactly one of three legitimate shapes: factor-only, funding-only, or combined factor-and-funding. Funding-only has no factor health; combined preserves factor health and funding progress as separate dimensions.
 
-1. the real account display name;
-2. its currency;
-3. its current available balance from `ledger_accounts_read` or a refreshed `quant_account_snapshot`;
-4. whether binding it would make the whole balance Goal progress, or whether it will be debited as a contribution source;
-5. a concise reason for the recommended account.
+Every factor supplies `metric_key`, revisioned `enabled`, ledger scope, window, presentation role, health effect, catalog direction, healthy boundary, and critical boundary. Boundaries and any funding target are canonical decimal strings, never JSON numbers. Disabled rules remain in definition history but do not participate in health or weakest-factor evaluation. Do not submit labels or units; the registry owns them.
 
-Use the exact matching `evidence[].display_value` returned for each account's
-`current_balance`, and keep the exact account name and currency beside it;
-`ledger_accounts_read` provides one balance evidence item per account. If that
-evidence is absent, refresh with `quant_account_snapshot` or omit the exact
-number instead of inventing or recomputing it. Do not show a stale opening
-balance, aggregate liquid-assets number, or money already transferred out of
-the source as available.
+## Lifecycle proposal
 
-## Proposal payload contract
+`propose_goal_lifecycle_transition` accepts `goal_id`, `to_state`, and optional reason. It never changes health or funding status, never transitions back to draft, and cannot archive a Goal with a funding binding.
 
-### Savings Goal create
+## Funding binding proposal
 
-Use one `propose_goal_change` call with:
+`propose_goal_funding_binding_change` accepts one `bind | rebind | unbind` command. It takes no currency: the binding inherits the current funding-plan currency. Bind and rebind supply `funding_mode`; existing mode also supplies `existing_account_id`. Rebind and unbind require an empty virtual binding and do not move money. To change currency, release funds, unbind, revise the plan, then bind again as separate state-machine proposals.
 
-- `action: create`;
-- `kind: savings`;
-- a concise title derived from the user's clear purpose, plus `active` status and standard priority defaults unless different semantics were materially requested or clarified;
-- exactly one funding mode;
-- existing mode: `existing_account_id`, no virtual currency, no initial contribution;
-- virtual mode: Goal currency and optional real `initial_contribution` with source and amount; include settlement/rate only when the user supplied a bank actual, otherwise let the backend add its business-date frozen execution preview; include the fee pair when applicable.
+## Funds proposal
 
-### Quantified Goal create/update
+`propose_goal_funds_transfer` accepts one contribution or release. Amount is in the debited currency; settlement is in the credited currency. Amount, settlement, FX rate, and fee amount are canonical decimal strings. A fee amount and currency are supplied together in the debited currency.
 
-Use one `propose_goal_change` call with an explicit metric/operator/target. Do not include savings fields.
+## Archive proposal
 
-### Existing Goal funds movement
+`propose_goal_archive` is the only archive path for a Goal with a funding binding. It freezes all return legs, replacement accounts, currencies, reference settlements, and provenance at proposal time; approval executes the bound return-and-archive command atomically.
 
-Use one `propose_goal_funds_transfer` call with contribute or release semantics. Preserve source/destination account identity and cross-currency settlement/fee facts. Do not claim this tool archives a Goal.
+## Proposal card
 
-## Single-card confirmation
-
-Goal proposal tools are proposal interactions, not a second tool-permission interaction. They prepare one editable ProposalCard and leave the ledger unchanged until that card is approved once.
-
-For an unattended Automation, all material choices must already be present in its confirmed instruction. Its capability grant removes the per-run tool-permission prompt only; it does not permit guessing missing choices or auto-approving the resulting card. If material choices are missing, return a concise needs-review result without a proposal.
-
-After the proposal tool returns:
-
-- include its `answer_token` (shaped like `[proposal:<group_id>]`) exactly once at the semantic card position, on its own line as a standalone paragraph;
-- add at most one short review sentence;
-- do not repeat amounts, accounts, FX, dates, or line items already visible on the card;
-- do not ask the user to type confirm/approve;
-- do not ask for another permission or confirmation;
-- do not say the Goal was created, funded, released, completed, or archived while the card is pending.
-
-Reaching a savings target sets `funded`; it does not automatically set `completed`.
+Include the returned `[proposal:<group_id>]` token exactly once as its own paragraph, followed by at most one short review sentence. Do not repeat card details, request another confirmation, or claim execution.

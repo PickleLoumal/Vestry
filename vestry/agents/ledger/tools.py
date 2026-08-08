@@ -9,7 +9,6 @@ import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
-from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -21,6 +20,22 @@ from sqlalchemy import select
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.application.services.credit_card_payment import CreditCardPaymentService
+from vestry.application.services.goal_funding_actions import GoalFundingActionService
+from vestry.application.services.goal_funding_contract import (
+    GoalArchiveWriteCommand,
+    GoalFundingBindingActionability,
+    GoalTransferQuote,
+    GoalTransferWriteCommand,
+)
+from vestry.application.services.goal_tool_contract import (
+    GoalArchiveProposalArguments,
+    GoalDefinitionProposalArguments,
+    GoalFundingBindingProposalArguments,
+    GoalFundsTransferProposalArguments,
+    GoalLifecycleProposalArguments,
+    goal_proposal_input_schema,
+    validate_goal_proposal_arguments,
+)
 from vestry.application.services.installment_policy import (
     InstallmentAmountBasis,
     InstallmentFeeBasis,
@@ -37,23 +52,21 @@ from vestry.application.services.proposal_models import grouped_tool_result
 from vestry.application.services.proposals import (
     ProposalRevisionContent,
     ProposalService,
+    require_proposal_execution_context,
 )
 from vestry.application.services.proposals_store import InMemoryProposalStore
 from vestry.application.services.subscription_icons import resolve_subscription_icon
 from vestry.application.services.subscription_schedule_contract import (
     subscription_schedule_tool_schema,
 )
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.config import settings
-from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
-    quantize_currency_amount,
     validate_currency_amount_precision,
 )
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, CategoryModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
-from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.proposal_store import PostgresProposalStore
@@ -68,11 +81,18 @@ from vestry.ledger.tag_query import (
     normalize_transaction_tags_for_write,
 )
 from vestry.presentation.schemas.goals import (
+    GoalArchiveRequest,
+    GoalCommandReceiptResponse,
     GoalContributionRequest,
     GoalCreateRequest,
+    GoalDefinitionRevisionRequest,
+    GoalExpectedOperationalState,
+    GoalFundingBindRequest,
+    GoalFundingRebindRequest,
+    GoalFundingUnbindRequest,
+    GoalLifecycleTransitionRequest,
     GoalReleaseRequest,
     GoalResponse,
-    GoalUpdateRequest,
 )
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionCreateRequest,
@@ -83,6 +103,17 @@ from vestry.presentation.schemas.subscriptions import (
 logger = structlog.get_logger(__name__)
 
 ProposalToolHandler = Callable[..., Awaitable[dict[str, Any]]]
+
+
+def _validated_goal_proposal_arguments(
+    tool_name: str,
+    arguments: dict[str, Any],
+    expected_model: type[Any],
+) -> dict[str, Any]:
+    validated = validate_goal_proposal_arguments(tool_name, arguments)
+    if not isinstance(validated, expected_model):
+        raise TypeError(f"{tool_name} resolved the wrong argument contract")
+    return validated.model_dump(mode="json", exclude_none=True)
 
 
 async def _settings_reporting_currency() -> str:
@@ -173,7 +204,7 @@ def _function_tool(
 
 async def _assert_account_exists(account_id: str) -> None:
     try:
-        account_uuid = TransactionWriteService()._coerce_uuid(account_id)
+        account_uuid = uuid.UUID(str(account_id).strip())
     except ValueError:
         raise ValueError(
             f"Account not found: {account_id!r} is not a known account name or id. "
@@ -181,7 +212,8 @@ async def _assert_account_exists(account_id: str) -> None:
         ) from None
     async with session_scope() as session:
         row = await session.get(AccountModel, account_uuid)
-        if row is None:
+        ledger_id = uuid.UUID(await LedgerTransactionModule().resolved_ledger_id())
+        if row is None or row.ledger_id != ledger_id:
             raise ValueError("Account not found")
 
 
@@ -192,15 +224,14 @@ async def _assert_category_exists(
     require_leaf: bool = True,
 ) -> None:
     try:
-        category_uuid = TransactionWriteService()._coerce_uuid(category_id)
+        category_uuid = uuid.UUID(str(category_id).strip())
     except ValueError:
         raise ValueError(
             f"Category not found: {category_id!r} is not a known category name or id. "
             "Resolve the category to a valid category_id before proposing the change."
         ) from None
-    service = TransactionWriteService()
+    ledger_id = uuid.UUID(await LedgerTransactionModule().resolved_ledger_id())
     async with session_scope() as session:
-        ledger_id = await service._resolve_ledger_id(session)
         row = await session.get(CategoryModel, category_uuid)
         if row is None or row.ledger_id != ledger_id:
             raise ValueError("Category not found in ledger")
@@ -234,9 +265,10 @@ def _is_uuid_reference(value: object) -> bool:
     if not isinstance(value, str) or not value.strip():
         return False
     try:
-        return TransactionWriteService()._coerce_uuid(value) is not None
+        uuid.UUID(value.strip())
     except ValueError:
         return False
+    return True
 
 
 def _match_account_reference(
@@ -790,36 +822,16 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
         "exclude_from_ei",
         "notes",
     ),
-    "create_goal": (
-        "title",
-        "kind",
-        "template_id",
-        "status",
-        "priority",
-        "scope_type",
-        "scope_ref_id",
-        "scope_value",
-        "primary_metric",
-        "guardrails",
-        "target_date",
-        "savings",
-        "metadata",
+    "create_goal": ("definition",),
+    "revise_goal_definition": ("definition",),
+    "transition_goal_lifecycle": ("to_state", "reason"),
+    "bind_goal_funding": ("funding_mode", "existing_account_id"),
+    "rebind_goal_funding": (
+        "funding_mode",
+        "existing_account_id",
+        "reason",
     ),
-    "update_goal": ("patch",),
-    "contribute_goal_funds": (
-        "source_account_id",
-        "amount",
-        "settled_amount",
-        "executed_fx_rate",
-        "fx_fee_amount",
-    ),
-    "release_goal_funds": (
-        "destination_account_id",
-        "amount",
-        "settled_amount",
-        "executed_fx_rate",
-        "fx_fee_amount",
-    ),
+    "unbind_goal_funding": ("reason",),
 }
 
 
@@ -881,9 +893,10 @@ def _normalize_budget_plan_snapshot(
     # The propose path validates structure first and fills a missing currency
     # from the ledger reporting currency afterwards, so structural errors
     # surface without any database access.
-    if currency or not allow_missing_currency:
-        if not re.fullmatch(r"[A-Z]{3}", currency):
-            raise ValueError("currency must be a 3-letter code")
+    if (currency or not allow_missing_currency) and not re.fullmatch(
+        r"[A-Z]{3}", currency
+    ):
+        raise ValueError("currency must be a 3-letter code")
 
     allocations = _normalize_budget_plan_allocations(
         payload.get("allocations"),
@@ -1171,176 +1184,189 @@ async def _installment_revision_content(
     )
 
 
-_GOAL_OPERATOR_SYMBOL = {
-    "gte": ">=",
-    "lte": "<=",
-    "eq": "=",
-}
+def _goal_exact_json_value(value: Any) -> Any:
+    """Serialize Goal quantities without a Decimal-to-float precision loss."""
+
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(key): _goal_exact_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_goal_exact_json_value(item) for item in value]
+    return value
 
 
-def _goal_metric_target_display(metric: object) -> str:
-    if not isinstance(metric, dict):
-        return ""
-    metric_id = str(metric.get("metric_id") or "").strip()
-    operator = _GOAL_OPERATOR_SYMBOL.get(str(metric.get("operator") or "gte"), ">=")
-    target_value = metric.get("target_value")
-    if isinstance(target_value, float) and target_value.is_integer():
-        target_value = int(target_value)
-    unit = str(metric.get("unit") or "").strip()
-    text = f"{metric_id} {operator} {target_value}".strip()
-    if unit:
-        text += f" {unit}"
-    return text
+def _new_goal_command_idempotency_key(
+    command_kind: str,
+    *,
+    goal_id: str | None = None,
+) -> str:
+    """Mint one terminal-command identity at proposal revision creation time."""
+
+    identity = str(goal_id or "new").strip() or "new"
+    return f"goal:{identity}:{command_kind}:{uuid.uuid4().hex}"
+
+
+def _goal_command_execution_result(row: dict[str, Any]) -> dict[str, Any]:
+    """Expose the canonical Goal plus its durable terminal-command receipt."""
+
+    receipt = row.get("_command_receipt")
+    if not isinstance(receipt, dict):
+        raise RuntimeError("Goal terminal command returned no command receipt")
+    goal = {key: value for key, value in row.items() if key != "_command_receipt"}
+    return {
+        "goal": GoalResponse.model_validate(goal).model_dump(mode="json"),
+        "command_receipt": GoalCommandReceiptResponse.model_validate(receipt).model_dump(
+            mode="json"
+        ),
+    }
 
 
 def _goal_display_details(payload: dict[str, Any]) -> dict[str, Any]:
-    patch = payload.get("patch")
-    source = patch if isinstance(patch, dict) else payload
-    savings = source.get("savings")
-    savings_details = None
-    if isinstance(savings, dict):
-        initial = savings.get("initial_contribution")
-        savings_details = {
-            "funding_mode": str(savings.get("funding_mode") or ""),
-            "existing_account_id": savings.get("existing_account_id"),
-            "currency": savings.get("currency"),
-            "target_amount": savings.get("target_amount"),
-            "initial_contribution": (
-                {
-                    "source_account_id": initial.get("source_account_id"),
-                    "amount": initial.get("amount"),
-                    "settled_amount": initial.get("settled_amount"),
-                    "executed_fx_rate": initial.get("executed_fx_rate"),
-                }
-                if isinstance(initial, dict)
-                else None
-            ),
-        }
-    guardrails = [
-        _goal_metric_target_display(item)
-        for item in source.get("guardrails") or []
-        if isinstance(item, dict)
-    ]
+    from vestry.domain.goals import factor_rule_identity
+
+    definition = payload.get("definition")
+    if not isinstance(definition, dict):
+        raise ValueError("definition is required")
+    funding_plan = definition.get("funding_plan")
     return {
-        "title": str(source.get("title") or ""),
-        "kind": str(
-            source.get("kind")
-            or ("savings" if savings_details is not None else "quantified")
+        "title": str(definition.get("title") or ""),
+        "purpose": definition.get("purpose"),
+        "importance": str(definition.get("importance") or ""),
+        "effective_from": definition.get("effective_from"),
+        "lifecycle_state": payload.get("lifecycle_state") or "draft",
+        "factors": [
+            {
+                **dict(item),
+                "proposal_factor_rule_id": f"preview:{index}",
+                "identity_key": factor_rule_identity(dict(item)),
+            }
+            for index, item in enumerate(definition.get("factors") or [])
+            if isinstance(item, dict)
+        ],
+        "funding_plan": (
+            {
+                "currency": str(funding_plan.get("currency") or "").upper(),
+                "target_amount": (
+                    str(funding_plan["target_amount"])
+                    if funding_plan.get("target_amount") is not None
+                    else None
+                ),
+            }
+            if isinstance(funding_plan, dict)
+            else None
         ),
-        "status": str(source.get("status") or ""),
-        "priority": str(source.get("priority") or ""),
-        "scope_type": str(source.get("scope_type") or ""),
-        "scope_ref_id": source.get("scope_ref_id"),
-        "scope_value": source.get("scope_value"),
-        "primary_metric": _goal_metric_target_display(source.get("primary_metric")),
-        "guardrails": guardrails,
-        "target_date": source.get("target_date"),
-        "savings": savings_details,
         "goal_id": payload.get("goal_id"),
     }
 
 
 async def _goal_metric_snapshot(payload: dict[str, Any]) -> dict[str, Any] | None:
-    """Freeze current-vs-target metric values at the moment the proposal is built.
-
-    Runs a deepscan + ``GoalEvaluator`` so the proposal card can annotate each metric
-    (primary + guardrails) with its current value and progress against target. This is a
-    deterministic snapshot of "where the user stands today", consistent with the dual-core
-    contract that numbers come from the ledger, not the LLM.
-
-    Degrades to ``None`` on any failure (missing FX rates, empty ledger, evaluator error) —
-    snapshot enrichment must never block goal proposal creation.
-    """
-    patch = payload.get("patch")
-    source = patch if isinstance(patch, dict) else payload
-    primary = source.get("primary_metric")
-    guardrails = source.get("guardrails") or []
-    if not isinstance(primary, dict) and not guardrails:
+    """Freeze an exact, generation-time factor assessment for proposal review."""
+    definition = payload.get("definition")
+    if not isinstance(definition, dict) or not definition.get("factors"):
         return None
-    try:
-        from vestry.agents.quant.agent import QuantAgent
-        from vestry.application.services.goal_evaluator import GoalEvaluator
+    from vestry.application.services.goal_assessment import GoalAssessmentService
 
-        report = await QuantAgent().perform_deep_scan()
-        evaluation = GoalEvaluator().evaluate(source, report)
-    except Exception as exc:  # snapshot is best-effort and never fatal
-        logger.warning("goal_metric_snapshot_failed", error=str(exc))
-        return None
-
-    primary_value = evaluation.primary_metric_value or None
-    return {
-        "captured_at": datetime.now(timezone.utc).isoformat(),
-        "primary_metric": primary_value if primary_value else None,
-        "guardrails": evaluation.guardrail_values,
-    }
+    assessment = await GoalAssessmentService().preview_definition(definition)
+    return _goal_exact_json_value(
+        {"captured_at": datetime.now(timezone.utc).isoformat(), **assessment}
+    )
 
 
 async def _goal_details_with_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
-    """``_goal_display_details`` plus a best-effort current-value snapshot."""
+    """Build approval details with a required generation-time metric snapshot."""
     details = _goal_display_details(payload)
-    savings = details.get("savings")
-    if isinstance(savings, dict):
-        goal_id = str(payload.get("goal_id") or "").strip()
-        if goal_id:
-            existing_goal = await LedgerGoalRepository().get_by_id(goal_id)
-            if existing_goal is None:
-                raise ValueError("Goal not found")
-            existing_savings = existing_goal.get("savings")
-            if existing_goal.get("kind") != "savings" or not isinstance(
-                existing_savings,
-                dict,
-            ):
-                raise ValueError("Only savings Goals accept a savings update")
-            funding_account = dict(existing_savings.get("funding_account") or {})
-            funding_currency = str(funding_account.get("currency_code") or "").upper()
-            if not funding_account.get("id") or not funding_currency:
-                raise ValueError("Savings Goal funding account is unavailable")
-            details["title"] = str(
-                details.get("title") or existing_goal.get("title") or goal_id
-            )
-            details["kind"] = "savings"
-            savings["funding_mode"] = str(existing_savings.get("funding_mode") or "")
-            savings["funding_account_display"] = str(
-                funding_account.get("name") or details["title"]
-            )
-            savings["funding_account_currency"] = funding_currency
-            savings["currency"] = funding_currency
-            if savings["funding_mode"] == "existing":
-                savings["existing_account_id"] = str(funding_account["id"])
-
-        existing_id = str(savings.get("existing_account_id") or "")
-        initial = savings.get("initial_contribution")
-        accounts = (
-            await LedgerTransactionRepository().get_all_accounts()
-            if (existing_id and not goal_id) or isinstance(initial, dict)
-            else []
-        )
-        existing_display, existing_currency = _account_context(existing_id, accounts)
-        if existing_id and not goal_id:
-            if not existing_currency:
-                raise ValueError("Savings Goal funding account not found")
-            savings["funding_account_display"] = existing_display
-            savings["funding_account_currency"] = existing_currency
-
-        if isinstance(initial, dict):
-            source_display, source_currency = _account_context(
-                str(initial.get("source_account_id") or ""),
-                accounts,
-            )
-            if not source_currency:
-                raise ValueError("Initial contribution source account not found")
-            initial["source_account_display"] = source_display
-            initial["source_currency"] = source_currency
-            initial["destination_account_display"] = str(
-                details.get("title") or "Goal account"
-            )
-            initial["destination_currency"] = str(
-                savings.get("currency") or existing_currency
-            ).upper()
+    goal_id = str(payload.get("goal_id") or "").strip()
+    if goal_id:
+        current = await LedgerGoalRepository().get_by_id(goal_id)
+        if current is None:
+            raise ValueError("Goal not found")
+        details["lifecycle_state"] = str(current["lifecycle_state"])
     snapshot = await _goal_metric_snapshot(payload)
     if snapshot is not None:
         details["metric_snapshot"] = snapshot
+        payload["_base_factor_actionability_fingerprint"] = (
+            _goal_factor_actionability_fingerprint(snapshot)
+        )
+    from vestry.domain.goals import GOAL_FACTOR_CATALOG_VERSION
+
+    payload["_base_factor_catalog_version"] = GOAL_FACTOR_CATALOG_VERSION
     return details
+
+
+def _goal_factor_actionability_fingerprint(snapshot: dict[str, Any]) -> str:
+    from vestry.attribution.scope import scope_fingerprint
+
+    return scope_fingerprint(
+        {
+            "health": snapshot.get("health"),
+            "completeness": snapshot.get("completeness"),
+            "availability": snapshot.get("availability"),
+            "data_as_of": snapshot.get("data_as_of"),
+            "evaluator_version": snapshot.get("evaluator_version"),
+            "scope_payload": snapshot.get("scope_payload"),
+            "scope_fingerprint": snapshot.get("scope_fingerprint"),
+            "factors": [
+                {
+                    "factor_rule_id": factor.get("factor_rule_id"),
+                    "metric_key": factor.get("metric_key"),
+                    "health": factor.get("health"),
+                    "signed_gap": factor.get("signed_gap"),
+                    "normalized_margin": factor.get("normalized_margin"),
+                    "observation": {
+                        key: observation.get(key)
+                        for key in (
+                            "source_record_key",
+                            "source_revision",
+                            "scope_fingerprint",
+                            "availability",
+                            "unavailable_reason",
+                            "unavailable_details",
+                            "canonical_value",
+                            "special_state",
+                            "value_kind",
+                            "period_state",
+                            "window_start",
+                            "window_end",
+                            "evaluator_version",
+                        )
+                    },
+                }
+                for factor in snapshot.get("factors") or []
+                if isinstance(factor, dict)
+                for observation in [
+                    factor.get("observation")
+                    if isinstance(factor.get("observation"), dict)
+                    else {}
+                ]
+            ],
+        }
+    )
+
+
+async def _assert_goal_definition_proposal_fresh(payload: dict[str, Any]) -> None:
+    from vestry.domain.goals import GOAL_FACTOR_CATALOG_VERSION
+
+    if payload.get("_base_factor_catalog_version") != GOAL_FACTOR_CATALOG_VERSION:
+        raise ValueError("Goal factor catalog changed; create a fresh proposal")
+    baseline = payload.get("_base_factor_actionability_fingerprint")
+    if baseline is not None:
+        snapshot = await _goal_metric_snapshot(payload)
+        if (
+            snapshot is None
+            or _goal_factor_actionability_fingerprint(snapshot) != baseline
+        ):
+            raise ValueError("Goal factor observations changed; create a fresh proposal")
+
+    goal_id = str(payload.get("goal_id") or "").strip()
+    if goal_id:
+        await _assert_goal_operational_state_fresh(payload)
+
+
+async def _assert_goal_lifecycle_proposal_fresh(payload: dict[str, Any]) -> None:
+    await _assert_goal_operational_state_fresh(payload)
 
 
 async def _goal_revision_content(
@@ -1349,247 +1375,184 @@ async def _goal_revision_content(
 ) -> ProposalRevisionContent:
     details = await _goal_details_with_snapshot(payload)
     summary = str(
-        details.get("title") or previous_revision.summary or "Goal change"
+        details.get("title") or previous_revision.summary or "Goal definition"
     ).strip()
     return ProposalRevisionContent(
-        summary=summary or "Goal change",
+        summary=summary or "Goal definition",
         details=details,
         impact_snapshot={
-            "kind": details.get("kind"),
-            "primary_metric": details.get("primary_metric"),
-            "target_amount": (details.get("savings") or {}).get("target_amount"),
-            "status": details.get("status"),
-            "priority": details.get("priority"),
+            "importance": details.get("importance"),
+            "factor_count": len(details.get("factors") or []),
+            "target_amount": (details.get("funding_plan") or {}).get(
+                "target_amount"
+            ),
+            "currency": (details.get("funding_plan") or {}).get("currency"),
+            "lifecycle_state": details.get("lifecycle_state"),
         },
     )
 
 
-async def _goal_funds_details(
+async def _goal_lifecycle_revision_content(
+    payload: dict[str, Any],
+    previous_revision,
+) -> ProposalRevisionContent:
+    goal = await LedgerGoalRepository().get_by_id(str(payload.get("goal_id") or ""))
+    if goal is None:
+        raise ValueError("Goal not found")
+    title = str(goal["definition"]["title"])
+    to_state = str(payload.get("to_state") or "")
+    return ProposalRevisionContent(
+        summary=previous_revision.summary or f"{title} → {to_state}",
+        details={
+            "goal_id": goal["id"],
+            "title": title,
+            "from_state": goal["lifecycle_state"],
+            "to_state": to_state,
+            "reason": payload.get("reason"),
+        },
+        impact_snapshot={
+            "from_state": goal["lifecycle_state"],
+            "to_state": to_state,
+        },
+    )
+
+
+def _goal_operational_state(goal: dict[str, Any]) -> dict[str, Any]:
+    definition = goal.get("definition")
+    if not isinstance(definition, dict) or not definition.get("id"):
+        raise ValueError("Goal current definition is unavailable")
+    funding = goal.get("funding")
+    state = GoalExpectedOperationalState.model_validate(
+        {
+            "definition_revision_id": definition["id"],
+            "lifecycle_state": goal.get("lifecycle_state"),
+            "funding_binding_revision": (
+                funding.get("binding_revision")
+                if isinstance(funding, dict)
+                else None
+            ),
+        }
+    )
+    return state.model_dump(mode="json")
+
+
+async def _assert_goal_operational_state_fresh(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    goal = await LedgerGoalRepository().get_by_id(str(payload.get("goal_id") or ""))
+    if goal is None:
+        raise ValueError("Goal not found")
+    expected = GoalExpectedOperationalState.model_validate(
+        payload.get("expected_state")
+    ).model_dump(mode="json")
+    if _goal_operational_state(goal) != expected:
+        raise ValueError("Goal operational state changed; create a fresh proposal")
+    return goal
+
+
+async def _goal_funding_binding_actionability(
     payload: dict[str, Any],
     *,
     action: str,
-) -> dict[str, Any]:
+) -> GoalFundingBindingActionability:
     goal_id = str(payload.get("goal_id") or "")
-    goal = await LedgerGoalRepository().get_by_id(goal_id)
-    if goal is None or goal.get("kind") != "savings" or not goal.get("savings"):
-        raise ValueError("Savings Goal not found")
-    if str(goal.get("status") or "") == "archived":
-        raise ValueError("Goal is not an active savings Goal")
-
-    accounts = await LedgerTransactionRepository().get_all_accounts()
-    savings = dict(goal["savings"])
-    funding_account = dict(savings.get("funding_account") or {})
-    funding_id = str(funding_account.get("id") or "")
-    funding_display = str(
-        funding_account.get("name") or goal.get("title") or funding_id
-    )
-    funding_currency = str(funding_account.get("currency_code") or "").upper()
-    if not funding_id or not funding_currency:
-        raise ValueError("Savings Goal funding account is unavailable")
-
-    if action == "contribute":
-        source_id = str(payload.get("source_account_id") or "")
-        destination_id = funding_id
-        source_display, source_currency = _account_context(source_id, accounts)
-        if not source_currency:
-            raise ValueError("Contribution source account not found")
-        source_available_balance = _account_current_balance(source_id, accounts)
-        destination_display = funding_display
-        destination_currency = funding_currency
-    else:
-        source_id = funding_id
-        destination_id = str(payload.get("destination_account_id") or "")
-        source_display = funding_display
-        source_currency = funding_currency
-        source_available_balance = (
-            Decimal(str(funding_account["current_balance"]))
-            if funding_account.get("current_balance") is not None
-            else None
-        )
-        destination_display, destination_currency = _account_context(
-            destination_id,
-            accounts,
-        )
-        if not destination_currency:
-            raise ValueError("Release destination account not found")
-
-    return {
-        "goal_id": goal_id,
-        "goal_display": str(goal.get("title") or goal_id),
-        "action": action,
-        "source_account_id": source_id,
-        "source_account_display": source_display,
-        "source_currency": source_currency,
-        "source_available_balance": (
-            float(source_available_balance)
-            if source_available_balance is not None
+    if not goal_id:
+        raise ValueError("goal_id is required")
+    actionability = await GoalFundingActionService().preview_binding(
+        goal_id=goal_id,
+        action=action,
+        funding_mode=(
+            str(payload.get("funding_mode") or "") or None
+            if action != "unbind"
             else None
         ),
-        "destination_account_id": destination_id,
-        "destination_account_display": destination_display,
-        "destination_currency": destination_currency,
-        "amount": payload.get("amount"),
-        "settled_amount": payload.get("settled_amount"),
-        "executed_fx_rate": payload.get("executed_fx_rate"),
-        "fx_fee_amount": payload.get("fx_fee_amount"),
-        "fx_fee_currency": payload.get("fx_fee_currency"),
+        existing_account_id=(
+            str(payload.get("existing_account_id") or "") or None
+            if action != "unbind"
+            else None
+        ),
+    )
+    if not actionability.can_execute:
+        raise ValueError(" ".join(actionability.blockers))
+    return actionability
+
+
+def _goal_funding_binding_details(
+    actionability: GoalFundingBindingActionability,
+    *,
+    reason: object = None,
+) -> dict[str, Any]:
+    return {
+        **_goal_exact_json_value(actionability.model_dump(mode="python")),
+        "reason": reason,
     }
 
 
-def _normalize_goal_proposal_fee(
-    payload: dict[str, Any],
-    *,
-    debit_currency: str,
-) -> None:
-    amount_is_set = payload.get("fx_fee_amount") is not None
-    currency_is_set = payload.get("fx_fee_currency") is not None
-    if amount_is_set != currency_is_set:
-        raise ValueError("fx_fee_amount and fx_fee_currency must be provided together")
-    if not amount_is_set:
-        return
-
-    normalized_currency = str(payload["fx_fee_currency"]).upper()
-    if normalized_currency != debit_currency:
-        raise ValueError("FX fee must use the debited account currency")
-    amount = validate_currency_amount_precision(
-        Decimal(str(payload["fx_fee_amount"])),
-        debit_currency,
-    )
-    payload["fx_fee_amount"] = float(amount)
-    payload["fx_fee_currency"] = normalized_currency
-
-
-async def _freeze_goal_funds_quote(
-    payload: dict[str, Any],
-    *,
-    action: str,
-    resolved_details: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Resolve tenant-scoped currencies and freeze any FX settlement in a proposal."""
-
-    details = (
-        dict(resolved_details)
-        if resolved_details is not None
-        else await _goal_funds_details(payload, action=action)
-    )
-    source_currency = str(details["source_currency"]).upper()
-    destination_currency = str(details["destination_currency"]).upper()
-    amount = validate_currency_amount_precision(
-        Decimal(str(payload.get("amount"))),
-        source_currency,
-    )
-    if amount <= 0:
-        raise ValueError("Goal transfer amount must be positive")
-
-    normalized = dict(payload)
-    normalized["amount"] = float(amount)
-    _normalize_goal_proposal_fee(
-        normalized,
-        debit_currency=source_currency,
-    )
-    source_available_balance = details.get("source_available_balance")
-    if source_available_balance is not None:
-        fee_amount = Decimal(str(normalized.get("fx_fee_amount") or 0))
-        if amount + fee_amount > Decimal(str(source_available_balance)):
-            raise ValueError("Insufficient funds in the debited account")
-    quote_date = ledger_business_date()
-    is_cross_currency = source_currency != destination_currency
-    system_rate = Decimal("1")
-    system_settlement = amount
-    settlement_source = "identity"
-
-    if is_cross_currency:
-        system_rate = await LedgerFxService().get_rate(
-            source_currency,
-            destination_currency,
-            as_of=quote_date,
-        )
-        if system_rate <= 0:
-            raise ValueError("FX rate must be positive")
-        system_settlement = quantize_currency_amount(
-            amount * system_rate,
-            destination_currency,
-        )
-
-        provided_settlement = payload.get("settled_amount")
-        provided_rate = payload.get("executed_fx_rate")
-        if provided_settlement is None:
-            execution_rate = (
-                Decimal(str(provided_rate))
-                if provided_rate is not None
-                else system_rate
-            )
-            settled_amount = quantize_currency_amount(
-                amount * execution_rate,
-                destination_currency,
-            )
-            normalized["settled_amount"] = float(settled_amount)
-            normalized["executed_fx_rate"] = float(execution_rate)
-            settlement_source = (
-                "user_rate_override" if provided_rate is not None else "system_quote"
-            )
-        else:
-            settled_amount = validate_currency_amount_precision(
-                Decimal(str(provided_settlement)),
-                destination_currency,
-            )
-            if settled_amount <= 0:
-                raise ValueError("settled_amount must be positive")
-            normalized["settled_amount"] = float(settled_amount)
-            if provided_rate is not None:
-                expected_settlement = quantize_currency_amount(
-                    amount * Decimal(str(provided_rate)),
-                    destination_currency,
-                )
-                if expected_settlement != settled_amount:
-                    raise ValueError("executed_fx_rate does not match settled_amount")
-            normalized["executed_fx_rate"] = float(
-                (settled_amount / amount).quantize(Decimal("0.0000000001"))
-            )
-            settlement_source = "user_settlement_override"
-    else:
-        normalized.pop("settled_amount", None)
-        normalized.pop("executed_fx_rate", None)
-
-    details.update(
-        {
-            "amount": normalized["amount"],
-            "settled_amount": normalized.get("settled_amount"),
-            "executed_fx_rate": normalized.get("executed_fx_rate"),
-            "system_fx_rate": float(system_rate),
-            "system_settled_amount": float(system_settlement),
-            "is_cross_currency": is_cross_currency,
-            "fx_quote_date": quote_date.isoformat(),
-            "settlement_source": settlement_source,
-            "fx_fee_amount": normalized.get("fx_fee_amount"),
-            "fx_fee_currency": normalized.get("fx_fee_currency"),
-        }
-    )
-    return normalized, details
-
-
-async def _goal_contribution_revision_content(
+async def _goal_funding_binding_revision_content(
     payload: dict[str, Any],
     previous_revision,
 ) -> ProposalRevisionContent:
-    details = await _goal_funds_details(payload, action="contribute")
+    action = str(payload.get("action") or "")
+    actionability = await _goal_funding_binding_actionability(
+        payload,
+        action=action,
+    )
+    expected_state = actionability.expected_state.model_dump(mode="json")
+    if expected_state != payload.get("expected_state"):
+        raise ValueError("Goal operational state changed; create a fresh proposal")
+    details = _goal_funding_binding_details(
+        actionability,
+        reason=payload.get("reason"),
+    )
     return ProposalRevisionContent(
-        summary=previous_revision.summary or "Contribute to Goal",
+        summary=(
+            previous_revision.summary
+            or f"{action.capitalize()} funding for {details['goal_title']}"
+        ),
         details=details,
-        impact_snapshot={"action": "contribute", "amount": payload.get("amount")},
+        impact_snapshot={
+            "action": action,
+            "plan_currency": details["plan_currency"],
+            "funding_mode": details["funding_mode"],
+            "selected_account_id": details["selected_account_id"],
+            "current_binding_revision": details["current_binding_revision"],
+            "current_funding_amount": details["current_funding_amount"],
+        },
     )
 
 
-async def _goal_release_revision_content(
+def _goal_transfer_payload(
+    quote: GoalTransferQuote,
+    *,
+    idempotency_key: str,
+) -> dict[str, Any]:
+    return {
+        "write_payload": _goal_exact_json_value(
+            quote.write_payload.model_dump(mode="python")
+        ),
+        "idempotency_key": idempotency_key,
+    }
+
+
+def _goal_transfer_details(quote: GoalTransferQuote) -> dict[str, Any]:
+    return _goal_exact_json_value(quote.preview.model_dump(mode="python"))
+
+
+def _goal_transfer_command(
     payload: dict[str, Any],
-    previous_revision,
-) -> ProposalRevisionContent:
-    details = await _goal_funds_details(payload, action="release")
-    return ProposalRevisionContent(
-        summary=previous_revision.summary or "Release from Goal",
-        details=details,
-        impact_snapshot={"action": "release", "amount": payload.get("amount")},
+    *,
+    direction: str,
+) -> GoalTransferWriteCommand:
+    request_model = (
+        GoalContributionRequest if direction == "contribution" else GoalReleaseRequest
     )
+    request = request_model.model_validate(payload)
+    command = GoalTransferWriteCommand.model_validate(
+        request.write_payload.model_dump(mode="python")
+    )
+    if command.direction != direction:
+        raise ValueError("Goal transfer direction does not match its action type")
+    return command
 
 
 async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1676,7 +1639,7 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
             normalized["source_url"]
         )
     request = SubscriptionCreateRequest.model_validate(normalized)
-    return request.model_dump(mode="json")
+    return _subscription_json_safe_value(request.model_dump(mode="python"))
 
 
 async def _normalize_update_subscription_payload(
@@ -1696,10 +1659,10 @@ async def _normalize_update_subscription_payload(
     patch = request.patch.model_dump(exclude_unset=True) if request.patch else None
     if patch:
         await _validate_subscription_update_patch_references(patch)
-    return {
+    return _subscription_json_safe_value({
         "subscription_id": subscription_id,
-        **request.model_dump(mode="json", exclude_none=True),
-    }
+        **request.model_dump(mode="python", exclude_none=True),
+    })
 
 
 def _normalize_subscription_source_url(value: Any) -> str | None:
@@ -1964,274 +1927,339 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
 
 
 async def _normalize_create_goal_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    normalized = GoalCreateRequest.model_validate(payload).model_dump(mode="json")
-    savings = normalized.get("savings")
-    if not isinstance(savings, dict) or savings.get("funding_mode") != "virtual":
-        return normalized
-    initial = savings.get("initial_contribution")
-    if not isinstance(initial, dict):
-        return normalized
-
-    accounts = await LedgerTransactionRepository().get_all_accounts()
-    _source_display, source_currency = _account_context(
-        str(initial.get("source_account_id") or ""),
-        accounts,
-    )
-    if not source_currency:
-        raise ValueError("Initial contribution source account not found")
-    destination_currency = str(savings.get("currency") or "").upper()
-    amount = validate_currency_amount_precision(
-        Decimal(str(initial.get("amount"))),
-        source_currency,
-    )
-    initial["amount"] = float(amount)
-    _normalize_goal_proposal_fee(
-        initial,
-        debit_currency=source_currency,
-    )
-    source_available_balance = _account_current_balance(
-        str(initial.get("source_account_id") or ""),
-        accounts,
-    )
-    if source_available_balance is not None:
-        fee_amount = Decimal(str(initial.get("fx_fee_amount") or 0))
-        if amount + fee_amount > source_available_balance:
-            raise ValueError("Insufficient funds in the debited account")
-    if source_currency == destination_currency:
-        initial.pop("settled_amount", None)
-        initial.pop("executed_fx_rate", None)
-        return normalized
-
-    provided_settlement = initial.get("settled_amount")
-    if provided_settlement is not None:
-        settled_amount = validate_currency_amount_precision(
-            Decimal(str(provided_settlement)),
-            destination_currency,
-        )
-        initial["settled_amount"] = float(settled_amount)
-        provided_rate = initial.get("executed_fx_rate")
-        if provided_rate is not None:
-            expected_settlement = quantize_currency_amount(
-                amount * Decimal(str(provided_rate)),
-                destination_currency,
-            )
-            if expected_settlement != settled_amount:
-                raise ValueError("executed_fx_rate does not match settled_amount")
-        initial["executed_fx_rate"] = float(
-            (settled_amount / amount).quantize(Decimal("0.0000000001"))
-        )
-        return normalized
-
-    provided_rate = initial.get("executed_fx_rate")
-    rate = (
-        Decimal(str(provided_rate))
-        if provided_rate is not None
-        else await LedgerFxService().get_rate(
-            source_currency,
-            destination_currency,
-            as_of=ledger_business_date(),
-        )
-    )
-    if rate <= 0:
-        raise ValueError("FX rate must be positive")
-    initial["executed_fx_rate"] = float(rate)
-    initial["settled_amount"] = float(
-        quantize_currency_amount(amount * rate, destination_currency)
-    )
+    normalized = GoalCreateRequest.model_validate(
+        {
+            "idempotency_key": payload.get("idempotency_key"),
+            "definition": payload.get("definition"),
+        }
+    ).model_dump(mode="json")
+    for key in (
+        "_base_factor_catalog_version",
+        "_base_factor_actionability_fingerprint",
+    ):
+        if key in payload:
+            normalized[key] = payload[key]
     return normalized
 
 
-async def _normalize_update_goal_payload(payload: dict[str, Any]) -> dict[str, Any]:
+async def _normalize_goal_definition_revision_payload(
+    payload: dict[str, Any],
+    *,
+    freeze_expected_state: bool = False,
+) -> dict[str, Any]:
     goal_id = str(payload.get("goal_id") or "").strip()
     if not goal_id:
         raise ValueError("goal_id is required")
-    patch = payload.get("patch")
-    if not isinstance(patch, dict) or not patch:
-        raise ValueError("patch must be a non-empty object")
+    goal = await LedgerGoalRepository().get_by_id(goal_id)
+    if goal is None:
+        raise ValueError("Goal not found")
+    request = GoalDefinitionRevisionRequest.model_validate(
+        {
+            "idempotency_key": payload.get("idempotency_key"),
+            "expected_state": (
+                _goal_operational_state(goal)
+                if freeze_expected_state
+                else payload.get("expected_state")
+            ),
+            "definition": payload.get("definition"),
+        }
+    )
+    definition = request.definition.model_dump(mode="json")
+    if isinstance(goal.get("funding"), dict):
+        current_plan = goal.get("definition", {}).get("funding_plan")
+        revised_plan = definition.get("funding_plan")
+        current_currency = (
+            str(current_plan.get("currency") or "").upper()
+            if isinstance(current_plan, dict)
+            else ""
+        )
+        revised_currency = (
+            str(revised_plan.get("currency") or "").upper()
+            if isinstance(revised_plan, dict)
+            else ""
+        )
+        if not revised_currency or revised_currency != current_currency:
+            raise ValueError(
+                "Release and unbind Goal funding before removing or changing the "
+                "funding-plan currency"
+            )
     return {
         "goal_id": goal_id,
-        "patch": GoalUpdateRequest.model_validate(patch).to_patch(),
+        "idempotency_key": request.idempotency_key,
+        "expected_state": request.expected_state.model_dump(mode="json"),
+        "definition": definition,
+        **(
+            {
+                "_base_factor_catalog_version": payload[
+                    "_base_factor_catalog_version"
+                ]
+            }
+            if payload.get("_base_factor_catalog_version")
+            else {}
+        ),
+        **(
+            {
+                "_base_factor_actionability_fingerprint": payload[
+                    "_base_factor_actionability_fingerprint"
+                ]
+            }
+            if payload.get("_base_factor_actionability_fingerprint")
+            else {}
+        ),
     }
+
+
+async def _normalize_goal_lifecycle_payload(
+    payload: dict[str, Any],
+    *,
+    freeze_expected_state: bool = False,
+) -> dict[str, Any]:
+    goal_id = str(payload.get("goal_id") or "").strip()
+    if not goal_id:
+        raise ValueError("goal_id is required")
+    goal = await LedgerGoalRepository().get_by_id(goal_id)
+    if goal is None:
+        raise ValueError("Goal not found")
+    transition = GoalLifecycleTransitionRequest.model_validate(
+        {
+            "to_state": payload.get("to_state"),
+            "reason": payload.get("reason"),
+            "idempotency_key": payload.get("idempotency_key"),
+            "expected_state": (
+                _goal_operational_state(goal)
+                if freeze_expected_state
+                else payload.get("expected_state")
+            ),
+        }
+    )
+    current_state = str(goal["lifecycle_state"])
+    to_state = transition.to_state.value
+    raw_targets = goal.get("allowed_lifecycle_targets")
+    if not isinstance(raw_targets, list):
+        raise ValueError("Goal lifecycle actionability is unavailable")
+    targets = tuple(str(target) for target in raw_targets)
+    if to_state not in targets:
+        if to_state == "archived" and goal.get("funding"):
+            raise ValueError(
+                "Funded Goals must use propose_goal_archive so funds and lifecycle "
+                "are settled atomically"
+            )
+        raise ValueError(
+            f"Invalid Goal lifecycle transition: {current_state} -> {to_state}"
+        )
+    return {
+        "goal_id": goal_id,
+        **transition.model_dump(mode="json"),
+    }
+
+
+async def _normalize_goal_funding_binding_payload(
+    payload: dict[str, Any],
+    *,
+    action: str,
+    freeze_expected_state: bool = False,
+    actionability: GoalFundingBindingActionability | None = None,
+) -> dict[str, Any]:
+    goal_id = str(payload.get("goal_id") or "").strip()
+    if not goal_id:
+        raise ValueError("goal_id is required")
+    if action not in {"bind", "rebind", "unbind"}:
+        raise ValueError("action must be bind, rebind, or unbind")
+    actionability = actionability or await _goal_funding_binding_actionability(
+        payload,
+        action=action,
+    )
+    if actionability.action != action or actionability.goal_id != goal_id:
+        raise ValueError("Goal funding actionability identity mismatch")
+
+    request_payload = {
+        key: value
+        for key, value in payload.items()
+        if key
+        in {
+            "funding_mode",
+            "existing_account_id",
+            "reason",
+            "idempotency_key",
+            "expected_state",
+        }
+    }
+    if freeze_expected_state:
+        request_payload["expected_state"] = actionability.expected_state.model_dump(
+            mode="json"
+        )
+    if action == "bind":
+        request = GoalFundingBindRequest.model_validate(request_payload)
+    elif action == "rebind":
+        request = GoalFundingRebindRequest.model_validate(request_payload)
+    else:
+        request = GoalFundingUnbindRequest.model_validate(request_payload)
+    expected_state = actionability.expected_state.model_dump(mode="json")
+    if request.expected_state.model_dump(mode="json") != expected_state:
+        raise ValueError("Goal operational state changed; create a fresh proposal")
+
+    normalized = {
+        "action": action,
+        "goal_id": goal_id,
+        **request.model_dump(mode="json", exclude_none=True),
+        "expected_state": request.expected_state.model_dump(mode="json"),
+    }
+    return normalized
+
+
+async def _normalize_goal_funding_bind_payload(
+    payload: dict[str, Any],
+    *,
+    freeze_expected_state: bool = False,
+    actionability: GoalFundingBindingActionability | None = None,
+) -> dict[str, Any]:
+    return await _normalize_goal_funding_binding_payload(
+        payload,
+        action="bind",
+        freeze_expected_state=freeze_expected_state,
+        actionability=actionability,
+    )
+
+
+async def _normalize_goal_funding_rebind_payload(
+    payload: dict[str, Any],
+    *,
+    freeze_expected_state: bool = False,
+    actionability: GoalFundingBindingActionability | None = None,
+) -> dict[str, Any]:
+    return await _normalize_goal_funding_binding_payload(
+        payload,
+        action="rebind",
+        freeze_expected_state=freeze_expected_state,
+        actionability=actionability,
+    )
+
+
+async def _normalize_goal_funding_unbind_payload(
+    payload: dict[str, Any],
+    *,
+    freeze_expected_state: bool = False,
+    actionability: GoalFundingBindingActionability | None = None,
+) -> dict[str, Any]:
+    return await _normalize_goal_funding_binding_payload(
+        payload,
+        action="unbind",
+        freeze_expected_state=freeze_expected_state,
+        actionability=actionability,
+    )
 
 
 async def _normalize_goal_contribution_payload(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    goal_id = str(payload.get("goal_id") or "").strip()
-    if not goal_id:
-        raise ValueError("goal_id is required")
-    request = GoalContributionRequest.model_validate(
-        {key: value for key, value in payload.items() if key != "goal_id"}
-    )
-    return {"goal_id": goal_id, **request.model_dump(mode="json")}
+    request = GoalContributionRequest.model_validate(payload)
+    return _goal_exact_json_value(request.model_dump(mode="python"))
 
 
 async def _normalize_goal_release_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    goal_id = str(payload.get("goal_id") or "").strip()
-    if not goal_id:
-        raise ValueError("goal_id is required")
-    request = GoalReleaseRequest.model_validate(
-        {key: value for key, value in payload.items() if key != "goal_id"}
+    request = GoalReleaseRequest.model_validate(payload)
+    return _goal_exact_json_value(request.model_dump(mode="python"))
+
+
+async def _normalize_goal_archive_payload(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    request = GoalArchiveRequest.model_validate(
+        {
+            "idempotency_key": payload.get("idempotency_key"),
+            "write_payload": payload.get("write_payload"),
+        }
     )
-    return {"goal_id": goal_id, **request.model_dump(mode="json")}
+    return _goal_exact_json_value(request.model_dump(mode="python"))
 
 
 async def _normalize_create_goal_patched_payload(
     payload: dict[str, Any],
-    previous_payload: dict[str, Any],
-    patch: dict[str, Any],
+    _previous_payload: dict[str, Any],
+    _patch: dict[str, Any],
 ) -> dict[str, Any]:
-    """Refresh a virtual Goal's initial FX quote when its transfer basis changes."""
-
-    normalized = deepcopy(payload)
-    savings = normalized.get("savings")
-    if not isinstance(savings, dict) or savings.get("funding_mode") != "virtual":
-        return await _normalize_create_goal_payload(normalized)
-    initial = savings.get("initial_contribution")
-    if not isinstance(initial, dict):
-        return await _normalize_create_goal_payload(normalized)
-
-    accounts = await LedgerTransactionRepository().get_all_accounts()
-    _source_display, source_currency = _account_context(
-        str(initial.get("source_account_id") or ""),
-        accounts,
+    return await _normalize_create_goal_payload(
+        {
+            **payload,
+            "idempotency_key": _new_goal_command_idempotency_key("create"),
+        }
     )
-    if not source_currency:
-        raise ValueError("Initial contribution source account not found")
-    if initial.get("fx_fee_amount") is None:
-        initial.pop("fx_fee_currency", None)
-    else:
-        initial["fx_fee_currency"] = source_currency
-
-    previous_savings = previous_payload.get("savings")
-    previous_savings = previous_savings if isinstance(previous_savings, dict) else {}
-    previous_initial = previous_savings.get("initial_contribution")
-    previous_initial = previous_initial if isinstance(previous_initial, dict) else {}
-    quote_basis_changed = (
-        str(previous_savings.get("funding_mode") or "")
-        != str(savings.get("funding_mode") or "")
-        or str(previous_savings.get("currency") or "").upper()
-        != str(savings.get("currency") or "").upper()
-        or previous_initial.get("source_account_id") != initial.get("source_account_id")
-        or previous_initial.get("amount") != initial.get("amount")
-    )
-    patch_savings = patch.get("savings")
-    patch_savings = patch_savings if isinstance(patch_savings, dict) else {}
-    patch_initial = patch_savings.get("initial_contribution")
-    patch_initial = patch_initial if isinstance(patch_initial, dict) else {}
-    settlement_provided = (
-        "settled_amount" in patch_initial
-        and patch_initial.get("settled_amount") is not None
-    )
-    rate_provided = (
-        "executed_fx_rate" in patch_initial
-        and patch_initial.get("executed_fx_rate") is not None
-    )
-    if quote_basis_changed:
-        if not settlement_provided and not rate_provided:
-            initial.pop("settled_amount", None)
-            initial.pop("executed_fx_rate", None)
-        elif settlement_provided and not rate_provided:
-            initial.pop("executed_fx_rate", None)
-        elif rate_provided and not settlement_provided:
-            initial.pop("settled_amount", None)
-    else:
-        settlement_changed = previous_initial.get("settled_amount") != initial.get(
-            "settled_amount"
-        )
-        rate_changed = previous_initial.get("executed_fx_rate") != initial.get(
-            "executed_fx_rate"
-        )
-        if settlement_changed and not rate_changed:
-            initial.pop("executed_fx_rate", None)
-        elif rate_changed and not settlement_changed:
-            initial.pop("settled_amount", None)
-
-    return await _normalize_create_goal_payload(normalized)
 
 
-async def _normalize_goal_funds_patched_payload(
+async def _normalize_goal_definition_revision_patched_payload(
     payload: dict[str, Any],
     _previous_payload: dict[str, Any],
-    patch: dict[str, Any],
-    *,
-    action: str,
+    _patch: dict[str, Any],
 ) -> dict[str, Any]:
-    """Re-resolve Goal/account context and freeze a coherent edited transfer."""
-
-    normalized = deepcopy(payload)
-    details = await _goal_funds_details(normalized, action=action)
-    debit_currency = str(details["source_currency"]).upper()
-    if normalized.get("fx_fee_amount") is None:
-        normalized.pop("fx_fee_currency", None)
-    else:
-        normalized["fx_fee_currency"] = debit_currency
-
-    account_field = (
-        "source_account_id" if action == "contribute" else "destination_account_id"
+    goal_id = str(payload.get("goal_id") or "").strip()
+    return await _normalize_goal_definition_revision_payload(
+        {
+            **payload,
+            "idempotency_key": _new_goal_command_idempotency_key(
+                "definition-revision",
+                goal_id=goal_id,
+            ),
+        },
+        freeze_expected_state=True,
     )
-    basis_edited = "amount" in patch or account_field in patch
-    settlement_touched = "settled_amount" in patch
-    rate_touched = "executed_fx_rate" in patch
-    settlement_edited = settlement_touched and patch.get("settled_amount") is not None
-    rate_edited = rate_touched and patch.get("executed_fx_rate") is not None
-    if basis_edited and not settlement_edited and not rate_edited:
-        normalized.pop("settled_amount", None)
-        normalized.pop("executed_fx_rate", None)
-    elif settlement_edited and not rate_edited:
-        normalized.pop("executed_fx_rate", None)
-    elif rate_edited and not settlement_edited:
-        normalized.pop("settled_amount", None)
-    elif (
-        not settlement_edited
-        and not rate_edited
-        and (settlement_touched or rate_touched)
-    ):
-        normalized.pop("settled_amount", None)
-        normalized.pop("executed_fx_rate", None)
-
-    if action == "contribute":
-        normalized = await _normalize_goal_contribution_payload(normalized)
-    else:
-        normalized = await _normalize_goal_release_payload(normalized)
-    normalized, _details = await _freeze_goal_funds_quote(
-        normalized,
-        action=action,
-        resolved_details=details,
-    )
-    return normalized
 
 
-async def _normalize_goal_contribution_patched_payload(
+async def _normalize_goal_lifecycle_patched_payload(
     payload: dict[str, Any],
-    previous_payload: dict[str, Any],
-    patch: dict[str, Any],
+    _previous_payload: dict[str, Any],
+    _patch: dict[str, Any],
 ) -> dict[str, Any]:
-    return await _normalize_goal_funds_patched_payload(
-        payload,
-        previous_payload,
-        patch,
-        action="contribute",
+    goal_id = str(payload.get("goal_id") or "").strip()
+    return await _normalize_goal_lifecycle_payload(
+        {
+            **payload,
+            "idempotency_key": _new_goal_command_idempotency_key(
+                "lifecycle-transition",
+                goal_id=goal_id,
+            ),
+        },
+        freeze_expected_state=True,
     )
 
 
-async def _normalize_goal_release_patched_payload(
+async def _normalize_goal_funding_binding_patched_payload(
     payload: dict[str, Any],
-    previous_payload: dict[str, Any],
-    patch: dict[str, Any],
+    _previous_payload: dict[str, Any],
+    _patch: dict[str, Any],
 ) -> dict[str, Any]:
-    return await _normalize_goal_funds_patched_payload(
-        payload,
-        previous_payload,
-        patch,
-        action="release",
+    action = str(payload.get("action") or "").strip()
+    normalizers = {
+        "bind": _normalize_goal_funding_bind_payload,
+        "rebind": _normalize_goal_funding_rebind_payload,
+        "unbind": _normalize_goal_funding_unbind_payload,
+    }
+    normalizer = normalizers.get(action)
+    if normalizer is None:
+        raise ValueError("action must be bind, rebind, or unbind")
+    goal_id = str(payload.get("goal_id") or "").strip()
+    return await normalizer(
+        {
+            **payload,
+            "idempotency_key": _new_goal_command_idempotency_key(
+                f"funding-{action}",
+                goal_id=goal_id,
+            ),
+        },
+        freeze_expected_state=True,
     )
 
 
 def create_default_proposal_service() -> ProposalService:
     async def _create_transaction(payload: dict[str, Any]) -> dict[str, Any]:
-        service = TransactionWriteService()
-        return await service.create_transaction(dict(payload))
+        execution = require_proposal_execution_context()
+        if execution.session is None:
+            raise RuntimeError(
+                "Ledger proposal approval requires a PostgreSQL unit of work"
+            )
+        return await LedgerTransactionModule().create(
+            dict(payload),
+            session=execution.session,
+        )
 
     async def _save_budget_plan(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerBudgetRepository()
@@ -2240,18 +2268,30 @@ def create_default_proposal_service() -> ProposalService:
         raw_as_of = str(payload.get("_as_of") or "").strip()
         if not source_revision or not scope_fingerprint or not raw_as_of:
             raise ValueError(
-                "legacy budget proposal lacks source provenance; create a fresh proposal"
+                "Budget proposal lacks source provenance; create a fresh proposal"
             )
         return await repo.save_plan_if_revision(
             scope=str(payload["scope"]),
             month=str(payload["month"]),
-            total_amount=float(payload["total_amount"]),
+            total_amount=Decimal(str(payload["total_amount"])),
             currency=str(payload.get("currency") or ""),
             expected_source_revision=source_revision,
             expected_scope_fingerprint=scope_fingerprint,
             as_of_date=date.fromisoformat(raw_as_of),
-            allocations=list(payload.get("allocations") or []),
-            tag_allocations=list(payload.get("tag_allocations") or []),
+            allocations=[
+                {
+                    **row,
+                    "amount": Decimal(str(row["amount"])),
+                }
+                for row in list(payload.get("allocations") or [])
+            ],
+            tag_allocations=[
+                {
+                    **row,
+                    "amount": Decimal(str(row["amount"])),
+                }
+                for row in list(payload.get("tag_allocations") or [])
+            ],
         )
 
     async def _create_subscription(payload: dict[str, Any]) -> dict[str, Any]:
@@ -2374,51 +2414,132 @@ def create_default_proposal_service() -> ProposalService:
 
     async def _create_goal(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerGoalRepository()
+        await _assert_goal_definition_proposal_fresh(payload)
         row = await repo.create(await _normalize_create_goal_payload(payload))
-        return GoalResponse.model_validate(row).model_dump(mode="json")
+        return _goal_command_execution_result(row)
 
-    async def _update_goal(payload: dict[str, Any]) -> dict[str, Any]:
+    async def _revise_goal_definition(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerGoalRepository()
-        normalized = await _normalize_update_goal_payload(payload)
-        result = await repo.update(
+        await _assert_goal_definition_proposal_fresh(payload)
+        normalized = await _normalize_goal_definition_revision_payload(payload)
+        result = await repo.create_definition_revision(
             str(normalized["goal_id"]),
-            dict(normalized["patch"]),
+            dict(normalized["definition"]),
+            idempotency_key=str(normalized["idempotency_key"]),
+            expected_state=dict(normalized["expected_state"]),
         )
         if result is None:
             raise ValueError("Goal not found")
-        return GoalResponse.model_validate(result).model_dump(mode="json")
+        return _goal_command_execution_result(result)
 
-    async def _contribute_goal_funds(payload: dict[str, Any]) -> dict[str, Any]:
-        repo = LedgerGoalRepository()
-        normalized = await _normalize_goal_contribution_payload(payload)
-        goal_id = str(normalized.pop("goal_id"))
-        result = await repo.contribute(goal_id, normalized)
+    async def _transition_goal_lifecycle(payload: dict[str, Any]) -> dict[str, Any]:
+        await _assert_goal_lifecycle_proposal_fresh(payload)
+        normalized = await _normalize_goal_lifecycle_payload(payload)
+        result = await LedgerGoalRepository().transition_lifecycle(
+            str(normalized["goal_id"]),
+            to_state=str(normalized["to_state"]),
+            reason=normalized.get("reason"),
+            idempotency_key=str(normalized["idempotency_key"]),
+            expected_state=dict(normalized["expected_state"]),
+        )
         if result is None:
             raise ValueError("Goal not found")
+        return _goal_command_execution_result(result)
+
+    async def _bind_goal_funding(payload: dict[str, Any]) -> dict[str, Any]:
+        normalized = await _normalize_goal_funding_bind_payload(payload)
+        result = await LedgerGoalRepository().bind_funding(
+            str(normalized["goal_id"]),
+            {
+                key: normalized[key]
+                for key in (
+                    "funding_mode",
+                    "existing_account_id",
+                    "expected_state",
+                    "idempotency_key",
+                )
+                if key in normalized
+            },
+        )
+        if result is None:
+            raise ValueError("Goal not found")
+        return _goal_command_execution_result(result)
+
+    async def _rebind_goal_funding(payload: dict[str, Any]) -> dict[str, Any]:
+        normalized = await _normalize_goal_funding_rebind_payload(payload)
+        result = await LedgerGoalRepository().rebind_funding(
+            str(normalized["goal_id"]),
+            {
+                key: normalized[key]
+                for key in (
+                    "funding_mode",
+                    "existing_account_id",
+                    "reason",
+                    "expected_state",
+                    "idempotency_key",
+                )
+                if key in normalized
+            },
+        )
+        if result is None:
+            raise ValueError("Goal not found")
+        return _goal_command_execution_result(result)
+
+    async def _unbind_goal_funding(payload: dict[str, Any]) -> dict[str, Any]:
+        normalized = await _normalize_goal_funding_unbind_payload(payload)
+        result = await LedgerGoalRepository().unbind_funding(
+            str(normalized["goal_id"]),
+            reason=normalized.get("reason"),
+            idempotency_key=str(normalized["idempotency_key"]),
+            expected_state=dict(normalized["expected_state"]),
+        )
+        if result is None:
+            raise ValueError("Goal not found")
+        return _goal_command_execution_result(result)
+
+    async def _contribute_goal_funds(payload: dict[str, Any]) -> dict[str, Any]:
+        normalized = await _normalize_goal_contribution_payload(payload)
+        command = _goal_transfer_command(normalized, direction="contribution")
+        result = await GoalFundingActionService().execute_transfer(
+            command,
+            idempotency_key=str(normalized["idempotency_key"]),
+        )
         return {
             "goal": GoalResponse.model_validate(result.get("goal")).model_dump(
                 mode="json"
             ),
-            "transaction": _subscription_json_safe_value(
+            "transaction": _goal_exact_json_value(
                 dict(result.get("transaction") or {})
             ),
         }
 
     async def _release_goal_funds(payload: dict[str, Any]) -> dict[str, Any]:
-        repo = LedgerGoalRepository()
         normalized = await _normalize_goal_release_payload(payload)
-        goal_id = str(normalized.pop("goal_id"))
-        result = await repo.release(goal_id, normalized)
-        if result is None:
-            raise ValueError("Goal not found")
+        command = _goal_transfer_command(normalized, direction="release")
+        result = await GoalFundingActionService().execute_transfer(
+            command,
+            idempotency_key=str(normalized["idempotency_key"]),
+        )
         return {
             "goal": GoalResponse.model_validate(result.get("goal")).model_dump(
                 mode="json"
             ),
-            "transaction": _subscription_json_safe_value(
+            "transaction": _goal_exact_json_value(
                 dict(result.get("transaction") or {})
             ),
         }
+
+    async def _archive_goal(payload: dict[str, Any]) -> dict[str, Any]:
+        normalized = await _normalize_goal_archive_payload(payload)
+        request = GoalArchiveRequest.model_validate(normalized)
+        command = GoalArchiveWriteCommand.model_validate(
+            request.write_payload.model_dump(mode="python")
+        )
+        result = await GoalFundingActionService().execute_archive(
+            command,
+            idempotency_key=request.idempotency_key,
+        )
+        return _goal_command_execution_result(result)
 
     async def _pay_credit_card_statement(
         payload: dict[str, Any],
@@ -2465,9 +2586,14 @@ def create_default_proposal_service() -> ProposalService:
             "delete_subscription": _delete_subscription,
             "create_installment": _create_installment,
             "create_goal": _create_goal,
-            "update_goal": _update_goal,
+            "revise_goal_definition": _revise_goal_definition,
+            "transition_goal_lifecycle": _transition_goal_lifecycle,
+            "bind_goal_funding": _bind_goal_funding,
+            "rebind_goal_funding": _rebind_goal_funding,
+            "unbind_goal_funding": _unbind_goal_funding,
             "contribute_goal_funds": _contribute_goal_funds,
             "release_goal_funds": _release_goal_funds,
+            "archive_goal": _archive_goal,
             "pay_credit_card_statement": _pay_credit_card_statement,
         },
         revision_builders={
@@ -2477,9 +2603,11 @@ def create_default_proposal_service() -> ProposalService:
             "update_subscription": _subscription_update_revision_content,
             "create_installment": _installment_revision_content,
             "create_goal": _goal_revision_content,
-            "update_goal": _goal_revision_content,
-            "contribute_goal_funds": _goal_contribution_revision_content,
-            "release_goal_funds": _goal_release_revision_content,
+            "revise_goal_definition": _goal_revision_content,
+            "transition_goal_lifecycle": _goal_lifecycle_revision_content,
+            "bind_goal_funding": _goal_funding_binding_revision_content,
+            "rebind_goal_funding": _goal_funding_binding_revision_content,
+            "unbind_goal_funding": _goal_funding_binding_revision_content,
         },
         payload_normalizers={
             "create_transaction": _normalize_transaction_payload,
@@ -2488,14 +2616,24 @@ def create_default_proposal_service() -> ProposalService:
             "update_subscription": _normalize_update_subscription_payload,
             "create_installment": _normalize_installment_payload,
             "create_goal": _normalize_create_goal_payload,
-            "update_goal": _normalize_update_goal_payload,
+            "revise_goal_definition": _normalize_goal_definition_revision_payload,
+            "transition_goal_lifecycle": _normalize_goal_lifecycle_payload,
+            "bind_goal_funding": _normalize_goal_funding_bind_payload,
+            "rebind_goal_funding": _normalize_goal_funding_rebind_payload,
+            "unbind_goal_funding": _normalize_goal_funding_unbind_payload,
             "contribute_goal_funds": _normalize_goal_contribution_payload,
             "release_goal_funds": _normalize_goal_release_payload,
+            "archive_goal": _normalize_goal_archive_payload,
         },
         payload_patch_normalizers={
             "create_goal": _normalize_create_goal_patched_payload,
-            "contribute_goal_funds": _normalize_goal_contribution_patched_payload,
-            "release_goal_funds": _normalize_goal_release_patched_payload,
+            "revise_goal_definition": (
+                _normalize_goal_definition_revision_patched_payload
+            ),
+            "transition_goal_lifecycle": _normalize_goal_lifecycle_patched_payload,
+            "bind_goal_funding": _normalize_goal_funding_binding_patched_payload,
+            "rebind_goal_funding": _normalize_goal_funding_binding_patched_payload,
+            "unbind_goal_funding": _normalize_goal_funding_binding_patched_payload,
         },
         editable_fields=PROPOSAL_EDITABLE_FIELDS,
     )
@@ -2647,7 +2785,7 @@ def create_ledger_proposal_tools(
             description=(
                 "Prepare one or more transaction write proposals in a single batch. "
                 "Requires one user approval gate to commit all rows atomically. "
-                "An existing real account bound to a savings Goal remains an ordinary "
+                "An existing real account bound to a funded Goal remains an ordinary "
                 "account for normal income, spending, and transfers. Do not use this tool "
                 "for a system-managed virtual Goal account or try to supply internal Goal "
                 "source fields; use propose_goal_funds_transfer for Goal contributions and "
@@ -2705,8 +2843,8 @@ def create_ledger_proposal_tools(
                                     "items": {"type": "string"},
                                     "description": (
                                         "Required for expense or income rows. Include exactly one budget tag: "
-                                        "Fixed Expenses, Daily Expenses, or Unexpected Expenses "
-                                        "(aliases: fixed, daily, exceptional; legacy Chinese labels accepted). "
+                                        "Fixed Expenses, Daily Expenses, or Unexpected Expenses. "
+                                        "Use the exact canonical label. "
                                         "Extra strings are allowed as free-form labels."
                                     ),
                                 },
@@ -2730,7 +2868,7 @@ def create_ledger_proposal_tools(
             name="propose_transaction",
             description=(
                 "Prepare a transaction write proposal that requires explicit user approval before execution. "
-                "An existing real account bound to a savings Goal remains an ordinary account "
+                "An existing real account bound to a funded Goal remains an ordinary account "
                 "for normal income, spending, and transfers. Do not use this tool for a "
                 "system-managed virtual Goal account or try to supply internal Goal source "
                 "fields; use propose_goal_funds_transfer for Goal contributions and releases "
@@ -2788,8 +2926,8 @@ def create_ledger_proposal_tools(
                         "items": {"type": "string"},
                         "description": (
                             "Required for expense or income proposals. Include exactly one budget tag: "
-                            "Fixed Expenses, Daily Expenses, or Unexpected Expenses "
-                            "(aliases: fixed, daily, exceptional; legacy Chinese labels accepted). "
+                            "Fixed Expenses, Daily Expenses, or Unexpected Expenses. "
+                            "Use the exact canonical label. "
                             "Extra strings are allowed as free-form labels."
                         ),
                     },
@@ -2813,258 +2951,78 @@ def create_ledger_proposal_tools(
             },
         ),
         _function_tool(
-            name="propose_goal_change",
+            name="propose_goal_definition_change",
             description=(
-                "Prepare a financial Goal proposal for user approval. A quantified Goal translates "
-                "a desired outcome into measurable Quant/deepscan metrics, for example "
-                "survival_runway.months >= 5. A savings Goal creates or binds a dedicated asset "
-                "account and derives progress from real ledger money, never a duplicate allocation. "
-                "An existing bound account remains an ordinary account and its whole live balance "
-                "is Goal progress. A virtual Goal account is system-managed, starts at zero, and "
-                "only accepts movement through the Goal workflow. Reaching the savings target "
-                "reports funded progress only and never auto-completes the Goal. Archiving a "
-                "savings Goal and returning virtual funds must use the dedicated savings-Goal "
-                "archive workflow; never set status=archived through this update tool. "
-                "A cross-currency virtual initial "
-                "contribution freezes a business-date reference settlement when none is supplied; "
-                "any FX fee must provide amount and currency together in the debited currency. "
-                "A pre-confirmed Automation capability grant lets the run prepare this proposal "
-                "without another tool-permission prompt. The run presents one ProposalCard; "
-                "approving that card creates or updates the Goal. "
-                "After success, do not repeat goal details in prose—one short line directing the user to the proposal UI is enough."
+                "Prepare an approval-gated creation or immutable definition revision for a "
+                "factor-only, funding-only, or combined factor-and-funding Goal. Read "
+                "goal_factor_catalog_read before "
+                "authoring factors. Every factor uses a "
+                "registered metric, explicit window, one healthy boundary, one critical "
+                "boundary, and a declared health effect. A funding_plan declares only the "
+                "revisioned currency and optional target intent; it never binds an account or "
+                "moves funds. New Goals are created as draft. This tool never changes the "
+                "lifecycle of an existing Goal; use propose_goal_lifecycle_transition for "
+                "that. Factor-backed proposals include a generation-time ledger assessment "
+                "and fail if it cannot be produced. Funding-only proposals have no factor "
+                "health or invented unknown assessment."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "action": {
-                        "type": "string",
-                        "enum": ["create", "update"],
-                        "description": "Create a new goal or update an existing goal.",
-                    },
-                    "goal_id": {
-                        "type": "string",
-                        "description": "Required when action is update.",
-                    },
-                    "title": {"type": "string"},
-                    "kind": {
-                        "type": "string",
-                        "enum": ["quantified", "savings"],
-                        "description": (
-                            "Use quantified for metric-backed outcomes and savings for a "
-                            "dedicated account-backed savings Goal."
-                        ),
-                    },
-                    "template_id": {
-                        "type": "string",
-                        "description": (
-                            "Optional stable goal template id such as runway_cash_reserve or "
-                            "savings_goal. If omitted, the backend derives one from goal kind, "
-                            "title, and metric_id."
-                        ),
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["draft", "active", "paused", "completed", "archived"],
-                    },
-                    "priority": {
-                        "type": "string",
-                        "enum": ["critical", "standard", "aspirational"],
-                    },
-                    "scope_type": {
-                        "type": "string",
-                        "enum": ["ledger", "account", "category", "tag"],
-                    },
-                    "scope_ref_id": {"type": "string"},
-                    "scope_value": {"type": "string"},
-                    "primary_metric": {
-                        "type": "object",
-                        "properties": {
-                            "metric_id": {"type": "string"},
-                            "operator": {
-                                "type": "string",
-                                "enum": ["gte", "lte", "eq"],
-                            },
-                            "target_value": {"type": "number"},
-                            "unit": {"type": "string"},
-                            "label": {"type": "string"},
-                        },
-                        "required": ["metric_id", "operator", "target_value"],
-                        "additionalProperties": False,
-                    },
-                    "guardrails": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "metric_id": {"type": "string"},
-                                "operator": {
-                                    "type": "string",
-                                    "enum": ["gte", "lte", "eq"],
-                                },
-                                "target_value": {"type": "number"},
-                                "unit": {"type": "string"},
-                                "label": {"type": "string"},
-                                "enabled": {"type": "boolean"},
-                            },
-                            "required": ["metric_id", "operator", "target_value"],
-                            "additionalProperties": False,
-                        },
-                    },
-                    "target_date": {"type": "string"},
-                    "savings": {
-                        "type": "object",
-                        "description": (
-                            "Required when kind is savings. Bind an existing dedicated real "
-                            "asset account whose whole live balance becomes progress, or create "
-                            "a system-managed virtual Goal account. Existing accounts keep normal "
-                            "account behavior; virtual accounts start at zero unless an initial "
-                            "contribution transfers real funds."
-                        ),
-                        "properties": {
-                            "funding_mode": {
-                                "type": "string",
-                                "enum": ["existing", "virtual"],
-                            },
-                            "existing_account_id": {
-                                "type": "string",
-                                "description": (
-                                    "Required only for existing funding; the whole account "
-                                    "balance becomes Goal progress."
-                                ),
-                            },
-                            "currency": {
-                                "type": "string",
-                                "description": (
-                                    "Three-letter currency required only for virtual funding."
-                                ),
-                            },
-                            "target_amount": {
-                                "type": "number",
-                                "description": (
-                                    "Optional positive target in the funding account currency. "
-                                    "Omit for open-ended accumulation."
-                                ),
-                            },
-                            "initial_contribution": {
-                                "type": "object",
-                                "description": (
-                                    "Optional real-account transfer into a new virtual Goal "
-                                    "account. For cross-currency transfers, amount is in the "
-                                    "source currency and settled_amount is in Goal currency. "
-                                    "If settlement is omitted, the proposal freezes a dated "
-                                    "reference quote for review. FX fee amount and currency must "
-                                    "be supplied together, using the source/debited currency."
-                                ),
-                                "properties": {
-                                    "source_account_id": {"type": "string"},
-                                    "amount": {"type": "number"},
-                                    "settled_amount": {"type": "number"},
-                                    "executed_fx_rate": {"type": "number"},
-                                    "fx_fee_amount": {"type": "number"},
-                                    "fx_fee_currency": {"type": "string"},
-                                },
-                                "required": ["source_account_id", "amount"],
-                                "additionalProperties": False,
-                            },
-                        },
-                        "required": ["funding_mode"],
-                        "additionalProperties": False,
-                    },
-                    "metadata": {"type": "object"},
-                    "patch": {
-                        "type": "object",
-                        "description": "Required when action is update; fields to change on the goal.",
-                    },
-                    "memo": {
-                        "type": "string",
-                        "description": (
-                            "1-3 short sentences explaining how the natural-language Goal was "
-                            "represented and what the user should verify before approval."
-                        ),
-                    },
-                },
-                "required": ["action"],
-                "additionalProperties": False,
-            },
+            parameters=goal_proposal_input_schema('propose_goal_definition_change'),
+        ),
+        _function_tool(
+            name="propose_goal_lifecycle_transition",
+            description=(
+                "Prepare an approval-gated Goal lifecycle transition. Lifecycle is only "
+                "draft, active, paused, or archived and is independent from derived health "
+                "and funding status. Draft is a creation state, not a transition target. "
+                "Funded Goals must use propose_goal_archive when moving to archived."
+            ),
+            parameters=goal_proposal_input_schema('propose_goal_lifecycle_transition'),
+        ),
+        _function_tool(
+            name="propose_goal_funding_binding_change",
+            description=(
+                "Prepare one approval-gated bind, rebind, or unbind of a Goal funding "
+                "account. The Goal definition must already own a funding_plan. The binding "
+                "inherits that plan's currency; never provide a second currency here. Use "
+                "existing with an existing_account_id, or virtual without one. Rebind and "
+                "unbind require an active binding, and a virtual binding must have zero "
+                "balance before it can close. This tool does not move funds or revise the "
+                "Goal definition."
+            ),
+            parameters=goal_proposal_input_schema('propose_goal_funding_binding_change'),
         ),
         _function_tool(
             name="propose_goal_funds_transfer",
             description=(
-                "Prepare an approval-gated transfer into or out of a savings Goal. "
+                "Prepare an approval-gated transfer into or out of a funded Goal. "
                 "A contribution always debits a real source asset account and credits the "
                 "Goal funding account; it is never a conceptual allocation. A release debits "
                 "the Goal funding account and credits a real destination asset account, while "
                 "the Goal workflow preserves source provenance. "
                 "For cross-currency transfers, amount is in the debited account currency and "
                 "settled_amount is in the credited account currency. If settlement is omitted, "
-                "the proposal freezes a business-date reference quote for the user to review or "
-                "edit; never describe it as the bank's actual settlement. FX fee amount and "
+                "the proposal freezes a business-date reference quote for the user to review; "
+                "never describe it as the bank's actual settlement. FX fee amount and "
                 "currency must be supplied together in the debited currency. A pre-confirmed "
                 "Automation capability grant lets the run prepare the proposal without another "
                 "tool-permission prompt. The run presents one ProposalCard; approving it posts "
                 "the transfer."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "action": {
-                        "type": "string",
-                        "enum": ["contribute", "release"],
-                    },
-                    "goal_id": {
-                        "type": "string",
-                        "description": "The active savings Goal receiving or releasing funds.",
-                    },
-                    "source_account_id": {
-                        "type": "string",
-                        "description": (
-                            "Required for contribute: the real asset account to debit."
-                        ),
-                    },
-                    "destination_account_id": {
-                        "type": "string",
-                        "description": (
-                            "Required for release: the real asset account to credit."
-                        ),
-                    },
-                    "amount": {
-                        "type": "number",
-                        "description": (
-                            "Positive amount in the debited account currency: source currency "
-                            "for contribute, Goal account currency for release."
-                        ),
-                    },
-                    "settled_amount": {
-                        "type": "number",
-                        "description": (
-                            "Cross-currency amount credited to the destination account. If "
-                            "omitted, the proposal freezes a dated reference estimate for review."
-                        ),
-                    },
-                    "executed_fx_rate": {
-                        "type": "number",
-                        "description": "Optional actual or user-confirmed destination-per-source rate.",
-                    },
-                    "fx_fee_amount": {
-                        "type": "number",
-                        "description": "Optional FX fee; requires fx_fee_currency.",
-                    },
-                    "fx_fee_currency": {
-                        "type": "string",
-                        "description": (
-                            "Required with fx_fee_amount and must equal the debited account currency."
-                        ),
-                    },
-                    "memo": {
-                        "type": "string",
-                        "description": (
-                            "Optional short explanation shown on the proposal card."
-                        ),
-                    },
-                },
-                "required": ["action", "goal_id", "amount"],
-                "additionalProperties": False,
-            },
+            parameters=goal_proposal_input_schema('propose_goal_funds_transfer'),
+        ),
+        _function_tool(
+            name="propose_goal_archive",
+            description=(
+                "Prepare the dedicated approval-gated atomic archive of a funded Goal. "
+                "This command resolves every virtual-funding return leg, freezes any FX "
+                "settlement, returns funds, closes the funding binding, and archives the "
+                "Goal as one state machine. Use replacement_account_ids when an original "
+                "funding source is unavailable. Optional fx_overrides are keyed by source "
+                "id (or its original account id) and use canonical decimal strings. If the "
+                "preview has a blocker, no proposal is created. Never use an ordinary "
+                "lifecycle transition for a funded archive."
+            ),
+            parameters=goal_proposal_input_schema('propose_goal_archive'),
         ),
         _function_tool(
             name="propose_budget_plan",
@@ -3416,6 +3374,10 @@ def create_ledger_proposal_tools(
         query = str(arguments.get("query") or "").strip()
         if not query:
             raise ValueError("query is required")
+        raw_as_of = str(arguments.get("as_of") or "").strip()
+        if not raw_as_of:
+            raise ValueError("as_of is required and must use YYYY-MM-DD")
+        as_of = date.fromisoformat(raw_as_of)
         raw_tags = arguments.get("tags")
         tag_list: list[str] | None = None
         if isinstance(raw_tags, list):
@@ -3436,6 +3398,7 @@ def create_ledger_proposal_tools(
             amount=arguments.get("amount"),
             tags=tag_list,
             transaction_type=txn_type,
+            as_of=as_of,
         )
 
     async def _validate_and_build_transaction_entry(
@@ -3483,7 +3446,7 @@ def create_ledger_proposal_tools(
             )
         )
         # The model cannot supply internal write identity. Freeze one key in the
-        # proposal so an approval retry reaches TransactionWriteService as an
+        # proposal so an approval retry reaches the Ledger transaction Module as an
         # idempotent replay instead of creating a second journal entry.
         resolved_arguments["idempotency_key"] = (
             f"proposal:transaction:{uuid.uuid4().hex}"
@@ -3526,7 +3489,6 @@ def create_ledger_proposal_tools(
             payload=payload,
             details=details,
             impact_snapshot=impact_snapshot,
-            assign_legacy_id=False,
         )
         return grouped_tool_result(
             document=doc,
@@ -3740,7 +3702,6 @@ def create_ledger_proposal_tools(
             title=title,
             summary=_proposal_group_memo_from_arguments(arguments),
             entries=entries,
-            assign_legacy_ids_for_single_item=False,
         )
         summary = (
             f"Prepared {n} transaction proposals"
@@ -3770,7 +3731,6 @@ def create_ledger_proposal_tools(
             title="1 transaction ready",
             summary=_proposal_group_memo_from_arguments(arguments),
             entries=[entry],
-            assign_legacy_ids_for_single_item=False,
         )
         return grouped_tool_result(
             document=doc,
@@ -3925,7 +3885,6 @@ def create_ledger_proposal_tools(
             title=f"{n} budget plan options ready" if n > 1 else "1 budget plan ready",
             summary=_proposal_group_memo_from_arguments(arguments),
             entries=entries,
-            assign_legacy_ids_for_single_item=False,
         )
         return grouped_tool_result(
             document=doc,
@@ -4222,7 +4181,6 @@ def create_ledger_proposal_tools(
             ),
             summary="Review and approve the subscription changes in the proposal card.",
             entries=entries,
-            assign_legacy_ids_for_single_item=False,
         )
         return grouped_tool_result(
             document=doc,
@@ -4334,45 +4292,68 @@ def create_ledger_proposal_tools(
         session_id: str | None = None,
         actor: str | None = None,
     ) -> dict[str, Any]:
+        arguments = _validated_goal_proposal_arguments(
+            "propose_goal_funds_transfer",
+            arguments,
+            GoalFundsTransferProposalArguments,
+        )
         context = ProposalRuntimeContext(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
         )
-        action = str(arguments.get("action") or "").strip().lower()
-        if action not in {"contribute", "release"}:
-            raise ValueError("action must be contribute or release")
-        goal_id = str(arguments.get("goal_id") or "").strip()
-        if not goal_id:
-            raise ValueError("goal_id is required")
-
-        payload: dict[str, Any] = {
-            "goal_id": goal_id,
-            "amount": arguments.get("amount"),
-            "idempotency_key": f"goal:{goal_id}:{action}:{uuid.uuid4().hex}",
-        }
-        for key in (
-            "settled_amount",
-            "executed_fx_rate",
-            "fx_fee_amount",
-            "fx_fee_currency",
-        ):
-            if arguments.get(key) is not None:
-                payload[key] = arguments[key]
+        action = str(arguments["action"])
+        goal_id = str(arguments["goal_id"])
 
         if action == "contribute":
-            payload["source_account_id"] = arguments.get("source_account_id")
-            payload = await _normalize_goal_contribution_payload(payload)
+            direction = "contribution"
+            counterparty_account_id = str(
+                arguments.get("source_account_id") or ""
+            ).strip()
             action_type = "contribute_goal_funds"
             title = "1 Goal contribution ready"
             item_summary = "Contribute to Goal"
         else:
-            payload["destination_account_id"] = arguments.get("destination_account_id")
-            payload = await _normalize_goal_release_payload(payload)
+            direction = "release"
+            counterparty_account_id = str(
+                arguments.get("destination_account_id") or ""
+            ).strip()
             action_type = "release_goal_funds"
             title = "1 Goal release ready"
             item_summary = "Release from Goal"
-
-        payload, details = await _freeze_goal_funds_quote(payload, action=action)
+        quote = await GoalFundingActionService().quote_transfer(
+            goal_id=goal_id,
+            direction=direction,
+            counterparty_account_id=counterparty_account_id,
+            amount=Decimal(str(arguments.get("amount"))),
+            settled_amount=(
+                Decimal(str(arguments["settled_amount"]))
+                if arguments.get("settled_amount") is not None
+                else None
+            ),
+            executed_fx_rate=(
+                Decimal(str(arguments["executed_fx_rate"]))
+                if arguments.get("executed_fx_rate") is not None
+                else None
+            ),
+            fx_fee_amount=(
+                Decimal(str(arguments["fx_fee_amount"]))
+                if arguments.get("fx_fee_amount") is not None
+                else None
+            ),
+            fx_fee_currency=(
+                str(arguments["fx_fee_currency"])
+                if arguments.get("fx_fee_currency") is not None
+                else None
+            ),
+        )
+        payload = _goal_transfer_payload(
+            quote,
+            idempotency_key=_new_goal_command_idempotency_key(
+                action,
+                goal_id=goal_id,
+            ),
+        )
+        details = _goal_transfer_details(quote)
         return await _grouped_single_item_result(
             context=context,
             action_type=action_type,
@@ -4383,58 +4364,66 @@ def create_ledger_proposal_tools(
             tool_summary="Prepared Goal funds transfer proposal",
             payload=payload,
             details=details,
-            impact_snapshot={"action": action, "amount": payload.get("amount")},
+            impact_snapshot={
+                "direction": direction,
+                "source_amount": details["source_amount"],
+                "source_currency": details["source_currency"],
+                "settled_amount": details["settled_amount"],
+                "destination_currency": details["destination_currency"],
+                "binding_revision": details["binding_revision"],
+            },
         )
 
-    async def propose_goal_change(
+    async def propose_goal_definition_change(
         arguments: dict[str, Any],
         *,
         session_id: str | None = None,
         actor: str | None = None,
     ) -> dict[str, Any]:
+        arguments = _validated_goal_proposal_arguments(
+            "propose_goal_definition_change",
+            arguments,
+            GoalDefinitionProposalArguments,
+        )
         context = ProposalRuntimeContext(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
         )
-        action = str(arguments.get("action") or "create").strip().lower()
-        if action not in {"create", "update"}:
-            raise ValueError("action must be create or update")
+        action = str(arguments["action"])
 
         if action == "create":
-            payload = {
-                field: arguments[field]
-                for field in PROPOSAL_EDITABLE_FIELDS["create_goal"]
-                if field in arguments
-            }
-            payload = await _normalize_create_goal_payload(payload)
-            action_type = "create_goal"
-            title = "1 goal ready"
-            item_summary = str(payload.get("title") or "Goal")
-            tool_summary = "Prepared goal proposal"
-        else:
-            patch = arguments.get("patch")
-            if not isinstance(patch, dict):
-                patch = {
-                    field: arguments[field]
-                    for field in PROPOSAL_EDITABLE_FIELDS["create_goal"]
-                    if field in arguments
-                }
-            payload = await _normalize_update_goal_payload(
+            payload = await _normalize_create_goal_payload(
                 {
-                    "goal_id": arguments.get("goal_id"),
-                    "patch": patch,
+                    "idempotency_key": _new_goal_command_idempotency_key("create"),
+                    "definition": arguments.get("definition"),
                 }
             )
-            action_type = "update_goal"
-            title = "1 goal update ready"
-            item_summary = str(payload.get("patch", {}).get("title") or "Goal update")
-            tool_summary = "Prepared goal update proposal"
+            action_type = "create_goal"
+            title = "1 Goal definition ready"
+            item_summary = str(payload["definition"]["title"])
+            tool_summary = "Prepared Goal definition proposal"
+        else:
+            payload = await _normalize_goal_definition_revision_payload(
+                {
+                    "goal_id": arguments.get("goal_id"),
+                    "idempotency_key": _new_goal_command_idempotency_key(
+                        "definition-revision",
+                        goal_id=str(arguments.get("goal_id") or ""),
+                    ),
+                    "definition": arguments.get("definition"),
+                },
+                freeze_expected_state=True,
+            )
+            action_type = "revise_goal_definition"
+            title = "1 Goal definition revision ready"
+            item_summary = str(payload["definition"]["title"])
+            tool_summary = "Prepared Goal definition revision"
 
         details = await _goal_details_with_snapshot(payload)
         return await _grouped_single_item_result(
             context=context,
             action_type=action_type,
-            kind="goal",
+            kind="goal_definition",
             title=title,
             group_summary=_proposal_group_memo_from_arguments(arguments),
             item_summary=item_summary,
@@ -4442,11 +4431,209 @@ def create_ledger_proposal_tools(
             payload=payload,
             details=details,
             impact_snapshot={
-                "kind": details.get("kind"),
-                "primary_metric": details.get("primary_metric"),
-                "target_amount": (details.get("savings") or {}).get("target_amount"),
-                "status": details.get("status"),
-                "priority": details.get("priority"),
+                "importance": details.get("importance"),
+                "factor_count": len(details.get("factors") or []),
+                "target_amount": (details.get("funding_plan") or {}).get(
+                    "target_amount"
+                ),
+                "currency": (details.get("funding_plan") or {}).get("currency"),
+                "preview_health": (details.get("metric_snapshot") or {}).get(
+                    "health"
+                ),
+            },
+        )
+
+    async def propose_goal_lifecycle_transition(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        arguments = _validated_goal_proposal_arguments(
+            "propose_goal_lifecycle_transition",
+            arguments,
+            GoalLifecycleProposalArguments,
+        )
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        payload = await _normalize_goal_lifecycle_payload(
+            {
+                "goal_id": arguments.get("goal_id"),
+                "to_state": arguments.get("to_state"),
+                "reason": arguments.get("reason"),
+                "idempotency_key": _new_goal_command_idempotency_key(
+                    "lifecycle-transition",
+                    goal_id=str(arguments.get("goal_id") or ""),
+                ),
+            },
+            freeze_expected_state=True,
+        )
+        goal = await LedgerGoalRepository().get_by_id(payload["goal_id"])
+        if goal is None:
+            raise ValueError("Goal not found")
+        details = {
+            "goal_id": goal["id"],
+            "title": goal["definition"]["title"],
+            "from_state": goal["lifecycle_state"],
+            "to_state": payload["to_state"],
+            "reason": payload.get("reason"),
+        }
+        return await _grouped_single_item_result(
+            context=context,
+            action_type="transition_goal_lifecycle",
+            kind="goal_lifecycle",
+            title="1 Goal lifecycle transition ready",
+            group_summary=_proposal_group_memo_from_arguments(arguments),
+            item_summary=f"{details['title']} → {details['to_state']}",
+            tool_summary="Prepared Goal lifecycle proposal",
+            payload=payload,
+            details=details,
+            impact_snapshot={
+                "from_state": details["from_state"],
+                "to_state": details["to_state"],
+            },
+        )
+
+    async def propose_goal_funding_binding_change(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        arguments = _validated_goal_proposal_arguments(
+            "propose_goal_funding_binding_change",
+            arguments,
+            GoalFundingBindingProposalArguments,
+        )
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        action = str(arguments["action"])
+        normalizers = {
+            "bind": _normalize_goal_funding_bind_payload,
+            "rebind": _normalize_goal_funding_rebind_payload,
+            "unbind": _normalize_goal_funding_unbind_payload,
+        }
+        normalizer = normalizers[action]
+        actionability = await _goal_funding_binding_actionability(
+            arguments,
+            action=action,
+        )
+        payload = await normalizer(
+            {
+                key: arguments.get(key)
+                for key in (
+                    "goal_id",
+                    "funding_mode",
+                    "existing_account_id",
+                    "reason",
+                )
+                if arguments.get(key) is not None
+            }
+            | {
+                "idempotency_key": _new_goal_command_idempotency_key(
+                    f"funding-{action}",
+                    goal_id=str(arguments.get("goal_id") or ""),
+                )
+            },
+            freeze_expected_state=True,
+            actionability=actionability,
+        )
+        details = _goal_funding_binding_details(
+            actionability,
+            reason=payload.get("reason"),
+        )
+        action_type = {
+            "bind": "bind_goal_funding",
+            "rebind": "rebind_goal_funding",
+            "unbind": "unbind_goal_funding",
+        }[action]
+        return await _grouped_single_item_result(
+            context=context,
+            action_type=action_type,
+            kind="goal_funding_binding",
+            title="1 Goal funding binding change ready",
+            group_summary=_proposal_group_memo_from_arguments(arguments),
+            item_summary=(
+                f"{action.capitalize()} funding for {details['goal_title']}"
+            ),
+            tool_summary="Prepared Goal funding binding proposal",
+            payload=payload,
+            details=details,
+            impact_snapshot={
+                "action": action,
+                "plan_currency": details["plan_currency"],
+                "funding_mode": details["funding_mode"],
+                "selected_account_id": details["selected_account_id"],
+                "current_binding_revision": details[
+                    "current_binding_revision"
+                ],
+                "current_funding_amount": details["current_funding_amount"],
+            },
+        )
+
+    async def propose_goal_archive(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        arguments = _validated_goal_proposal_arguments(
+            "propose_goal_archive",
+            arguments,
+            GoalArchiveProposalArguments,
+        )
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        goal_id = str(arguments["goal_id"])
+        replacements = arguments["replacement_account_ids"]
+        overrides = arguments["fx_overrides"]
+        actionability = await GoalFundingActionService().preview_archive(
+            goal_id=goal_id,
+            replacement_account_ids={
+                str(key): str(value) for key, value in replacements.items()
+            },
+            fx_overrides={
+                str(key): dict(value)
+                for key, value in overrides.items()
+            },
+        )
+        details = _goal_exact_json_value(
+            actionability.preview.model_dump(mode="python")
+        )
+        if not actionability.preview.can_archive or actionability.write_payload is None:
+            blockers = "; ".join(actionability.preview.blockers)
+            raise ValueError(blockers or "Funded Goal cannot be archived")
+        payload = {
+            "idempotency_key": _new_goal_command_idempotency_key(
+                "funded-archive",
+                goal_id=goal_id,
+            ),
+            "write_payload": _goal_exact_json_value(
+                actionability.write_payload.model_dump(mode="python")
+            ),
+        }
+        payload = await _normalize_goal_archive_payload(payload)
+        return await _grouped_single_item_result(
+            context=context,
+            action_type="archive_goal",
+            kind="goal_archive",
+            title="1 funded Goal archive ready",
+            group_summary=_proposal_group_memo_from_arguments(arguments),
+            item_summary=f"Archive {actionability.preview.goal_title}",
+            tool_summary="Prepared funded Goal archive proposal",
+            payload=payload,
+            details=details,
+            impact_snapshot={
+                "current_amount": details["current_amount"],
+                "currency": details["currency"],
+                "binding_revision": details["binding_revision"],
+                "return_leg_count": len(details["return_legs"]),
             },
         )
 
@@ -4456,8 +4643,13 @@ def create_ledger_proposal_tools(
         "propose_transactions": propose_transactions,
         "propose_transaction": propose_transaction,
         "propose_budget_plan": propose_budget_plan,
-        "propose_goal_change": propose_goal_change,
+        "propose_goal_definition_change": propose_goal_definition_change,
+        "propose_goal_lifecycle_transition": propose_goal_lifecycle_transition,
+        "propose_goal_funding_binding_change": (
+            propose_goal_funding_binding_change
+        ),
         "propose_goal_funds_transfer": propose_goal_funds_transfer,
+        "propose_goal_archive": propose_goal_archive,
         "subscription_search": subscription_search,
         "propose_subscription_change": propose_subscription_change,
         "propose_installment": propose_installment,

@@ -14,6 +14,13 @@
       "source_override": null,
       "summary": "Ask user question"
     },
+    "bookkeeping_suggest_defaults": {
+      "extractors": [
+        "extract_bookkeeping_defaults_evidence"
+      ],
+      "source_override": null,
+      "summary": "Checking recent transaction patterns"
+    },
     "budget_analyze_execution": {
       "extractors": [
         "extract_budget_plan_evidence"
@@ -48,6 +55,34 @@
       ],
       "source_override": "calc",
       "summary": "Life event simulation"
+    },
+    "goal_definition_read": {
+      "extractors": [
+        "extract_goal_evidence"
+      ],
+      "source_override": null,
+      "summary": "Reading Goal definition"
+    },
+    "goal_factor_catalog_read": {
+      "extractors": [
+        "extract_no_evidence"
+      ],
+      "source_override": null,
+      "summary": "Reading Goal factor catalog"
+    },
+    "goal_health_series_read": {
+      "extractors": [
+        "extract_goal_evidence"
+      ],
+      "source_override": null,
+      "summary": "Reading Goal health history"
+    },
+    "goal_portfolio_read": {
+      "extractors": [
+        "extract_goal_evidence"
+      ],
+      "source_override": null,
+      "summary": "Reading Goal portfolio"
     },
     "ledger_accounts_read": {
       "extractors": [
@@ -199,13 +234,6 @@
       "source_override": null,
       "summary": "Expense breakdown"
     },
-    "quant_get_goals": {
-      "extractors": [
-        "extract_goal_evidence"
-      ],
-      "source_override": null,
-      "summary": "Listing goals"
-    },
     "quant_get_income": {
       "extractors": [
         "extract_quant_evidence"
@@ -339,7 +367,6 @@
     "quant_get_balance",
     "quant_get_cashflow",
     "quant_get_expenses",
-    "quant_get_goals",
     "quant_get_income",
     "subscription_search",
     "tool_result_fetch",
@@ -355,6 +382,10 @@
     "cashflow_bankruptcy_prob",
     "cashflow_project_runway",
     "cashflow_simulate_life_event",
+    "goal_definition_read",
+    "goal_factor_catalog_read",
+    "goal_health_series_read",
+    "goal_portfolio_read",
     "ledger_accounts_read",
     "ledger_card_statement_read",
     "ledger_credit_card_payment_options_read",
@@ -377,8 +408,11 @@
     "onboarding_state_read",
     "propose_budget_plan",
     "propose_credit_card_payment",
-    "propose_goal_change",
+    "propose_goal_archive",
+    "propose_goal_definition_change",
+    "propose_goal_funding_binding_change",
     "propose_goal_funds_transfer",
+    "propose_goal_lifecycle_transition",
     "propose_installment",
     "propose_subscription_change",
     "propose_transaction",
@@ -392,7 +426,6 @@
     "quant_get_budget_diagnostics",
     "quant_get_cashflow",
     "quant_get_expenses",
-    "quant_get_goals",
     "quant_get_income",
     "quant_simulate_spending",
     "risk_analyze_drawdown",
@@ -421,6 +454,10 @@
     "cashflow_project_runway",
     "cashflow_simulate_life_event",
     "code_interpreter",
+    "goal_definition_read",
+    "goal_factor_catalog_read",
+    "goal_health_series_read",
+    "goal_portfolio_read",
     "ledger_accounts_read",
     "ledger_card_statement_read",
     "ledger_credit_card_payment_options_read",
@@ -443,8 +480,11 @@
     "onboarding_state_read",
     "propose_budget_plan",
     "propose_credit_card_payment",
-    "propose_goal_change",
+    "propose_goal_archive",
+    "propose_goal_definition_change",
+    "propose_goal_funding_binding_change",
     "propose_goal_funds_transfer",
+    "propose_goal_lifecycle_transition",
     "propose_installment",
     "propose_subscription_change",
     "propose_transaction",
@@ -458,7 +498,6 @@
     "quant_get_budget_diagnostics",
     "quant_get_cashflow",
     "quant_get_expenses",
-    "quant_get_goals",
     "quant_get_income",
     "quant_simulate_spending",
     "risk_analyze_drawdown",
@@ -721,8 +760,10 @@
         "user_facing_name": "Transaction Match"
       },
       "evidence": {
-        "default_summary": "",
-        "extractors": [],
+        "default_summary": "Checking recent transaction patterns",
+        "extractors": [
+          "extract_bookkeeping_defaults_evidence"
+        ],
         "source_override": null
       },
       "is_native": false,
@@ -1225,6 +1266,291 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "goals",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:d76f3634295d720b3d216f68bbc8e0e83fe65bf45297a5772f6ba537f1429e67",
+        "tool_ref": "goal_definition_read@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "default",
+        "group": "goals",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Goal Definition Read"
+      },
+      "evidence": {
+        "default_summary": "Reading Goal definition",
+        "extractors": [
+          "extract_goal_evidence"
+        ],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "goal_definition_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "evidence_only",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read one Goal's current immutable definition, factors, lifecycle, health, and optional account-backed funding binding.",
+        "name": "goal_definition_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "goal_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "goal_id"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "goals",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+        "tool_ref": "goal_factor_catalog_read@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "default",
+        "group": "goals",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Goal Factor Catalog Read"
+      },
+      "evidence": {
+        "default_summary": "Reading Goal factor catalog",
+        "extractors": [
+          "extract_no_evidence"
+        ],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "goal_factor_catalog_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "evidence_only",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read the closed catalog of supported Goal factors, their fixed direction, unit kind, and valid observation windows. Call this before authoring factors.",
+        "name": "goal_factor_catalog_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "goals",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:8f1ce2c17ea52e9e8def732b0a6e5ab026b73874a7ba1278ec734495340b0161",
+        "tool_ref": "goal_health_series_read@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "default",
+        "group": "goals",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Goal Health Series Read"
+      },
+      "evidence": {
+        "default_summary": "Reading Goal health history",
+        "extractors": [
+          "extract_goal_evidence"
+        ],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "goal_health_series_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "evidence_only",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read bounded monthly health histories for one or more Goals in one canonical batch. Each series retains Goal identity/state, revisioned boundaries, exact factor observations, availability, and current or last health. Values come from materialized closed periods plus the explicitly partial current period.",
+        "name": "goal_health_series_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "end_date": {
+              "format": "date",
+              "type": "string"
+            },
+            "factor_keys": {
+              "description": "Optional exact catalog keys; omit for all factors.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 12,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "goal_ids": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "include_partial": {
+              "default": true,
+              "description": "Include the current explicitly partial period.",
+              "type": "boolean"
+            },
+            "start_date": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          "required": [
+            "goal_ids",
+            "start_date",
+            "end_date"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "goals",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:0f28c6a7c7f7a8f0cbce8e4bb9ceeb97c1f7c47fadda1456d864a1e85b1937fc",
+        "tool_ref": "goal_portfolio_read@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "default",
+        "group": "goals",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Goal Portfolio Read"
+      },
+      "evidence": {
+        "default_summary": "Reading Goal portfolio",
+        "extractors": [
+          "extract_goal_evidence"
+        ],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "goal_portfolio_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "evidence_only",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read the authoritative Goal portfolio with lifecycle state, current immutable definition revision, factor boundaries, derived health/completeness, and real funding status. The default portfolio includes active and paused Goals while excluding draft and archived Goals. Use this before discussing or changing the user's Goals.",
+        "name": "goal_portfolio_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "lifecycle_states": {
+              "default": [
+                "active",
+                "paused"
+              ],
+              "description": "Exact lifecycle states to read. Omit for active and paused.",
+              "items": {
+                "enum": [
+                  "draft",
+                  "active",
+                  "paused",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              "maxItems": 4,
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
@@ -1583,9 +1909,7 @@
       }
     },
     {
-      "aliases": [
-        "ledger_recent_spending_read"
-      ],
+      "aliases": [],
       "catalog": {
         "contract_version": "1",
         "exposure": "direct",
@@ -3595,8 +3919,8 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:84467947ec9e70b4c324d8823b42e4a1805a5865d5c31e77f20b311c9a624b9d",
-        "tool_ref": "propose_goal_change@1"
+        "schema_digest": "sha256:4e9778b3e0e827428a89eacc66f6e360005ae29b17bd7d2aba124b8ec37c28ee",
+        "tool_ref": "propose_goal_archive@1"
       },
       "display": {
         "activity_surface": "work",
@@ -3606,7 +3930,7 @@
         "interaction_kind": "proposal",
         "result_kind": "approval",
         "result_surface": "answer_body",
-        "user_facing_name": "Propose Goal Change"
+        "user_facing_name": "Propose Goal Archive"
       },
       "evidence": {
         "default_summary": "",
@@ -3614,7 +3938,7 @@
         "source_override": null
       },
       "is_native": false,
-      "name": "propose_goal_change",
+      "name": "propose_goal_archive",
       "permission": {
         "decision": "allow",
         "reason": null,
@@ -3628,214 +3952,44 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a financial Goal proposal for user approval. A quantified Goal translates a desired outcome into measurable Quant/deepscan metrics, for example survival_runway.months >= 5. A savings Goal creates or binds a dedicated asset account and derives progress from real ledger money, never a duplicate allocation. An existing bound account remains an ordinary account and its whole live balance is Goal progress. A virtual Goal account is system-managed, starts at zero, and only accepts movement through the Goal workflow. Reaching the savings target reports funded progress only and never auto-completes the Goal. Archiving a savings Goal and returning virtual funds must use the dedicated savings-Goal archive workflow; never set status=archived through this update tool. A cross-currency virtual initial contribution freezes a business-date reference settlement when none is supplied; any FX fee must provide amount and currency together in the debited currency. A pre-confirmed Automation capability grant lets the run prepare this proposal without another tool-permission prompt. The run presents one ProposalCard; approving that card creates or updates the Goal. After success, do not repeat goal details in prose—one short line directing the user to the proposal UI is enough.",
-        "name": "propose_goal_change",
+        "description": "Prepare the dedicated approval-gated atomic archive of a funded Goal. This command resolves every virtual-funding return leg, freezes any FX settlement, returns funds, closes the funding binding, and archives the Goal as one state machine. Use replacement_account_ids when an original funding source is unavailable. Optional fx_overrides are keyed by source id (or its original account id) and use canonical decimal strings. If the preview has a blocker, no proposal is created. Never use an ordinary lifecycle transition for a funded archive.",
+        "name": "propose_goal_archive",
         "parameters": {
           "additionalProperties": false,
           "properties": {
-            "action": {
-              "description": "Create a new goal or update an existing goal.",
-              "enum": [
-                "create",
-                "update"
-              ],
-              "type": "string"
-            },
-            "goal_id": {
-              "description": "Required when action is update.",
-              "type": "string"
-            },
-            "guardrails": {
-              "items": {
+            "fx_overrides": {
+              "additionalProperties": {
                 "additionalProperties": false,
                 "properties": {
-                  "enabled": {
-                    "type": "boolean"
-                  },
-                  "label": {
+                  "executed_fx_rate": {
+                    "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
                     "type": "string"
                   },
-                  "metric_id": {
-                    "type": "string"
-                  },
-                  "operator": {
-                    "enum": [
-                      "gte",
-                      "lte",
-                      "eq"
-                    ],
-                    "type": "string"
-                  },
-                  "target_value": {
-                    "type": "number"
-                  },
-                  "unit": {
+                  "settled_amount": {
+                    "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
                     "type": "string"
                   }
                 },
-                "required": [
-                  "metric_id",
-                  "operator",
-                  "target_value"
-                ],
                 "type": "object"
               },
-              "type": "array"
+              "type": "object"
             },
-            "kind": {
-              "description": "Use quantified for metric-backed outcomes and savings for a dedicated account-backed savings Goal.",
-              "enum": [
-                "quantified",
-                "savings"
-              ],
+            "goal_id": {
               "type": "string"
             },
             "memo": {
-              "description": "1-3 short sentences explaining how the natural-language Goal was represented and what the user should verify before approval.",
               "type": "string"
             },
-            "metadata": {
-              "type": "object"
-            },
-            "patch": {
-              "description": "Required when action is update; fields to change on the goal.",
-              "type": "object"
-            },
-            "primary_metric": {
-              "additionalProperties": false,
-              "properties": {
-                "label": {
-                  "type": "string"
-                },
-                "metric_id": {
-                  "type": "string"
-                },
-                "operator": {
-                  "enum": [
-                    "gte",
-                    "lte",
-                    "eq"
-                  ],
-                  "type": "string"
-                },
-                "target_value": {
-                  "type": "number"
-                },
-                "unit": {
-                  "type": "string"
-                }
+            "replacement_account_ids": {
+              "additionalProperties": {
+                "type": "string"
               },
-              "required": [
-                "metric_id",
-                "operator",
-                "target_value"
-              ],
+              "description": "Optional source-id to real destination asset-account mapping.",
               "type": "object"
-            },
-            "priority": {
-              "enum": [
-                "critical",
-                "standard",
-                "aspirational"
-              ],
-              "type": "string"
-            },
-            "savings": {
-              "additionalProperties": false,
-              "description": "Required when kind is savings. Bind an existing dedicated real asset account whose whole live balance becomes progress, or create a system-managed virtual Goal account. Existing accounts keep normal account behavior; virtual accounts start at zero unless an initial contribution transfers real funds.",
-              "properties": {
-                "currency": {
-                  "description": "Three-letter currency required only for virtual funding.",
-                  "type": "string"
-                },
-                "existing_account_id": {
-                  "description": "Required only for existing funding; the whole account balance becomes Goal progress.",
-                  "type": "string"
-                },
-                "funding_mode": {
-                  "enum": [
-                    "existing",
-                    "virtual"
-                  ],
-                  "type": "string"
-                },
-                "initial_contribution": {
-                  "additionalProperties": false,
-                  "description": "Optional real-account transfer into a new virtual Goal account. For cross-currency transfers, amount is in the source currency and settled_amount is in Goal currency. If settlement is omitted, the proposal freezes a dated reference quote for review. FX fee amount and currency must be supplied together, using the source/debited currency.",
-                  "properties": {
-                    "amount": {
-                      "type": "number"
-                    },
-                    "executed_fx_rate": {
-                      "type": "number"
-                    },
-                    "fx_fee_amount": {
-                      "type": "number"
-                    },
-                    "fx_fee_currency": {
-                      "type": "string"
-                    },
-                    "settled_amount": {
-                      "type": "number"
-                    },
-                    "source_account_id": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "source_account_id",
-                    "amount"
-                  ],
-                  "type": "object"
-                },
-                "target_amount": {
-                  "description": "Optional positive target in the funding account currency. Omit for open-ended accumulation.",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "funding_mode"
-              ],
-              "type": "object"
-            },
-            "scope_ref_id": {
-              "type": "string"
-            },
-            "scope_type": {
-              "enum": [
-                "ledger",
-                "account",
-                "category",
-                "tag"
-              ],
-              "type": "string"
-            },
-            "scope_value": {
-              "type": "string"
-            },
-            "status": {
-              "enum": [
-                "draft",
-                "active",
-                "paused",
-                "completed",
-                "archived"
-              ],
-              "type": "string"
-            },
-            "target_date": {
-              "type": "string"
-            },
-            "template_id": {
-              "description": "Optional stable goal template id such as runway_cash_reserve or savings_goal. If omitted, the backend derives one from goal kind, title, and metric_id.",
-              "type": "string"
-            },
-            "title": {
-              "type": "string"
             }
           },
           "required": [
-            "action"
+            "goal_id"
           ],
           "type": "object"
         },
@@ -3852,7 +4006,311 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:67114eb1f120ab545b98a1228feafb58af3e590318f3b014f7dcd38790052038",
+        "schema_digest": "sha256:a4c23c30d81671d625f8649f22cf54cc6e966fa2ca6723c57e13fca7dc17676c",
+        "tool_ref": "propose_goal_definition_change@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "proposal",
+        "interaction_kind": "proposal",
+        "result_kind": "approval",
+        "result_surface": "answer_body",
+        "user_facing_name": "Propose Goal Definition Change"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "propose_goal_definition_change",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "interaction_ref",
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare an approval-gated creation or immutable definition revision for a factor-only, funding-only, or combined factor-and-funding Goal. Read goal_factor_catalog_read before authoring factors. Every factor uses a registered metric, explicit window, one healthy boundary, one critical boundary, and a declared health effect. A funding_plan declares only the revisioned currency and optional target intent; it never binds an account or moves funds. New Goals are created as draft. This tool never changes the lifecycle of an existing Goal; use propose_goal_lifecycle_transition for that. Factor-backed proposals include a generation-time ledger assessment and fail if it cannot be produced. Funding-only proposals have no factor health or invented unknown assessment.",
+        "name": "propose_goal_definition_change",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "enum": [
+                "create",
+                "revise"
+              ],
+              "type": "string"
+            },
+            "definition": {
+              "additionalProperties": false,
+              "properties": {
+                "effective_from": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "factors": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "critical_boundary": {
+                        "description": "Canonical decimal string.",
+                        "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                        "type": "string"
+                      },
+                      "direction": {
+                        "enum": [
+                          "at_least",
+                          "at_most"
+                        ],
+                        "type": "string"
+                      },
+                      "enabled": {
+                        "default": true,
+                        "description": "Disabled rules remain revision history but do not affect health.",
+                        "type": "boolean"
+                      },
+                      "health_effect": {
+                        "enum": [
+                          "required",
+                          "informational"
+                        ],
+                        "type": "string"
+                      },
+                      "healthy_boundary": {
+                        "description": "Canonical decimal string.",
+                        "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                        "type": "string"
+                      },
+                      "metric_key": {
+                        "type": "string"
+                      },
+                      "presentation_role": {
+                        "enum": [
+                          "primary",
+                          "supporting"
+                        ],
+                        "type": "string"
+                      },
+                      "scope": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "ledger"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "type": "object"
+                      },
+                      "window": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "current_position",
+                              "calendar_month",
+                              "trailing_months"
+                            ],
+                            "type": "string"
+                          },
+                          "months": {
+                            "maximum": 24,
+                            "minimum": 1,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "metric_key",
+                      "scope",
+                      "window",
+                      "presentation_role",
+                      "health_effect",
+                      "direction",
+                      "healthy_boundary",
+                      "critical_boundary"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 12,
+                  "type": "array"
+                },
+                "funding_plan": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "currency": {
+                      "description": "Normalized three-letter ISO currency code.",
+                      "type": "string"
+                    },
+                    "target_amount": {
+                      "description": "Optional positive canonical decimal string in the funding-plan currency.",
+                      "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "currency"
+                  ],
+                  "type": "object"
+                },
+                "importance": {
+                  "enum": [
+                    "essential",
+                    "standard",
+                    "aspirational"
+                  ],
+                  "type": "string"
+                },
+                "purpose": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "importance",
+                "effective_from",
+                "factors"
+              ],
+              "type": "object"
+            },
+            "goal_id": {
+              "description": "Required for revise; omitted for create.",
+              "type": "string"
+            },
+            "memo": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "definition"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:040cc93b0b8ca8cff4de804cc502f4f7237ba9d13625aa61f4e4ad90e2f24b80",
+        "tool_ref": "propose_goal_funding_binding_change@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "proposal",
+        "interaction_kind": "proposal",
+        "result_kind": "approval",
+        "result_surface": "answer_body",
+        "user_facing_name": "Propose Goal Funding Binding Change"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "propose_goal_funding_binding_change",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "interaction_ref",
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare one approval-gated bind, rebind, or unbind of a Goal funding account. The Goal definition must already own a funding_plan. The binding inherits that plan's currency; never provide a second currency here. Use existing with an existing_account_id, or virtual without one. Rebind and unbind require an active binding, and a virtual binding must have zero balance before it can close. This tool does not move funds or revise the Goal definition.",
+        "name": "propose_goal_funding_binding_change",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "enum": [
+                "bind",
+                "rebind",
+                "unbind"
+              ],
+              "type": "string"
+            },
+            "existing_account_id": {
+              "description": "Required only when bind or rebind uses existing funding.",
+              "type": "string"
+            },
+            "funding_mode": {
+              "description": "Required for bind and rebind; omitted for unbind.",
+              "enum": [
+                "existing",
+                "virtual"
+              ],
+              "type": "string"
+            },
+            "goal_id": {
+              "type": "string"
+            },
+            "memo": {
+              "type": "string"
+            },
+            "reason": {
+              "description": "Optional reason for rebind or unbind.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "goal_id"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:827c611c9dae6551fad5d12f6f32f33c3c6fb7504b8e7470b3ea916e2ce8a89e",
         "tool_ref": "propose_goal_funds_transfer@1"
       },
       "display": {
@@ -3885,7 +4343,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare an approval-gated transfer into or out of a savings Goal. A contribution always debits a real source asset account and credits the Goal funding account; it is never a conceptual allocation. A release debits the Goal funding account and credits a real destination asset account, while the Goal workflow preserves source provenance. For cross-currency transfers, amount is in the debited account currency and settled_amount is in the credited account currency. If settlement is omitted, the proposal freezes a business-date reference quote for the user to review or edit; never describe it as the bank's actual settlement. FX fee amount and currency must be supplied together in the debited currency. A pre-confirmed Automation capability grant lets the run prepare the proposal without another tool-permission prompt. The run presents one ProposalCard; approving it posts the transfer.",
+        "description": "Prepare an approval-gated transfer into or out of a funded Goal. A contribution always debits a real source asset account and credits the Goal funding account; it is never a conceptual allocation. A release debits the Goal funding account and credits a real destination asset account, while the Goal workflow preserves source provenance. For cross-currency transfers, amount is in the debited account currency and settled_amount is in the credited account currency. If settlement is omitted, the proposal freezes a business-date reference quote for the user to review; never describe it as the bank's actual settlement. FX fee amount and currency must be supplied together in the debited currency. A pre-confirmed Automation capability grant lets the run prepare the proposal without another tool-permission prompt. The run presents one ProposalCard; approving it posts the transfer.",
         "name": "propose_goal_funds_transfer",
         "parameters": {
           "additionalProperties": false,
@@ -3898,27 +4356,30 @@
               "type": "string"
             },
             "amount": {
-              "description": "Positive amount in the debited account currency: source currency for contribute, Goal account currency for release.",
-              "type": "number"
+              "description": "Positive canonical decimal string in the debited account currency: source currency for contribute, Goal account currency for release.",
+              "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+              "type": "string"
             },
             "destination_account_id": {
               "description": "Required for release: the real asset account to credit.",
               "type": "string"
             },
             "executed_fx_rate": {
-              "description": "Optional actual or user-confirmed destination-per-source rate.",
-              "type": "number"
+              "description": "Optional positive canonical decimal string for the actual or user-confirmed destination-per-source rate.",
+              "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+              "type": "string"
             },
             "fx_fee_amount": {
-              "description": "Optional FX fee; requires fx_fee_currency.",
-              "type": "number"
+              "description": "Optional non-negative canonical decimal string; requires fx_fee_currency.",
+              "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+              "type": "string"
             },
             "fx_fee_currency": {
               "description": "Required with fx_fee_amount and must equal the debited account currency.",
               "type": "string"
             },
             "goal_id": {
-              "description": "The active savings Goal receiving or releasing funds.",
+              "description": "The Goal with an active funding binding that receives or releases funds. Lifecycle may be draft, active, or paused.",
               "type": "string"
             },
             "memo": {
@@ -3926,8 +4387,9 @@
               "type": "string"
             },
             "settled_amount": {
-              "description": "Cross-currency amount credited to the destination account. If omitted, the proposal freezes a dated reference estimate for review.",
-              "type": "number"
+              "description": "Positive canonical decimal string credited to the destination account. If omitted, the proposal freezes a dated reference estimate.",
+              "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+              "type": "string"
             },
             "source_account_id": {
               "description": "Required for contribute: the real asset account to debit.",
@@ -3938,6 +4400,81 @@
             "action",
             "goal_id",
             "amount"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:58f4a5abc5d4c171bfdc44d4bab6a7a8ca1b6a445a0dfac9b074eecae9ba82bd",
+        "tool_ref": "propose_goal_lifecycle_transition@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "proposal",
+        "interaction_kind": "proposal",
+        "result_kind": "approval",
+        "result_surface": "answer_body",
+        "user_facing_name": "Propose Goal Lifecycle Transition"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "propose_goal_lifecycle_transition",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "interaction_ref",
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare an approval-gated Goal lifecycle transition. Lifecycle is only draft, active, paused, or archived and is independent from derived health and funding status. Draft is a creation state, not a transition target. Funded Goals must use propose_goal_archive when moving to archived.",
+        "name": "propose_goal_lifecycle_transition",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "goal_id": {
+              "type": "string"
+            },
+            "memo": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "to_state": {
+              "enum": [
+                "active",
+                "paused",
+                "archived"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "goal_id",
+            "to_state"
           ],
           "type": "object"
         },
@@ -4631,7 +5168,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a transaction write proposal that requires explicit user approval before execution. An existing real account bound to a savings Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose source and destination account currencies differ, settled_amount must be the actual amount received in the destination account and settled_currency must be the destination account currency. If it is missing, call ask_user_question first. After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough.",
+        "description": "Prepare a transaction write proposal that requires explicit user approval before execution. An existing real account bound to a funded Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose source and destination account currencies differ, settled_amount must be the actual amount received in the destination account and settled_currency must be the destination account currency. If it is missing, call ask_user_question first. After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough.",
         "name": "propose_transaction",
         "parameters": {
           "additionalProperties": false,
@@ -4743,7 +5280,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. An existing real account bound to a savings Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table. Put the returned answer_token exactly once at the semantic position where the card belongs, on its own line as a standalone paragraph, and keep any relative wording consistent with that position.",
+        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. An existing real account bound to a funded Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table. Put the returned answer_token exactly once at the semantic position where the card belongs, on its own line as a standalone paragraph, and keep any relative wording consistent with that position.",
         "name": "propose_transactions",
         "parameters": {
           "additionalProperties": false,
@@ -5590,67 +6127,6 @@
               "maximum": 50,
               "minimum": 0,
               "type": "integer"
-            }
-          },
-          "type": "object"
-        },
-        "strict": false,
-        "type": "function"
-      }
-    },
-    {
-      "aliases": [],
-      "catalog": {
-        "contract_version": "1",
-        "exposure": "direct",
-        "namespace": "quant",
-        "permission_class": "read",
-        "provider_compatibility": [],
-        "readiness": "ready",
-        "schema_digest": "sha256:93c42a7a2e0f8b2c3a5a344221e147238255f4ea34eb3334ae0d48e8be348d2b",
-        "tool_ref": "quant_get_goals@1"
-      },
-      "display": {
-        "activity_surface": "work",
-        "capability_kind": "analysis",
-        "collapse_kind": "default",
-        "group": "quant",
-        "interaction_kind": "none",
-        "result_kind": "text",
-        "result_surface": "work",
-        "user_facing_name": "Quant Get Goals"
-      },
-      "evidence": {
-        "default_summary": "Listing goals",
-        "extractors": [
-          "extract_goal_evidence"
-        ],
-        "source_override": null
-      },
-      "is_native": false,
-      "name": "quant_get_goals",
-      "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
-      },
-      "results": {
-        "fetch_tool_name": "tool_result_fetch",
-        "model_view": "evidence_only",
-        "never_persist": true,
-        "persist_above_chars": null,
-        "reference_kind": "json_ref"
-      },
-      "spec": {
-        "description": "List the user's financial Goals straight from the ledger, including both metric-backed quantified Goals and dedicated-account savings Goals. Returns each Goal's title, status, priority, scope, target/date and current progress; savings progress is the actual balance of its bound or virtual Goal asset account, not a conceptual allocation. This is the authoritative way to answer 'what goals do I have' or to check existing goals before proposing changes—never infer goals from balances, budgets, or transaction matches. Returns active goals by default; set include_inactive to include drafts/archived.",
-        "name": "quant_get_goals",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "include_inactive": {
-              "default": false,
-              "description": "When true, also return non-active goals (draft, paused, archived, completed). Defaults to active goals only.",
-              "type": "boolean"
             }
           },
           "type": "object"

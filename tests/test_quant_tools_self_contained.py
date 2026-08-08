@@ -8,6 +8,47 @@ from types import SimpleNamespace
 import pytest
 
 
+def test_quant_balance_contract_rejects_arbitrary_nested_payload() -> None:
+    from pydantic import ValidationError
+
+    from vestry.application.services.quant_tool_contract import (
+        make_quant_query_scope,
+        quant_tool_output_schema,
+        validate_quant_tool_result,
+    )
+
+    scope = make_quant_query_scope(
+        ledger_id="ledger-quant-contract",
+        tool_name="quant_get_balance",
+        as_of="2026-08-08",
+        timezone="Asia/Shanghai",
+        reporting_currency="USD",
+        arguments={},
+    )
+    with pytest.raises(ValidationError):
+        validate_quant_tool_result(
+            "quant_get_balance",
+            {
+                "availability": "available",
+                "query_scope": scope,
+                "scope_fingerprint": scope["scope_fingerprint"],
+                "summary_text": "Balance retrieved.",
+                "reporting_currency": "USD",
+                "claim_constraints": [],
+                "balance": {
+                    "totally_wrong_nested_shape": {
+                        "currency": "NOT_ISO",
+                        "amount": "not-a-number",
+                    }
+                },
+            },
+        )
+
+    schema = quant_tool_output_schema("quant_get_balance")
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["balance"]["$ref"].endswith("/QuantBalance")
+
+
 class _StubSqlRepo:
     def __init__(self, ledger_id: str = "ledger-quant-test") -> None:
         self.cashflow_calls: list[int] = []
@@ -545,161 +586,3 @@ async def test_empty_cashflow_emits_availability_without_zero_facts() -> None:
     assert [item["label"] for item in out["evidence"]] == ["Data availability"]
     assert out["evidence"][0]["display_value"] == "Empty"
     assert out["evidence"][0]["quantity"] is None
-
-
-class _StubGoalRepo:
-    def __init__(self, rows: list[dict]) -> None:
-        self._rows = rows
-        self.list_calls: list[bool] = []
-
-    async def list(self, *, active_only: bool = False) -> list[dict]:
-        self.list_calls.append(active_only)
-        return (
-            self._rows
-            if not active_only
-            else [row for row in self._rows if row.get("status") == "active"]
-        )
-
-
-@pytest.mark.asyncio
-async def test_quant_get_goals_impl_lists_active_goals(monkeypatch) -> None:
-    from vestry.agents.quant import tools as qt
-
-    repo = _StubGoalRepo(
-        [
-            {
-                "id": "g-1",
-                "title": "Emergency Fund",
-                "status": "active",
-                "priority": "critical",
-                "scope_type": "ledger",
-                "primary_metric": {
-                    "metric_id": "liquid_assets",
-                    "operator": "gte",
-                    "target_value": 100000,
-                    "unit": "HKD",
-                },
-                "target_date": "2026-12-31",
-                "latest_snapshot": {"status": "on_track"},
-            },
-        ]
-    )
-    monkeypatch.setattr(qt, "LedgerGoalRepository", lambda *a, **k: repo)
-    monkeypatch.setattr(qt, "get_runtime_user_id", lambda: "user-1")
-
-    out = await qt.quant_get_goals_impl(
-        agent=SimpleNamespace(sql_repo=_StubSqlRepo())
-    )
-
-    assert repo.list_calls == [True]
-    assert out["count"] == 1
-    goal = out["goals"][0]
-    assert goal["title"] == "Emergency Fund"
-    assert goal["primary_metric"] == "liquid_assets >= 100000 HKD"
-    assert goal["current_status"] == "on_track"
-    assert out["summary"] == "1 active goal: Emergency Fund"
-
-
-@pytest.mark.asyncio
-async def test_quant_get_goals_impl_preserves_savings_goal_account_progress(
-    monkeypatch,
-) -> None:
-    from vestry.agents.quant import tools as qt
-
-    repo = _StubGoalRepo(
-        [
-            {
-                "id": "g-save-1",
-                "title": "Japan trip",
-                "kind": "savings",
-                "status": "active",
-                "priority": "standard",
-                "scope_type": "account",
-                "primary_metric": None,
-                "target_date": None,
-                "savings": {
-                    "funding_mode": "virtual",
-                    "funding_account": {
-                        "id": "account-goal-jpy",
-                        "name": "Japan trip savings",
-                        "currency_code": "JPY",
-                        "is_virtual": True,
-                        "current_balance": 19000,
-                    },
-                    "target_amount": 500000,
-                    "current_amount": 19000,
-                    "percentage": 3.8,
-                    "funded": False,
-                    "source_breakdown": [
-                        {
-                            "source_id": "funding-source-1",
-                            "account_id": "hsbc-hkd",
-                            "account_name": "HSBC Savings",
-                            "contributed_amount": 1000,
-                            "outstanding_amount": 1000,
-                        }
-                    ],
-                },
-            },
-        ]
-    )
-    monkeypatch.setattr(qt, "LedgerGoalRepository", lambda *a, **k: repo)
-    monkeypatch.setattr(qt, "get_runtime_user_id", lambda: "user-1")
-
-    out = await qt.quant_get_goals_impl(
-        agent=SimpleNamespace(sql_repo=_StubSqlRepo())
-    )
-
-    goal = out["goals"][0]
-    assert goal["kind"] == "savings"
-    assert goal["current_status"] == "in_progress"
-    assert goal["savings"] == {
-        "funding_mode": "virtual",
-        "funding_account": {
-            "id": "account-goal-jpy",
-            "name": "Japan trip savings",
-            "currency_code": "JPY",
-            "is_virtual": True,
-            "current_balance": 19000,
-        },
-        "target_amount": 500000,
-        "current_amount": 19000,
-        "percentage": 3.8,
-        "funded": False,
-        "source_breakdown": [
-            {
-                "source_id": "funding-source-1",
-                "account_id": "hsbc-hkd",
-                "account_name": "HSBC Savings",
-                "contributed_amount": 1000,
-                "outstanding_amount": 1000,
-            }
-        ],
-    }
-    from vestry.orchestrator.tools.evidence import _attach_evidence
-
-    evidence = _attach_evidence("quant_get_goals", out)["evidence"]
-    assert {item["label"] for item in evidence} == {
-        "Japan trip target",
-        "Japan trip saved",
-        "Japan trip funded",
-    }
-    assert all("goals.g-save-1.savings" in item["locator"] for item in evidence)
-
-
-@pytest.mark.asyncio
-async def test_quant_get_goals_impl_reports_no_active_goals(monkeypatch) -> None:
-    from vestry.agents.quant import tools as qt
-
-    repo = _StubGoalRepo([])
-    monkeypatch.setattr(qt, "LedgerGoalRepository", lambda *a, **k: repo)
-    monkeypatch.setattr(qt, "get_runtime_user_id", lambda: None)
-    monkeypatch.setattr(qt, "get_ledger_owner_user_id", lambda: None)
-
-    out = await qt.quant_get_goals_impl(
-        agent=SimpleNamespace(sql_repo=_StubSqlRepo())
-    )
-
-    assert out["count"] == 0
-    assert out["goals"] == []
-    assert out["summary"] == "No active goals are recorded for this account."

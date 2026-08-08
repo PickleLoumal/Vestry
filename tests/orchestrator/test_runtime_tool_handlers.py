@@ -9,6 +9,39 @@ import pytest
 
 
 @pytest.mark.asyncio
+async def test_factual_tool_cannot_bypass_central_evidence_with_empty_list() -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_contract import ToolDef, ToolEvidenceSpec
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    async def _producer(_arguments):
+        return {"availability": "available", "value": "42", "evidence": []}
+
+    tool_def = ToolDef(
+        name="strict_factual_tool",
+        input_schema={"type": "object", "properties": {}},
+        handler=_producer,
+        evidence=ToolEvidenceSpec(
+            extractors=(lambda _payload: [],),
+            requires_nonempty=True,
+        ),
+    )
+    handler = build_runtime_tool_handlers(
+        custom_tool_handlers={"strict_factual_tool": _producer},
+        tool_defs=(tool_def,),
+        attribution_run=AttributionRun.open(
+            run_id="run-strict-evidence",
+            session_id="session-strict-evidence",
+        ),
+    )["strict_factual_tool"]
+
+    output = await handler({}, call_id="call-strict-evidence")
+
+    assert output["error_type"] == "tool_output_contract_validation"
+    assert output["error_stage"] == "evidence_attachment"
+
+
+@pytest.mark.asyncio
 async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_errors() -> (
     None
 ):
@@ -460,7 +493,7 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
 
 
 @pytest.mark.asyncio
-async def test_quant_deep_scan_handler_accepts_cashflow_months_alias(
+async def test_quant_deep_scan_handler_uses_canonical_cash_flow_months(
     monkeypatch,
 ) -> None:
     from vestry.orchestrator.tools.handlers import quant as quant_handlers_module
@@ -481,15 +514,22 @@ async def test_quant_deep_scan_handler_accepts_cashflow_months_alias(
         async def get_reporting_currency(self) -> str:
             return "HKD"
 
+    tools = SimpleNamespace(quant_deep_scan_impl=_fake_deep_scan_impl)
+    monkeypatch.setattr(quant_handlers_module, "_quant_tools", lambda: tools)
     monkeypatch.setattr(
         quant_handlers_module,
-        "quant_deep_scan_impl",
-        _fake_deep_scan_impl,
+        "validate_quant_tool_result",
+        lambda _tool_name, payload: payload,
+    )
+    monkeypatch.setattr(
+        quant_handlers_module,
+        "_attach_evidence",
+        lambda _tool_name, payload: payload,
     )
 
     handlers = quant_handlers_module.build_quant_handlers(
         quant_agent=SimpleNamespace(sql_repo=_Repo())
     )
-    result = await handlers["quant_deep_scan"]({"cashflow_months": "6"})
+    result = await handlers["quant_deep_scan"]({"cash_flow_months": "6"})
 
     assert result["cash_flow_months"] == 6

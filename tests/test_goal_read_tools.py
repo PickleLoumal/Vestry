@@ -1,0 +1,1851 @@
+from __future__ import annotations
+
+import json
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+
+from vestry.attribution.scope import (
+    canonical_scope_payload,
+    scope_payload_with_fingerprint,
+)
+from vestry.orchestrator.tools.handlers import goals as goal_handlers
+
+
+def _funding_only_goal(*, goal_id: str, lifecycle_state: str) -> dict:
+    return {
+        "id": goal_id,
+        "lifecycle_state": lifecycle_state,
+        "allowed_lifecycle_targets": {
+            "draft": ["active", "archived"],
+            "active": ["paused", "archived"],
+            "paused": ["active", "archived"],
+            "archived": [],
+        }[lifecycle_state],
+        "definition": {
+            "id": f"{goal_id}-revision-1",
+            "revision_number": 1,
+            "title": "Emergency fund",
+            "purpose": None,
+            "importance": "essential",
+            "effective_from": "2026-08-01",
+            "factors": [],
+            "funding_plan": {"currency": "HKD", "target_amount": "10000"},
+            "metadata": {},
+            "recorded_at": "2026-08-01T00:00:00Z",
+        },
+        "assessment": None,
+        "funding": None,
+        "created_at": "2026-08-01T00:00:00Z",
+        "updated_at": "2026-08-07T00:00:00Z",
+    }
+
+
+@pytest.mark.asyncio
+async def test_goal_read_tools_are_one_canonical_surface(monkeypatch) -> None:
+    calls: list[tuple] = []
+
+    class Service:
+        async def portfolio(self, *, lifecycle_states: tuple[str, ...]):
+            calls.append(("portfolio", lifecycle_states))
+            return {
+                "goals": [],
+                "total": 0,
+                "health_goal_total": 0,
+                "health_counts": {
+                    "healthy": 0,
+                    "at_risk": 0,
+                    "critical": 0,
+                    "unknown": 0,
+                },
+                "as_of": date(2026, 8, 7),
+                "freshness": {
+                    "status": "fresh",
+                    "as_of": "2026-08-07",
+                    "captured_at": "2026-08-07T00:00:00Z",
+                    "evaluator_version": "goal-assessment@2",
+                },
+            }
+
+        async def definition(self, goal_id: str):
+            calls.append(("definition", goal_id))
+            return None
+
+        async def health_series_batch(
+            self,
+            goal_ids: tuple[str, ...],
+            *,
+            factor_keys: tuple[str, ...] | None,
+            start_date: date,
+            end_date: date,
+            include_partial: bool,
+        ):
+            calls.append(
+                (
+                    "series",
+                    goal_ids,
+                    factor_keys,
+                    start_date,
+                    end_date,
+                    include_partial,
+                )
+            )
+            producer_scope = scope_payload_with_fingerprint(
+                {
+                    "scope_kind": "goal_health_series_batch",
+                    "ledger_id": "ledger-1",
+                    "timezone": "Asia/Shanghai",
+                    "reporting_currency": "HKD",
+                    "goal_ids": list(goal_ids),
+                    "factor_keys": list(factor_keys or ()),
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "as_of": end_date.isoformat(),
+                    "include_partial": include_partial,
+                    "grain": "month",
+                    "evaluator_version": "goal-assessment@2",
+                }
+            )
+            freshness = {
+                "status": "fresh",
+                "as_of": end_date.isoformat(),
+                "captured_at": "2026-08-07T00:00:00Z",
+                "evaluator_version": "goal-assessment@2",
+            }
+            return {
+                "series": [
+                    {
+                        "goal_id": goal_id,
+                        "title": "Resilience",
+                        "importance": "essential",
+                        "lifecycle_state": "active",
+                        "current_or_last_health": None,
+                        "weakest_factor_rule_id": None,
+                        "points": [],
+                    }
+                    for goal_id in goal_ids
+                ],
+                "grain": "month",
+                "scope_payload": canonical_scope_payload(producer_scope),
+                "scope_fingerprint": producer_scope["scope_fingerprint"],
+                "as_of": end_date,
+                "freshness": freshness,
+            }
+
+    async def context():
+        return Service(), "ledger-1", "HKD"
+
+    monkeypatch.setattr(goal_handlers, "_build_goal_read_context", context)
+    monkeypatch.setattr(
+        goal_handlers,
+        "get_actor_timezone",
+        lambda: "Asia/Shanghai",
+    )
+    handlers = goal_handlers.build_goal_handlers()
+
+    portfolio = await handlers["goal_portfolio_read"](
+        {"lifecycle_states": ["active", "paused"]}
+    )
+    definition = await handlers["goal_definition_read"]({"goal_id": "goal-1"})
+    series = await handlers["goal_health_series_read"](
+        {
+            "goal_ids": ["goal-1"],
+            "factor_keys": ["savings_rate_percent"],
+            "start_date": "2026-05-07",
+            "end_date": "2026-08-07",
+            "include_partial": False,
+        }
+    )
+    catalog = await handlers["goal_factor_catalog_read"]({})
+
+    assert portfolio["tool_name"] == "goal_portfolio_read"
+    assert "scope_fingerprint" not in portfolio
+    assert portfolio["query_scope"]["scope_fingerprint"]
+    assert definition["found"] is False
+    assert series["availability"] == "unavailable"
+    assert catalog["count"] == len(catalog["factors"])
+    assert catalog["catalog_version"]
+    assert {factor["key"] for factor in catalog["factors"]} >= {
+        "net_worth",
+        "liquid_assets",
+        "monthly_income",
+        "monthly_expense",
+        "monthly_net_cash_flow",
+        "savings_rate_percent",
+        "liquidity_coverage_months",
+    }
+    assert calls == [
+        ("portfolio", ("active", "paused")),
+        ("definition", "goal-1"),
+        (
+            "series",
+            ("goal-1",),
+            ("savings_rate_percent",),
+            date(2026, 5, 7),
+            date(2026, 8, 7),
+            False,
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_goal_runtime_validates_then_attaches_one_evidence_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_runtime_handlers import (
+        build_runtime_tool_handlers,
+    )
+    from vestry.orchestrator.tools.spec import _GOAL_TOOLS, _custom_tool_def
+
+    class Service:
+        async def definition(self, goal_id: str):
+            return _funding_only_goal(
+                goal_id=goal_id,
+                lifecycle_state="active",
+            )
+
+    async def context():
+        return Service(), "ledger-1", "HKD"
+
+    monkeypatch.setattr(goal_handlers, "_build_goal_read_context", context)
+    monkeypatch.setattr(
+        goal_handlers,
+        "get_actor_timezone",
+        lambda: "Asia/Shanghai",
+    )
+    raw_handler = goal_handlers.build_goal_handlers()["goal_definition_read"]
+    schema = next(
+        item for item in _GOAL_TOOLS if item["name"] == "goal_definition_read"
+    )
+    tool_def = _custom_tool_def(schema, handler=raw_handler, group="goals")
+    runtime_handler = build_runtime_tool_handlers(
+        custom_tool_handlers={"goal_definition_read": raw_handler},
+        attribution_run=AttributionRun.open(
+            run_id="run-goal-read",
+            session_id="session-goal-read",
+        ),
+        tool_defs=(tool_def,),
+    )["goal_definition_read"]
+
+    output = await runtime_handler(
+        {"goal_id": "goal-1"},
+        call_id="call-goal-read",
+    )
+
+    assert output.get("error") is not True
+    assert "error_stage" not in output
+    assert output["tool_name"] == "goal_definition_read"
+    assert output["found"] is True
+    assert len(output["evidence"]) == 1
+    evidence = output["evidence"][0]
+    assert evidence["item"]["locator"] == (
+        "goal.definition.funding_plan.target_amount"
+    )
+    assert evidence["model_ref"] == "v1"
+
+
+def test_legacy_quant_goal_reader_is_not_registered() -> None:
+    from vestry.orchestrator.tools.spec import _GOAL_TOOLS
+
+    names = {tool["name"] for tool in _GOAL_TOOLS}
+
+    assert {
+        "goal_portfolio_read",
+        "goal_definition_read",
+        "goal_factor_catalog_read",
+        "goal_health_series_read",
+    } <= names
+    assert "quant_get_goals" not in names
+
+
+def test_goal_read_evidence_fails_closed_on_a_broken_locator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.attribution.tool_evidence import EvidenceObservation
+    from vestry.orchestrator.tool_contract import ToolOutputContractError
+    from vestry.orchestrator.tools import evidence as evidence_module
+
+    for tool_name in (
+        "goal_portfolio_read",
+        "goal_definition_read",
+        "goal_health_series_read",
+    ):
+        assert evidence_module.TOOL_EVIDENCE_CONFIGS[
+            tool_name
+        ].fail_on_unresolved_locator
+
+    original = evidence_module.TOOL_EVIDENCE_CONFIGS["goal_definition_read"]
+    monkeypatch.setitem(
+        evidence_module.TOOL_EVIDENCE_CONFIGS,
+        "goal_definition_read",
+        evidence_module.ToolEvidenceConfig(
+            extractors=(
+                lambda _payload: [
+                    EvidenceObservation(
+                        source="ledger",
+                        kind="metric",
+                        label="Broken Goal value",
+                        display_value="1",
+                        numeric_value=Decimal("1"),
+                        unit="count",
+                        locator="goal.assessment.missing_value",
+                    )
+                ],
+            ),
+            summary=original.summary,
+            source_override=original.source_override,
+            fail_on_unresolved_locator=True,
+        ),
+    )
+
+    with pytest.raises(ToolOutputContractError, match="evidence_attachment"):
+        evidence_module._attach_evidence(
+            "goal_definition_read",
+            {"goal": {"assessment": {}}},
+        )
+
+
+def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> None:
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    query_scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-1",
+            "entity_scope": "ledger:ledger-1",
+            "tool_name": "goal_portfolio_read",
+            "as_of": "2026-08-07",
+            "timezone": "Asia/Shanghai",
+            "reporting_currency": "HKD",
+            "goal_id": None,
+            "start_date": None,
+            "end_date": None,
+            "arguments": {},
+        }
+    )
+    observation_scope = scope_payload_with_fingerprint(
+        {
+            "scope_kind": "goal_factor_observation",
+            "ledger_id": "ledger-1",
+            "metric_key": "savings_rate_percent",
+            "factor_rule_id": "factor-1",
+            "scope": {"type": "ledger"},
+            "window": {"kind": "calendar_month"},
+            "window_start": "2026-08-01",
+            "window_end": "2026-08-07",
+            "period_state": "current_partial",
+            "evaluator_version": "goal-assessment@2",
+        }
+    )
+    payload = {
+        "tool_name": "goal_portfolio_read",
+        "availability": "partial",
+        "summary_text": "Read one Goal.",
+        "query_scope": query_scope,
+        "goals": [
+            {
+                "id": "goal-1",
+                "lifecycle_state": "active",
+                "definition": {
+                    "id": "revision-1",
+                    "title": "Resilience",
+                    "importance": "essential",
+                    "effective_from": "2026-08-01",
+                    "factors": [
+                        {
+                            "id": "factor-1",
+                            "identity_key": (
+                                "savings_rate_percent:ledger:calendar_month:-"
+                            ),
+                            "metric_key": "savings_rate_percent",
+                            "enabled": True,
+                            "label": "Savings rate",
+                            "unit": "percent",
+                            "window": {"kind": "calendar_month"},
+                            "presentation_role": "primary",
+                            "health_effect": "required",
+                            "direction": "at_least",
+                            "healthy_boundary": 20,
+                            "critical_boundary": 5,
+                        }
+                    ],
+                },
+                "assessment": {
+                    "health": "at_risk",
+                    "completeness": "partial",
+                    "availability": "partial",
+                    "weakest_factor_rule_id": "factor-1",
+                    "health_inputs": [
+                        {
+                            "factor_rule_id": "factor-1",
+                            "metric_key": "savings_rate_percent",
+                            "health": "at_risk",
+                            "health_effect": "required",
+                            "availability": "partial",
+                            "is_partial": True,
+                            "source_record_key": "obs-1",
+                            "source_revision": "goal-observation:obs-1@2",
+                        }
+                    ],
+                    "factors": [
+                        {
+                            "factor_rule_id": "factor-1",
+                            "metric_key": "savings_rate_percent",
+                            "label": "Savings rate",
+                            "health": "at_risk",
+                            "signed_gap": -2,
+                            "normalized_margin": -0.1333333333333333,
+                            "observation": {
+                                "metric_key": "savings_rate_percent",
+                                "window_start": "2026-08-01",
+                                "window_end": "2026-08-07",
+                                "canonical_value": 18,
+                                "unit": "percent",
+                                "availability": "partial",
+                                "is_partial": True,
+                                "source_record_key": "obs-1",
+                                "source_revision": "goal-observation:obs-1@2",
+                                "source_locator": "cashflow.savings_rate_percent",
+                                "scope_payload": canonical_scope_payload(
+                                    observation_scope
+                                ),
+                                "scope_fingerprint": observation_scope[
+                                    "scope_fingerprint"
+                                ],
+                                "evaluator_version": "goal-assessment@2",
+                                "period_state": "current_partial",
+                                "value_kind": "current_period_run_rate",
+                                "measure": "savings_rate_percent",
+                                "aggregation": "ratio_of_average_monthly_flows",
+                                "calculated_at": "2026-08-07T00:00:00Z",
+                                "captured_at": "2026-08-07T00:00:01Z",
+                                "derivation": {
+                                    "operation": "ratio_of_average_monthly_flows",
+                                    "expression": (
+                                        "((assessed_income_total - "
+                                        "assessed_expense_total) / "
+                                        "assessed_income_total) * 100"
+                                    ),
+                                    "inputs": {
+                                        "assessed_income_total": 100,
+                                        "assessed_expense_total": 82,
+                                    },
+                                    "evaluator_version": "goal-assessment@2",
+                                },
+                            },
+                        }
+                    ],
+                },
+            }
+        ],
+    }
+
+    enriched = _attach_evidence("goal_portfolio_read", payload)
+    actual = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"]
+        == "goals.0.assessment.factors.0.observation.canonical_value"
+    )
+    gap = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "goals.0.assessment.factors.0.signed_gap"
+    )
+    factor_health = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "goals.0.assessment.factors.0.health"
+    )
+    goal_health = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "goals.0.assessment.health"
+    )
+
+    assert actual["source_revision"] == "goal-observation:obs-1@2"
+    assert actual["metadata"]["source_record_key"] == (
+        "goal:goal-1:factor:factor-1:period:2026-08-07"
+    )
+    assert actual["metadata"]["producer_source_record_key"] == "obs-1"
+    assert actual["metadata"]["scope_payload"] == canonical_scope_payload(
+        observation_scope
+    )
+    assert actual["metadata"]["scope_fingerprint"] == observation_scope[
+        "scope_fingerprint"
+    ]
+    assert actual["metadata"]["value_kind"] == "current_period_run_rate"
+    assert actual["kind"] == "calculation"
+    assert actual["derivation"]["expression"] == "((x0 - x1) / x0) * 100"
+    assert gap["kind"] == "calculation"
+    assert gap["derivation"]["expression"] == "x0 - x1"
+    assert gap["derivation"]["evaluator_version"] == "decimal-expression-v1"
+    assert [item["locator"] for item in gap["derivation"]["inputs"]] == [
+        "goals.0.assessment.factors.0.observation.canonical_value",
+        "goals.0.definition.factors.0.healthy_boundary",
+    ]
+    assert factor_health["literal"]["lexical_value"] == "at_risk"
+    assert factor_health["source_revision"].startswith(
+        "goal-factor-evaluation@1:"
+    )
+    assert goal_health["literal"]["lexical_value"] == "at_risk"
+    assert goal_health["source_revision"].startswith("goal-assessment-state@2:")
+
+
+def test_goal_model_projection_retains_state_and_only_referenced_quantities() -> None:
+    from vestry.orchestrator.tools.model_projection import (
+        project_goal_result_for_model,
+    )
+
+    output = {
+        "tool_name": "goal_definition_read",
+        "summary_text": "Read the Goal definition and current factor health.",
+        "availability": "partial",
+        "found": True,
+        "goal": {
+            "id": "goal-1",
+            "lifecycle_state": "active",
+            "definition": {
+                "id": "revision-1",
+                "title": "Resilience",
+                "importance": "essential",
+                "effective_from": "2026-08-01",
+                "factors": [
+                    {
+                        "id": "factor-1",
+                        "metric_key": "savings_rate_percent",
+                        "enabled": True,
+                        "label": "Savings rate",
+                        "window": {"kind": "calendar_month"},
+                        "direction": "at_least",
+                        "healthy_boundary": 20,
+                        "critical_boundary": 5,
+                    }
+                ],
+            },
+            "assessment": {
+                "health": "at_risk",
+                "completeness": "partial",
+                "availability": "partial",
+                "weakest_factor_rule_id": "factor-1",
+                "factors": [
+                    {
+                        "factor_rule_id": "factor-1",
+                        "health": "at_risk",
+                        "observation": {
+                            "availability": "partial",
+                            "value_kind": "current_period_run_rate",
+                            "period_state": "current_partial",
+                            "canonical_value": 18,
+                        },
+                    }
+                ],
+            },
+        },
+        "evidence": [
+            {
+                "model_ref": "v1",
+                "handle": {"display_value": "18 percent"},
+                "item": {
+                    "display_value": "18 percent",
+                    "kind": "fact",
+                    "label": "Savings rate current run-rate",
+                    "locator": (
+                        "goal.assessment.factors.0.observation.canonical_value"
+                    ),
+                    "quantity": {
+                        "entity_scope": "goal:goal-1",
+                        "temporal_scope": "2026-08-07",
+                    },
+                },
+            },
+            {
+                "model_ref": "goal-health-ref",
+                "handle": {"display_value": "at_risk"},
+                "item": {
+                    "display_value": "at_risk",
+                    "kind": "fact",
+                    "label": "Goal health",
+                    "locator": "goal.assessment.health",
+                    "literal": {"lexical_value": "at_risk"},
+                },
+            },
+            {
+                "model_ref": "goal-weakest-ref",
+                "handle": {"display_value": "factor-1"},
+                "item": {
+                    "display_value": "factor-1",
+                    "kind": "fact",
+                    "label": "Goal weakest factor",
+                    "locator": "goal.assessment.weakest_factor_rule_id",
+                    "literal": {"lexical_value": "factor-1"},
+                },
+            },
+            {
+                "model_ref": "factor-health-ref",
+                "handle": {"display_value": "at_risk"},
+                "item": {
+                    "display_value": "at_risk",
+                    "kind": "fact",
+                    "label": "Factor health",
+                    "locator": "goal.assessment.factors.0.health",
+                    "literal": {"lexical_value": "at_risk"},
+                },
+            },
+            {
+                "model_ref": "factor-availability-ref",
+                "handle": {"display_value": "partial"},
+                "item": {
+                    "display_value": "partial",
+                    "kind": "fact",
+                    "label": "Factor availability",
+                    "locator": (
+                        "goal.assessment.factors.0.observation.availability"
+                    ),
+                    "literal": {"lexical_value": "partial"},
+                },
+            },
+        ],
+    }
+
+    projected = project_goal_result_for_model(output)
+
+    assert projected["goal"]["lifecycle_state"] == "active"
+    assert projected["goal"]["health"]["value"] == "at_risk"
+    assert projected["goal"]["health"]["citation_marker"] == (
+        "[cite:goal-health-ref]"
+    )
+    assert projected["goal"]["weakest_factor_rule_id"]["value"] == "factor-1"
+    factor = projected["goal"]["factors"][0]
+    assert factor["availability"]["value"] == "partial"
+    assert factor["health"]["value"] == "at_risk"
+    assert factor["enabled"] is True
+    assert factor["value_kind"] == "current_period_run_rate"
+    assert factor["evidence"]["actual"]["value_marker"] == "[value:v1]"
+    assert "value" not in factor
+
+
+def test_goal_portfolio_projection_is_compact_without_losing_goal_identity() -> None:
+    from vestry.orchestrator.tools.model_projection import (
+        project_goal_result_for_model,
+    )
+
+    goals = []
+    for goal_index in range(80):
+        factors = [
+            {
+                "id": f"goal-{goal_index}-factor-{factor_index}",
+                "metric_key": f"metric_{factor_index}",
+                "enabled": True,
+                "presentation_role": (
+                    "primary" if factor_index == 0 else "supporting"
+                ),
+                "window": {"kind": "trailing_months", "months": 12},
+                "healthy_boundary": "987654321.123456",
+                "critical_boundary": "123456789.654321",
+            }
+            for factor_index in range(12)
+        ]
+        goals.append(
+            {
+                "id": f"goal-{goal_index}",
+                "lifecycle_state": "active",
+                "definition": {
+                    "id": f"revision-{goal_index}",
+                    "title": f"Goal {goal_index}",
+                    "purpose": "A deliberately long purpose that belongs to definition read",
+                    "importance": "standard",
+                    "factors": factors,
+                    "funding_plan": None,
+                },
+                "assessment": {
+                    "health": "at_risk",
+                    "completeness": "complete",
+                    "availability": "available",
+                    "weakest_factor_rule_id": factors[-1]["id"],
+                    "factors": [
+                        {
+                            "factor_rule_id": factor["id"],
+                            "health": "at_risk",
+                            "signed_gap": "-987654321.123456",
+                            "observation": {
+                                "availability": "available",
+                                "canonical_value": "999999999.999999",
+                            },
+                        }
+                        for factor in factors
+                    ],
+                },
+            }
+        )
+    output = {
+        "tool_name": "goal_portfolio_read",
+        "summary_text": "Read Goal portfolio.",
+        "availability": "available",
+        "total": len(goals),
+        "health_goal_total": len(goals),
+        "health_counts": {
+            "healthy": 0,
+            "at_risk": len(goals),
+            "critical": 0,
+            "unknown": 0,
+        },
+        "goals": goals,
+        "evidence": [],
+    }
+
+    projected = project_goal_result_for_model(output)
+    serialized = json.dumps(projected, sort_keys=True)
+
+    assert [goal["goal_id"] for goal in projected["goals"]] == [
+        f"goal-{index}" for index in range(80)
+    ]
+    assert all(
+        len(goal["primary_and_weakest_factors"]) == 2
+        for goal in projected["goals"]
+    )
+    assert "purpose" not in serialized
+    assert "window" not in serialized
+    assert "healthy_boundary" not in serialized
+    assert "critical_boundary" not in serialized
+    assert "999999999.999999" not in serialized
+    assert len(serialized) < 120_000
+
+
+def test_goal_special_state_is_literal_evidence_without_fake_infinity() -> None:
+    from vestry.agents.quant.evidence import extract_goal_evidence
+
+    observations = extract_goal_evidence(
+        {
+            "series": [
+                {
+                    "goal_id": "goal-1",
+                    "title": "Survival",
+                    "current_or_last_health": "healthy",
+                    "weakest_factor_rule_id": "factor-1",
+                    "points": [
+                        {
+                            "period_end": "2026-08-07",
+                            "captured_at": "2026-08-07T00:00:00Z",
+                            "source_revision": "snapshot@1:survival",
+                            "definition_revision_id": "revision-1",
+                            "health": "healthy",
+                            "completeness": "complete",
+                            "availability": "partial",
+                            "weakest_factor_rule_id": "factor-1",
+                            "health_inputs": [
+                                {
+                                    "factor_rule_id": "factor-1",
+                                    "metric_key": "survival_runway_months",
+                                    "health": "healthy",
+                                    "health_effect": "required",
+                                    "availability": "partial",
+                                    "is_partial": True,
+                                    "source_record_key": "ledger-flow-1",
+                                    "source_revision": "ledger-flow@1:abc",
+                                }
+                            ],
+                            "factor_rules": [
+                                {
+                                    "id": "factor-1",
+                                    "enabled": True,
+                                    "metric_key": "survival_runway_months",
+                                    "label": "Survival runway",
+                                    "unit": "months",
+                                    "window": {"kind": "calendar_month"},
+                                    "direction": "at_least",
+                                    "healthy_boundary": "12",
+                                    "critical_boundary": "3",
+                                }
+                            ],
+                            "factors": [
+                                {
+                                    "factor_rule_id": "factor-1",
+                                    "health": "healthy",
+                                    "observation": {
+                                        "canonical_value": None,
+                                        "special_state": "not_depleting",
+                                        "window_start": "2026-08-01",
+                                        "window_end": "2026-08-07",
+                                        "measure": "runway_duration_months",
+                                        "aggregation": (
+                                            "closing_liquid_assets_over_"
+                                            "average_monthly_net_burn"
+                                        ),
+                                        "availability": "partial",
+                                        "source_record_key": "ledger-flow-1",
+                                        "source_revision": "ledger-flow@1:abc",
+                                        "scope_payload": {
+                                            "ledger_id": "ledger-1"
+                                        },
+                                        "scope_fingerprint": "a" * 64,
+                                        "evaluator_version": "goal-assessment@2",
+                                        "period_state": "current_partial",
+                                        "value_kind": "current_period_run_rate",
+                                    },
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+
+    special = next(
+        item
+        for item in observations
+        if item.locator.endswith("observation.special_state")
+    )
+    assert special.literal is not None
+    assert special.literal.lexical_value == "not_depleting"
+    assert special.numeric_value is None
+    assert "Infinity" not in special.display_value
+    current_health = next(
+        item
+        for item in observations
+        if item.locator == "series.0.current_or_last_health"
+    )
+    weakest = next(
+        item
+        for item in observations
+        if item.locator == "series.0.weakest_factor_rule_id"
+    )
+    assert current_health.literal is not None
+    assert current_health.literal.lexical_value == "healthy"
+    assert current_health.source_revision is not None
+    assert current_health.source_revision.startswith("goal-assessment-state@2:")
+    assert current_health.metadata["producer_source_revision"] == (
+        "snapshot@1:survival"
+    )
+    assert weakest.literal is not None
+    assert weakest.literal.lexical_value == "factor-1"
+
+
+def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from vestry.orchestrator.tools.model_projection import (
+        project_goal_result_for_model,
+    )
+    from vestry.attribution.contracts import EvidenceDraft
+    from vestry.attribution.run import AttributionRun
+    from vestry.attribution.tool_evidence import MaterializedToolEvidence
+
+    observation_scope = scope_payload_with_fingerprint(
+        {
+            "scope_kind": "goal_factor_observation",
+            "ledger_id": "ledger-1",
+            "goal_id": "goal-1",
+            "factor_rule_id": "factor-a",
+            "period_end": "2026-08-07",
+        }
+    )
+    payload = {
+        "tool_name": "goal_health_series_read",
+        "summary_text": "Read requested Goal factor history.",
+        "availability": "available",
+        "query_scope": {
+            "arguments": {"factor_keys": ["savings_rate_percent"]}
+        },
+        "grain": "month",
+        "series": [
+            {
+                "goal_id": "goal-1",
+                "title": "Resilience",
+                "importance": "essential",
+                "lifecycle_state": "active",
+                "current_or_last_health": "critical",
+                "weakest_factor_rule_id": "factor-b",
+                "points": [
+                    {
+                        "period_start": "2026-08-01",
+                        "period_end": "2026-08-07",
+                        "definition_revision_id": "revision-1",
+                        "source_revision": "goal-assessment@2:all-factors",
+                        "captured_at": "2026-08-07T00:00:00Z",
+                        "health": "critical",
+                        "completeness": "partial",
+                        "availability": "partial",
+                        "weakest_factor_rule_id": "factor-b",
+                        "health_inputs": [
+                            {
+                                "factor_rule_id": "factor-a",
+                                "metric_key": "savings_rate_percent",
+                                "health": "healthy",
+                                "health_effect": "required",
+                                "availability": "available",
+                                "is_partial": False,
+                                "source_record_key": "source-a",
+                                "source_revision": "source-a@1",
+                            },
+                            {
+                                "factor_rule_id": "factor-b",
+                                "metric_key": "monthly_expense",
+                                "health": "critical",
+                                "health_effect": "required",
+                                "availability": "partial",
+                                "is_partial": True,
+                                "source_record_key": "source-b",
+                                "source_revision": "source-b@2",
+                            },
+                        ],
+                        # factor_keys filters numeric detail to A. Aggregate state
+                        # still reflects the complete ordered A+B input vector.
+                        "factor_rules": [
+                            {
+                                "id": "factor-a",
+                                "identity_key": (
+                                    "savings_rate_percent:ledger:calendar_month:-"
+                                ),
+                                "metric_key": "savings_rate_percent",
+                                "enabled": True,
+                                "label": "Savings rate",
+                                "unit": "percent",
+                                "window": {"kind": "calendar_month"},
+                                "presentation_role": "primary",
+                                "health_effect": "required",
+                                "direction": "at_least",
+                                "healthy_boundary": "20",
+                                "critical_boundary": "5",
+                            }
+                        ],
+                        "factors": [
+                            {
+                                "factor_rule_id": "factor-a",
+                                "metric_key": "savings_rate_percent",
+                                "label": "Savings rate",
+                                "health": "healthy",
+                                "signed_gap": "5",
+                                "normalized_margin": "0.333333333333333333",
+                                "observation": {
+                                    "canonical_value": "25",
+                                    "window_start": "2026-08-01",
+                                    "window_end": "2026-08-07",
+                                    "availability": "available",
+                                    "is_partial": False,
+                                    "measure": "savings_rate_percent",
+                                    "aggregation": (
+                                        "ratio_of_average_monthly_flows"
+                                    ),
+                                    "source_record_key": "source-a",
+                                    "source_revision": "source-a@1",
+                                    "scope_payload": canonical_scope_payload(
+                                        observation_scope
+                                    ),
+                                    "scope_fingerprint": observation_scope[
+                                        "scope_fingerprint"
+                                    ],
+                                    "evaluator_version": "goal-assessment@2",
+                                    "period_state": "current_partial",
+                                    "value_kind": "current_period_run_rate",
+                                },
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+
+    enriched = _attach_evidence("goal_health_series_read", payload)
+    run = AttributionRun.open(run_id="run-goal", session_id="session-goal")
+    drafts = tuple(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in enriched["evidence"]
+    )
+    handles = run.ingest_tool_result(
+        call_id="call-goal",
+        tool_name="goal_health_series_read",
+        drafts=drafts,
+    )
+    snapshot = run.freeze()
+    items = {item.evidence_id: item for item in snapshot.evidence}
+    materialized = {
+        **enriched,
+        "evidence": [
+            {
+                **MaterializedToolEvidence(
+                    handle=handle,
+                    item=items[handle.evidence_id],
+                ).model_dump(mode="json"),
+                "model_ref": f"v{index}",
+            }
+            for index, handle in enumerate(handles, start=1)
+        ],
+    }
+    projected = project_goal_result_for_model(materialized)
+
+    hidden_health = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "series.0.points.0.health_inputs.1.health"
+    )
+    point_weakest = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "series.0.points.0.weakest_factor_rule_id"
+    )
+    assert hidden_health["literal"]["lexical_value"] == "critical"
+    assert point_weakest["metadata"]["ordered_health_inputs"][1][
+        "factor_rule_id"
+    ] == "factor-b"
+    assert (
+        "series.0.points.0.health_inputs.1.is_partial"
+        in point_weakest["metadata"]["state_input_locators"]
+    )
+
+    series = projected["series"][0]
+    assert series["history_summary"]["availability_counts"] == {
+        "available": 0,
+        "partial": 1,
+        "unavailable": 0,
+    }
+    assert [
+        factor["metric_key"]
+        for factor in series["history_summary"]["factors"]
+    ] == ["savings_rate_percent"]
+    current_weakest = series["current_or_last"]["weakest_factor"]
+    assert current_weakest["factor_rule_id"]["value"] == "factor-b"
+    assert current_weakest["metric_key"]["value"] == "monthly_expense"
+    assert current_weakest["health"]["value"] == "critical"
+    assert current_weakest["availability"]["value"] == "partial"
+    run_weakest = series["history_summary"]["health_runs"][0][
+        "weakest_factor"
+    ]
+    assert run_weakest["factor_rule_id"]["value"] == "factor-b"
+    assert "monthly_expense" not in json.dumps(
+        series["history_summary"]["factors"], sort_keys=True
+    )
+
+
+def test_goal_unavailable_observation_keeps_reason_literal_evidence() -> None:
+    from vestry.agents.quant.evidence import extract_goal_evidence
+
+    observations = extract_goal_evidence(
+        {
+            "series": [
+                {
+                    "goal_id": "goal-1",
+                    "title": "Resilience",
+                    "points": [
+                        {
+                            "period_end": "2026-08-07",
+                            "definition_revision_id": "revision-1",
+                            "health_inputs": [
+                                {
+                                    "factor_rule_id": "factor-1",
+                                    "metric_key": "monthly_income",
+                                    "health": "unknown",
+                                    "health_effect": "required",
+                                    "availability": "unavailable",
+                                    "is_partial": False,
+                                    "source_record_key": "ledger-flow-1",
+                                    "source_revision": "ledger-flow@1:abc",
+                                }
+                            ],
+                            "factor_rules": [
+                                {
+                                    "id": "factor-1",
+                                    "metric_key": "monthly_income",
+                                    "label": "Monthly income",
+                                    "unit": "HKD",
+                                    "direction": "at_least",
+                                    "healthy_boundary": "10000",
+                                    "critical_boundary": "5000",
+                                }
+                            ],
+                            "factors": [
+                                {
+                                    "factor_rule_id": "factor-1",
+                                    "health": "unknown",
+                                    "observation": {
+                                        "canonical_value": None,
+                                        "window_start": "2026-08-01",
+                                        "window_end": "2026-08-07",
+                                        "availability": "unavailable",
+                                        "unavailable_reason": (
+                                            "cashflow_buckets_unavailable"
+                                        ),
+                                        "unavailable_details": {
+                                            "missing_fx_rates": [
+                                                {"from": "USD", "to": "HKD"}
+                                            ],
+                                            "basis_locator": "cashflow.monthly",
+                                        },
+                                        "measure": "cash_flow_amount",
+                                        "aggregation": (
+                                            "average_monthly_income"
+                                        ),
+                                        "source_record_key": "ledger-flow-1",
+                                        "source_revision": "ledger-flow@1:abc",
+                                        "scope_payload": {
+                                            "ledger_id": "ledger-1"
+                                        },
+                                        "scope_fingerprint": "a" * 64,
+                                        "evaluator_version": "goal-assessment@2",
+                                        "period_state": "current_partial",
+                                        "value_kind": "current_period_run_rate",
+                                        "captured_at": "2026-08-07T00:00:00Z",
+                                    },
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+
+    literals = {
+        observation.locator: observation.literal.lexical_value
+        for observation in observations
+        if observation.literal is not None
+    }
+    assert literals[
+        "series.0.points.0.factors.0.observation.availability"
+    ] == "unavailable"
+    assert literals[
+        "series.0.points.0.factors.0.observation.unavailable_reason"
+    ] == "cashflow_buckets_unavailable"
+    reason = next(
+        observation
+        for observation in observations
+        if observation.locator.endswith("observation.unavailable_reason")
+    )
+    assert reason.metadata["unavailable_details"] == {
+        "missing_fx_rates": [{"from": "USD", "to": "HKD"}],
+        "basis_locator": "cashflow.monthly",
+    }
+
+
+def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
+    from vestry.agents.quant.evidence import extract_goal_evidence
+
+    funding_scope = scope_payload_with_fingerprint(
+        {
+            "scope_kind": "goal_funding_progress",
+            "ledger_id": "ledger-1",
+            "goal_id": "goal-1",
+            "definition_revision_id": "revision-1",
+            "binding_revision": 7,
+            "funding_account_id": "account-goal",
+            "currency": "HKD",
+            "as_of": "2026-08-07",
+            "evaluator_version": "goal-funding-progress@1",
+        }
+    )
+    funding = {
+        "binding_revision": 7,
+        "funding_mode": "virtual",
+        "funding_account": {
+            "id": "account-goal",
+            "name": "Emergency fund Goal",
+            "currency_code": "HKD",
+            "is_virtual": True,
+            "current_balance": "1234.56",
+        },
+        "current_amount": "1234.56",
+        "status": "below_target",
+        "source_breakdown": [],
+        "availability": "available",
+        "as_of": "2026-08-07",
+        "captured_at": "2026-08-07T01:02:03Z",
+        "source_record_key": (
+            "goal-funding-progress:goal-1:7:2026-08-07"
+        ),
+        "source_revision": "funding-progress@1:content-bound-revision",
+        "scope_payload": canonical_scope_payload(funding_scope),
+        "scope_fingerprint": funding_scope["scope_fingerprint"],
+        "evaluator_version": "goal-funding-progress@1",
+    }
+    goal = {
+        "id": "goal-1",
+        "lifecycle_state": "active",
+        "definition": {
+            "id": "revision-1",
+            "title": "Emergency fund",
+            "importance": "essential",
+            "effective_from": "2026-08-01",
+            "factors": [],
+            "funding_plan": {
+                "currency": "HKD",
+                "target_amount": "10000",
+            },
+        },
+        "assessment": None,
+        "funding": funding,
+    }
+
+    observations = extract_goal_evidence({"goal": goal})
+    current = next(
+        observation
+        for observation in observations
+        if observation.locator == "goal.funding.current_amount"
+    )
+    status = next(
+        observation
+        for observation in observations
+        if observation.locator == "goal.funding.status"
+    )
+
+    assert current.source_revision == "funding-progress@1:content-bound-revision"
+    assert current.source_revision != str(funding["binding_revision"])
+    assert current.metadata["source_record_key"] == funding["source_record_key"]
+    assert current.metadata["scope_payload"] == canonical_scope_payload(
+        funding_scope
+    )
+    assert current.metadata["scope_fingerprint"] == funding_scope[
+        "scope_fingerprint"
+    ]
+    assert current.captured_at == "2026-08-07T01:02:03Z"
+    assert status.literal is not None
+    assert status.literal.lexical_value == "below_target"
+    assert status.source_revision == current.source_revision
+
+
+def test_goal_gap_revision_binds_observation_and_definition_revisions() -> None:
+    from vestry.agents.quant.evidence import extract_goal_evidence
+
+    def gap_revision(
+        *,
+        definition_revision_id: str,
+        healthy_boundary: str,
+        signed_gap: str,
+    ) -> str:
+        observations = extract_goal_evidence(
+            {
+                "series": [
+                    {
+                        "goal_id": "goal-1",
+                        "title": "Resilience",
+                        "points": [
+                            {
+                                "period_end": "2026-08-07",
+                                "definition_revision_id": definition_revision_id,
+                                "health_inputs": [
+                                    {
+                                        "factor_rule_id": "factor-1",
+                                        "metric_key": "savings_rate_percent",
+                                        "health": "at_risk",
+                                        "health_effect": "required",
+                                        "availability": "available",
+                                        "is_partial": False,
+                                        "source_record_key": "ledger-flow-1",
+                                        "source_revision": "ledger-flow@1:same",
+                                    }
+                                ],
+                                "factor_rules": [
+                                    {
+                                        "id": "factor-1",
+                                        "metric_key": "savings_rate_percent",
+                                        "label": "Savings rate",
+                                        "unit": "percent",
+                                        "direction": "at_least",
+                                        "healthy_boundary": healthy_boundary,
+                                        "critical_boundary": "5",
+                                    }
+                                ],
+                                "factors": [
+                                    {
+                                        "factor_rule_id": "factor-1",
+                                        "health": "at_risk",
+                                        "signed_gap": signed_gap,
+                                        "observation": {
+                                            "canonical_value": "18",
+                                            "window_start": "2026-08-01",
+                                            "window_end": "2026-08-07",
+                                            "availability": "available",
+                                            "measure": "savings_rate_percent",
+                                            "aggregation": (
+                                                "ratio_of_average_monthly_flows"
+                                            ),
+                                            "source_record_key": "ledger-flow-1",
+                                            "source_revision": "ledger-flow@1:same",
+                                            "scope_payload": {
+                                                "ledger_id": "ledger-1"
+                                            },
+                                            "scope_fingerprint": "a" * 64,
+                                            "evaluator_version": (
+                                                "goal-assessment@2"
+                                            ),
+                                            "period_state": "closed",
+                                            "value_kind": "closed_period_actual",
+                                        },
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ]
+            }
+        )
+        gap = next(
+            observation
+            for observation in observations
+            if observation.locator.endswith(".signed_gap")
+        )
+        assert gap.metadata["producer_source_revision"] == (
+            "ledger-flow@1:same"
+        )
+        return str(gap.source_revision)
+
+    first = gap_revision(
+        definition_revision_id="revision-1",
+        healthy_boundary="20",
+        signed_gap="-2",
+    )
+    second = gap_revision(
+        definition_revision_id="revision-2",
+        healthy_boundary="25",
+        signed_gap="-7",
+    )
+
+    assert first != second
+
+
+@pytest.mark.parametrize(
+    "legacy_field",
+    ["status", "current_status", "health_score", "points"],
+)
+def test_goal_tool_contract_rejects_legacy_top_level_fields(
+    legacy_field: str,
+) -> None:
+    from vestry.application.services.goal_tool_contract import (
+        validate_goal_tool_result,
+    )
+
+    query_scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-1",
+            "entity_scope": "ledger:ledger-1",
+            "tool_name": "goal_portfolio_read",
+            "as_of": "2026-08-07",
+            "timezone": "Asia/Shanghai",
+            "reporting_currency": "HKD",
+            "goal_id": None,
+            "goal_ids": None,
+            "start_date": None,
+            "end_date": None,
+            "arguments": {"lifecycle_states": ["active", "paused"]},
+        }
+    )
+    payload = {
+        "tool_name": "goal_portfolio_read",
+        "availability": "available",
+        "query_scope": query_scope,
+        "summary_text": "Read no Goals.",
+        "goals": [],
+        "total": 0,
+        "health_goal_total": 0,
+        "health_counts": {
+            "healthy": 0,
+            "at_risk": 0,
+            "critical": 0,
+            "unknown": 0,
+        },
+        "as_of": "2026-08-07",
+        "freshness": {
+            "status": "fresh",
+            "as_of": "2026-08-07",
+            "captured_at": "2026-08-07T00:00:00Z",
+            "evaluator_version": "goal-assessment@2",
+        },
+        legacy_field: [] if legacy_field == "points" else "legacy",
+    }
+
+    with pytest.raises(ValueError):
+        validate_goal_tool_result("goal_portfolio_read", payload)
+
+
+def test_goal_definition_contract_rejects_unrelated_goal_identity() -> None:
+    from vestry.application.services.goal_tool_contract import (
+        make_goal_query_scope,
+        validate_goal_tool_arguments,
+        validate_goal_tool_result,
+    )
+
+    query_scope = make_goal_query_scope(
+        ledger_id="ledger-1",
+        tool_name="goal_definition_read",
+        as_of="2026-08-07",
+        timezone="Asia/Shanghai",
+        reporting_currency="HKD",
+        goal_id="goal-1",
+        arguments=validate_goal_tool_arguments(
+            "goal_definition_read",
+            {"goal_id": "goal-1"},
+        ),
+    )
+    payload = {
+        "tool_name": "goal_definition_read",
+        "availability": "available",
+        "query_scope": query_scope,
+        "summary_text": "Read one Goal.",
+        "goal": _funding_only_goal(goal_id="goal-2", lifecycle_state="active"),
+        "found": True,
+    }
+
+    with pytest.raises(ValueError, match="identity differs"):
+        validate_goal_tool_result("goal_definition_read", payload)
+
+
+def test_goal_portfolio_contract_rejects_lifecycle_outside_query() -> None:
+    from vestry.application.services.goal_tool_contract import (
+        make_goal_query_scope,
+        validate_goal_tool_arguments,
+        validate_goal_tool_result,
+    )
+
+    query_scope = make_goal_query_scope(
+        ledger_id="ledger-1",
+        tool_name="goal_portfolio_read",
+        as_of="2026-08-07",
+        timezone="Asia/Shanghai",
+        reporting_currency="HKD",
+        arguments=validate_goal_tool_arguments(
+            "goal_portfolio_read",
+            {"lifecycle_states": ["active", "paused"]},
+        ),
+    )
+    payload = {
+        "tool_name": "goal_portfolio_read",
+        "availability": "available",
+        "query_scope": query_scope,
+        "summary_text": "Read one Goal.",
+        "goals": [_funding_only_goal(goal_id="goal-1", lifecycle_state="draft")],
+        "total": 1,
+        "health_goal_total": 0,
+        "health_counts": {
+            "healthy": 0,
+            "at_risk": 0,
+            "critical": 0,
+            "unknown": 0,
+        },
+        "as_of": "2026-08-07",
+        "freshness": {
+            "status": "fresh",
+            "as_of": "2026-08-07",
+            "captured_at": "2026-08-07T00:00:00Z",
+            "evaluator_version": "goal-assessment@2",
+        },
+    }
+
+    with pytest.raises(ValueError, match="lifecycle states outside"):
+        validate_goal_tool_result("goal_portfolio_read", payload)
+
+
+@pytest.mark.parametrize("mismatch", ["health_total", "health_counts"])
+def test_goal_portfolio_contract_rejects_inconsistent_health_aggregates(
+    mismatch: str,
+) -> None:
+    from vestry.application.services.goal_tool_contract import (
+        make_goal_query_scope,
+        validate_goal_tool_arguments,
+        validate_goal_tool_result,
+    )
+
+    query_scope = make_goal_query_scope(
+        ledger_id="ledger-1",
+        tool_name="goal_portfolio_read",
+        as_of="2026-08-07",
+        timezone="Asia/Shanghai",
+        reporting_currency="HKD",
+        arguments=validate_goal_tool_arguments(
+            "goal_portfolio_read",
+            {"lifecycle_states": ["active", "paused"]},
+        ),
+    )
+    health_counts = {
+        "healthy": 0,
+        "at_risk": 0,
+        "critical": 0,
+        "unknown": 0,
+    }
+    health_total = 0
+    if mismatch == "health_total":
+        health_total = 1
+    else:
+        health_counts["healthy"] = 1
+    payload = {
+        "tool_name": "goal_portfolio_read",
+        "availability": "available",
+        "query_scope": query_scope,
+        "summary_text": "Read one Goal.",
+        "goals": [_funding_only_goal(goal_id="goal-1", lifecycle_state="active")],
+        "total": 1,
+        "health_goal_total": health_total,
+        "health_counts": health_counts,
+        "as_of": "2026-08-07",
+        "freshness": {
+            "status": "fresh",
+            "as_of": "2026-08-07",
+            "captured_at": "2026-08-07T00:00:00Z",
+            "evaluator_version": "goal-assessment@2",
+        },
+    }
+
+    with pytest.raises(ValueError, match=r"health (total|counts)"):
+        validate_goal_tool_result("goal_portfolio_read", payload)
+
+
+def test_goal_health_series_contract_rejects_unrelated_producer_scope() -> None:
+    from vestry.application.services.goal_tool_contract import (
+        validate_goal_tool_result,
+    )
+
+    query_scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-1",
+            "entity_scope": "ledger:ledger-1",
+            "tool_name": "goal_health_series_read",
+            "as_of": "2026-08-07",
+            "timezone": "Asia/Shanghai",
+            "reporting_currency": "HKD",
+            "goal_id": None,
+            "goal_ids": ["goal-1"],
+            "start_date": "2026-07-01",
+            "end_date": "2026-08-07",
+            "arguments": {
+                "goal_ids": ["goal-1"],
+                "factor_keys": ["monthly_income"],
+                "start_date": "2026-07-01",
+                "end_date": "2026-08-07",
+                "include_partial": True,
+            },
+        }
+    )
+    producer_scope = scope_payload_with_fingerprint(
+        {
+            "scope_kind": "goal_health_series_batch",
+            "ledger_id": "ledger-1",
+            "timezone": "UTC",
+            "reporting_currency": "USD",
+            "goal_ids": ["goal-1"],
+            "factor_keys": ["monthly_income"],
+            "start_date": "2026-07-01",
+            "end_date": "2026-08-07",
+            "as_of": "2026-08-07",
+            "include_partial": True,
+            "grain": "month",
+            "evaluator_version": "goal-assessment@2",
+        }
+    )
+    payload = {
+        "tool_name": "goal_health_series_read",
+        "availability": "unavailable",
+        "query_scope": query_scope,
+        "summary_text": "Read Goal health history.",
+        "series": [
+            {
+                "goal_id": "goal-1",
+                "title": "Resilience",
+                "lifecycle_state": "active",
+                "importance": "essential",
+                "current_or_last_health": None,
+                "weakest_factor_rule_id": None,
+                "points": [],
+            }
+        ],
+        "grain": "month",
+        "scope_payload": canonical_scope_payload(producer_scope),
+        "scope_fingerprint": producer_scope["scope_fingerprint"],
+        "as_of": "2026-08-07",
+        "freshness": {
+            "status": "fresh",
+            "as_of": "2026-08-07",
+            "captured_at": "2026-08-07T00:00:00Z",
+            "evaluator_version": "goal-assessment@2",
+        },
+    }
+
+    with pytest.raises(ValueError, match="producer scope differs"):
+        validate_goal_tool_result("goal_health_series_read", payload)
+
+
+def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
+    from vestry.orchestrator.tools.model_projection import (
+        project_goal_result_for_model,
+    )
+
+    start = date(2021, 9, 1)
+    points = []
+    for index in range(60):
+        period_start = start + timedelta(days=index * 30)
+        points.append(
+            {
+                "period_start": period_start.isoformat(),
+                "period_end": (period_start + timedelta(days=29)).isoformat(),
+                "definition_revision_id": "revision-1",
+                "period_state": "closed",
+                "availability": "available",
+                "health": "healthy" if index < 30 else "at_risk",
+                "factor_rules": [
+                    {
+                        "id": "factor-1",
+                        "identity_key": (
+                            "savings_rate_percent:ledger:calendar_month:-"
+                        ),
+                        "enabled": True,
+                        "metric_key": "savings_rate_percent",
+                        "label": "Savings rate",
+                        "window": {"kind": "calendar_month"},
+                        "presentation_role": "primary",
+                        "health_effect": "required",
+                        "direction": "at_least",
+                        "healthy_boundary": "20",
+                        "critical_boundary": "5",
+                    }
+                ],
+                "factors": [
+                    {
+                        "factor_rule_id": "factor-1",
+                        "health": "healthy" if index < 30 else "at_risk",
+                        "observation": {
+                            "canonical_value": "999999.123456789",
+                            "availability": "available",
+                            "period_state": "closed",
+                            "value_kind": "closed_period_actual",
+                        },
+                    }
+                ],
+            }
+        )
+    output = {
+        "tool_name": "goal_health_series_read",
+        "summary_text": "Read a long Goal history.",
+        "availability": "available",
+        "query_scope": {
+            "arguments": {"factor_keys": ["savings_rate_percent"]}
+        },
+        "grain": "month",
+        "series": [
+            {
+                "goal_id": "goal-1",
+                "title": "Resilience",
+                "importance": "essential",
+                "lifecycle_state": "active",
+                "current_or_last_health": "at_risk",
+                "weakest_factor_rule_id": "factor-1",
+                "grain": "month",
+                "points": points,
+            }
+        ],
+        "evidence": [
+            {
+                "model_ref": "series-health-ref",
+                "handle": {"display_value": "at_risk"},
+                "item": {
+                    "display_value": "at_risk",
+                    "kind": "fact",
+                    "label": "Current Goal health",
+                    "locator": "series.0.current_or_last_health",
+                    "literal": {"lexical_value": "at_risk"},
+                },
+            },
+            {
+                "model_ref": "series-weakest-ref",
+                "handle": {"display_value": "factor-1"},
+                "item": {
+                    "display_value": "factor-1",
+                    "kind": "fact",
+                    "label": "Current weakest factor",
+                    "locator": "series.0.weakest_factor_rule_id",
+                    "literal": {"lexical_value": "factor-1"},
+                },
+            },
+        ],
+    }
+
+    projected = project_goal_result_for_model(output)
+    serialized = json.dumps(projected, sort_keys=True)
+    summary = projected["series"][0]["history_summary"]
+    assert summary["point_count"] == 60
+    assert len(summary["health_runs"]) == 2
+    assert len(summary["factors"]) == 1
+    assert len(summary["factors"][0]["threshold_revision_steps"]) == 1
+    current = projected["series"][0]["current_or_last"]
+    assert current["health"]["citation_marker"] == "[cite:series-health-ref]"
+    assert current["weakest_factor_rule_id"]["value"] == "factor-1"
+    assert "999999.123456789" not in serialized
+    assert '"points"' not in serialized
+    assert len(serialized) < 12_000
+
+
+def test_goal_series_projection_keeps_same_metric_windows_distinct() -> None:
+    from vestry.orchestrator.tools.model_projection import (
+        project_goal_result_for_model,
+    )
+
+    calendar_identity = "monthly_expense:ledger:calendar_month:-"
+    trailing_identity = "monthly_expense:ledger:trailing_months:3"
+    rules = [
+        {
+            "id": "calendar-rule",
+            "identity_key": calendar_identity,
+            "metric_key": "monthly_expense",
+            "enabled": True,
+            "label": "Monthly expense",
+            "window": {"kind": "calendar_month"},
+            "presentation_role": "primary",
+            "health_effect": "required",
+            "direction": "at_most",
+            "healthy_boundary": "1000",
+            "critical_boundary": "2000",
+        },
+        {
+            "id": "trailing-rule",
+            "identity_key": trailing_identity,
+            "metric_key": "monthly_expense",
+            "enabled": True,
+            "label": "Trailing expense",
+            "window": {"kind": "trailing_months", "months": 3},
+            "presentation_role": "supporting",
+            "health_effect": "informational",
+            "direction": "at_most",
+            "healthy_boundary": "1200",
+            "critical_boundary": "2200",
+        },
+    ]
+    output = {
+        "tool_name": "goal_health_series_read",
+        "summary_text": "Read Goal history.",
+        "availability": "available",
+        "query_scope": {"arguments": {"factor_keys": ["monthly_expense"]}},
+        "grain": "month",
+        "series": [
+            {
+                "goal_id": "goal-1",
+                "title": "Expense resilience",
+                "importance": "essential",
+                "lifecycle_state": "active",
+                "current_or_last_health": "at_risk",
+                "weakest_factor_rule_id": "calendar-rule",
+                "grain": "month",
+                "points": [
+                    {
+                        "period_start": "2026-07-01",
+                        "period_end": "2026-07-31",
+                        "definition_revision_id": "revision-1",
+                        "period_state": "closed",
+                        "availability": "available",
+                        "health": "at_risk",
+                        "factor_rules": rules,
+                        "factors": [
+                            {
+                                "factor_rule_id": rule["id"],
+                                "health": "at_risk" if index == 0 else "healthy",
+                                "observation": {
+                                    "canonical_value": str(1500 - index * 100),
+                                    "availability": "available",
+                                    "period_state": "closed",
+                                    "value_kind": "closed_period_actual",
+                                },
+                            }
+                            for index, rule in enumerate(rules)
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+
+    projected = project_goal_result_for_model(output)
+    summaries = projected["series"][0]["history_summary"]["factors"]
+
+    assert [summary["identity_key"] for summary in summaries] == [
+        calendar_identity,
+        trailing_identity,
+    ]
+    assert [summary["metric_key"] for summary in summaries] == [
+        "monthly_expense",
+        "monthly_expense",
+    ]
+    assert all(summary["latest"] is not None for summary in summaries)
+
+
+def test_goal_series_threshold_step_uses_definition_effective_date() -> None:
+    from vestry.orchestrator.tools.model_projection import (
+        project_goal_result_for_model,
+    )
+
+    output = {
+        "tool_name": "goal_health_series_read",
+        "summary_text": "Read Goal history.",
+        "availability": "available",
+        "query_scope": {"arguments": {"factor_keys": ["monthly_expense"]}},
+        "grain": "month",
+        "series": [
+            {
+                "goal_id": "goal-1",
+                "title": "Expense resilience",
+                "importance": "essential",
+                "lifecycle_state": "active",
+                "points": [
+                    {
+                        # A trailing window begins before the revision. It must
+                        # never become the boundary's effective date.
+                        "period_start": "2025-09-01",
+                        "period_end": "2026-08-31",
+                        "definition_revision_id": "revision-2",
+                        "definition_effective_from": "2026-08-01",
+                        "period_state": "closed",
+                        "availability": "available",
+                        "health": "healthy",
+                        "completeness": "complete",
+                        "health_inputs": [],
+                        "factor_rules": [
+                            {
+                                "id": "factor-1",
+                                "identity_key": (
+                                    "monthly_expense:ledger:trailing_months:12"
+                                ),
+                                "metric_key": "monthly_expense",
+                                "enabled": True,
+                                "label": "Trailing expense",
+                                "window": {
+                                    "kind": "trailing_months",
+                                    "months": 12,
+                                },
+                                "presentation_role": "primary",
+                                "health_effect": "required",
+                                "direction": "at_most",
+                                "healthy_boundary": "1000",
+                                "critical_boundary": "2000",
+                            }
+                        ],
+                        "factors": [],
+                    }
+                ],
+            }
+        ],
+        "evidence": [
+            {
+                "model_ref": "definition-date-ref",
+                "handle": {"display_value": "2026-08-01"},
+                "item": {
+                    "display_value": "2026-08-01",
+                    "kind": "fact",
+                    "label": "Definition effective date",
+                    "locator": (
+                        "series.0.points.0.definition_effective_from"
+                    ),
+                    "literal": {
+                        "lexical_value": "2026-08-01",
+                        "datatype": "date",
+                    },
+                },
+            }
+        ],
+    }
+
+    projected = project_goal_result_for_model(output)
+    step = projected["series"][0]["history_summary"]["factors"][0][
+        "threshold_revision_steps"
+    ][0]
+
+    assert step["effective_period"]["value"] == "2026-08-01"
+    assert step["effective_period"]["citation_marker"] == (
+        "[cite:definition-date-ref]"
+    )
+    assert "2025-09-01" not in json.dumps(step, sort_keys=True)

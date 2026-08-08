@@ -670,6 +670,12 @@ def test_posthoc_replays_budget_execution_scope_formula() -> None:
                 "allocated_amount": 500,
                 "spent": 1_015.12,
                 "remaining": -515.12,
+                "utilization_pct": 203.02,
+                "overspend_amount": 515.12,
+                "overspend_pct": 103.02,
+                "allocation_pct": 2.5,
+                "period_daily_budget_amount": 16.13,
+                "daily_budget_amount": -57.24,
             }
         ],
         "tags": [],

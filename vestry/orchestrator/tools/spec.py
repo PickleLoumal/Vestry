@@ -9,21 +9,37 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from vestry.application.services.bookkeeping_defaults_contract import (
+    bookkeeping_defaults_output_schema,
+    validate_bookkeeping_defaults_result,
+)
 from vestry.application.services.budget_plan import (
     budget_execution_output_schema,
     budget_plan_output_schema,
     validate_budget_execution_tool_output,
     validate_budget_tool_output,
 )
+from vestry.application.services.goal_tool_contract import (
+    goal_tool_input_schema,
+    goal_tool_output_schema,
+    validate_goal_tool_result,
+)
+from vestry.application.services.ledger_read_contract import (
+    ledger_read_tool_output_schema,
+    validate_ledger_read_tool_result,
+)
 from vestry.application.services.ledger_transaction_query_contract import (
     ledger_transaction_query_output_schema,
     validate_ledger_transaction_query_result,
+)
+from vestry.application.services.proposal_models import (
+    grouped_proposal_tool_output_schema,
+    validate_grouped_proposal_tool_result,
 )
 from vestry.application.services.quant_tool_contract import (
     quant_tool_output_schema,
     validate_quant_tool_result,
 )
-from vestry.automation.capabilities import legacy_aliases_for_capability
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
@@ -44,13 +60,14 @@ from vestry.orchestrator.tools.evidence import (
 from vestry.orchestrator.tools.model_projection import (
     project_account_snapshot_for_model,
     project_accounts_read_for_model,
+    project_bookkeeping_defaults_for_model,
     project_budget_diagnostics_for_model,
     project_budget_execution_for_model,
     project_budget_plan_for_model,
     project_card_statement_for_model,
     project_credit_card_payment_options_for_model,
     project_formula_for_model,
-    project_goals_for_model,
+    project_goal_result_for_model,
     project_merchant_spending_summary_for_model,
     project_quant_accounts_for_model,
     project_subscriptions_for_model,
@@ -695,6 +712,47 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
 ]
 
 
+_GOAL_TOOLS: list[dict[str, Any]] = [
+    _function_tool(
+        name="goal_portfolio_read",
+        description=(
+            "Read the authoritative Goal portfolio with lifecycle state, current immutable "
+            "definition revision, factor boundaries, derived health/completeness, and real "
+            "funding status. The default portfolio includes active and paused Goals while "
+            "excluding draft and archived Goals. Use this before discussing or changing "
+            "the user's Goals."
+        ),
+        parameters=goal_tool_input_schema("goal_portfolio_read"),
+    ),
+    _function_tool(
+        name="goal_definition_read",
+        description=(
+            "Read one Goal's current immutable definition, factors, lifecycle, health, "
+            "and optional account-backed funding binding."
+        ),
+        parameters=goal_tool_input_schema("goal_definition_read"),
+    ),
+    _function_tool(
+        name="goal_factor_catalog_read",
+        description=(
+            "Read the closed catalog of supported Goal factors, their fixed direction, "
+            "unit kind, and valid observation windows. Call this before authoring factors."
+        ),
+        parameters=goal_tool_input_schema("goal_factor_catalog_read"),
+    ),
+    _function_tool(
+        name="goal_health_series_read",
+        description=(
+            "Read bounded monthly health histories for one or more Goals in one canonical "
+            "batch. Each series retains Goal identity/state, revisioned boundaries, exact "
+            "factor observations, availability, and current or last health. Values come "
+            "from materialized closed periods plus the explicitly partial current period."
+        ),
+        parameters=goal_tool_input_schema("goal_health_series_read"),
+    ),
+]
+
+
 _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_deep_scan",
@@ -1100,33 +1158,6 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "description": (
                         "Ledger account UUID. Optional when the user selected exactly one "
                         "@account mention in the chat composer."
-                    ),
-                },
-            },
-            "additionalProperties": False,
-        },
-    ),
-    _function_tool(
-        name="quant_get_goals",
-        description=(
-            "List the user's financial Goals straight from the ledger, including both "
-            "metric-backed quantified Goals and dedicated-account savings Goals. Returns "
-            "each Goal's title, status, priority, scope, target/date and current progress; "
-            "savings progress is the actual balance of its bound or virtual Goal asset "
-            "account, not a conceptual allocation. This is the authoritative way to answer "
-            "'what goals do I have' or to check existing goals before proposing changes—"
-            "never infer goals from balances, budgets, or transaction matches. Returns "
-            "active goals by default; set include_inactive to include drafts/archived."
-        ),
-        parameters={
-            "type": "object",
-            "properties": {
-                "include_inactive": {
-                    "type": "boolean",
-                    "default": False,
-                    "description": (
-                        "When true, also return non-active goals (draft, paused, "
-                        "archived, completed). Defaults to active goals only."
                     ),
                 },
             },
@@ -2033,6 +2064,7 @@ _CUSTOM_GROUP_CAPABILITY: dict[str, ToolCapabilityKind] = {
     "market": "analysis",
     "scoring": "analysis",
     "travel": "analysis",
+    "goals": "read",
 }
 
 # These tools are returned by the ledger proposal factory for implementation
@@ -2056,13 +2088,24 @@ _EVIDENCE_ONLY_TOOL_NAMES = frozenset(
         "quant_simulate_spending",
         "quant_analyze_drawdown",
         "quant_account_snapshot",
-        "quant_get_goals",
         "quant_eval_formula",
+        "goal_portfolio_read",
+        "goal_definition_read",
+        "goal_factor_catalog_read",
+        "goal_health_series_read",
         "market_snapshot",
         "market_quote_history",
         "market_fx_rates",
         "market_macro_indicators",
         "market_historical_returns",
+    }
+)
+_GOAL_READ_TOOL_NAMES = frozenset(
+    {
+        "goal_portfolio_read",
+        "goal_definition_read",
+        "goal_factor_catalog_read",
+        "goal_health_series_read",
     }
 )
 _NO_PERSIST_FINANCIAL_TOOL_NAMES = frozenset(
@@ -2090,6 +2133,13 @@ def _quant_output_validator(name: str):
 def _results_spec_for(name: str) -> ToolResultSpec:
     if name in _INLINE_ARTIFACT_TOOL_NAMES:
         return ToolResultSpec(never_persist=True)
+    if name in _GOAL_READ_TOOL_NAMES:
+        return ToolResultSpec(
+            output_schema=goal_tool_output_schema(name),
+            validate_output=lambda payload: validate_goal_tool_result(name, payload),
+            model_view="evidence_only",
+            model_projector=project_goal_result_for_model,
+        )
     if name in _NO_PERSIST_FINANCIAL_TOOL_NAMES:
         if name == "budget_get_plan":
             output_schema = budget_plan_output_schema()
@@ -2106,7 +2156,6 @@ def _results_spec_for(name: str) -> ToolResultSpec:
                 "quant_get_budget_diagnostics": project_budget_diagnostics_for_model,
                 "quant_get_accounts": project_quant_accounts_for_model,
                 "quant_account_snapshot": project_account_snapshot_for_model,
-                "quant_get_goals": project_goals_for_model,
                 "quant_eval_formula": project_formula_for_model,
             }.get(name)
         else:
@@ -2223,8 +2272,11 @@ def _bookkeeping_suggest_tool_def(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
         ),
         results=ToolResultSpec(
+            output_schema=bookkeeping_defaults_output_schema(),
+            validate_output=validate_bookkeeping_defaults_result,
             never_persist=True,
             model_view="full",
+            model_projector=project_bookkeeping_defaults_for_model,
         ),
         display=ToolDisplaySpec(
             user_facing_name="Transaction Match",
@@ -2292,7 +2344,6 @@ def _ledger_read_tool_def(
         description_builder=description,
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: True,
-            aliases=legacy_aliases_for_capability(name),
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
@@ -2301,12 +2352,12 @@ def _ledger_read_tool_def(
             output_schema=(
                 ledger_transaction_query_output_schema()
                 if name == "ledger_transactions_query"
-                else None
+                else ledger_read_tool_output_schema(name)
             ),
             validate_output=(
                 validate_ledger_transaction_query_result
                 if name == "ledger_transactions_query"
-                else None
+                else lambda payload: validate_ledger_read_tool_result(name, payload)
             ),
             never_persist=True,
             model_view="evidence_only",
@@ -2457,6 +2508,8 @@ def _proposal_tool_def(
         ),
         permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
         results=ToolResultSpec(
+            output_schema=grouped_proposal_tool_output_schema(),
+            validate_output=validate_grouped_proposal_tool_result,
             never_persist=True,
             model_view="interaction_ref",
         ),

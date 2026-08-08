@@ -158,6 +158,8 @@ class ToolEvidenceSpec:
     extractors: tuple[EvidenceExtractor, ...] = ()
     source_override: EvidenceSource | None = None
     default_summary: str = ""
+    fail_on_unresolved_locator: bool = True
+    requires_nonempty: bool = False
 
 
 @dataclass(frozen=True, slots=True)
