@@ -5,30 +5,59 @@ Proposal store primitives for approval-gated ledger write intents.
 from __future__ import annotations
 
 import asyncio
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import Protocol
+from typing import Any, Protocol
+
+from vestry.application.services.proposal_models import (
+    assert_proposal_document_successor,
+    validate_proposal_group_document,
+)
+
+
+def _canonical_document(document: object) -> dict[str, object]:
+    return validate_proposal_group_document(document).model_dump(mode="python")
+
+
+class ProposalStoreVersionConflictError(RuntimeError):
+    """Raised when a proposal document changed before a guarded write."""
+
+    def __init__(self, *, current: dict[str, object]) -> None:
+        super().__init__("proposal group version changed")
+        self.current = current
+
+
+class ProposalApprovalUnitOfWork(Protocol):
+    """One locked proposal approval transaction.
+
+    PostgreSQL implementations expose the exact session that owns both the
+    proposal rows and any approval-triggered Ledger writes. In-memory stores
+    expose ``None`` and still stage the proposal document atomically.
+    """
+
+    document: dict[str, object] | None
+    session: Any | None
+
+    async def save_group(
+        self,
+        document: dict[str, object],
+        *,
+        expected_version: int,
+    ) -> None: ...
 
 
 class ProposalStore(Protocol):
-    async def save(self, proposal: dict[str, object]) -> None: ...
-
-    async def get(
-        self, proposal_id: str, *, actor: str
-    ) -> dict[str, object] | None: ...
-
-    async def save_group(self, document: dict[str, object]) -> None: ...
+    async def save_group(
+        self,
+        document: dict[str, object],
+        *,
+        expected_version: int | None = None,
+    ) -> None: ...
 
     async def get_group(
         self, group_id: str, *, actor: str
     ) -> dict[str, object] | None: ...
-
-    async def get_alias_target(
-        self,
-        proposal_id: str,
-        *,
-        actor: str,
-    ) -> tuple[str, str] | None: ...
 
     async def get_pending_session_ids(
         self,
@@ -37,83 +66,110 @@ class ProposalStore(Protocol):
         actor: str,
     ) -> set[str]: ...
 
+    def approval_unit_of_work(
+        self,
+        group_id: str,
+        *,
+        actor: str,
+    ) -> AbstractAsyncContextManager[ProposalApprovalUnitOfWork]: ...
+
+
+class _InMemoryProposalApprovalUnitOfWork:
+    def __init__(
+        self,
+        *,
+        document: dict[str, object] | None,
+    ) -> None:
+        self.document = deepcopy(document) if document is not None else None
+        self.session = None
+        self.staged_document: dict[str, object] | None = None
+
+    async def save_group(
+        self,
+        document: dict[str, object],
+        *,
+        expected_version: int,
+    ) -> None:
+        if self.document is None:
+            raise KeyError("proposal group not found")
+        previous = validate_proposal_group_document(self.document)
+        candidate = validate_proposal_group_document(document)
+        current_version = int(self.document.get("version") or 0)
+        if current_version != expected_version:
+            raise ProposalStoreVersionConflictError(current=deepcopy(self.document))
+        if document.get("group_id") != self.document.get("group_id"):
+            raise ValueError("proposal group identity is immutable")
+        if document.get("actor") != self.document.get("actor"):
+            raise ValueError("proposal group actor is immutable")
+        assert_proposal_document_successor(previous, candidate)
+        self.staged_document = deepcopy(candidate.model_dump(mode="python"))
+
 
 class InMemoryProposalStore:
-    """
-    Lightweight process-local proposal store.
-
-    Holds legacy single-proposal rows (`proposal_id`) and grouped documents
-    (`group_id`).
-    """
+    """Explicit process-local test store; production uses PostgreSQL."""
 
     def __init__(self) -> None:
-        self._rows: dict[str, dict[str, object]] = {}
         self._groups: dict[str, dict[str, object]] = {}
-        self._proposal_alias: dict[str, tuple[str, str]] = {}
         self._lock = asyncio.Lock()
 
-    async def save(self, proposal: dict[str, object]) -> None:
-        proposal_id = proposal.get("proposal_id")
-        if not isinstance(proposal_id, str) or not proposal_id:
-            raise ValueError("proposal_id is required")
-
-        async with self._lock:
-            self._rows[proposal_id] = deepcopy(proposal)
-
-    async def get(self, proposal_id: str, *, actor: str) -> dict[str, object] | None:
-        async with self._lock:
-            row = self._rows.get(proposal_id)
-            if row is not None and row.get("actor") != actor:
-                return None
-            return deepcopy(row) if row is not None else None
-
-    async def save_group(self, document: dict[str, object]) -> None:
-        group_id_any = document.get("group_id")
+    def _replace_group_unlocked(self, document: dict[str, object]) -> None:
+        canonical = _canonical_document(document)
+        group_id_any = canonical.get("group_id")
         if not isinstance(group_id_any, str) or not group_id_any:
             raise ValueError("group_id is required")
         group_id = group_id_any
+        self._groups[group_id] = deepcopy(canonical)
+
+    async def save_group(
+        self,
+        document: dict[str, object],
+        *,
+        expected_version: int | None = None,
+    ) -> None:
+        group_id_any = document.get("group_id")
+        if not isinstance(group_id_any, str) or not group_id_any:
+            raise ValueError("group_id is required")
 
         async with self._lock:
-            self._proposal_alias = {
-                k: v for k, v in self._proposal_alias.items() if v[0] != group_id
-            }
-            self._groups[group_id] = deepcopy(document)
-            items_any = document.get("items")
-            if isinstance(items_any, list):
-                for item_any in items_any:
-                    if not isinstance(item_any, dict):
-                        continue
-                    lid = item_any.get("legacy_proposal_id")
-                    iid = item_any.get("item_id")
-                    if (
-                        isinstance(lid, str)
-                        and lid.strip()
-                        and isinstance(iid, str)
-                        and iid.strip()
-                    ):
-                        self._proposal_alias[lid.strip()] = (group_id, iid.strip())
+            existing = self._groups.get(group_id_any)
+            if expected_version is not None:
+                if existing is None:
+                    raise KeyError(f"Proposal group {group_id_any} not found")
+                if int(existing.get("version") or 0) != expected_version:
+                    raise ProposalStoreVersionConflictError(
+                        current=deepcopy(existing)
+                    )
+            elif existing is not None:
+                raise ValueError(f"Proposal group {group_id_any} already exists")
+            if existing is not None:
+                assert_proposal_document_successor(
+                    validate_proposal_group_document(existing),
+                    validate_proposal_group_document(document),
+                )
+            self._replace_group_unlocked(document)
+
+    @asynccontextmanager
+    async def approval_unit_of_work(
+        self,
+        group_id: str,
+        *,
+        actor: str,
+    ):
+        async with self._lock:
+            row = self._groups.get(group_id)
+            if row is not None and row.get("actor") != actor:
+                row = None
+            unit_of_work = _InMemoryProposalApprovalUnitOfWork(document=row)
+            yield unit_of_work
+            if unit_of_work.staged_document is not None:
+                self._replace_group_unlocked(unit_of_work.staged_document)
 
     async def get_group(self, group_id: str, *, actor: str) -> dict[str, object] | None:
         async with self._lock:
             row = self._groups.get(group_id)
             if row is not None and row.get("actor") != actor:
                 return None
-            return deepcopy(row) if row is not None else None
-
-    async def get_alias_target(
-        self,
-        proposal_id: str,
-        *,
-        actor: str,
-    ) -> tuple[str, str] | None:
-        async with self._lock:
-            found = self._proposal_alias.get(proposal_id)
-            if not found:
-                return None
-            group = self._groups.get(found[0])
-            if group is None or group.get("actor") != actor:
-                return None
-            return tuple(found) if found else None
+            return deepcopy(_canonical_document(row)) if row is not None else None
 
     async def get_pending_session_ids(
         self,

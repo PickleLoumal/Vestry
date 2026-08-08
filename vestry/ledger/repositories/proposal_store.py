@@ -1,22 +1,30 @@
 """
 PostgreSQL-backed ProposalStore on the ledger database.
 
-Normalized tables: proposal_groups, proposal_items, proposal_revisions, plus
-proposal_legacy_records for single-proposal rows.
+Normalized tables: proposal_groups, proposal_items, and proposal_revisions.
 """
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import cast
 
 from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from vestry.application.services.proposal_models import (
+    ProposalGroupDocument,
+    assert_proposal_document_successor,
+    validate_proposal_group_document,
+)
+from vestry.application.services.proposals_store import (
+    ProposalStoreVersionConflictError,
+)
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     ProposalGroupORM,
     ProposalItemORM,
-    ProposalLegacyRecordModel,
     ProposalRevisionORM,
 )
 
@@ -31,49 +39,6 @@ def _parse_dt(value: object) -> datetime:
         return datetime.fromisoformat(s)
     msg = f"expected datetime for proposal field, got {type(value)}"
     raise TypeError(msg)
-
-
-def _legacy_orm_from_dict(proposal: dict[str, object]) -> ProposalLegacyRecordModel:
-    ex = proposal.get("execution_result")
-    return ProposalLegacyRecordModel(
-        proposal_id=cast(str, proposal["proposal_id"]),
-        session_id=cast(str, proposal["session_id"]),
-        actor=cast(str, proposal["actor"]),
-        action_type=cast(str, proposal["action_type"]),
-        summary=cast(str, proposal.get("summary") or ""),
-        details=dict(proposal.get("details") or {}),
-        impact_snapshot=dict(proposal.get("impact_snapshot") or {}),
-        payload=dict(proposal.get("payload") or {}),
-        status=cast(str, proposal["status"]),
-        created_at=_parse_dt(proposal["created_at"]),
-        approved_at=(
-            _parse_dt(proposal["approved_at"]) if proposal.get("approved_at") else None
-        ),
-        executed_at=(
-            _parse_dt(proposal["executed_at"]) if proposal.get("executed_at") else None
-        ),
-        execution_result=dict(ex) if isinstance(ex, dict) else None,
-    )
-
-
-def _legacy_dict_from_orm(row: ProposalLegacyRecordModel) -> dict[str, object]:
-    return {
-        "proposal_id": row.proposal_id,
-        "session_id": row.session_id,
-        "actor": row.actor,
-        "action_type": row.action_type,
-        "summary": row.summary,
-        "details": dict(row.details or {}),
-        "impact_snapshot": dict(row.impact_snapshot or {}),
-        "payload": dict(row.payload or {}),
-        "status": row.status,
-        "created_at": row.created_at,
-        "approved_at": row.approved_at,
-        "executed_at": row.executed_at,
-        "execution_result": (
-            dict(row.execution_result) if row.execution_result else None
-        ),
-    }
 
 
 def _revisions_map(document: dict[str, object]) -> dict[str, dict[str, object]]:
@@ -94,210 +59,325 @@ def _items_list(document: dict[str, object]) -> list[dict[str, object]]:
     return [cast(dict[str, object], x) for x in raw if isinstance(x, dict)]
 
 
+def _canonical_document(
+    document: object,
+) -> tuple[ProposalGroupDocument, dict[str, object]]:
+    validated = validate_proposal_group_document(document)
+    return validated, cast(dict[str, object], validated.model_dump(mode="python"))
+
+
+async def _group_document_in_session(
+    session: AsyncSession,
+    *,
+    group_id: str,
+    actor: str,
+    for_update: bool,
+) -> dict[str, object] | None:
+    group_stmt = select(ProposalGroupORM).where(
+        ProposalGroupORM.group_id == group_id,
+        ProposalGroupORM.actor == actor,
+    )
+    if for_update:
+        group_stmt = group_stmt.with_for_update()
+    group = (await session.execute(group_stmt)).scalar_one_or_none()
+    if group is None:
+        return None
+
+    item_stmt = (
+        select(ProposalItemORM)
+        .where(ProposalItemORM.group_id == group_id)
+        .order_by(ProposalItemORM.display_order.asc())
+    )
+    if for_update:
+        item_stmt = item_stmt.with_for_update()
+    item_rows = list((await session.execute(item_stmt)).scalars().all())
+
+    revision_rows: list[ProposalRevisionORM] = []
+    if item_rows:
+        revision_stmt = select(ProposalRevisionORM).where(
+            ProposalRevisionORM.item_id.in_([row.item_id for row in item_rows])
+        )
+        if for_update:
+            revision_stmt = revision_stmt.with_for_update()
+        revision_rows = list((await session.execute(revision_stmt)).scalars().all())
+
+    revisions: dict[str, dict[str, object]] = {}
+    for revision in revision_rows:
+        revisions[revision.revision_id] = {
+            "revision_id": revision.revision_id,
+            "item_id": revision.item_id,
+            "summary": revision.summary,
+            "details": dict(revision.details or {}),
+            "impact_snapshot": dict(revision.impact_snapshot or {}),
+            "payload": dict(revision.payload or {}),
+            "status": revision.status,
+            "supersedes_revision_id": revision.supersedes_revision_id,
+            "created_at": revision.created_at,
+        }
+
+    items: list[dict[str, object]] = []
+    for item in item_rows:
+        items.append(
+            {
+                "item_id": item.item_id,
+                "group_id": item.group_id,
+                "display_order": item.display_order,
+                "action_type": item.action_type,
+                "status": item.status,
+                "current_revision_id": item.current_revision_id,
+                "execution_result": (
+                    dict(item.execution_result) if item.execution_result else None
+                ),
+            }
+        )
+
+    raw_document: dict[str, object] = {
+        "group_id": group.group_id,
+        "session_id": group.session_id,
+        "actor": group.actor,
+        "kind": group.kind,
+        "status": group.status,
+        "title": group.title,
+        "summary": group.summary,
+        "version": group.version,
+        "created_at": group.created_at,
+        "approved_at": group.approved_at,
+        "executed_at": group.executed_at,
+        "expires_at": group.expires_at,
+        "items": items,
+        "revisions": revisions,
+    }
+    _, canonical = _canonical_document(raw_document)
+    return canonical
+
+
+async def _save_group_in_session(
+    session: AsyncSession,
+    *,
+    document: dict[str, object],
+    expected_version: int | None,
+) -> None:
+    candidate, document = _canonical_document(document)
+    group_id_raw = document.get("group_id")
+    if not isinstance(group_id_raw, str) or not group_id_raw:
+        raise ValueError("group_id is required")
+    group_id = group_id_raw
+    actor = str(document["actor"])
+    items = _items_list(document)
+    revisions = _revisions_map(document)
+
+    existing_stmt = (
+        select(ProposalGroupORM)
+        .where(ProposalGroupORM.group_id == group_id)
+        .with_for_update()
+    )
+    group = (await session.execute(existing_stmt)).scalar_one_or_none()
+    if group is None:
+        if expected_version is not None:
+            raise KeyError(f"Proposal group {group_id} not found")
+        group = ProposalGroupORM(
+            group_id=group_id,
+            session_id=str(document["session_id"]),
+            actor=actor,
+            kind=str(document["kind"]),
+            status=str(document["status"]),
+            title=str(document.get("title") or ""),
+            summary=str(document.get("summary") or ""),
+            version=int(document.get("version") or 1),
+            created_at=_parse_dt(document["created_at"]),
+            approved_at=(
+                _parse_dt(document["approved_at"])
+                if document.get("approved_at")
+                else None
+            ),
+            executed_at=(
+                _parse_dt(document["executed_at"])
+                if document.get("executed_at")
+                else None
+            ),
+            expires_at=(
+                _parse_dt(document["expires_at"])
+                if document.get("expires_at")
+                else None
+            ),
+        )
+        session.add(group)
+        existing_items: dict[str, ProposalItemORM] = {}
+        existing_revisions: dict[str, ProposalRevisionORM] = {}
+    else:
+        if group.actor != actor:
+            raise KeyError(f"Proposal group {group_id} not found")
+        current_document = await _group_document_in_session(
+            session,
+            group_id=group_id,
+            actor=actor,
+            for_update=True,
+        )
+        if current_document is None:
+            raise KeyError(f"Proposal group {group_id} not found")
+        if expected_version is None:
+            raise ValueError(f"Proposal group {group_id} already exists")
+        if int(current_document["version"]) != expected_version:
+            raise ProposalStoreVersionConflictError(current=current_document)
+        current, _ = _canonical_document(current_document)
+        assert_proposal_document_successor(current, candidate)
+
+        group.status = str(document["status"])
+        group.version = int(document.get("version") or expected_version)
+        group.approved_at = (
+            _parse_dt(document["approved_at"])
+            if document.get("approved_at")
+            else None
+        )
+        group.executed_at = (
+            _parse_dt(document["executed_at"])
+            if document.get("executed_at")
+            else None
+        )
+        existing_item_rows = list(
+            (
+                await session.execute(
+                    select(ProposalItemORM)
+                    .where(ProposalItemORM.group_id == group_id)
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        existing_items = {row.item_id: row for row in existing_item_rows}
+        incoming_item_ids = {str(item["item_id"]) for item in items}
+        if incoming_item_ids != set(existing_items):
+            raise ValueError("proposal group item identity set is immutable")
+
+        existing_revision_rows: list[ProposalRevisionORM] = []
+        if existing_items:
+            existing_revision_rows = list(
+                (
+                    await session.execute(
+                        select(ProposalRevisionORM)
+                        .where(
+                            ProposalRevisionORM.item_id.in_(
+                                list(existing_items)
+                            )
+                        )
+                        .with_for_update()
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        existing_revisions = {
+            row.revision_id: row for row in existing_revision_rows
+        }
+        if not set(existing_revisions).issubset(revisions):
+            raise ValueError("proposal revision history is append-only")
+
+    for item in sorted(items, key=lambda value: int(value.get("display_order") or 0)):
+        item_id = str(item["item_id"])
+        execution_result = item.get("execution_result")
+        item_row = existing_items.get(item_id)
+        if item_row is None:
+            item_row = ProposalItemORM(item_id=item_id, group_id=group_id)
+            session.add(item_row)
+            item_row.display_order = int(item.get("display_order") or 0)
+            item_row.action_type = str(item.get("action_type") or "")
+        item_row.status = str(item.get("status") or "pending")
+        item_row.current_revision_id = str(item["current_revision_id"])
+        item_row.execution_result = (
+            dict(execution_result) if isinstance(execution_result, dict) else None
+        )
+
+    for revision in revisions.values():
+        item_id = str(revision.get("item_id") or "")
+        if item_id not in {str(item["item_id"]) for item in items}:
+            raise ValueError("proposal revision references an unknown item")
+        revision_id = str(revision["revision_id"])
+        supersedes = revision.get("supersedes_revision_id")
+        revision_row = existing_revisions.get(revision_id)
+        if revision_row is None:
+            revision_row = ProposalRevisionORM(
+                revision_id=revision_id,
+                item_id=item_id,
+                summary=str(revision.get("summary") or ""),
+                details=dict(revision.get("details") or {}),
+                impact_snapshot=dict(revision.get("impact_snapshot") or {}),
+                payload=dict(revision.get("payload") or {}),
+                status=str(revision.get("status") or "pending"),
+                supersedes_revision_id=(str(supersedes) if supersedes else None),
+                created_at=_parse_dt(revision["created_at"]),
+            )
+            session.add(revision_row)
+        else:
+            revision_row.status = str(revision.get("status") or "pending")
+
+
+class _PostgresProposalApprovalUnitOfWork:
+    def __init__(
+        self,
+        *,
+        session: AsyncSession,
+        document: dict[str, object] | None,
+    ) -> None:
+        self.session = session
+        self.document = document
+
+    async def save_group(
+        self,
+        document: dict[str, object],
+        *,
+        expected_version: int,
+    ) -> None:
+        await _save_group_in_session(
+            self.session,
+            document=document,
+            expected_version=expected_version,
+        )
+
+
 class PostgresProposalStore:
     """Async proposal persistence using ledger PostgreSQL."""
 
-    async def save(self, proposal: dict[str, object]) -> None:
-        proposal_id = proposal.get("proposal_id")
-        if not isinstance(proposal_id, str) or not proposal_id:
-            raise ValueError("proposal_id is required")
-
-        row = _legacy_orm_from_dict(proposal)
+    async def save_group(
+        self,
+        document: dict[str, object],
+        *,
+        expected_version: int | None = None,
+    ) -> None:
         async with session_scope() as session:
-            await session.merge(row)
-
-    async def get(self, proposal_id: str, *, actor: str) -> dict[str, object] | None:
-        async with session_scope() as session:
-            stmt = select(ProposalLegacyRecordModel).where(
-                ProposalLegacyRecordModel.proposal_id == proposal_id,
-                ProposalLegacyRecordModel.actor == actor,
+            await _save_group_in_session(
+                session,
+                document=document,
+                expected_version=expected_version,
             )
-            row = (await session.execute(stmt)).scalar_one_or_none()
-            if row is None:
-                return None
-            return _legacy_dict_from_orm(row)
 
-    async def save_group(self, document: dict[str, object]) -> None:
-        group_id_any = document.get("group_id")
-        if not isinstance(group_id_any, str) or not group_id_any:
-            raise ValueError("group_id is required")
-        group_id = group_id_any
-
-        items = _items_list(document)
-        revisions = _revisions_map(document)
-
+    @asynccontextmanager
+    async def approval_unit_of_work(
+        self,
+        group_id: str,
+        *,
+        actor: str,
+    ):
         async with session_scope() as session:
-            existing = await session.get(ProposalGroupORM, group_id)
-            if existing is not None:
-                await session.delete(existing)
-                await session.flush()
-
-            g = ProposalGroupORM(
+            document = await _group_document_in_session(
+                session,
                 group_id=group_id,
-                session_id=str(document["session_id"]),
-                actor=str(document["actor"]),
-                kind=str(document["kind"]),
-                status=str(document["status"]),
-                title=str(document.get("title") or ""),
-                summary=str(document.get("summary") or ""),
-                version=int(document.get("version") or 1),
-                created_at=_parse_dt(document["created_at"]),
-                approved_at=(
-                    _parse_dt(document["approved_at"])
-                    if document.get("approved_at")
-                    else None
-                ),
-                executed_at=(
-                    _parse_dt(document["executed_at"])
-                    if document.get("executed_at")
-                    else None
-                ),
-                expires_at=(
-                    _parse_dt(document["expires_at"])
-                    if document.get("expires_at")
-                    else None
-                ),
+                actor=actor,
+                for_update=True,
             )
-            session.add(g)
-
-            for it in sorted(items, key=lambda x: int(x.get("display_order") or 0)):
-                iid = str(it["item_id"])
-                legacy_raw = it.get("legacy_proposal_id")
-                legacy = (
-                    str(legacy_raw).strip()
-                    if isinstance(legacy_raw, str) and legacy_raw.strip()
-                    else None
-                )
-                ex = it.get("execution_result")
-                item_row = ProposalItemORM(
-                    item_id=iid,
-                    group_id=group_id,
-                    display_order=int(it.get("display_order") or 0),
-                    action_type=str(it.get("action_type") or ""),
-                    status=str(it.get("status") or "pending"),
-                    current_revision_id=str(it["current_revision_id"]),
-                    execution_result=dict(ex) if isinstance(ex, dict) else None,
-                    legacy_proposal_id=legacy,
-                )
-                session.add(item_row)
-
-            item_ids = {str(it["item_id"]) for it in items}
-            for rev in revisions.values():
-                if not isinstance(rev, dict):
-                    continue
-                iid = str(rev.get("item_id") or "")
-                if iid not in item_ids:
-                    continue
-                sup = rev.get("supersedes_revision_id")
-                rev_row = ProposalRevisionORM(
-                    revision_id=str(rev["revision_id"]),
-                    item_id=iid,
-                    summary=str(rev.get("summary") or ""),
-                    details=dict(rev.get("details") or {}),
-                    impact_snapshot=dict(rev.get("impact_snapshot") or {}),
-                    payload=dict(rev.get("payload") or {}),
-                    status=str(rev.get("status") or "pending"),
-                    supersedes_revision_id=str(sup) if sup else None,
-                    created_at=_parse_dt(rev["created_at"]),
-                )
-                session.add(rev_row)
+            yield _PostgresProposalApprovalUnitOfWork(
+                session=session,
+                document=document,
+            )
 
     async def get_group(self, group_id: str, *, actor: str) -> dict[str, object] | None:
         async with session_scope() as session:
-            stmt = select(ProposalGroupORM).where(
-                ProposalGroupORM.group_id == group_id,
-                ProposalGroupORM.actor == actor,
+            return await _group_document_in_session(
+                session,
+                group_id=group_id,
+                actor=actor,
+                for_update=False,
             )
-            group = (await session.execute(stmt)).scalar_one_or_none()
-            if group is None:
-                return None
-
-            stmt = (
-                select(ProposalItemORM)
-                .where(ProposalItemORM.group_id == group_id)
-                .order_by(ProposalItemORM.display_order.asc())
-            )
-            item_rows = (await session.execute(stmt)).scalars().all()
-            if not item_rows:
-                revs: list[ProposalRevisionORM] = []
-            else:
-                iids = [r.item_id for r in item_rows]
-                rstmt = select(ProposalRevisionORM).where(
-                    ProposalRevisionORM.item_id.in_(iids)
-                )
-                revs = list((await session.execute(rstmt)).scalars().all())
-
-            revisions_out: dict[str, dict[str, object]] = {}
-            for r in revs:
-                revisions_out[r.revision_id] = {
-                    "revision_id": r.revision_id,
-                    "item_id": r.item_id,
-                    "summary": r.summary,
-                    "details": dict(r.details or {}),
-                    "impact_snapshot": dict(r.impact_snapshot or {}),
-                    "payload": dict(r.payload or {}),
-                    "status": r.status,
-                    "supersedes_revision_id": r.supersedes_revision_id,
-                    "created_at": r.created_at,
-                }
-
-            items_out: list[dict[str, object]] = []
-            for it in item_rows:
-                legacy = it.legacy_proposal_id
-                items_out.append(
-                    {
-                        "item_id": it.item_id,
-                        "group_id": it.group_id,
-                        "display_order": it.display_order,
-                        "action_type": it.action_type,
-                        "status": it.status,
-                        "current_revision_id": it.current_revision_id,
-                        "execution_result": (
-                            dict(it.execution_result) if it.execution_result else None
-                        ),
-                        "legacy_proposal_id": legacy,
-                    }
-                )
-
-            return {
-                "group_id": group.group_id,
-                "session_id": group.session_id,
-                "actor": group.actor,
-                "kind": group.kind,
-                "status": group.status,
-                "title": group.title,
-                "summary": group.summary,
-                "version": group.version,
-                "created_at": group.created_at,
-                "approved_at": group.approved_at,
-                "executed_at": group.executed_at,
-                "expires_at": group.expires_at,
-                "items": items_out,
-                "revisions": revisions_out,
-            }
-
-    async def get_alias_target(
-        self,
-        proposal_id: str,
-        *,
-        actor: str,
-    ) -> tuple[str, str] | None:
-        async with session_scope() as session:
-            stmt = (
-                select(ProposalItemORM)
-                .join(
-                    ProposalGroupORM,
-                    ProposalGroupORM.group_id == ProposalItemORM.group_id,
-                )
-                .where(
-                    ProposalItemORM.legacy_proposal_id == proposal_id,
-                    ProposalGroupORM.actor == actor,
-                )
-            )
-            row = (await session.execute(stmt)).scalar_one_or_none()
-            if row is None:
-                return None
-            return (row.group_id, row.item_id)
 
     async def get_pending_session_ids(
         self,

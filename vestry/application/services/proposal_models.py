@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vestry.attribution.anchors import (
     BLOCK_ANCHOR_RENDER_CONTRACT,
@@ -32,10 +32,10 @@ RevisionStatus = Literal["pending", "approved", "rejected", "failed", "supersede
 
 
 class ProposalRevision(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, extra="forbid")
 
-    revision_id: str
-    item_id: str
+    revision_id: str = Field(min_length=1)
+    item_id: str = Field(min_length=1)
     summary: str
     details: dict[str, Any] = Field(default_factory=dict)
     impact_snapshot: dict[str, Any] = Field(default_factory=dict)
@@ -46,47 +46,358 @@ class ProposalRevision(BaseModel):
 
 
 class ProposalItem(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, extra="forbid")
 
-    item_id: str
-    group_id: str
-    display_order: int
-    action_type: str
+    item_id: str = Field(min_length=1)
+    group_id: str = Field(min_length=1)
+    display_order: int = Field(ge=1)
+    action_type: str = Field(min_length=1)
     status: ItemStatus = "pending"
     current_revision_id: str
     execution_result: dict[str, Any] | None = None
-    """When set, WS proposal decisions can target this row via legacy proposal_id."""
-    legacy_proposal_id: str | None = None
 
 
 class ProposalGroupDocument(BaseModel):
     """Fully persisted group: metadata + items + all revisions (by id)."""
 
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, extra="forbid")
 
-    group_id: str
-    session_id: str
-    actor: str
-    kind: GroupKind
+    group_id: str = Field(min_length=1)
+    session_id: str = Field(min_length=1)
+    actor: str = Field(min_length=1)
+    kind: GroupKind = Field(min_length=1)
     status: GroupStatus = "pending"
     title: str
     summary: str
-    version: int = 1
+    version: int = Field(default=1, ge=1)
     created_at: datetime
     approved_at: datetime | None = None
     executed_at: datetime | None = None
     expires_at: datetime | None = None
-    items: list[ProposalItem] = Field(default_factory=list)
+    items: list[ProposalItem] = Field(min_length=1)
     revisions: dict[str, ProposalRevision] = Field(default_factory=dict)
 
+    @model_validator(mode="after")
+    def validate_aggregate_graph(self) -> ProposalGroupDocument:
+        item_ids = [item.item_id for item in self.items]
+        if len(set(item_ids)) != len(item_ids):
+            raise ValueError("proposal group contains duplicate item ids")
+        if [item.display_order for item in self.items] != list(
+            range(1, len(self.items) + 1)
+        ):
+            raise ValueError("proposal items are not in canonical display order")
+
+        items_by_id = {item.item_id: item for item in self.items}
+        revisions_by_item: dict[str, set[str]] = {
+            item_id: set() for item_id in items_by_id
+        }
+        successor_by_revision: dict[str, str] = {}
+        for revision_key, revision in self.revisions.items():
+            if revision_key != revision.revision_id:
+                raise ValueError(
+                    "proposal revision map key does not match revision identity"
+                )
+            if revision.item_id not in items_by_id:
+                raise ValueError("proposal revision references an unknown item")
+            revisions_by_item[revision.item_id].add(revision.revision_id)
+            parent_id = revision.supersedes_revision_id
+            if parent_id is None:
+                continue
+            if parent_id == revision.revision_id:
+                raise ValueError("proposal revision cannot supersede itself")
+            parent = self.revisions.get(parent_id)
+            if parent is None:
+                raise ValueError("proposal revision supersedes an unknown revision")
+            if parent.item_id != revision.item_id:
+                raise ValueError("proposal revision crosses item ownership")
+            if parent.created_at > revision.created_at:
+                raise ValueError("proposal revision chronology moves backwards")
+            if parent_id in successor_by_revision:
+                raise ValueError("proposal revision history contains a branch")
+            successor_by_revision[parent_id] = revision.revision_id
+
+        for item in self.items:
+            if item.group_id != self.group_id:
+                raise ValueError("proposal item crosses group ownership")
+            current = self.revisions.get(item.current_revision_id)
+            if current is None:
+                raise ValueError("proposal item current revision is missing")
+            if current.item_id != item.item_id:
+                raise ValueError(
+                    "proposal item current revision crosses item ownership"
+                )
+            if current.status != item.status:
+                raise ValueError("proposal item and current revision status disagree")
+            if current.revision_id in successor_by_revision:
+                raise ValueError(
+                    "proposal item does not point at its revision chain tip"
+                )
+
+            reachable: set[str] = set()
+            cursor: ProposalRevision | None = current
+            while cursor is not None:
+                if cursor.revision_id in reachable:
+                    raise ValueError("proposal revision history contains a cycle")
+                reachable.add(cursor.revision_id)
+                parent_id = cursor.supersedes_revision_id
+                cursor = self.revisions.get(parent_id) if parent_id else None
+            if reachable != revisions_by_item[item.item_id]:
+                raise ValueError("proposal revision history contains an orphan")
+            for revision_id in reachable - {current.revision_id}:
+                if self.revisions[revision_id].status != "superseded":
+                    raise ValueError(
+                        "non-current proposal revisions must be superseded"
+                    )
+
+        item_statuses = {item.status for item in self.items}
+        expected_group_status = _group_status_for_item_statuses(item_statuses)
+        if self.status == "expired":
+            if "pending" in item_statuses:
+                raise ValueError("expired proposal group contains a pending item")
+        elif self.status != expected_group_status:
+            raise ValueError("proposal group status disagrees with its items")
+        return self
+
     def get_current_revision(self, item: ProposalItem) -> ProposalRevision | None:
-        return self.revisions.get(item.current_revision_id)
+        revision = self.revisions.get(item.current_revision_id)
+        if revision is None or revision.item_id != item.item_id:
+            return None
+        return revision
 
     def require_revision(self, revision_id: str) -> ProposalRevision:
         rev = self.revisions.get(revision_id)
         if rev is None:
             raise KeyError(f"Revision {revision_id} not found")
         return rev
+
+    def require_current_revision(self, item: ProposalItem) -> ProposalRevision:
+        revision = self.get_current_revision(item)
+        if revision is None:
+            raise ValueError(
+                f"Current revision {item.current_revision_id} does not belong to "
+                f"proposal item {item.item_id}"
+            )
+        return revision
+
+
+_TERMINAL_ITEM_STATUSES = {"approved", "rejected", "failed", "superseded"}
+
+
+def _group_status_for_item_statuses(statuses: set[ItemStatus]) -> GroupStatus:
+    if "failed" in statuses:
+        return "failed"
+    if statuses == {"approved"}:
+        return "approved"
+    if "approved" in statuses and statuses.issubset({"approved", "superseded"}):
+        return "approved"
+    if "pending" in statuses:
+        return "pending"
+    if "rejected" in statuses and "approved" in statuses:
+        return "partially_approved"
+    if "rejected" in statuses:
+        return "rejected"
+    if statuses == {"superseded"}:
+        return "rejected"
+    raise ValueError("proposal group has no valid item status topology")
+
+
+def proposal_group_status_for_items(items: list[ProposalItem]) -> GroupStatus:
+    return _group_status_for_item_statuses({item.status for item in items})
+
+
+def validate_proposal_group_document(payload: Any) -> ProposalGroupDocument:
+    """Revalidate even Pydantic instances created through unchecked model copies."""
+
+    if isinstance(payload, ProposalGroupDocument):
+        payload = payload.model_dump(mode="python")
+    return ProposalGroupDocument.model_validate(payload)
+
+
+def assert_proposal_document_successor(
+    previous: ProposalGroupDocument,
+    candidate: ProposalGroupDocument,
+) -> None:
+    """Reject history rewrites; only one validated lifecycle step may be persisted."""
+
+    previous = validate_proposal_group_document(previous)
+    candidate = validate_proposal_group_document(candidate)
+    immutable_group_fields = (
+        "group_id",
+        "session_id",
+        "actor",
+        "kind",
+        "title",
+        "summary",
+        "created_at",
+        "expires_at",
+    )
+    for field_name in immutable_group_fields:
+        if getattr(candidate, field_name) != getattr(previous, field_name):
+            raise ValueError(f"proposal group {field_name} is immutable")
+    if candidate.version != previous.version + 1:
+        raise ValueError("proposal group version must advance by exactly one")
+
+    previous_items = {item.item_id: item for item in previous.items}
+    candidate_items = {item.item_id: item for item in candidate.items}
+    if candidate_items.keys() != previous_items.keys():
+        raise ValueError("proposal group item identity set is immutable")
+    for item_id, old_item in previous_items.items():
+        new_item = candidate_items[item_id]
+        for field_name in ("group_id", "display_order", "action_type"):
+            if getattr(new_item, field_name) != getattr(old_item, field_name):
+                raise ValueError(f"proposal item {field_name} is immutable")
+        if new_item.status != old_item.status and (
+                old_item.status != "pending"
+                or new_item.status not in _TERMINAL_ITEM_STATUSES
+        ):
+            raise ValueError("proposal item status transition is not monotonic")
+        if old_item.execution_result is not None and (
+            new_item.execution_result != old_item.execution_result
+        ):
+            raise ValueError("proposal item execution result is immutable")
+        if new_item.current_revision_id != old_item.current_revision_id:
+            if new_item.current_revision_id in previous.revisions:
+                raise ValueError("proposal item cannot move to an existing revision")
+            new_current = candidate.require_current_revision(new_item)
+            if new_current.supersedes_revision_id != old_item.current_revision_id:
+                raise ValueError(
+                    "proposal item current revision must append to its prior tip"
+                )
+
+    if not set(previous.revisions).issubset(candidate.revisions):
+        raise ValueError("proposal revision history is append-only")
+    immutable_revision_fields = (
+        "revision_id",
+        "item_id",
+        "summary",
+        "details",
+        "impact_snapshot",
+        "payload",
+        "created_at",
+        "supersedes_revision_id",
+    )
+    for revision_id, old_revision in previous.revisions.items():
+        new_revision = candidate.revisions[revision_id]
+        for field_name in immutable_revision_fields:
+            if getattr(new_revision, field_name) != getattr(old_revision, field_name):
+                raise ValueError(
+                    f"proposal revision {field_name} is append-only"
+                )
+        if new_revision.status != old_revision.status and (
+                old_revision.status != "pending"
+                or new_revision.status not in _TERMINAL_ITEM_STATUSES
+        ):
+            raise ValueError("proposal revision status transition is not monotonic")
+
+
+class ProposalToolRevision(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    revision_id: str = Field(min_length=1)
+    supersedes_revision_id: None
+    summary: str
+    details: dict[str, Any]
+    impact_snapshot: dict[str, Any]
+    payload: dict[str, Any]
+    status: Literal["pending"]
+    created_at: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_created_at(self) -> ProposalToolRevision:
+        datetime.fromisoformat(self.created_at)
+        return self
+
+
+class ProposalToolItem(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    item_id: str = Field(min_length=1)
+    display_order: int = Field(ge=1)
+    action_type: str = Field(min_length=1)
+    status: Literal["pending"]
+    execution_result: None
+    current_revision: ProposalToolRevision
+
+
+class ProposalToolGroup(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    group_id: str = Field(min_length=1)
+    kind: str = Field(min_length=1)
+    status: Literal["pending"]
+    title: str
+    summary: str
+    version: Literal[1]
+    created_at: str = Field(min_length=1)
+    approved_at: None
+    executed_at: None
+    expires_at: str | None
+    items: list[ProposalToolItem] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_group_projection(self) -> ProposalToolGroup:
+        for value in (
+            self.created_at,
+            self.approved_at,
+            self.executed_at,
+            self.expires_at,
+        ):
+            if value is not None:
+                datetime.fromisoformat(value)
+        item_ids = [item.item_id for item in self.items]
+        if len(set(item_ids)) != len(item_ids):
+            raise ValueError("proposal tool result contains duplicate item ids")
+        display_order = [item.display_order for item in self.items]
+        if display_order != list(range(1, len(self.items) + 1)):
+            raise ValueError("proposal tool items are not in canonical display order")
+        return self
+
+
+class ProposalToolAnswerPart(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    type: Literal["proposal_ref"]
+    group_id: str = Field(min_length=1)
+
+
+class GroupedProposalToolResult(BaseModel):
+    """Exact server-owned proposal interaction returned to the tool runtime."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    summary: str
+    proposal_group: ProposalToolGroup
+    answer_part: ProposalToolAnswerPart
+    answer_token: str = Field(min_length=1)
+    render_contract: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_anchor_identity(self) -> GroupedProposalToolResult:
+        group_id = self.proposal_group.group_id
+        if self.answer_part.group_id != group_id:
+            raise ValueError("proposal answer part does not match proposal group")
+        if self.answer_token != proposal_anchor(group_id):
+            raise ValueError("proposal answer token does not match proposal group")
+        if self.render_contract != BLOCK_ANCHOR_RENDER_CONTRACT:
+            raise ValueError("proposal render contract is not canonical")
+        return self
+
+
+def validate_grouped_proposal_tool_result(payload: Any) -> dict[str, Any]:
+    return GroupedProposalToolResult.model_validate(payload).model_dump(mode="json")
+
+
+def grouped_proposal_tool_output_schema() -> dict[str, Any]:
+    return GroupedProposalToolResult.model_json_schema()
+
+
+def document_to_proposal_tool_group(
+    document: ProposalGroupDocument,
+) -> dict[str, Any]:
+    """Project a newly-created group onto the canonical tool boundary."""
+
+    projection = document_to_proposal_group_api(document)
+    return ProposalToolGroup.model_validate(projection).model_dump(mode="json")
 
 
 def new_group_id() -> str:
@@ -119,7 +430,6 @@ def build_proposal_group_document(
     - impact_snapshot: dict (optional)
     - summary: str
     - details: dict (optional)
-    - legacy_proposal_id: str | None (optional; single-row compat)
     """
     ts = created_at or datetime.now(timezone.utc)
     group_id = new_group_id()
@@ -131,8 +441,6 @@ def build_proposal_group_document(
         impact = dict(raw.get("impact_snapshot") or {})
         item_summary = str(raw.get("summary") or "")
         details = dict(raw.get("details") or {})
-        legacy_pid = raw.get("legacy_proposal_id")
-        legacy_str = str(legacy_pid) if legacy_pid else None
 
         item_id = new_item_id()
         revision_id = new_revision_id()
@@ -157,7 +465,6 @@ def build_proposal_group_document(
                 status="pending",
                 current_revision_id=revision_id,
                 execution_result=None,
-                legacy_proposal_id=legacy_str,
             )
         )
 
@@ -205,9 +512,7 @@ def document_to_proposal_group_api(document: ProposalGroupDocument) -> dict[str,
     """Tool/API payload shape: nested current_revision per item."""
     items_out: list[dict[str, Any]] = []
     for item in sorted(document.items, key=lambda i: i.display_order):
-        rev = document.get_current_revision(item)
-        if rev is None:
-            continue
+        rev = document.require_current_revision(item)
         items_out.append(
             {
                 "item_id": item.item_id,
@@ -215,7 +520,6 @@ def document_to_proposal_group_api(document: ProposalGroupDocument) -> dict[str,
                 "action_type": item.action_type,
                 "status": item.status,
                 "execution_result": item.execution_result,
-                "legacy_proposal_id": item.legacy_proposal_id,
                 "current_revision": {
                     "revision_id": rev.revision_id,
                     "supersedes_revision_id": rev.supersedes_revision_id,
@@ -254,13 +558,15 @@ def grouped_tool_result(
 ) -> dict[str, Any]:
     """LLM/tool output for grouped proposal approvals."""
     group_id = document.group_id
-    return {
-        "summary": summary,
-        "proposal_group": document_to_proposal_group_api(document),
-        "answer_part": {
-            "type": "proposal_ref",
-            "group_id": group_id,
-        },
-        "answer_token": proposal_anchor(group_id),
-        "render_contract": BLOCK_ANCHOR_RENDER_CONTRACT,
-    }
+    return validate_grouped_proposal_tool_result(
+        {
+            "summary": summary,
+            "proposal_group": document_to_proposal_tool_group(document),
+            "answer_part": {
+                "type": "proposal_ref",
+                "group_id": group_id,
+            },
+            "answer_token": proposal_anchor(group_id),
+            "render_contract": BLOCK_ANCHOR_RENDER_CONTRACT,
+        }
+    )

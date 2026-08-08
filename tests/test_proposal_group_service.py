@@ -1,12 +1,274 @@
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
+from vestry.application.services.proposal_models import (
+    ProposalGroupDocument,
+    assert_proposal_document_successor,
+    build_proposal_group_document,
+    grouped_tool_result,
+    validate_grouped_proposal_tool_result,
+)
 from vestry.application.services.proposals import (
     ProposalService,
     ProposalVersionConflictError,
+    require_proposal_execution_context,
 )
 from vestry.application.services.proposals_store import InMemoryProposalStore
+from vestry.ledger.db import session_scope
+
+
+def test_grouped_tool_result_fails_closed_on_anchor_mismatch() -> None:
+    document = build_proposal_group_document(
+        session_id="s1",
+        actor="a1",
+        title="One transaction",
+        summary="",
+        entries=[
+            {
+                "action_type": "create_transaction",
+                "payload": {"amount": "10.00"},
+                "summary": "Transaction",
+            }
+        ],
+    )
+    output = grouped_tool_result(document=document, summary="Ready for approval")
+    output["answer_token"] = "[proposal:another-group]"
+
+    with pytest.raises(ValueError, match="answer token"):
+        validate_grouped_proposal_tool_result(output)
+
+
+def test_proposal_aggregate_rejects_cross_item_current_revision() -> None:
+    document = build_proposal_group_document(
+        session_id="s1",
+        actor="a1",
+        title="Two transactions",
+        summary="",
+        entries=[
+            {"action_type": "create_transaction", "payload": {}, "summary": "A"},
+            {"action_type": "create_transaction", "payload": {}, "summary": "B"},
+        ],
+    )
+    corrupt = document.model_dump(mode="python")
+    corrupt["items"][0]["current_revision_id"] = corrupt["items"][1][
+        "current_revision_id"
+    ]
+
+    with pytest.raises(ValueError, match="crosses item ownership"):
+        ProposalGroupDocument.model_validate(corrupt)
+
+
+def test_proposal_successor_rejects_existing_revision_content_rewrite() -> None:
+    previous = build_proposal_group_document(
+        session_id="s1",
+        actor="a1",
+        title="Transaction",
+        summary="",
+        entries=[
+            {
+                "action_type": "create_transaction",
+                "payload": {"amount": 10.0},
+                "summary": "A",
+            }
+        ],
+    )
+    candidate = previous.model_copy(deep=True)
+    candidate.version += 1
+    current = candidate.require_current_revision(candidate.items[0])
+    current.payload["amount"] = 999.0
+
+    with pytest.raises(ValueError, match="payload is append-only"):
+        assert_proposal_document_successor(previous, candidate)
+
+
+@pytest.mark.asyncio
+async def test_approval_rejects_corrupt_revision_ownership_before_executor() -> None:
+    calls: list[dict[str, object]] = []
+
+    async def _tx(payload: dict[str, object]) -> dict[str, object]:
+        calls.append(payload)
+        return {"ok": True}
+
+    store = InMemoryProposalStore()
+    service = ProposalService(store=store, executors={"create_transaction": _tx})
+    document = await service.create_group_transaction_batch(
+        session_id="s1",
+        actor="a1",
+        title="Two transactions",
+        summary="",
+        entries=[
+            {"action_type": "create_transaction", "payload": {}, "summary": "A"},
+            {"action_type": "create_transaction", "payload": {}, "summary": "B"},
+        ],
+    )
+    store._groups[document.group_id]["items"][0]["current_revision_id"] = (  # type: ignore[index]
+        document.items[1].current_revision_id
+    )
+
+    with pytest.raises(ValueError, match="crosses item ownership"):
+        await service.approve_item(
+            document.group_id,
+            document.items[0].item_id,
+            actor="a1",
+            expected_version=document.version,
+        )
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_in_memory_store_rejects_revision_content_rewrite() -> None:
+    store = InMemoryProposalStore()
+    document = build_proposal_group_document(
+        session_id="s1",
+        actor="a1",
+        title="Transaction",
+        summary="",
+        entries=[
+            {
+                "action_type": "create_transaction",
+                "payload": {"amount": 10.0},
+                "summary": "A",
+            }
+        ],
+    )
+    await store.save_group(document.model_dump(mode="python"))
+    candidate = document.model_copy(deep=True)
+    candidate.version += 1
+    candidate.require_current_revision(candidate.items[0]).payload["amount"] = 999.0
+
+    with pytest.raises(ValueError, match="payload is append-only"):
+        await store.save_group(
+            candidate.model_dump(mode="python"),
+            expected_version=document.version,
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("approval_method", ["approve_all", "approve_item"])
+async def test_every_approval_path_rejects_noncanonical_frozen_payload(
+    approval_method: str,
+) -> None:
+    calls: list[dict[str, object]] = []
+
+    async def _normalize(payload: dict[str, object]) -> dict[str, object]:
+        return {**payload, "currency": "USD"}
+
+    async def _tx(payload: dict[str, object]) -> dict[str, object]:
+        calls.append(payload)
+        return {"ok": True}
+
+    service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={"create_transaction": _tx},
+        payload_normalizers={"create_transaction": _normalize},
+    )
+    document = await service.create_group_transaction_batch(
+        session_id="s1",
+        actor="a1",
+        title="Transaction",
+        summary="",
+        entries=[
+            {
+                "action_type": "create_transaction",
+                "payload": {"amount": 10.0},
+                "summary": "A",
+            }
+        ],
+    )
+
+    with pytest.raises(ValueError, match="payload is not canonical"):
+        if approval_method == "approve_all":
+            await service.approve_all(
+                document.group_id,
+                actor="a1",
+                expected_version=document.version,
+            )
+        else:
+            await service.approve_item(
+                document.group_id,
+                document.items[0].item_id,
+                actor="a1",
+                expected_version=document.version,
+            )
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_patched_approval_executes_exact_persisted_revision_payload() -> None:
+    calls: list[dict[str, object]] = []
+
+    async def _normalize(payload: dict[str, object]) -> dict[str, object]:
+        return {"amount": float(payload["amount"]), "currency": "USD"}
+
+    async def _tx(payload: dict[str, object]) -> dict[str, object]:
+        calls.append(dict(payload))
+        return {"ok": True}
+
+    service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={"create_transaction": _tx},
+        payload_normalizers={"create_transaction": _normalize},
+        editable_fields={"create_transaction": ("amount",)},
+    )
+    document = await service.create_group_transaction_batch(
+        session_id="s1",
+        actor="a1",
+        title="Transaction",
+        summary="",
+        entries=[
+            {
+                "action_type": "create_transaction",
+                "payload": {"amount": "10"},
+                "summary": "A",
+            }
+        ],
+    )
+    approved = await service.approve_item(
+        document.group_id,
+        document.items[0].item_id,
+        actor="a1",
+        expected_version=document.version,
+        patch={"amount": "12.5"},
+    )
+    revision = approved.require_current_revision(approved.items[0])
+
+    assert revision.payload == {"amount": 12.5, "currency": "USD"}
+    assert calls == [revision.payload]
+
+
+@pytest.mark.asyncio
+async def test_expiration_advances_version_and_supersedes_current_revision() -> None:
+    now = datetime(2026, 8, 7, tzinfo=timezone.utc)
+    service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={},
+        ttl=timedelta(minutes=1),
+    )
+    document = await service.create_single_item_group(
+        session_id="s1",
+        actor="a1",
+        action_type="create_subscription",
+        title="Subscription",
+        summary="",
+        payload={},
+        now=now,
+    )
+    expired = await service.get_group_document(
+        document.group_id,
+        actor="a1",
+        now=now + timedelta(minutes=2),
+    )
+
+    assert expired is not None
+    assert expired.status == "expired"
+    assert expired.version == document.version + 1
+    assert expired.items[0].status == "superseded"
+    assert expired.require_current_revision(expired.items[0]).status == "superseded"
 
 
 @pytest.mark.asyncio
@@ -279,42 +541,6 @@ async def test_reject_item_rejects_only_that_row() -> None:
 
 
 @pytest.mark.asyncio
-async def test_legacy_proposal_alias_round_trip() -> None:
-    async def _tx(payload: dict[str, object]) -> dict[str, object]:
-        del payload
-        return {"transaction_id": "t1"}
-
-    service = ProposalService(
-        store=InMemoryProposalStore(),
-        executors={"create_transaction": _tx},
-    )
-    doc = await service.create_group_transaction_batch(
-        session_id="s1",
-        actor="a1",
-        title="one",
-        summary="s",
-        entries=[
-            {
-                "action_type": "create_transaction",
-                "payload": {"amount": 5.0, "description": "coffee"},
-                "impact_snapshot": {},
-                "summary": "coffee",
-                "details": {},
-                "legacy_proposal_id": "prop_manual",
-            },
-        ],
-    )
-    assert doc.items[0].legacy_proposal_id == "prop_manual"
-    rec = await service.get_proposal("prop_manual", actor="a1")
-    assert rec is not None
-    assert rec.proposal_id == "prop_manual"
-    assert rec.status == "pending"
-    approved = await service.approve_proposal("prop_manual", actor="a1")
-    assert approved.status == "approved"
-    assert approved.execution_result == {"transaction_id": "t1"}
-
-
-@pytest.mark.asyncio
 async def test_cross_actor_group_mutations_are_blocked_before_executor_or_persist() -> (
     None
 ):
@@ -342,7 +568,6 @@ async def test_cross_actor_group_mutations_are_blocked_before_executor_or_persis
                 "impact_snapshot": {},
                 "summary": "coffee",
                 "details": {},
-                "legacy_proposal_id": "prop_manual",
             },
         ],
     )
@@ -358,11 +583,6 @@ async def test_cross_actor_group_mutations_are_blocked_before_executor_or_persis
             actor="a2",
             patch={"amount": 10.0},
         )
-    with pytest.raises(KeyError):
-        await service.approve_proposal("prop_manual", actor="a2")
-    with pytest.raises(KeyError):
-        await service.reject_proposal("prop_manual", actor="a2")
-
     assert calls == []
     unchanged = await service.get_group_document(doc.group_id, actor="a1")
     assert unchanged is not None
@@ -373,3 +593,281 @@ async def test_cross_actor_group_mutations_are_blocked_before_executor_or_persis
         unchanged.require_revision(unchanged.items[0].current_revision_id).status
         == "pending"
     )
+
+
+@pytest.mark.asyncio
+async def test_approve_all_rolls_back_every_write_and_retries_once() -> None:
+    class _LedgerSession:
+        def __init__(self) -> None:
+            self.transactions: list[float] = []
+
+    class _TransactionalStore(InMemoryProposalStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.ledger_session = _LedgerSession()
+
+        @asynccontextmanager
+        async def approval_unit_of_work(self, group_id: str, *, actor: str):
+            before = list(self.ledger_session.transactions)
+            try:
+                async with super().approval_unit_of_work(
+                    group_id,
+                    actor=actor,
+                ) as unit_of_work:
+                    unit_of_work.session = self.ledger_session
+                    yield unit_of_work
+            except Exception:
+                self.ledger_session.transactions = before
+                raise
+
+    store = _TransactionalStore()
+    fail_second = True
+    execution_count = 0
+
+    async def _tx(payload: dict[str, object]) -> dict[str, object]:
+        nonlocal execution_count, fail_second
+        context = require_proposal_execution_context()
+        assert context.session is store.ledger_session
+        amount = float(payload["amount"])  # type: ignore[arg-type]
+        context.session.transactions.append(amount)
+        execution_count += 1
+        if amount == 20.0 and fail_second:
+            raise RuntimeError("second transaction failed")
+        return {"transaction_id": f"tx-{int(amount)}"}
+
+    service = ProposalService(
+        store=store,
+        executors={"create_transaction": _tx},
+    )
+    created = await service.create_group_transaction_batch(
+        session_id="s-atomic",
+        actor="a1",
+        title="Two transactions",
+        summary="",
+        entries=[
+            {
+                "action_type": "create_transaction",
+                "payload": {"amount": 10.0},
+                "summary": "first",
+            },
+            {
+                "action_type": "create_transaction",
+                "payload": {"amount": 20.0},
+                "summary": "second",
+            },
+        ],
+    )
+
+    with pytest.raises(RuntimeError, match="second transaction failed"):
+        await service.approve_all(
+            created.group_id,
+            actor="a1",
+            expected_version=created.version,
+        )
+
+    after_failure = await service.get_group_document(created.group_id, actor="a1")
+    assert after_failure is not None
+    assert after_failure.status == "pending"
+    assert after_failure.version == created.version
+    assert all(item.status == "pending" for item in after_failure.items)
+    assert store.ledger_session.transactions == []
+
+    fail_second = False
+    approved = await service.approve_all(
+        created.group_id,
+        actor="a1",
+        expected_version=created.version,
+    )
+    retried = await service.approve_all(
+        created.group_id,
+        actor="a1",
+        expected_version=created.version,
+    )
+
+    assert approved.status == "approved"
+    assert retried == approved
+    assert store.ledger_session.transactions == [10.0, 20.0]
+    assert execution_count == 4
+    assert all(
+        str(approved.require_revision(item.current_revision_id).payload.get(
+            "idempotency_key"
+        )).startswith(f"proposal:transaction:{created.group_id}:")
+        for item in approved.items
+    )
+
+
+@pytest.mark.asyncio
+async def test_approval_executor_repositories_share_the_locked_unit_of_work() -> None:
+    class _LedgerSession:
+        pass
+
+    class _TransactionalStore(InMemoryProposalStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.ledger_session = _LedgerSession()
+
+        @asynccontextmanager
+        async def approval_unit_of_work(self, group_id: str, *, actor: str):
+            async with super().approval_unit_of_work(
+                group_id,
+                actor=actor,
+            ) as unit_of_work:
+                unit_of_work.session = self.ledger_session
+                yield unit_of_work
+
+    store = _TransactionalStore()
+
+    async def _repository_backed_executor(
+        _payload: dict[str, object],
+    ) -> dict[str, object]:
+        async with session_scope() as session:
+            assert session is store.ledger_session
+        return {"ok": True}
+
+    service = ProposalService(
+        store=store,
+        executors={"create_subscription": _repository_backed_executor},
+    )
+    created = await service.create_single_item_group(
+        session_id="s-shared-uow",
+        actor="a1",
+        action_type="create_subscription",
+        title="Subscription",
+        summary="Create subscription",
+        payload={"name": "Service"},
+    )
+
+    approved = await service.approve_all(
+        created.group_id,
+        actor="a1",
+        expected_version=created.version,
+    )
+
+    assert approved.status == "approved"
+
+
+@pytest.mark.asyncio
+async def test_nontransaction_effect_rolls_back_when_proposal_save_fails() -> None:
+    class _LedgerSession:
+        def __init__(self) -> None:
+            self.effects: list[str] = []
+
+    class _FailingSaveStore(InMemoryProposalStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.ledger_session = _LedgerSession()
+
+        @asynccontextmanager
+        async def approval_unit_of_work(self, group_id: str, *, actor: str):
+            before = list(self.ledger_session.effects)
+            try:
+                async with super().approval_unit_of_work(
+                    group_id,
+                    actor=actor,
+                ) as unit_of_work:
+                    unit_of_work.session = self.ledger_session
+
+                    async def _fail_save(
+                        _document: dict[str, object],
+                        *,
+                        expected_version: int,
+                    ) -> None:
+                        del expected_version
+                        raise RuntimeError("proposal CAS write failed")
+
+                    unit_of_work.save_group = _fail_save  # type: ignore[method-assign]
+                    yield unit_of_work
+            except Exception:
+                self.ledger_session.effects = before
+                raise
+
+    store = _FailingSaveStore()
+
+    async def _subscription_executor(
+        _payload: dict[str, object],
+    ) -> dict[str, object]:
+        async with session_scope() as session:
+            session.effects.append("subscription-created")
+        return {"subscription_id": "sub-1"}
+
+    service = ProposalService(
+        store=store,
+        executors={"create_subscription": _subscription_executor},
+    )
+    created = await service.create_single_item_group(
+        session_id="s-save-failure",
+        actor="a1",
+        action_type="create_subscription",
+        title="Subscription",
+        summary="Create subscription",
+        payload={"name": "Service"},
+    )
+
+    with pytest.raises(RuntimeError, match="proposal CAS write failed"):
+        await service.approve_item(
+            created.group_id,
+            created.items[0].item_id,
+            actor="a1",
+            expected_version=created.version,
+        )
+
+    current = await service.get_group_document(created.group_id, actor="a1")
+    assert current is not None
+    assert current.status == "pending"
+    assert current.items[0].status == "pending"
+    assert store.ledger_session.effects == []
+
+
+@pytest.mark.asyncio
+async def test_concurrent_approve_all_serializes_to_one_execution() -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+    execution_count = 0
+
+    async def _tx(_payload: dict[str, object]) -> dict[str, object]:
+        nonlocal execution_count
+        execution_count += 1
+        started.set()
+        await release.wait()
+        return {"transaction_id": "tx-once"}
+
+    service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={"create_transaction": _tx},
+    )
+    created = await service.create_group_transaction_batch(
+        session_id="s-concurrent",
+        actor="a1",
+        title="One transaction",
+        summary="",
+        entries=[
+            {
+                "action_type": "create_transaction",
+                "payload": {"amount": 10.0},
+                "summary": "one",
+            }
+        ],
+    )
+
+    first = asyncio.create_task(
+        service.approve_all(
+            created.group_id,
+            actor="a1",
+            expected_version=created.version,
+        )
+    )
+    await started.wait()
+    concurrent_retry = asyncio.create_task(
+        service.approve_all(
+            created.group_id,
+            actor="a1",
+            expected_version=created.version,
+        )
+    )
+    await asyncio.sleep(0)
+    release.set()
+    first_result, retry_result = await asyncio.gather(first, concurrent_retry)
+
+    assert first_result.status == "approved"
+    assert retry_result == first_result
+    assert execution_count == 1
