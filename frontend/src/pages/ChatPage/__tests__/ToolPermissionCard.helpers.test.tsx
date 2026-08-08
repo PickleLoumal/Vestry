@@ -78,7 +78,7 @@ describe('ToolPermissionCard.helpers', () => {
     })
   })
 
-  it('parses JSON proposal draft fields for goal metric edits', () => {
+  it('parses one complete Goal definition revision from the JSON edit field', () => {
     const item: ProposalItemView = {
       item_id: 'itm_goal',
       display_order: 1,
@@ -89,15 +89,15 @@ describe('ToolPermissionCard.helpers', () => {
       current_revision: {
         revision_id: 'rev_goal',
         supersedes_revision_id: null,
-        summary: 'Keep runway above 5 months',
+        summary: 'Keep liquidity resilient',
         details: {},
         impact_snapshot: {},
         payload: {
-          title: 'Keep runway above 5 months',
-          primary_metric: {
-            metric_id: 'survival_runway.months',
-            operator: 'gte',
-            target_value: 5,
+          definition: {
+            title: 'Keep liquidity resilient',
+            importance: 'essential',
+            effective_from: '2026-08-07',
+            factors: [],
           },
         },
         status: 'pending',
@@ -105,52 +105,50 @@ describe('ToolPermissionCard.helpers', () => {
       },
     }
     const field: ProposalFieldConfig = {
-      key: 'primary_metric',
-      label: 'Primary Metric',
+      key: 'definition',
+      label: 'Definition',
       kind: 'json',
     }
 
-    expect(initialDraftValueForField(item, field)).toContain('"target_value": 5')
+    expect(initialDraftValueForField(item, field)).toContain('"importance": "essential"')
     expect(
       buildEditPatch(
         item,
         {
-          primary_metric:
-            '{"metric_id":"survival_runway.months","operator":"gte","target_value":6}',
+          definition:
+            '{"title":"Keep liquidity resilient","importance":"essential","effective_from":"2026-08-07","factors":[]}',
         },
         {
-          primary_metric:
-            '{"metric_id":"survival_runway.months","operator":"gte","target_value":5}',
+          definition:
+            '{"title":"Keep liquidity resilient","importance":"standard","effective_from":"2026-08-07","factors":[]}',
         }
       )
     ).toEqual({
-      primary_metric: {
-        metric_id: 'survival_runway.months',
-        operator: 'gte',
-        target_value: 6,
+      definition: {
+        title: 'Keep liquidity resilient',
+        importance: 'essential',
+        effective_from: '2026-08-07',
+        factors: [],
       },
     })
   })
 
-  it('uses Goal-owned savings and funds edit contracts without Piggy Bank fields', () => {
+  it('uses definition, lifecycle, and funds edit contracts without a generic Goal patch', () => {
     const fieldsFor = (action: string) => EDITABLE_FIELDS_BY_ACTION[action] ?? []
 
-    expect(fieldsFor('savings_transfer')).toEqual([])
-    expect(fieldsFor('create_goal').map((field) => field.key)).toEqual(
-      expect.arrayContaining(['kind', 'savings'])
-    )
-    expect(
-      fieldsFor('create_goal')
-        .find((field) => field.key === 'scope_type')
-        ?.options?.includes('piggy_bank')
-    ).toBe(false)
+    expect(fieldsFor('create_goal').map((field) => field.key)).toEqual(['definition'])
+    expect(fieldsFor('revise_goal_definition').map((field) => field.key)).toEqual(['definition'])
+    expect(fieldsFor('transition_goal_lifecycle').map((field) => field.key)).toEqual([
+      'to_state',
+      'reason',
+    ])
+    expect(fieldsFor('update_goal')).toEqual([])
     expect(fieldsFor('contribute_goal_funds').map((field) => field.key)).toContain(
       'source_account_id'
     )
     expect(fieldsFor('release_goal_funds').map((field) => field.key)).toContain(
       'destination_account_id'
     )
-    expect(fieldsFor('update_goal').map((field) => field.key)).not.toContain('goal_id')
     expect(fieldsFor('contribute_goal_funds').map((field) => field.key)).not.toContain('goal_id')
     expect(fieldsFor('release_goal_funds').map((field) => field.key)).not.toContain('goal_id')
     expect(fieldsFor('contribute_goal_funds').map((field) => field.key)).not.toContain(
@@ -159,6 +157,14 @@ describe('ToolPermissionCard.helpers', () => {
     expect(fieldsFor('release_goal_funds').map((field) => field.key)).not.toContain(
       'fx_fee_currency'
     )
+    expect(fieldsFor('bind_goal_funding').map((field) => field.key)).toEqual([
+      'funding_mode',
+      'existing_account_id',
+    ])
+    expect(fieldsFor('archive_goal').map((field) => field.key)).toEqual([
+      'replacement_account_ids',
+      'fx_overrides',
+    ])
   })
 
   it('calculates installment due dates with month-end clamping', () => {

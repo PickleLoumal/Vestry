@@ -4,15 +4,29 @@ import {
 } from '@/components/accounts/AccountIdentityPicker'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { SavingsGoalArchiveDialog } from '@/components/goals/SavingsGoalArchiveDialog'
 import {
+  ArrowDownLeft01Icon,
+  ArrowRight01Icon,
+  ArrowUpRight01Icon,
+} from '@/components/common/sharpArrowIcons'
+import { GoalFundingArchiveDialog } from '@/components/goals/GoalFundingArchiveDialog'
+import {
+  type GoalFunding,
   type GoalFundsDirection,
-  type GoalFundsPreview,
-  type GoalSavings,
+  type GoalTransferQuote,
   useMoveGoalFunds,
   usePreviewGoalFunds,
 } from '@/components/goals/api'
-import { goalMoneyOptions, quantizeGoalMoney } from '@/components/goals/goalFundsMoney'
+import { createGoalCommandIdempotencyKey } from '@/components/goals/goalCommand'
+import {
+  addGoalDecimals,
+  compareGoalDecimals,
+  divideGoalDecimals,
+  multiplyGoalDecimals,
+  normalizeGoalDecimal,
+  normalizeGoalDecimalPrecision,
+} from '@/components/goals/goalDecimal'
+import { goalCurrencyFractionDigits, goalMoneyOptions } from '@/components/goals/goalFundsMoney'
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import {
@@ -23,46 +37,37 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import currencyCodes from '@/shared/currency-codes.json'
-import { currencyAmountInputToWire } from '@/shared/currencyMoney'
-import {
-  Archive03Icon,
-  Cancel01Icon,
-} from '@hugeicons/core-free-icons'
-import {
-  ArrowDownLeft01Icon,
-  ArrowRight01Icon,
-  ArrowUpRight01Icon,
-} from '@/components/common/sharpArrowIcons'
+import { Archive03Icon, Cancel01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type FormEvent, useMemo, useRef, useState } from 'react'
 
-type SavingsGoalForActions = {
+type FundedGoalForActions = {
   id: string
-  title: string
-  status: string
-  savings: GoalSavings
+  lifecycle_state: string
+  definition: { title: string }
+  funding: GoalFunding
 }
 
-const CURRENCIES = currencyCodes as string[]
-
-function parsePositiveNumber(value: string): number | null {
-  const parsed = Number(value.replaceAll(',', '').trim())
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+function parsePositiveNumber(value: string): string | null {
+  const parsed = normalizeGoalDecimal(value.replaceAll(',', '').trim())
+  return parsed !== null && compareGoalDecimals(parsed, '0') === 1 ? parsed : null
 }
 
-function parsePositiveAmount(value: string, currency: string): number | null {
-  const wire = currencyAmountInputToWire(value, currency)
-  if (wire === null) return null
-  return parsePositiveNumber(wire)
+function parsePositiveAmount(value: string, currency: string): string | null {
+  const parsed = normalizeGoalDecimalPrecision(
+    value.replaceAll(',', '').trim(),
+    goalCurrencyFractionDigits(currency)
+  )
+  return parsed !== null && compareGoalDecimals(parsed, '0') === 1 ? parsed : null
 }
 
-function parseOptionalFee(value: string, currency: string): number | null {
+function parseOptionalFee(value: string, currency: string): string | null {
   if (!value.trim()) return null
-  const wire = currencyAmountInputToWire(value, currency)
-  if (wire === null) return null
-  const parsed = Number(wire)
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+  const parsed = normalizeGoalDecimalPrecision(
+    value.replaceAll(',', '').trim(),
+    goalCurrencyFractionDigits(currency)
+  )
+  return parsed !== null && (compareGoalDecimals(parsed, '0') ?? -1) >= 0 ? parsed : null
 }
 
 function mutationError(error: unknown): string | null {
@@ -70,15 +75,7 @@ function mutationError(error: unknown): string | null {
   return error instanceof Error ? error.message : String(error)
 }
 
-function createFundsIdempotencyKey(goalId: string, direction: GoalFundsDirection): string {
-  const nonce =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  return `goal-${goalId}-${direction}-${nonce}`
-}
-
-function QuoteMoney({ amount, currency }: { amount: number; currency: string }) {
+function QuoteMoney({ amount, currency }: { amount: string; currency: string }) {
   return (
     <MoneyParts
       amount={amount}
@@ -97,7 +94,7 @@ function GoalFundsDialog({
   direction,
   onClose,
 }: {
-  goal: SavingsGoalForActions
+  goal: FundedGoalForActions
   direction: GoalFundsDirection
   onClose: () => void
 }) {
@@ -106,10 +103,12 @@ function GoalFundsDialog({
   const accountsQuery = useAccountsForType('transfer')
   const [accountId, setAccountId] = useState('')
   const [amount, setAmount] = useState('')
-  const [preview, setPreview] = useState<GoalFundsPreview | null>(null)
+  const [quote, setQuote] = useState<GoalTransferQuote | null>(null)
+  const preview = quote?.preview ?? null
   const [settledAmount, setSettledAmount] = useState('')
   const [executedRate, setExecutedRate] = useState('')
   const [fxFeeAmount, setFxFeeAmount] = useState('')
+  const [settlementDirty, setSettlementDirty] = useState(false)
   const [validationError, setValidationError] = useState<string | null>(null)
   const idempotencyKeyRef = useRef<string | null>(null)
   const isContribution = direction === 'contribution'
@@ -118,21 +117,22 @@ function GoalFundsDialog({
     () =>
       uniqueRealAssetAccounts(
         [accountsQuery.data?.source_accounts, accountsQuery.data?.destination_accounts],
-        [goal.savings.funding_account.id]
+        [goal.funding.funding_account.id]
       ),
-    [accountsQuery.data, goal.savings.funding_account.id]
+    [accountsQuery.data, goal.funding.funding_account.id]
   )
   const selectedAccount = accounts.find((account) => account.id === accountId) ?? null
   const amountCurrency = isContribution
-    ? (selectedAccount?.currency_code ?? goal.savings.funding_account.currency_code)
-    : goal.savings.funding_account.currency_code
+    ? (selectedAccount?.currency_code ?? goal.funding.funding_account.currency_code)
+    : goal.funding.funding_account.currency_code
   const busy = previewFunds.isPending || moveFunds.isPending
 
   const resetConfirmation = () => {
-    setPreview(null)
+    setQuote(null)
     setSettledAmount('')
     setExecutedRate('')
     setFxFeeAmount('')
+    setSettlementDirty(false)
     idempotencyKeyRef.current = null
     previewFunds.reset()
     moveFunds.reset()
@@ -155,8 +155,8 @@ function GoalFundsDialog({
     }
     const availableBalance = isContribution
       ? (selectedAccount?.current_balance ?? 0)
-      : goal.savings.current_amount
-    if (parsedAmount > availableBalance) {
+      : goal.funding.current_amount
+    if (compareGoalDecimals(parsedAmount, String(availableBalance)) === 1) {
       setValidationError(
         isContribution
           ? 'Contribution exceeds the source account balance.'
@@ -169,10 +169,11 @@ function GoalFundsDialog({
       { account_id: accountId, amount: parsedAmount },
       {
         onSuccess: (quote) => {
-          setPreview(quote)
-          setSettledAmount(String(quote.estimated_settled_amount))
-          setExecutedRate(String(quote.system_fx_rate))
-          setFxFeeAmount('')
+          setQuote(quote)
+          setSettledAmount(quote.preview.settled_amount)
+          setExecutedRate(quote.preview.executed_fx_rate)
+          setFxFeeAmount(quote.preview.fx_fee_amount ?? '')
+          setSettlementDirty(false)
           idempotencyKeyRef.current = null
         },
       }
@@ -182,10 +183,11 @@ function GoalFundsDialog({
   const updateSettledAmount = (value: string) => {
     setSettledAmount(value)
     const parsedSettled = preview ? parsePositiveAmount(value, preview.destination_currency) : null
-    if (preview && parsedSettled != null && preview.source_amount > 0) {
-      setExecutedRate(String(Number((parsedSettled / preview.source_amount).toFixed(10))))
+    if (preview && parsedSettled != null) {
+      setExecutedRate(divideGoalDecimals(parsedSettled, preview.source_amount, 10) ?? '')
     }
     idempotencyKeyRef.current = null
+    setSettlementDirty(true)
     setValidationError(null)
     moveFunds.reset()
   }
@@ -195,17 +197,32 @@ function GoalFundsDialog({
     const parsedRate = parsePositiveNumber(value)
     if (preview && parsedRate != null) {
       setSettledAmount(
-        String(quantizeGoalMoney(preview.source_amount * parsedRate, preview.destination_currency))
+        multiplyGoalDecimals(
+          preview.source_amount,
+          parsedRate,
+          goalCurrencyFractionDigits(preview.destination_currency)
+        ) ?? ''
       )
     }
     idempotencyKeyRef.current = null
+    setSettlementDirty(true)
     setValidationError(null)
     moveFunds.reset()
   }
 
+  const executePreview = (frozenQuote: GoalTransferQuote) => {
+    const idempotencyKey =
+      idempotencyKeyRef.current ?? createGoalCommandIdempotencyKey(direction, goal.id)
+    idempotencyKeyRef.current = idempotencyKey
+    moveFunds.mutate(
+      { idempotency_key: idempotencyKey, write_payload: frozenQuote.write_payload },
+      { onSuccess: onClose }
+    )
+  }
+
   const handleConfirm = (event: FormEvent) => {
     event.preventDefault()
-    if (!preview) return
+    if (!preview || !quote) return
     const received = parsePositiveAmount(settledAmount, preview.destination_currency)
     const rate = parsePositiveNumber(executedRate)
     const fee = parseOptionalFee(fxFeeAmount, preview.source_currency)
@@ -223,8 +240,9 @@ function GoalFundsDialog({
     }
     const sourceBalance = isContribution
       ? (selectedAccount?.current_balance ?? 0)
-      : goal.savings.current_amount
-    if (preview.source_amount + (fee ?? 0) > sourceBalance) {
+      : goal.funding.current_amount
+    const debitedAmount = addGoalDecimals(preview.source_amount, fee ?? '0')
+    if (debitedAmount !== null && compareGoalDecimals(debitedAmount, String(sourceBalance)) === 1) {
       setValidationError(
         isContribution
           ? 'Contribution and FX fee exceed the source account balance.'
@@ -232,26 +250,35 @@ function GoalFundsDialog({
       )
       return
     }
-    const idempotencyKey =
-      idempotencyKeyRef.current ?? createFundsIdempotencyKey(goal.id, direction)
-    idempotencyKeyRef.current = idempotencyKey
     setValidationError(null)
-    moveFunds.mutate(
+    if (!settlementDirty) {
+      executePreview(quote)
+      return
+    }
+    previewFunds.mutate(
       {
         account_id: accountId,
         amount: preview.source_amount,
-        ...(preview.is_cross_currency && received != null
+        ...(preview.is_cross_currency && received !== null && rate !== null
           ? {
               settled_amount: received,
-              executed_fx_rate: rate ?? preview.system_fx_rate,
+              executed_fx_rate: rate,
               ...(fee !== null
                 ? { fx_fee_amount: fee, fx_fee_currency: preview.source_currency }
                 : {}),
             }
           : {}),
-        idempotency_key: idempotencyKey,
       },
-      { onSuccess: onClose }
+      {
+        onSuccess: (confirmedQuote) => {
+          setQuote(confirmedQuote)
+          setSettledAmount(confirmedQuote.preview.settled_amount)
+          setExecutedRate(confirmedQuote.preview.executed_fx_rate)
+          setFxFeeAmount(confirmedQuote.preview.fx_fee_amount ?? '')
+          setSettlementDirty(false)
+          executePreview(confirmedQuote)
+        },
+      }
     )
   }
 
@@ -275,12 +302,12 @@ function GoalFundsDialog({
           <DialogHeader className="flex h-14 shrink-0 flex-row items-center justify-between space-y-0 px-5 text-left">
             <div className="min-w-0">
               <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-900">
-                {title} · {goal.title}
+                {title} · {goal.definition.title}
               </DialogTitle>
               <DialogDescription className="sr-only">
                 {isContribution
-                  ? 'Transfer money from a real account into this savings goal.'
-                  : 'Transfer money from this savings goal to a real account.'}
+                  ? 'Transfer money from a real account into this funded Goal.'
+                  : 'Transfer money from this funded Goal to a real account.'}
               </DialogDescription>
             </div>
             <button
@@ -350,9 +377,9 @@ function GoalFundsDialog({
                   <div className="mt-2 flex items-baseline justify-between gap-3 text-xs text-zinc-400">
                     <span>Available in Goal account</span>
                     <MoneyParts
-                      amount={goal.savings.current_amount}
-                      currency={goal.savings.funding_account.currency_code}
-                      options={goalMoneyOptions(goal.savings.funding_account.currency_code)}
+                      amount={goal.funding.current_amount}
+                      currency={goal.funding.funding_account.currency_code}
+                      options={goalMoneyOptions(goal.funding.funding_account.currency_code)}
                       className="font-medium text-zinc-600"
                     />
                   </div>
@@ -464,12 +491,13 @@ function GoalFundsDialog({
                       <CurrencyAmountInput
                         id="goal-fx-fee-amount"
                         currency={preview.source_currency}
-                        currencyOptions={CURRENCIES}
+                        currencyOptions={[preview.source_currency]}
                         amount={fxFeeAmount}
                         onCurrencyChange={() => {}}
                         onAmountChange={(value) => {
                           setFxFeeAmount(value)
                           idempotencyKeyRef.current = null
+                          setSettlementDirty(true)
                           setValidationError(null)
                           moveFunds.reset()
                         }}
@@ -535,10 +563,10 @@ function GoalFundsDialog({
   )
 }
 
-export function SavingsGoalActions({ goal }: { goal: SavingsGoalForActions }) {
+export function GoalFundingActions({ goal }: { goal: FundedGoalForActions }) {
   const [dialog, setDialog] = useState<GoalFundsDirection | 'archive' | null>(null)
 
-  if (goal.status === 'archived') return null
+  if (goal.lifecycle_state === 'archived') return null
 
   return (
     <>
@@ -570,7 +598,7 @@ export function SavingsGoalActions({ goal }: { goal: SavingsGoalForActions }) {
         <GoalFundsDialog goal={goal} direction="release" onClose={() => setDialog(null)} />
       ) : null}
       {dialog === 'archive' ? (
-        <SavingsGoalArchiveDialog goal={goal} onClose={() => setDialog(null)} />
+        <GoalFundingArchiveDialog goal={goal} onClose={() => setDialog(null)} />
       ) : null}
     </>
   )

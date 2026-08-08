@@ -1,5 +1,5 @@
 import type { Goal } from '@/components/goals/api'
-import { aggregateSavingsGoalKpi } from '@/components/goals/savingsTotals'
+import { aggregateGoalFundingKpi } from '@/components/goals/fundingTotals'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
 import { render, screen } from '@testing-library/react'
@@ -294,174 +294,120 @@ describe('OverviewKpiRow period contract', () => {
   })
 })
 
-describe('aggregateSavingsGoalKpi', () => {
-  it('derives total savings from active and completed savings goals', () => {
-    const goals = [
-      {
-        id: 'active-savings',
-        kind: 'savings',
-        title: 'Emergency fund',
-        status: 'active',
-        priority: 'critical',
-        savings: {
-          funding_mode: 'virtual',
-          funding_account: {
-            id: 'goal-account-1',
-            name: 'Emergency fund account',
-            currency_code: 'HKD',
-            is_virtual: true,
-            current_balance: 20_000,
-          },
-          target_amount: 60_000,
-          current_amount: 20_000,
-          percentage: 33.33,
-          funded: false,
-          source_breakdown: [],
-        },
-        created_at: '2026-07-16T00:00:00Z',
-        updated_at: '2026-07-16T00:00:00Z',
+describe('aggregateGoalFundingKpi', () => {
+  const fundedGoal = (
+    id: string,
+    currency: string,
+    currentAmount: string,
+    targetAmount: string,
+    lifecycleState: Goal['lifecycle_state'] = 'active'
+  ): Goal => ({
+    id,
+    lifecycle_state: lifecycleState,
+    definition: {
+      id: `${id}-definition`,
+      revision_number: 1,
+      title: id,
+      purpose: null,
+      importance: 'standard',
+      effective_from: '2026-07-16',
+      factors: [],
+      funding_plan: { currency, target_amount: targetAmount },
+      metadata: {},
+      recorded_at: '2026-07-16T00:00:00Z',
+    },
+    assessment: null,
+    funding: {
+      binding_revision: 1,
+      funding_mode: 'virtual',
+      funding_account: {
+        id: `${id}-account`,
+        name: `${id} account`,
+        currency_code: currency,
+        is_virtual: true,
+        current_balance: currentAmount,
       },
-      {
-        id: 'completed-savings',
-        kind: 'savings',
-        title: 'Laptop',
-        status: 'completed',
-        priority: 'standard',
-        savings: {
-          funding_mode: 'existing',
-          funding_account: {
-            id: 'account-2',
-            name: 'Laptop account',
-            currency_code: 'HKD',
-            is_virtual: false,
-            current_balance: 15_000,
-          },
-          target_amount: 15_000,
-          current_amount: 15_000,
-          percentage: 100,
-          funded: true,
-          source_breakdown: [],
-        },
-        created_at: '2026-07-16T00:00:00Z',
-        updated_at: '2026-07-16T00:00:00Z',
+      current_amount: currentAmount,
+      status: 'below_target',
+      source_breakdown: [],
+      availability: 'available',
+      as_of: '2026-08-07',
+      captured_at: '2026-08-07T23:59:59Z',
+      source_record_key: `${id}:funding:1`,
+      source_revision: 'ledger@1',
+      scope_payload: {
+        scope_kind: 'goal_funding_progress',
+        ledger_id: 'ledger-1',
+        goal_id: id,
+        definition_revision_id: `${id}-definition`,
+        binding_revision: 1,
+        funding_account_id: `${id}-account`,
+        currency,
+        as_of: '2026-08-07',
+        evaluator_version: 'goal-funding-v1',
       },
-      {
-        id: 'draft-savings',
-        kind: 'savings',
-        title: 'Later',
-        status: 'draft',
-        priority: 'standard',
-        savings: {
-          funding_mode: 'virtual',
-          funding_account: {
-            id: 'goal-account-3',
-            name: 'Later account',
-            currency_code: 'HKD',
-            is_virtual: true,
-            current_balance: 5_000,
-          },
-          target_amount: 10_000,
-          current_amount: 5_000,
-          percentage: 50,
-          funded: false,
-          source_breakdown: [],
-        },
-        created_at: '2026-07-16T00:00:00Z',
-        updated_at: '2026-07-16T00:00:00Z',
-      },
-    ] as Goal[]
+      scope_fingerprint: 'a'.repeat(64),
+      evaluator_version: 'goal-funding-v1',
+    },
+    created_at: '2026-07-16T00:00:00Z',
+    updated_at: '2026-07-16T00:00:00Z',
+  })
 
-    expect(aggregateSavingsGoalKpi(goals, 'HKD')).toEqual({
-      savingsTotal: 35_000,
-      savingsTargetTotal: 75_000,
+  it('derives totals only from active funded Goals', () => {
+    const goals = [
+      fundedGoal('active-funding', 'HKD', '20000', '60000'),
+      fundedGoal('archived-funding', 'HKD', '15000', '15000', 'archived'),
+      fundedGoal('draft-funding', 'HKD', '5000', '10000', 'draft'),
+    ]
+
+    expect(aggregateGoalFundingKpi(goals, 'HKD')).toEqual({
+      fundingTotal: '20000',
+      fundingTargetTotal: '60000',
       unavailableReason: null,
     })
   })
 
   it('never labels a native mixed-currency sum as the reporting currency', () => {
-    const hkdGoal = {
-      id: 'hkd-savings',
-      kind: 'savings',
-      title: 'Emergency fund',
-      status: 'active',
-      priority: 'critical',
-      savings: {
-        funding_mode: 'virtual',
-        funding_account: {
-          id: 'goal-account-hkd',
-          name: 'Emergency fund account',
-          currency_code: 'HKD',
-          is_virtual: true,
-          current_balance: 20_000,
-        },
-        target_amount: 60_000,
-        current_amount: 20_000,
-        percentage: 33.33,
-        funded: false,
-        source_breakdown: [],
-      },
-      created_at: '2026-07-16T00:00:00Z',
-      updated_at: '2026-07-16T00:00:00Z',
-    } as Goal
-    const usdGoal = {
-      ...hkdGoal,
-      id: 'usd-savings',
-      savings: {
-        ...hkdGoal.savings,
-        funding_account: {
-          ...hkdGoal.savings?.funding_account,
-          id: 'goal-account-usd',
-          currency_code: 'USD',
-        },
-        current_amount: 1_000,
-        target_amount: 5_000,
-      },
-    } as Goal
+    const hkdGoal = fundedGoal('hkd-funding', 'HKD', '20000', '60000')
+    const usdGoal = fundedGoal('usd-funding', 'USD', '1000', '5000')
 
-    expect(aggregateSavingsGoalKpi([hkdGoal, usdGoal], 'HKD')).toEqual({
-      savingsTotal: null,
-      savingsTargetTotal: null,
+    expect(aggregateGoalFundingKpi([hkdGoal, usdGoal], 'HKD')).toEqual({
+      fundingTotal: null,
+      fundingTargetTotal: null,
       unavailableReason: 'mixed-currencies',
     })
   })
 
   it('does not relabel a single foreign-currency Goal without an FX reporting amount', () => {
-    const usdGoal = {
-      id: 'usd-savings',
-      kind: 'savings',
-      title: 'USD reserve',
-      status: 'active',
-      priority: 'standard',
-      savings: {
-        funding_mode: 'virtual',
-        funding_account: {
-          id: 'goal-account-usd',
-          name: 'USD reserve account',
-          currency_code: 'USD',
-          is_virtual: true,
-          current_balance: 1_000,
-        },
-        target_amount: 5_000,
-        current_amount: 1_000,
-        percentage: 20,
-        funded: false,
-        source_breakdown: [],
-      },
-      created_at: '2026-07-16T00:00:00Z',
-      updated_at: '2026-07-16T00:00:00Z',
-    } as Goal
+    const usdGoal = fundedGoal('usd-funding', 'USD', '1000', '5000')
 
-    expect(aggregateSavingsGoalKpi([usdGoal], 'HKD')).toEqual({
-      savingsTotal: null,
-      savingsTargetTotal: null,
+    expect(aggregateGoalFundingKpi([usdGoal], 'HKD')).toEqual({
+      fundingTotal: null,
+      fundingTargetTotal: null,
       unavailableReason: 'reporting-conversion-required',
     })
   })
 
   it('does not throw while the nullable reporting-currency setting is loading', () => {
-    expect(aggregateSavingsGoalKpi([], null)).toEqual({
-      savingsTotal: 0,
-      savingsTargetTotal: 0,
+    expect(aggregateGoalFundingKpi([], null)).toEqual({
+      fundingTotal: '0',
+      fundingTargetTotal: '0',
+      unavailableReason: null,
+    })
+  })
+
+  it('sums multiple high-precision values above the JS safe integer boundary exactly', () => {
+    const first = fundedGoal(
+      'large-funding-1',
+      'HKD',
+      '9007199254740993.123456',
+      '9007199254740999.999999'
+    )
+    const second = fundedGoal('large-funding-2', 'HKD', '2.000001', '0.000001')
+
+    expect(aggregateGoalFundingKpi([first, second], 'HKD')).toEqual({
+      fundingTotal: '9007199254740995.123457',
+      fundingTargetTotal: '9007199254741000',
       unavailableReason: null,
     })
   })

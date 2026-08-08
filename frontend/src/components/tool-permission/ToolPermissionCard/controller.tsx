@@ -126,7 +126,12 @@ export function useProposalGroupController({
   const isPendingGroup = proposalGroup.status === 'pending'
   const isInstallmentGroup = proposalGroup.kind === 'create_installment'
   const isBudgetPlanGroup = proposalGroup.kind === 'budget_plan'
-  const isGoalGroup = proposalGroup.kind === 'goal' || proposalGroup.kind === 'goal_funds'
+  const isGoalGroup =
+    proposalGroup.kind === 'goal_definition' ||
+    proposalGroup.kind === 'goal_lifecycle' ||
+    proposalGroup.kind === 'goal_funding_binding' ||
+    proposalGroup.kind === 'goal_funds' ||
+    proposalGroup.kind === 'goal_archive'
   const isSubscriptionGroup =
     proposalGroup.kind === 'subscription_change' || proposalGroup.kind === 'create_subscription'
   const isTransactionGroup = proposalGroup.kind === 'transaction_batch'
@@ -434,27 +439,6 @@ export function useProposalGroupController({
     installmentLedgerEditActive ||
     subscriptionLedgerEditActive ||
     isInstallmentGroup
-  const goalAccountLookupActive =
-    isGoalGroup &&
-    items.some((item) => {
-      if (
-        item.action_type === 'contribute_goal_funds' ||
-        item.action_type === 'release_goal_funds'
-      ) {
-        return true
-      }
-      const payload = item.current_revision.payload as Record<string, unknown>
-      const patch =
-        payload.patch && typeof payload.patch === 'object' && !Array.isArray(payload.patch)
-          ? (payload.patch as Record<string, unknown>)
-          : null
-      return (
-        payload.kind === 'savings' ||
-        Boolean(payload.savings) ||
-        patch?.kind === 'savings' ||
-        Boolean(patch?.savings)
-      )
-    })
   const categoryLookupActive = ledgerLookupActive || isBudgetPlanGroup
   const lookupData = useContext(ToolPermissionCardLookupDataContext)
 
@@ -479,7 +463,7 @@ export function useProposalGroupController({
   }, [installmentLedgerEditActive, ledgerEditActive, editingItem, draftValues.type])
 
   const { data: queriedAccountsData } = useAccountsForType(draftTxnType, {
-    enabled: (ledgerLookupActive || goalAccountLookupActive) && !lookupData?.accountsData,
+    enabled: ledgerLookupActive && !lookupData?.accountsData,
   })
   const accountsData = lookupData?.accountsData ?? queriedAccountsData
   const { data: categoriesRes } = useListCategoriesCategoriesGet({
@@ -736,7 +720,6 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     showProposalFooter,
     editingItemMissingRequiredTag,
     proposalLedgerDraftCtx,
-    accountsData,
   } = controller
 
   const proposalOutcomePills =
@@ -970,8 +953,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                   cancelEdit,
                   saveEdit,
                   savingEdit,
-                  canEdit,
-                  accountsData
+                  canEdit
                 )}
                 {index === items.length - 1 && !goalEditing ? (
                   <div className="mt-5 flex flex-col gap-3 border-t border-zinc-100 pt-4">

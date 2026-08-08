@@ -1,269 +1,215 @@
-import { customFetch } from '@/shared/api/fetcher'
+import {
+  archiveFundedGoalGoalsGoalIdArchivePost,
+  bindGoalFundingGoalsGoalIdFundingBindingsPost,
+  contributeToGoalGoalsGoalIdContributionsPost,
+  createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost,
+  createGoalGoalsPost,
+  getGoalFactorCatalogGoalsFactorsCatalogGet,
+  getGoalHealthSeriesBatchGoalsHealthSeriesGet,
+  getGoalPortfolioGoalsPortfolioGet,
+  previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost,
+  previewGoalContributionGoalsGoalIdContributionsPreviewPost,
+  previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost,
+  previewGoalReleaseGoalsGoalIdReleasesPreviewPost,
+  rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost,
+  releaseFromGoalGoalsGoalIdReleasesPost,
+  transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost,
+  unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost,
+} from '@/shared/api/generated/endpoints/goals/goals'
+import type {
+  GoalArchiveActionability as GeneratedGoalArchiveActionability,
+  GoalArchiveFxOverride as GeneratedGoalArchiveFxOverride,
+  GoalArchivePreview as GeneratedGoalArchivePreview,
+  GoalArchivePreviewRequest as GeneratedGoalArchivePreviewRequest,
+  GoalArchiveRequest as GeneratedGoalArchiveRequest,
+  GoalArchiveReturnLeg as GeneratedGoalArchiveReturnLeg,
+  GoalArchiveWriteCommand,
+  GoalAssessmentResponse,
+  GoalAssessmentScopePayload as GeneratedGoalAssessmentScopePayload,
+  GoalCompleteness as GeneratedGoalCompleteness,
+  GoalContributionRequest,
+  GoalCreateRequest as GeneratedGoalCreateRequest,
+  GoalDataAvailability as GeneratedGoalDataAvailability,
+  GoalDefinitionInput as GeneratedGoalDefinitionInput,
+  GoalDefinitionResponse,
+  GoalExpectedOperationalState,
+  GoalFactorAssessmentResponse,
+  GoalFactorCatalogItem as GeneratedGoalFactorCatalogItem,
+  GoalFactorCatalogResponse as GeneratedGoalFactorCatalogResponse,
+  GoalFactorDirection as GeneratedGoalFactorDirection,
+  GoalFactorObservationResponse,
+  GoalFactorRole as GeneratedGoalFactorRole,
+  GoalFactorRuleInput as GeneratedGoalFactorRuleInput,
+  GoalFactorRuleResponse,
+  GoalFactorScope as GeneratedGoalFactorScope,
+  GoalFactorWindow as GeneratedGoalFactorWindow,
+  GoalFreshness as GeneratedGoalFreshness,
+  GoalFundingAccountResponse,
+  GoalFundingBindRequest,
+  GoalFundingBindingActionability as GeneratedGoalFundingBindingActionability,
+  GoalFundingBindingPreviewRequest,
+  GoalFundingMode as GeneratedGoalFundingMode,
+  GoalFundingPlanInput,
+  GoalFundingProgressScopePayload as GeneratedGoalFundingProgressScopePayload,
+  GoalFundingRebindRequest,
+  GoalFundingResponse,
+  GoalFundingSourceResponse,
+  GoalFundingStatus,
+  GoalFundingUnbindRequest,
+  GoalFundsMutationResponse as GeneratedGoalFundsMutationResponse,
+  GoalHealth as GeneratedGoalHealth,
+  GoalHealthEffect as GeneratedGoalHealthEffect,
+  GoalHealthInputResponse,
+  GoalHealthSeriesBatchResponse,
+  GoalHealthSeriesPoint as GeneratedGoalHealthSeriesPoint,
+  GoalHealthSeriesResponse,
+  GoalHealthSeriesScopePayload as GeneratedGoalHealthSeriesScopePayload,
+  GoalImportance as GeneratedGoalImportance,
+  GoalLifecycleState as GeneratedGoalLifecycleState,
+  GoalLifecycleTransitionRequest,
+  GoalMutationResponse as GeneratedGoalMutationResponse,
+  GoalObservationScopePayload as GeneratedGoalObservationScopePayload,
+  GoalPeriodState as GeneratedGoalPeriodState,
+  GoalPortfolioResponse as GeneratedGoalPortfolioResponse,
+  GoalReleaseRequest,
+  GoalResponse,
+  GoalTransferPreview as GeneratedGoalTransferPreview,
+  GoalTransferQuote as GeneratedGoalTransferQuote,
+  GoalTransferWriteCommand,
+} from '@/shared/api/generated/model'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export type GoalMetricOperator = 'gte' | 'lte' | 'eq'
-export type GoalStatus = 'draft' | 'active' | 'paused' | 'completed' | 'archived'
-export type GoalPriority = 'critical' | 'standard' | 'aspirational'
-export type GoalKind = 'quantified' | 'savings'
-export type SavingsFundingMode = 'existing' | 'virtual'
-
-export type SavingsFundingAccount = {
-  id: string
-  name: string
-  currency_code: string
-  is_virtual: boolean
-  current_balance: number
-}
-
-export type SavingsSourceBreakdownItem = {
-  source_id: string
-  account_id: string | null
-  account_name: string
-  contributed_amount: number
-  outstanding_amount: number
-}
-
-export type GoalSavings = {
-  funding_mode: SavingsFundingMode
-  funding_account: SavingsFundingAccount
-  target_amount: number | null
-  current_amount: number
-  percentage: number | null
-  funded: boolean
-  source_breakdown: SavingsSourceBreakdownItem[]
-}
-
-export type GoalSavingsCreate = {
-  funding_mode: SavingsFundingMode
-  target_amount?: number
-  currency?: string
-  existing_account_id?: string
-  initial_contribution?: {
-    source_account_id: string
-    amount: number
-    settled_amount?: number
-    executed_fx_rate?: number
-    fx_fee_amount?: number
-    fx_fee_currency?: string
-  }
-}
-
-export type SavingsGoalCreateRequest = {
-  kind: 'savings'
-  title: string
-  status: GoalStatus
-  priority: GoalPriority
-  target_date?: string
-  savings: GoalSavingsCreate
-}
-
-export type GoalMetricTarget = {
-  metric_id: string
-  operator: GoalMetricOperator
-  target_value: number
-  unit?: string | null
-  label?: string | null
-}
-
-export type GoalGuardrail = GoalMetricTarget & {
-  enabled?: boolean
-}
-
-export type GoalEvaluationSnapshot = {
-  id?: string
-  goal_id?: string
-  evaluated_at?: string
-  primary_metric_value?: Record<string, unknown>
-  guardrail_values?: Record<string, unknown>[]
-  health_score?: number | null
-  status?: string
-  blockers?: Record<string, unknown>[]
-  quant_meta?: Record<string, unknown>
-  created_at?: string
-}
-
-export type Goal = {
-  id: string
-  kind?: GoalKind
-  title: string
-  template_id?: string
-  status: GoalStatus
-  priority: GoalPriority
-  scope_type?: string
-  scope_ref_id?: string | null
-  scope_value?: string | null
-  primary_metric?: GoalMetricTarget | null
-  guardrails?: GoalGuardrail[]
-  target_date?: string | null
-  savings?: GoalSavings | null
-  metadata?: Record<string, unknown>
-  latest_snapshot?: GoalEvaluationSnapshot | null
-  created_at: string
-  updated_at: string
-}
-
-export type GoalListResponse = {
-  goals: Goal[]
-  total: number
-}
-
-export type GoalEvaluationResponse = {
-  snapshots: GoalEvaluationSnapshot[]
-  total: number
-}
-
+export type GoalLifecycleState = GeneratedGoalLifecycleState
+export type GoalImportance = GeneratedGoalImportance
+export type GoalHealth = GeneratedGoalHealth
+export type GoalCompleteness = GeneratedGoalCompleteness
+export type GoalFactorDirection = GeneratedGoalFactorDirection
+export type GoalFactorRole = GeneratedGoalFactorRole
+export type GoalHealthEffect = GeneratedGoalHealthEffect
+export type GoalFundingMode = GeneratedGoalFundingMode
 export type GoalFundsDirection = 'contribution' | 'release'
+export type GoalDecimal = string
+export type GoalDataAvailability = GeneratedGoalDataAvailability
+export type GoalPeriodState = GeneratedGoalPeriodState
+export type GoalFundingPlan = GoalFundingPlanInput
+export type GoalFactorWindow = GeneratedGoalFactorWindow
+export type GoalFactorScope = GeneratedGoalFactorScope
+export type GoalFactorRuleInput = GeneratedGoalFactorRuleInput
+export type GoalFactorRule = GoalFactorRuleResponse
+export type GoalObservationScopePayload = GeneratedGoalObservationScopePayload
+export type GoalAssessmentScopePayload = GeneratedGoalAssessmentScopePayload
+export type GoalFactorObservation = GoalFactorObservationResponse
+export type GoalFactorAssessment = GoalFactorAssessmentResponse
+export type GoalHealthInput = GoalHealthInputResponse
+export type GoalAssessment = GoalAssessmentResponse
+export type GoalDefinition = GoalDefinitionResponse
+export type GoalFundingAccount = GoalFundingAccountResponse
+export type GoalFundingSource = GoalFundingSourceResponse
+export type GoalFundingProgressScopePayload = GeneratedGoalFundingProgressScopePayload
+export type GoalFunding = GoalFundingResponse
+export type Goal = GoalResponse
+export type GoalPortfolioResponse = GeneratedGoalPortfolioResponse
+export type GoalFreshness = GeneratedGoalFreshness
+export type GoalHealthSeriesPoint = GeneratedGoalHealthSeriesPoint
+export type GoalHealthSeries = GoalHealthSeriesResponse
+export type GoalHealthSeriesScopePayload = GeneratedGoalHealthSeriesScopePayload
+export type GoalHealthSeriesBatch = GoalHealthSeriesBatchResponse
+export type GoalFactorCatalogItem = GeneratedGoalFactorCatalogItem
+export type GoalFactorCatalogResponse = GeneratedGoalFactorCatalogResponse
+export type GoalDefinitionInput = GeneratedGoalDefinitionInput
+export type GoalCreateRequest = GeneratedGoalCreateRequest
+export type GoalExpectedState = GoalExpectedOperationalState
+export type GoalFundingBindingInput = GoalFundingBindRequest
+export type GoalFundingRebindInput = GoalFundingRebindRequest
+export type GoalFundingBindingPreviewInput = GoalFundingBindingPreviewRequest
+export type GoalFundingBindingActionability = GeneratedGoalFundingBindingActionability
+export type GoalTransferPreview = GeneratedGoalTransferPreview
+export type GoalTransferQuote = GeneratedGoalTransferQuote
+export type GoalTransferWritePayload = GoalTransferWriteCommand
+export type GoalFundsMutationRequest = GoalContributionRequest
+export type GoalFundsMutationResponse = GeneratedGoalFundsMutationResponse
+export type GoalArchiveFxOverride = GeneratedGoalArchiveFxOverride
+export type GoalArchivePreviewRequest = GeneratedGoalArchivePreviewRequest
+export type GoalArchiveReturnLeg = GeneratedGoalArchiveReturnLeg
+export type GoalArchivePreview = GeneratedGoalArchivePreview
+export type GoalArchiveActionability = GeneratedGoalArchiveActionability
+export type GoalArchiveWritePayload = GoalArchiveWriteCommand
+export type GoalArchiveRequest = GeneratedGoalArchiveRequest
+export type GoalMutationResponse = GeneratedGoalMutationResponse
 
-export type GoalFundsPreview = {
-  direction: GoalFundsDirection
-  source_account_id: string
-  source_account_name: string
-  source_currency: string
-  destination_account_id: string
-  destination_account_name: string
-  destination_currency: string
-  source_amount: number
-  system_fx_rate: number
-  estimated_settled_amount: number
-  is_cross_currency: boolean
-  requires_settlement_confirmation: boolean
-  rate_source: string
-}
-
-export type GoalFundsMutationRequest = {
+export type GoalFundsPreviewInput = {
   account_id: string
-  amount: number
-  settled_amount?: number
-  executed_fx_rate?: number
-  fx_fee_amount?: number
+  amount: GoalDecimal
+  settled_amount?: GoalDecimal
+  executed_fx_rate?: GoalDecimal
+  fx_fee_amount?: GoalDecimal
   fx_fee_currency?: string
-  idempotency_key: string
-}
-
-export type GoalArchiveRequest = {
-  replacement_account_ids?: Record<string, string>
-  fx_overrides?: Record<string, Record<string, unknown>>
-}
-
-export type GoalArchiveReturnLeg = {
-  source_id: string
-  original_account_id: string | null
-  original_account_name: string
-  destination_account_id: string | null
-  destination_account_name: string | null
-  source_amount: number
-  source_currency: string
-  destination_currency: string
-  system_fx_rate: number
-  estimated_settled_amount: number
-  is_cross_currency: boolean
-  requires_replacement: boolean
-}
-
-export type GoalArchivePreview = {
-  funding_mode: SavingsFundingMode
-  current_amount: number
-  currency: string
-  can_archive: boolean
-  blockers: string[]
-  return_legs: GoalArchiveReturnLeg[]
-}
-
-export type GoalMutationResponse = {
-  success: boolean
-  goal: Goal | null
-  message: string
-}
-
-export type GoalFundsMutationResponse = {
-  success: boolean
-  goal: Goal
-  transaction: Record<string, unknown>
-  message: string
 }
 
 export const goalKeys = {
   all: ['goals'] as const,
-  list: (activeOnly: boolean) => [...goalKeys.all, 'list', activeOnly] as const,
+  portfolio: (lifecycleStates: readonly GoalLifecycleState[]) =>
+    [...goalKeys.all, 'portfolio', [...lifecycleStates]] as const,
+  definition: (goalId: string) => [...goalKeys.all, 'definition', goalId] as const,
+  healthSeriesBatch: (goalIds: string[], startDate?: string, endDate?: string) =>
+    [...goalKeys.all, 'health-series-batch', ...goalIds, startDate, endDate] as const,
+  factorCatalog: [...['goals'], 'factor-catalog'] as const,
 }
 
-export function useGoals(activeOnly = false) {
+const DEFAULT_GOAL_PORTFOLIO_STATES = [
+  'active',
+  'paused',
+] as const satisfies readonly GoalLifecycleState[]
+
+export function useGoals(
+  lifecycleStates: readonly GoalLifecycleState[] = DEFAULT_GOAL_PORTFOLIO_STATES
+) {
   return useQuery({
-    queryKey: goalKeys.list(activeOnly),
-    queryFn: async () =>
-      customFetch<GoalListResponse>(`/goals?active_only=${activeOnly ? 'true' : 'false'}`, {
-        method: 'GET',
-      }),
+    queryKey: goalKeys.portfolio(lifecycleStates),
+    queryFn: () => getGoalPortfolioGoalsPortfolioGet({ lifecycle_states: [...lifecycleStates] }),
     staleTime: 0,
     refetchOnMount: 'always',
   })
 }
 
-export function useEvaluateGoals() {
-  const queryClient = useQueryClient()
+export function useGoalHealthSeries(
+  goalId: string | null,
+  range?: { startDate?: string; endDate?: string }
+) {
+  const batch = useGoalHealthSeriesBatch(goalId ? [goalId] : [], range)
+  return {
+    ...batch,
+    data: batch.data?.series.find((series) => series.goal_id === goalId),
+  }
+}
 
-  return useMutation({
-    mutationFn: async (body: { cash_flow_months?: number } = {}) =>
-      customFetch<GoalEvaluationResponse>('/goals/evaluate', {
-        method: 'POST',
-        body: {
-          limit: 500,
-          max_pages: 10,
-          cash_flow_months: body.cash_flow_months ?? 12,
-          shock_income_drop_pct: 0.2,
-          shock_expense_increase_pct: 0.15,
-        },
+export function useGoalHealthSeriesBatch(
+  goalIds: string[],
+  range?: { startDate?: string; endDate?: string }
+) {
+  return useQuery({
+    queryKey: goalKeys.healthSeriesBatch(goalIds, range?.startDate, range?.endDate),
+    queryFn: () =>
+      getGoalHealthSeriesBatchGoalsHealthSeriesGet({
+        goal_ids: goalIds,
+        start_date: range?.startDate,
+        end_date: range?.endDate,
+        include_partial: true,
       }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: goalKeys.all }),
-        queryClient.invalidateQueries({ queryKey: ['quant'] }),
-      ])
-    },
+    enabled: goalIds.length > 0,
   })
 }
 
-export function useUpdateGoalStatus() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async ({ goalId, status }: { goalId: string; status: GoalStatus }) =>
-      customFetch<{ success: boolean; goal: Goal | null; message: string }>(
-        `/goals/${encodeURIComponent(goalId)}`,
-        {
-          method: 'PATCH',
-          body: { status },
-        }
-      ),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: goalKeys.all })
-    },
+export function useGoalFactorCatalog() {
+  return useQuery({
+    queryKey: goalKeys.factorCatalog,
+    queryFn: () => getGoalFactorCatalogGoalsFactorsCatalogGet(),
+    staleTime: Number.POSITIVE_INFINITY,
   })
 }
 
-export function useCreateSavingsGoal() {
+function useInvalidateGoalQueries() {
   const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async (body: SavingsGoalCreateRequest) =>
-      customFetch<{ success: boolean; goal: Goal | null; message: string }>('/goals', {
-        method: 'POST',
-        body,
-      }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: goalKeys.all }),
-        queryClient.invalidateQueries({ queryKey: ['accounts'] }),
-        queryClient.invalidateQueries({ queryKey: ['/accounts/'] }),
-        queryClient.invalidateQueries({ queryKey: ['quant'] }),
-      ])
-    },
-  })
-}
-
-function useInvalidateGoalFundsQueries() {
-  const queryClient = useQueryClient()
-
   return async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: goalKeys.all }),
@@ -275,67 +221,107 @@ function useInvalidateGoalFundsQueries() {
   }
 }
 
+export function useCreateGoal() {
+  const invalidate = useInvalidateGoalQueries()
+  return useMutation({ mutationFn: createGoalGoalsPost, onSuccess: invalidate })
+}
+
+export function useBindGoalFunding() {
+  const invalidate = useInvalidateGoalQueries()
+  return useMutation({
+    mutationFn: ({ goal_id, binding }: { goal_id: string; binding: GoalFundingBindingInput }) =>
+      bindGoalFundingGoalsGoalIdFundingBindingsPost(goal_id, binding),
+    onSuccess: invalidate,
+  })
+}
+
+export function usePreviewGoalFundingBinding() {
+  return useMutation({
+    mutationFn: ({
+      goal_id,
+      request,
+    }: { goal_id: string; request: GoalFundingBindingPreviewInput }) =>
+      previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost(goal_id, request),
+  })
+}
+
+export function useRebindGoalFunding(goalId: string) {
+  const invalidate = useInvalidateGoalQueries()
+  return useMutation({
+    mutationFn: (body: GoalFundingRebindInput) =>
+      rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost(goalId, body),
+    onSuccess: invalidate,
+  })
+}
+
+export function useUnbindGoalFunding(goalId: string) {
+  const invalidate = useInvalidateGoalQueries()
+  return useMutation({
+    mutationFn: (body: GoalFundingUnbindRequest) =>
+      unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost(goalId, body),
+    onSuccess: invalidate,
+  })
+}
+
+export function useReviseGoalDefinition(goalId: string) {
+  const invalidate = useInvalidateGoalQueries()
+  return useMutation({
+    mutationFn: (body: {
+      idempotency_key: string
+      expected_state: GoalExpectedState
+      definition: GoalDefinitionInput
+    }) => createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost(goalId, body),
+    onSuccess: invalidate,
+  })
+}
+
+export function useTransitionGoalLifecycle() {
+  const invalidate = useInvalidateGoalQueries()
+  return useMutation({
+    mutationFn: ({ goal_id, ...body }: GoalLifecycleTransitionRequest & { goal_id: string }) =>
+      transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost(goal_id, body),
+    onSuccess: invalidate,
+  })
+}
+
 export function usePreviewGoalFunds(goalId: string, direction: GoalFundsDirection) {
   return useMutation({
-    mutationFn: async ({
-      account_id,
-      amount,
-    }: Pick<GoalFundsMutationRequest, 'account_id' | 'amount'>) =>
-      customFetch<GoalFundsPreview>(
-        `/goals/${encodeURIComponent(goalId)}/${
-          direction === 'contribution' ? 'contributions' : 'releases'
-        }/preview`,
-        {
-          method: 'POST',
-          body:
-            direction === 'contribution'
-              ? { source_account_id: account_id, amount }
-              : { destination_account_id: account_id, amount },
-        }
-      ),
+    mutationFn: ({ account_id, ...request }: GoalFundsPreviewInput) =>
+      direction === 'contribution'
+        ? previewGoalContributionGoalsGoalIdContributionsPreviewPost(goalId, {
+            source_account_id: account_id,
+            ...request,
+          })
+        : previewGoalReleaseGoalsGoalIdReleasesPreviewPost(goalId, {
+            destination_account_id: account_id,
+            ...request,
+          }),
   })
 }
 
 export function useMoveGoalFunds(goalId: string, direction: GoalFundsDirection) {
-  const invalidateGoalFundsQueries = useInvalidateGoalFundsQueries()
-
+  const invalidate = useInvalidateGoalQueries()
   return useMutation({
-    mutationFn: async ({ account_id, ...request }: GoalFundsMutationRequest) =>
-      customFetch<GoalFundsMutationResponse>(
-        `/goals/${encodeURIComponent(goalId)}/${
-          direction === 'contribution' ? 'contributions' : 'releases'
-        }`,
-        {
-          method: 'POST',
-          body:
-            direction === 'contribution'
-              ? { source_account_id: account_id, ...request }
-              : { destination_account_id: account_id, ...request },
-        }
-      ),
-    onSuccess: invalidateGoalFundsQueries,
+    mutationFn: (request: GoalFundsMutationRequest) =>
+      direction === 'contribution'
+        ? contributeToGoalGoalsGoalIdContributionsPost(goalId, request)
+        : releaseFromGoalGoalsGoalIdReleasesPost(goalId, request as GoalReleaseRequest),
+    onSuccess: invalidate,
   })
 }
 
-export function useArchiveSavingsGoal(goalId: string) {
-  const invalidateGoalFundsQueries = useInvalidateGoalFundsQueries()
-
+export function useArchiveGoal(goalId: string) {
+  const invalidate = useInvalidateGoalQueries()
   return useMutation({
-    mutationFn: async (request: GoalArchiveRequest = {}) =>
-      customFetch<GoalMutationResponse>(`/goals/${encodeURIComponent(goalId)}/archive`, {
-        method: 'POST',
-        body: request,
-      }),
-    onSuccess: invalidateGoalFundsQueries,
+    mutationFn: (request: GoalArchiveRequest) =>
+      archiveFundedGoalGoalsGoalIdArchivePost(goalId, request),
+    onSuccess: invalidate,
   })
 }
 
-export function usePreviewSavingsGoalArchive(goalId: string) {
+export function usePreviewGoalArchive(goalId: string) {
   return useMutation({
-    mutationFn: async (request: Pick<GoalArchiveRequest, 'replacement_account_ids'> = {}) =>
-      customFetch<GoalArchivePreview>(`/goals/${encodeURIComponent(goalId)}/archive/preview`, {
-        method: 'POST',
-        body: request,
-      }),
+    mutationFn: (request: GoalArchivePreviewRequest = {}) =>
+      previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost(goalId, request),
   })
 }

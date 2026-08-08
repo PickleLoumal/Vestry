@@ -61,9 +61,7 @@ const TransactionsPage = lazy(() =>
 const CsvImportPage = lazy(() =>
   import('./pages/CsvImportPage').then((module) => ({ default: module.CsvImportPage }))
 )
-const GoalsPage = lazy(() =>
-  import('./pages/GoalsPage').then((module) => ({ default: module.GoalsPage }))
-)
+const GoalsPage = lazy(() => import('./pages/GoalsPage'))
 const ChatPage = lazy(() => import('./pages/ChatPage'))
 const ChangelogPage = lazy(() =>
   import('./pages/ChangelogPage').then((module) => ({ default: module.ChangelogPage }))

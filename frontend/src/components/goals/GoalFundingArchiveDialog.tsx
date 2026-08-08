@@ -3,14 +3,22 @@ import {
   uniqueRealAssetAccounts,
 } from '@/components/accounts/AccountIdentityPicker'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import {
-  type GoalArchivePreview,
+  type GoalArchiveActionability,
   type GoalArchiveReturnLeg,
-  type GoalSavings,
-  useArchiveSavingsGoal,
-  usePreviewSavingsGoalArchive,
+  type GoalFunding,
+  useArchiveGoal,
+  usePreviewGoalArchive,
 } from '@/components/goals/api'
-import { goalMoneyOptions, quantizeGoalMoney } from '@/components/goals/goalFundsMoney'
+import { createGoalCommandIdempotencyKey } from '@/components/goals/goalCommand'
+import {
+  divideGoalDecimals,
+  multiplyGoalDecimals,
+  normalizeGoalDecimal,
+  normalizeGoalDecimalPrecision,
+} from '@/components/goals/goalDecimal'
+import { goalCurrencyFractionDigits, goalMoneyOptions } from '@/components/goals/goalFundsMoney'
 import { useAccountsForType } from '@/components/transactions/api'
 import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
@@ -22,34 +30,29 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { currencyAmountInputToWire } from '@/shared/currencyMoney'
-import {
-  Cancel01Icon,
-} from '@hugeicons/core-free-icons'
-import {
-  ArrowRight01Icon,
-} from '@/components/common/sharpArrowIcons'
+import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
 type ArchiveGoal = {
   id: string
-  title: string
-  savings: GoalSavings
+  definition: { title: string }
+  funding: GoalFunding
 }
 
 type FxDraft = { settledAmount: string; executedRate: string }
 
-function parsePositiveAmount(value: string): number | null {
-  const parsed = Number(value.replaceAll(',', '').trim())
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+function parsePositiveAmount(value: string): string | null {
+  const parsed = normalizeGoalDecimal(value.replaceAll(',', '').trim())
+  return parsed !== null && !parsed.startsWith('-') && parsed !== '0' ? parsed : null
 }
 
-function parsePositiveCurrencyAmount(value: string, currency: string): number | null {
-  const wire = currencyAmountInputToWire(value, currency)
-  if (wire === null) return null
-  const parsed = Number(wire)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+function parsePositiveCurrencyAmount(value: string, currency: string): string | null {
+  const parsed = normalizeGoalDecimalPrecision(
+    value.replaceAll(',', '').trim(),
+    goalCurrencyFractionDigits(currency)
+  )
+  return parsed !== null && !parsed.startsWith('-') && parsed !== '0' ? parsed : null
 }
 
 function errorMessage(error: unknown): string | null {
@@ -83,7 +86,7 @@ function ReplacementField({
         label={label}
         value={accountId}
         accounts={accounts}
-        disabled={disabled || !sourceId}
+        disabled={disabled}
         onValueChange={(value) => onChange(sourceId, value)}
         placeholder="Choose a replacement account"
       />
@@ -104,6 +107,7 @@ function ReturnLeg({
   onSettledChange: (leg: GoalArchiveReturnLeg, value: string) => void
   onRateChange: (leg: GoalArchiveReturnLeg, value: string) => void
 }) {
+  const destinationCurrency = leg.destination_currency ?? leg.source_currency
   return (
     <div className="border-t border-zinc-100 py-4 first:border-t-0">
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_18px_minmax(0,1fr)] sm:items-center">
@@ -130,11 +134,11 @@ function ReturnLeg({
           </div>
           <MoneyParts
             amount={
-              parsePositiveCurrencyAmount(draft?.settledAmount ?? '', leg.destination_currency) ??
+              parsePositiveCurrencyAmount(draft?.settledAmount ?? '', destinationCurrency) ??
               leg.estimated_settled_amount
             }
-            currency={leg.destination_currency}
-            options={goalMoneyOptions(leg.destination_currency)}
+            currency={destinationCurrency}
+            options={goalMoneyOptions(destinationCurrency)}
             className="mt-1 text-lg font-light text-zinc-950"
             currencyClassName="text-[0.58em] text-zinc-400"
           />
@@ -154,9 +158,7 @@ function ReturnLeg({
                 disabled={disabled}
                 className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[17px] tabular-nums text-zinc-900 outline-none disabled:opacity-50"
               />
-              <span className="text-[11px] font-medium text-zinc-400">
-                {leg.destination_currency}
-              </span>
+              <span className="text-[11px] font-medium text-zinc-400">{destinationCurrency}</span>
             </div>
           </label>
           <label className="text-[12px] text-zinc-500">
@@ -171,13 +173,11 @@ function ReturnLeg({
                 disabled={disabled}
                 className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[17px] tabular-nums text-zinc-900 outline-none disabled:opacity-50"
               />
-              <span className="text-[11px] font-medium text-zinc-400">
-                {leg.destination_currency}
-              </span>
+              <span className="text-[11px] font-medium text-zinc-400">{destinationCurrency}</span>
             </div>
           </label>
           <p className="text-xs text-zinc-400 sm:col-span-2">
-            System quote: 1 {leg.source_currency} = {leg.system_fx_rate} {leg.destination_currency}
+            System quote: 1 {leg.source_currency} = {leg.system_fx_rate} {destinationCurrency}
           </p>
         </div>
       ) : null}
@@ -186,43 +186,55 @@ function ReturnLeg({
 }
 
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: this confirmation owns replacement-account and per-leg FX state for one atomic archive.
-export function SavingsGoalArchiveDialog({
+export function GoalFundingArchiveDialog({
   goal,
   onClose,
 }: {
   goal: ArchiveGoal
   onClose: () => void
 }) {
-  const previewArchive = usePreviewSavingsGoalArchive(goal.id)
-  const archiveGoal = useArchiveSavingsGoal(goal.id)
+  const previewArchive = usePreviewGoalArchive(goal.id)
+  const archiveGoal = useArchiveGoal(goal.id)
   const accountsQuery = useAccountsForType('transfer')
   const [replacementIds, setReplacementIds] = useState<Record<string, string>>({})
   const [fxDrafts, setFxDrafts] = useState<Record<string, FxDraft>>({})
-  const [preview, setPreview] = useState<GoalArchivePreview | null>(null)
+  const [actionability, setActionability] = useState<GoalArchiveActionability | null>(null)
+  const preview = actionability?.preview ?? null
+  const [previewDirty, setPreviewDirty] = useState(false)
   const [validationError, setValidationError] = useState<string | null>(null)
-  const missingSources = goal.savings.source_breakdown.filter((source) => !source.account_id)
+  const commandKeyRef = useRef<string | null>(null)
+  commandKeyRef.current ??= createGoalCommandIdempotencyKey('archive', goal.id)
+  const missingSources = goal.funding.source_breakdown.filter((source) => !source.account_id)
   const accounts = useMemo(
     () =>
       uniqueRealAssetAccounts(
         [accountsQuery.data?.source_accounts, accountsQuery.data?.destination_accounts],
-        [goal.savings.funding_account.id]
+        [goal.funding.funding_account.id]
       ),
-    [accountsQuery.data, goal.savings.funding_account.id]
+    [accountsQuery.data, goal.funding.funding_account.id]
   )
   const busy = previewArchive.isPending || archiveGoal.isPending
 
+  const renewArchiveCommand = () => {
+    commandKeyRef.current = createGoalCommandIdempotencyKey('archive', goal.id)
+  }
+  const currentArchiveCommandKey = () => {
+    commandKeyRef.current ??= createGoalCommandIdempotencyKey('archive', goal.id)
+    return commandKeyRef.current
+  }
+
   const changeReplacement = (sourceId: string, accountId: string) => {
     setReplacementIds((current) => ({ ...current, [sourceId]: accountId }))
-    setPreview(null)
+    setActionability(null)
+    setPreviewDirty(false)
     setValidationError(null)
     previewArchive.reset()
     archiveGoal.reset()
+    renewArchiveCommand()
   }
 
   const requestPreview = () => {
-    const unresolved = missingSources.find(
-      (source) => !source.source_id || !replacementIds[source.source_id]
-    )
+    const unresolved = missingSources.find((source) => !replacementIds[source.source_id])
     if (unresolved) {
       setValidationError(`Choose where to return funds from ${unresolved.account_name}.`)
       return
@@ -232,16 +244,17 @@ export function SavingsGoalArchiveDialog({
       { replacement_account_ids: replacementIds },
       {
         onSuccess: (quote) => {
-          setPreview(quote)
+          setActionability(quote)
+          setPreviewDirty(false)
           setFxDrafts(
             Object.fromEntries(
-              quote.return_legs
+              quote.preview.return_legs
                 .filter((leg) => leg.is_cross_currency)
                 .map((leg) => [
                   leg.source_id,
                   {
-                    settledAmount: String(leg.estimated_settled_amount),
-                    executedRate: String(leg.system_fx_rate),
+                    settledAmount: leg.settled_amount ?? leg.estimated_settled_amount ?? '',
+                    executedRate: leg.executed_fx_rate ?? leg.system_fx_rate ?? '',
                   },
                 ])
             )
@@ -252,7 +265,8 @@ export function SavingsGoalArchiveDialog({
   }
 
   const changeSettledAmount = (leg: GoalArchiveReturnLeg, value: string) => {
-    const settled = parsePositiveCurrencyAmount(value, leg.destination_currency)
+    const destinationCurrency = leg.destination_currency ?? leg.source_currency
+    const settled = parsePositiveCurrencyAmount(value, destinationCurrency)
     setFxDrafts((current) => ({
       ...current,
       [leg.source_id]: {
@@ -260,40 +274,63 @@ export function SavingsGoalArchiveDialog({
         executedRate:
           settled == null
             ? (current[leg.source_id]?.executedRate ?? '')
-            : String(Number((settled / leg.source_amount).toFixed(10))),
+            : (divideGoalDecimals(settled, leg.source_amount, 10) ?? ''),
       },
     }))
     setValidationError(null)
     archiveGoal.reset()
+    renewArchiveCommand()
+    setPreviewDirty(true)
   }
 
   const changeRate = (leg: GoalArchiveReturnLeg, value: string) => {
     const rate = parsePositiveAmount(value)
+    const destinationCurrency = leg.destination_currency ?? leg.source_currency
     setFxDrafts((current) => ({
       ...current,
       [leg.source_id]: {
         settledAmount:
           rate == null
             ? (current[leg.source_id]?.settledAmount ?? '')
-            : String(quantizeGoalMoney(leg.source_amount * rate, leg.destination_currency)),
+            : (multiplyGoalDecimals(
+                leg.source_amount,
+                rate,
+                goalCurrencyFractionDigits(destinationCurrency)
+              ) ?? ''),
         executedRate: value,
       },
     }))
     setValidationError(null)
     archiveGoal.reset()
+    renewArchiveCommand()
+    setPreviewDirty(true)
+  }
+
+  const executeArchivePreview = (quote: GoalArchiveActionability) => {
+    if (!quote.preview.can_archive || quote.write_payload === null) {
+      setValidationError(quote.preview.blockers[0] ?? 'Resolve the archive blockers first.')
+      return
+    }
+    archiveGoal.mutate(
+      {
+        idempotency_key: currentArchiveCommandKey(),
+        write_payload: quote.write_payload,
+      },
+      { onSuccess: onClose }
+    )
   }
 
   const confirmArchive = () => {
-    if (!preview?.can_archive) {
+    if (!preview?.can_archive || !actionability) {
       setValidationError(preview?.blockers[0] ?? 'Resolve the archive blockers first.')
       return
     }
     const invalidLeg = preview.return_legs.find((leg) => {
       const draft = fxDrafts[leg.source_id]
+      const destinationCurrency = leg.destination_currency ?? leg.source_currency
       return (
         leg.is_cross_currency &&
-        (parsePositiveCurrencyAmount(draft?.settledAmount ?? '', leg.destination_currency) ==
-          null ||
+        (parsePositiveCurrencyAmount(draft?.settledAmount ?? '', destinationCurrency) == null ||
           parsePositiveAmount(draft?.executedRate ?? '') == null)
       )
     })
@@ -303,7 +340,11 @@ export function SavingsGoalArchiveDialog({
       )
       return
     }
-    archiveGoal.mutate(
+    if (!previewDirty) {
+      executeArchivePreview(actionability)
+      return
+    }
+    previewArchive.mutate(
       {
         replacement_account_ids: replacementIds,
         fx_overrides: Object.fromEntries(
@@ -312,22 +353,30 @@ export function SavingsGoalArchiveDialog({
             .map((leg) => [
               leg.source_id,
               {
-                settled_amount: parsePositiveCurrencyAmount(
-                  fxDrafts[leg.source_id]?.settledAmount ?? '',
-                  leg.destination_currency
-                ),
-                executed_fx_rate: parsePositiveAmount(fxDrafts[leg.source_id]?.executedRate ?? ''),
+                settled_amount:
+                  parsePositiveCurrencyAmount(
+                    fxDrafts[leg.source_id]?.settledAmount ?? '',
+                    leg.destination_currency ?? leg.source_currency
+                  ) ?? undefined,
+                executed_fx_rate:
+                  parsePositiveAmount(fxDrafts[leg.source_id]?.executedRate ?? '') ?? undefined,
               },
             ])
         ),
       },
-      { onSuccess: onClose }
+      {
+        onSuccess: (confirmedPreview) => {
+          setActionability(confirmedPreview)
+          setPreviewDirty(false)
+          executeArchivePreview(confirmedPreview)
+        },
+      }
     )
   }
 
   const error =
     validationError ?? errorMessage(previewArchive.error) ?? errorMessage(archiveGoal.error)
-  const isVirtual = goal.savings.funding_mode === 'virtual'
+  const isVirtual = goal.funding.funding_mode === 'virtual'
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -340,7 +389,7 @@ export function SavingsGoalArchiveDialog({
       >
         <DialogHeader className="border-b border-zinc-100 px-6 py-5 pr-14 text-left">
           <DialogTitle className="text-base font-medium text-zinc-950">
-            Archive savings goal?
+            Archive funded Goal?
           </DialogTitle>
           <DialogDescription className="mt-1 text-[13px] leading-5 text-zinc-500">
             {isVirtual
@@ -363,9 +412,9 @@ export function SavingsGoalArchiveDialog({
             <div className="flex items-baseline justify-between gap-4 border-y border-zinc-100 py-4">
               <span className="text-[13px] text-zinc-500">Funds to return</span>
               <MoneyParts
-                amount={goal.savings.current_amount}
-                currency={goal.savings.funding_account.currency_code}
-                options={goalMoneyOptions(goal.savings.funding_account.currency_code)}
+                amount={goal.funding.current_amount}
+                currency={goal.funding.funding_account.currency_code}
+                options={goalMoneyOptions(goal.funding.funding_account.currency_code)}
                 className="text-xl font-light text-zinc-950"
                 currencyClassName="text-[0.58em] text-zinc-400"
               />
@@ -377,12 +426,12 @@ export function SavingsGoalArchiveDialog({
               <p className="text-[13px] font-medium text-zinc-900">
                 Replace unavailable source accounts
               </p>
-              {missingSources.map((source, index) => (
+              {missingSources.map((source) => (
                 <ReplacementField
-                  key={source.source_id ?? `missing-${index}`}
-                  sourceId={source.source_id ?? ''}
+                  key={source.source_id}
+                  sourceId={source.source_id}
                   sourceName={source.account_name}
-                  accountId={source.source_id ? (replacementIds[source.source_id] ?? '') : ''}
+                  accountId={replacementIds[source.source_id] ?? ''}
                   accounts={accounts}
                   disabled={busy}
                   onChange={changeReplacement}
@@ -464,7 +513,8 @@ export function SavingsGoalArchiveDialog({
               <button
                 type="button"
                 onClick={() => {
-                  setPreview(null)
+                  setActionability(null)
+                  setPreviewDirty(false)
                   previewArchive.reset()
                   archiveGoal.reset()
                   setValidationError(null)
