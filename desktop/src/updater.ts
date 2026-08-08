@@ -6,6 +6,10 @@ import type { AppConfig } from './paths'
 import { resolveUpdatePolicy, type UpdateChannel } from './update-policy'
 import { downloadingUpdateState, type DesktopUpdateState } from './update-status'
 
+export interface DesktopUpdaterController {
+  checkForUpdates: () => void
+}
+
 function appendUpdateLog(logFile: string, event: string, fields: Record<string, unknown> = {}): void {
   try {
     fs.mkdirSync(path.dirname(logFile), { recursive: true })
@@ -26,7 +30,7 @@ export async function setupAutoUpdater(
   logFile: string,
   onFailure: () => void,
   onStatusChange: (status: DesktopUpdateState) => void
-): Promise<void> {
+): Promise<DesktopUpdaterController> {
   const channel: UpdateChannel = config.channel === 'stable' ? 'stable' : 'beta'
   const policy = resolveUpdatePolicy(channel)
   const intervalHours =
@@ -39,17 +43,33 @@ export async function setupAutoUpdater(
 
   autoUpdater.autoDownload = policy.autoDownload
   autoUpdater.autoInstallOnAppQuit = policy.autoInstallOnAppQuit
-  autoUpdater.allowDowngrade = policy.allowDowngrade
   autoUpdater.allowPrerelease = policy.allowPrerelease
   autoUpdater.channel = policy.feedChannel
+  // electron-updater's channel setter enables downgrades, so apply the
+  // release policy after selecting the feed.
+  autoUpdater.allowDowngrade = policy.allowDowngrade
 
   let availableVersion = ''
+  let manualCheckPending = false
+
+  const showManualCheckFailure = () => {
+    void dialog.showMessageBox(mainWindow, {
+      type: 'error',
+      title: 'Unable to check for updates',
+      message: 'Vestry could not check for updates.',
+      detail: 'Check your internet connection and try again.',
+      buttons: ['OK'],
+      defaultId: 0,
+      noLink: true,
+    })
+  }
 
   autoUpdater.on('checking-for-update', () => {
     appendUpdateLog(logFile, 'checking')
     onStatusChange({ phase: 'checking' })
   })
   autoUpdater.on('update-available', (info) => {
+    manualCheckPending = false
     availableVersion = info.version
     appendUpdateLog(logFile, 'available', { version: info.version, channel })
     onStatusChange({ phase: 'available', version: info.version })
@@ -77,8 +97,21 @@ export async function setupAutoUpdater(
       })
   })
   autoUpdater.on('update-not-available', (info) => {
+    const shouldNotify = manualCheckPending
+    manualCheckPending = false
     appendUpdateLog(logFile, 'current', { version: info.version, channel })
     onStatusChange({ phase: 'idle' })
+    if (shouldNotify) {
+      void dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: 'Vestry is up to date',
+        message: 'No updates are available for this installation.',
+        detail: `Current version: ${autoUpdater.currentVersion.version}`,
+        buttons: ['OK'],
+        defaultId: 0,
+        noLink: true,
+      })
+    }
   })
   autoUpdater.on('download-progress', (progress) => {
     appendUpdateLog(logFile, 'download-progress', {
@@ -87,9 +120,12 @@ export async function setupAutoUpdater(
     onStatusChange(downloadingUpdateState(availableVersion, progress))
   })
   autoUpdater.on('error', () => {
+    const shouldNotify = manualCheckPending
+    manualCheckPending = false
     appendUpdateLog(logFile, 'failed', { channel })
     onStatusChange({ phase: 'failed' })
     onFailure()
+    if (shouldNotify) showManualCheckFailure()
   })
   autoUpdater.on('update-downloaded', (info) => {
     appendUpdateLog(logFile, 'downloaded', { version: info.version, channel })
@@ -114,10 +150,13 @@ export async function setupAutoUpdater(
       })
   })
 
-  const check = () => {
+  const check = (manual = false) => {
+    if (manual) {
+      manualCheckPending = true
+      appendUpdateLog(logFile, 'manual-check-requested', { channel })
+    }
     void autoUpdater.checkForUpdates().catch(() => {
       appendUpdateLog(logFile, 'check-rejected', { channel })
-      onFailure()
     })
   }
   const firstCheck = setTimeout(check, 30_000)
@@ -125,4 +164,5 @@ export async function setupAutoUpdater(
   const interval = setInterval(check, intervalHours * 60 * 60 * 1000)
   interval.unref()
   appendUpdateLog(logFile, 'configured', { channel, intervalHours })
+  return { checkForUpdates: () => check(true) }
 }
