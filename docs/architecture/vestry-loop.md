@@ -2,6 +2,11 @@
 
 Status: active architecture
 
+Commit review: verified through `fc17fae2` on 2026-08-07. The nine commits
+after the previous documentation update (`bcde66e0`) changed generated tool
+metadata, merchant matching, release versions/tests, and desktop release gates;
+they did not change the runtime ownership graph or the invariants below.
+
 Vestry's chat runtime is a framework-free, turn-owned execution loop. It does
 not use LangGraph for control flow, streaming context, state reduction,
 checkpointing, or recovery. The loop retains Vestry's domain-specific
