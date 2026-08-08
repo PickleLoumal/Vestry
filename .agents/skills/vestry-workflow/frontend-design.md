@@ -129,6 +129,10 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 
 ### Shared workspace shell
 
+- The app-shell top toolbar keeps its center desktop drag region flexible with
+  only a compact minimum gap. When horizontal space tightens, that gap shrinks
+  before the spend toolbar so the complete financial summary can move left and
+  remain visible; do not restore a large fixed minimum spacer.
 - Ledger workspace headers use one `45px` desktop chrome. Reuse the shared
   workspace-header implementation and its `electron-drag-region`; do not tune
   page headers independently.

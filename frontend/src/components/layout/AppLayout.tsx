@@ -1603,7 +1603,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                   onOpenMobileMenu={toggleMobileMenu}
                 />
               </div>
-              <div className="hidden min-w-[192px] flex-1 items-center md:flex">
+              <div data-app-toolbar-spacer className="hidden min-w-3 flex-1 items-center md:flex">
                 <div
                   className={cn(
                     'h-9 min-w-3 w-full',
