@@ -1,8 +1,4 @@
-"""Read-only, tenant-scoped accounting integrity checks.
-
-The checks deliberately report ambiguous legacy data instead of guessing a
-category, exchange rate, statement schedule, or installment contract value.
-"""
+"""Read-only integrity checks for the canonical transaction architecture."""
 
 from __future__ import annotations
 
@@ -53,122 +49,223 @@ class LedgerIntegrityReport:
 
 LEDGER_INTEGRITY_CHECKS: tuple[LedgerIntegrityCheck, ...] = (
     LedgerIntegrityCheck(
-        code="transaction_without_journal",
+        code="aggregate_without_revision",
         severity="critical",
-        description="Transaction projection has no immutable journal entry.",
+        description="A logical transaction aggregate owns no immutable revision.",
         query="""
-            SELECT
-                transaction.id::text AS entity_id,
-                jsonb_build_object(
-                    'date', transaction.date,
-                    'type', transaction.type,
-                    'amount', transaction.amount,
-                    'currency', transaction.currency
-                ) AS details
-            FROM transactions AS transaction
-            WHERE transaction.ledger_id = :ledger_id
-              AND transaction.journal_entry_id IS NULL
+            SELECT aggregate.id::text AS entity_id,
+                   jsonb_build_object('ledger_id', aggregate.ledger_id) AS details
+            FROM transactions AS aggregate
+            WHERE aggregate.ledger_id = :ledger_id
+              AND NOT EXISTS (
+                  SELECT 1 FROM journal_entries AS revision
+                  WHERE revision.ledger_id = aggregate.ledger_id
+                    AND revision.transaction_id = aggregate.id
+              )
         """,
     ),
     LedgerIntegrityCheck(
-        code="linked_journal_not_posted",
+        code="journal_without_aggregate",
         severity="critical",
-        description=(
-            "Active transaction projection points at a non-posted journal entry."
-        ),
+        description="A Journal revision is not owned by a same-ledger aggregate.",
         query="""
-            SELECT
-                transaction.id::text AS entity_id,
-                jsonb_build_object(
-                    'journal_entry_id', journal.id,
-                    'journal_status', journal.status
-                ) AS details
-            FROM transactions AS transaction
-            JOIN journal_entries AS journal
-              ON journal.id = transaction.journal_entry_id
-            WHERE transaction.ledger_id = :ledger_id
-              AND journal.status <> 'posted'
+            SELECT revision.id::text AS entity_id,
+                   jsonb_build_object(
+                       'transaction_id', revision.transaction_id,
+                       'ledger_id', revision.ledger_id
+                   ) AS details
+            FROM journal_entries AS revision
+            LEFT JOIN transactions AS aggregate
+              ON aggregate.ledger_id = revision.ledger_id
+             AND aggregate.id = revision.transaction_id
+            WHERE revision.ledger_id = :ledger_id
+              AND aggregate.id IS NULL
         """,
     ),
     LedgerIntegrityCheck(
-        code="transaction_account_currency_mismatch",
+        code="multiple_current_revisions",
         severity="critical",
-        description="Transaction currency differs from its source account currency.",
+        description="A logical transaction has more than one posted revision.",
         query="""
-            SELECT
-                transaction.id::text AS entity_id,
-                jsonb_build_object(
-                    'transaction_currency', transaction.currency,
-                    'account_id', account.id,
-                    'account_currency', account.currency
-                ) AS details
-            FROM transactions AS transaction
-            JOIN accounts AS account ON account.id = transaction.account_id
-            WHERE transaction.ledger_id = :ledger_id
-              AND transaction.currency <> account.currency
+            SELECT revision.transaction_id::text AS entity_id,
+                   jsonb_build_object('posted_revision_count', count(*)) AS details
+            FROM journal_entries AS revision
+            WHERE revision.ledger_id = :ledger_id
+              AND revision.status = 'posted'
+            GROUP BY revision.transaction_id
+            HAVING count(*) > 1
         """,
     ),
     LedgerIntegrityCheck(
-        code="transaction_uses_parent_category",
-        severity="warning",
-        description="Transaction is assigned to a parent instead of a posting leaf.",
+        code="current_view_missing_posted_revision",
+        severity="critical",
+        description="A posted revision is not represented by the canonical current view.",
         query="""
-            SELECT
-                transaction.id::text AS entity_id,
-                jsonb_build_object(
-                    'category_id', category.id,
-                    'category_name', category.name
-                ) AS details
-            FROM transactions AS transaction
-            JOIN categories AS category ON category.id = transaction.category_id
-            WHERE transaction.ledger_id = :ledger_id
+            SELECT revision.id::text AS entity_id,
+                   jsonb_build_object('transaction_id', revision.transaction_id) AS details
+            FROM journal_entries AS revision
+            LEFT JOIN current_transactions AS current
+              ON current.ledger_id = revision.ledger_id
+             AND current.journal_entry_id = revision.id
+            WHERE revision.ledger_id = :ledger_id
+              AND revision.status = 'posted'
+              AND current.id IS NULL
+        """,
+    ),
+    LedgerIntegrityCheck(
+        code="revision_crosses_transaction_lineage",
+        severity="critical",
+        description="A supersedes edge crosses ledger or logical transaction identity.",
+        query="""
+            SELECT successor.id::text AS entity_id,
+                   jsonb_build_object(
+                       'predecessor_id', predecessor.id,
+                       'successor_transaction_id', successor.transaction_id,
+                       'predecessor_transaction_id', predecessor.transaction_id
+                   ) AS details
+            FROM journal_entries AS successor
+            JOIN journal_entries AS predecessor
+              ON predecessor.id = successor.supersedes_journal_entry_id
+            WHERE successor.ledger_id = :ledger_id
+              AND (
+                  predecessor.ledger_id <> successor.ledger_id
+                  OR predecessor.transaction_id <> successor.transaction_id
+              )
+        """,
+    ),
+    LedgerIntegrityCheck(
+        code="posting_scope_or_currency_invalid",
+        severity="critical",
+        description="A Posting crosses ledger scope or differs from account currency.",
+        query="""
+            SELECT posting.id::text AS entity_id,
+                   jsonb_build_object(
+                       'journal_entry_id', posting.journal_entry_id,
+                       'posting_ledger_id', posting.ledger_id,
+                       'account_ledger_id', account.ledger_id,
+                       'posting_currency', posting.currency,
+                       'account_currency', account.currency
+                   ) AS details
+            FROM postings AS posting
+            JOIN accounts AS account ON account.id = posting.account_id
+            LEFT JOIN journal_entries AS revision
+              ON revision.id = posting.journal_entry_id
+            WHERE posting.ledger_id = :ledger_id
+              AND (
+                  account.ledger_id <> posting.ledger_id
+                  OR revision.ledger_id <> posting.ledger_id
+                  OR posting.currency <> account.currency
+              )
+        """,
+    ),
+    LedgerIntegrityCheck(
+        code="posted_journal_shape_invalid",
+        severity="critical",
+        description="A posted revision violates Vestry entry-kind Posting shape.",
+        query="""
+            SELECT revision.id::text AS entity_id,
+                   jsonb_build_object(
+                       'entry_kind', revision.entry_kind,
+                       'roles', jsonb_agg(posting.posting_role ORDER BY posting.posting_role),
+                       'distinct_accounts', count(DISTINCT posting.account_id)
+                   ) AS details
+            FROM journal_entries AS revision
+            LEFT JOIN postings AS posting ON posting.journal_entry_id = revision.id
+            WHERE revision.ledger_id = :ledger_id
+              AND revision.status = 'posted'
+            GROUP BY revision.id
+            HAVING
+                (
+                    revision.entry_kind = 'income'
+                    AND NOT (
+                        count(*) FILTER (
+                            WHERE posting.posting_role = 'primary'
+                              AND posting.amount_signed > 0
+                        ) = 1
+                        AND count(posting.id) = 1
+                    )
+                )
+                OR (
+                    revision.entry_kind IN (
+                        'expense', 'foreign_purchase', 'subscription_charge',
+                        'installment_charge', 'adjustment'
+                    )
+                    AND NOT (
+                        count(*) FILTER (
+                            WHERE posting.posting_role = 'settlement'
+                              AND posting.amount_signed < 0
+                        ) = 1
+                        AND count(*) FILTER (
+                            WHERE posting.posting_role = 'fx_fee'
+                              AND posting.amount_signed < 0
+                        ) <= 1
+                        AND count(posting.id) = 1 + count(*) FILTER (
+                            WHERE posting.posting_role = 'fx_fee'
+                        )
+                    )
+                )
+                OR (
+                    revision.entry_kind IN (
+                        'transfer', 'fx_exchange', 'reconciliation'
+                    )
+                    AND NOT (
+                        count(*) FILTER (
+                            WHERE posting.posting_role = 'source'
+                              AND posting.amount_signed < 0
+                        ) = 1
+                        AND count(*) FILTER (
+                            WHERE posting.posting_role = 'destination'
+                              AND posting.amount_signed > 0
+                        ) = 1
+                        AND count(*) FILTER (
+                            WHERE posting.posting_role = 'transfer_fee'
+                              AND posting.amount_signed < 0
+                        ) <= 1
+                        AND count(posting.id) = 2 + count(*) FILTER (
+                            WHERE posting.posting_role = 'transfer_fee'
+                        )
+                        AND count(DISTINCT posting.account_id) >= 2
+                    )
+                )
+        """,
+    ),
+    LedgerIntegrityCheck(
+        code="journal_uses_parent_category",
+        severity="critical",
+        description="A current financial revision uses a non-leaf category.",
+        query="""
+            SELECT revision.id::text AS entity_id,
+                   jsonb_build_object(
+                       'category_id', category.id,
+                       'category_name', category.name
+                   ) AS details
+            FROM journal_entries AS revision
+            JOIN categories AS category ON category.id = revision.primary_category_id
+            WHERE revision.ledger_id = :ledger_id
+              AND revision.status = 'posted'
               AND EXISTS (
-                  SELECT 1
-                  FROM categories AS child
+                  SELECT 1 FROM categories AS child
                   WHERE child.parent_id = category.id
               )
         """,
     ),
     LedgerIntegrityCheck(
-        code="posting_account_currency_mismatch",
+        code="duplicate_canonical_source_identity",
         severity="critical",
-        description="Journal posting currency differs from the referenced account.",
+        description="A canonical provider/account/event identity is claimed twice.",
         query="""
-            SELECT
-                posting.id::text AS entity_id,
-                jsonb_build_object(
-                    'journal_entry_id', journal.id,
-                    'posting_currency', posting.currency,
-                    'account_id', account.id,
-                    'account_currency', account.currency
-                ) AS details
-            FROM postings AS posting
-            JOIN journal_entries AS journal ON journal.id = posting.journal_entry_id
-            JOIN accounts AS account ON account.id = posting.account_id
-            WHERE journal.ledger_id = :ledger_id
-              AND posting.currency <> account.currency
-        """,
-    ),
-    LedgerIntegrityCheck(
-        code="transfer_posting_shape_invalid",
-        severity="critical",
-        description="Posted transfer lacks postings across two distinct accounts.",
-        query="""
-            SELECT
-                journal.id::text AS entity_id,
-                jsonb_build_object(
-                    'posting_count', count(posting.id),
-                    'distinct_account_count', count(DISTINCT posting.account_id)
-                ) AS details
-            FROM journal_entries AS journal
-            LEFT JOIN postings AS posting
-              ON posting.journal_entry_id = journal.id
-            WHERE journal.ledger_id = :ledger_id
-              AND journal.entry_kind = 'transfer'
-              AND journal.status = 'posted'
-            GROUP BY journal.id
-            HAVING count(posting.id) < 2
-                OR count(DISTINCT posting.account_id) < 2
+            SELECT duplicate.identity AS entity_id,
+                   jsonb_build_object('claim_count', duplicate.row_count) AS details
+            FROM (
+                SELECT concat_ws(
+                           ':', lower(btrim(provider)), source_account_id, external_id
+                       ) AS identity,
+                       count(*) AS row_count
+                FROM transaction_source_identities
+                WHERE ledger_id = :ledger_id
+                GROUP BY lower(btrim(provider)), source_account_id, external_id
+                HAVING count(*) > 1
+            ) AS duplicate
         """,
     ),
     LedgerIntegrityCheck(
@@ -176,14 +273,12 @@ LEDGER_INTEGRITY_CHECKS: tuple[LedgerIntegrityCheck, ...] = (
         severity="critical",
         description="Card statement due date does not follow its closing date.",
         query="""
-            SELECT
-                statement.id::text AS entity_id,
-                jsonb_build_object(
-                    'account_id', statement.account_id,
-                    'closing_date', statement.closing_date,
-                    'due_date', statement.due_date,
-                    'days_after_close', statement.due_date - statement.closing_date
-                ) AS details
+            SELECT statement.id::text AS entity_id,
+                   jsonb_build_object(
+                       'account_id', statement.account_id,
+                       'closing_date', statement.closing_date,
+                       'due_date', statement.due_date
+                   ) AS details
             FROM credit_card_statements AS statement
             WHERE statement.ledger_id = :ledger_id
               AND statement.due_date <= statement.closing_date
@@ -194,38 +289,16 @@ LEDGER_INTEGRITY_CHECKS: tuple[LedgerIntegrityCheck, ...] = (
         severity="warning",
         description="Installment repayment total differs from principal plus fees.",
         query="""
-            SELECT
-                installment.id::text AS entity_id,
-                jsonb_build_object(
-                    'total_amount', installment.total_amount,
-                    'original_amount', installment.original_amount,
-                    'fee_total', COALESCE(installment.fee_total, 0)
-                ) AS details
+            SELECT installment.id::text AS entity_id,
+                   jsonb_build_object(
+                       'total_amount', installment.total_amount,
+                       'original_amount', installment.original_amount,
+                       'fee_total', COALESCE(installment.fee_total, 0)
+                   ) AS details
             FROM installments AS installment
             WHERE installment.ledger_id = :ledger_id
               AND installment.total_amount <>
                   installment.original_amount + COALESCE(installment.fee_total, 0)
-        """,
-    ),
-    LedgerIntegrityCheck(
-        code="duplicate_transaction_external_ref",
-        severity="critical",
-        description=(
-            "External transaction identity is used by more than one projection."
-        ),
-        query="""
-            SELECT
-                duplicate.external_ref AS entity_id,
-                jsonb_build_object('transaction_count', duplicate.row_count) AS details
-            FROM (
-                SELECT external_ref, count(*) AS row_count
-                FROM transactions
-                WHERE ledger_id = :ledger_id
-                  AND external_ref IS NOT NULL
-                  AND btrim(external_ref) <> ''
-                GROUP BY external_ref
-                HAVING count(*) > 1
-            ) AS duplicate
         """,
     ),
 )

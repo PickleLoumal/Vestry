@@ -37,6 +37,8 @@ class Transaction:
     transaction_type: TransactionType
     date: date
     description: str
+    journal_entry_id: str
+    entry_kind: str
     ledger_id: str | None = None
     category: str | None = None
     category_id: str | None = None
@@ -47,12 +49,10 @@ class Transaction:
     destination_account: str | None = None
     source_account_id: str | None = None
     destination_account_id: str | None = None
-    source_type: str | None = None
-    destination_type: str | None = None
+    source_account_type: str | None = None
+    destination_account_type: str | None = None
     tags: list[str] = field(default_factory=list)
     external_id: str | None = None
-    journal_entry_id: str | None = None
-    entry_kind: str | None = None
     subscription_id: str | None = None
     subscription_name: str | None = None
     subscription_source_url: str | None = None
@@ -108,8 +108,8 @@ class Transaction:
             destination_account=self.destination_account,
             source_account_id=self.source_account_id,
             destination_account_id=self.destination_account_id,
-            source_type=self.source_type,
-            destination_type=self.destination_type,
+            source_account_type=self.source_account_type,
+            destination_account_type=self.destination_account_type,
             tags=self.tags.copy(),
             external_id=self.external_id,
             journal_entry_id=self.journal_entry_id,

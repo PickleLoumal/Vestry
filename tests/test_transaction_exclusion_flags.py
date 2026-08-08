@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.application.services.recurring_journal import build_installment_charge_payload
-from vestry.ledger.models import AccountModel, CategoryModel, JournalEntryModel, TransactionModel
+from vestry.ledger.models import CurrentTransactionModel
 
 
 def _load_migration_module():
@@ -48,48 +49,41 @@ class _Inspector:
 
 
 class _DummySession:
-    def __init__(self) -> None:
-        self._source_account = SimpleNamespace(name="汇财金卡(7486)")
-
-    async def get(self, model, _key):
-        if model is AccountModel:
-            return self._source_account
-        if model in {CategoryModel, JournalEntryModel}:
-            return None
-        return None
-
     async def scalar(self, _stmt):
         return None
 
 
 @pytest.mark.asyncio
-async def test_transaction_write_service_round_trips_exclusion_flags() -> None:
-    service = TransactionWriteService()
-    tx_row = TransactionModel(
-        id=uuid4(),
+async def test_transaction_module_preserves_revision_exclusion_flags() -> None:
+    service = LedgerTransactionModule()
+    transaction_id = uuid4()
+    tx_row = CurrentTransactionModel(
+        id=transaction_id,
         ledger_id=uuid4(),
         account_id=uuid4(),
         counter_account_id=None,
         category_id=None,
-        journal_entry_id=None,
-        amount=100,
+        journal_entry_id=uuid4(),
+        entry_kind="expense",
+        amount=Decimal("100.00"),
         currency="HKD",
         type="expense",
-        date=service._to_date("2026-03-16"),
+        date=date(2026, 3, 16),
         description="Kyoto/2026",
         tags=["installment"],
         external_ref="cookie:test-row",
+        source_type="transaction",
+        source_id=str(transaction_id),
+        idempotency_key=None,
+        request_fingerprint=None,
+        exclude_from_budget=True,
+        exclude_from_ei=True,
     )
-    tx_row.exclude_from_budget = True
-    tx_row.exclude_from_ei = True
 
     payload = await service._payload_from_existing_row(_DummySession(), tx_row)
-    response = await service._build_response(_DummySession(), tx_row)
 
     assert payload["exclude_from_budget"] is True
     assert payload["exclude_from_ei"] is True
-    assert response["transaction"]["exclude_from_budget"] is True
-    assert response["transaction"]["exclude_from_ei"] is True
 
 
 def test_build_installment_charge_payload_carries_exclusion_flags() -> None:
@@ -102,7 +96,7 @@ def test_build_installment_charge_payload_carries_exclusion_flags() -> None:
         contract_currency="HKD",
         settlement_account_id="account-1",
         settlement_currency="HKD",
-        posted_date=TransactionWriteService()._to_date("2026-03-16"),
+        posted_date=date(2026, 3, 16),
         category_id="category-travel",
         exclude_from_budget=True,
         exclude_from_ei=True,

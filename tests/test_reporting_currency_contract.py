@@ -16,13 +16,13 @@ from vestry.ledger.repositories.ledger import (
 )
 from vestry.presentation.schemas.accounts import AccountCreateRequest
 from vestry.presentation.schemas.installments import InstallmentCreateRequest
-from vestry.presentation.schemas.ledgers import LedgerCreateRequest, LedgerResponse
+from vestry.presentation.schemas.ledgers import LedgerResponse, LedgerUpdateRequest
 from vestry.presentation.schemas.subscriptions import SubscriptionCreateRequest
 from vestry.presentation.schemas.transactions import TransactionResponse
 
 
 def test_ledger_schema_uses_reporting_currency_not_base_currency() -> None:
-    request = LedgerCreateRequest(name="Primary", reporting_currency="usd")
+    request = LedgerUpdateRequest(name="Primary", reporting_currency="usd")
 
     assert request.reporting_currency == "USD"
     assert not hasattr(request, "base_currency")
@@ -101,9 +101,16 @@ async def test_reporting_context_reads_exact_existing_ledger_without_creation(
     ledger_id = uuid4()
     row = SimpleNamespace(id=ledger_id, reporting_currency="hkd")
 
+    class _Result:
+        def scalars(self) -> _Result:
+            return self
+
+        def all(self) -> list[object]:
+            return [row]
+
     class _Session:
-        async def scalar(self, _query: object) -> object:
-            return row
+        async def execute(self, _query: object) -> _Result:
+            return _Result()
 
     @asynccontextmanager
     async def _session_scope():
@@ -129,9 +136,16 @@ async def test_reporting_context_reads_exact_existing_ledger_without_creation(
 async def test_reporting_context_never_falls_back_from_explicit_selection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    class _Result:
+        def scalars(self) -> _Result:
+            return self
+
+        def all(self) -> list[object]:
+            return []
+
     class _Session:
-        async def scalar(self, _query: object) -> None:
-            return None
+        async def execute(self, _query: object) -> _Result:
+            return _Result()
 
     @asynccontextmanager
     async def _session_scope():
@@ -164,6 +178,8 @@ async def test_reporting_context_never_falls_back_from_explicit_selection(
 def test_transaction_response_requires_reporting_currency_for_row_display() -> None:
     response = TransactionResponse(
         id=str(uuid4()),
+        journal_entry_id=str(uuid4()),
+        entry_kind="expense",
         type="expense",
         amount=1000.0,
         currency="HKD",

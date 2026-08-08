@@ -145,7 +145,9 @@ def _transaction_source_record(tx: Transaction) -> dict[str, Any]:
     }
 
 
-def _source_revision(rows: list[Transaction]) -> str:
+def transaction_source_revision(rows: Sequence[Transaction]) -> str:
+    """Hash one canonical transaction frontier for reads, tools, and replay."""
+
     canonical = {
         "algorithm": "ledger-transaction-frontier-v1",
         "records": [_transaction_source_record(tx) for tx in rows],
@@ -179,7 +181,7 @@ def select_transaction_query_page(
         ),
         reverse=request.sort_direction == "desc",
     )
-    revision = _source_revision(matched)
+    revision = transaction_source_revision(matched)
     if (
         request.expected_source_revision is not None
         and request.expected_source_revision != revision
@@ -243,5 +245,6 @@ __all__ = [
     "LedgerTransactionQueryRequest",
     "LedgerTransactionQuerySelection",
     "select_transaction_query_page",
+    "transaction_source_revision",
     "validate_selected_transaction_snapshot",
 ]

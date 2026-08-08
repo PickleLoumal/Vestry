@@ -7,6 +7,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from typing import ClassVar
 
 from sqlalchemy import (
     Boolean,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -24,7 +26,13 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    backref,
+    mapped_column,
+    relationship,
+)
 
 
 class Base(DeclarativeBase):
@@ -98,6 +106,17 @@ class AutomationEventOutboxModel(Base):
 
 class LedgerModel(Base):
     __tablename__ = "ledgers"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_user_id",
+            name="uq_ledgers_owner_user_id_singleton",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "reporting_currency ~ '^[A-Z]{3}$'",
+            name="ck_ledgers_reporting_currency_iso",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -105,7 +124,7 @@ class LedgerModel(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     reporting_currency: Mapped[str] = mapped_column(String(3), nullable=False)
     owner_user_id: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, index=True
+        String(64), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -114,21 +133,29 @@ class LedgerModel(Base):
     )
 
     accounts: Mapped[list["AccountModel"]] = relationship(
-        back_populates="ledger", cascade="all, delete-orphan"
+        back_populates="ledger",
+        cascade="save-update, merge",
+        passive_deletes="all",
     )
     categories: Mapped[list["CategoryModel"]] = relationship(
-        back_populates="ledger", cascade="all, delete-orphan"
+        back_populates="ledger",
+        cascade="save-update, merge",
+        passive_deletes="all",
     )
     journal_entries: Mapped[list["JournalEntryModel"]] = relationship(
         back_populates="ledger",
-        cascade="all, delete-orphan",
+        cascade="save-update, merge",
+        passive_deletes="all",
     )
     fx_rates: Mapped[list["FxRateModel"]] = relationship(
         back_populates="ledger",
-        cascade="all, delete-orphan",
+        cascade="save-update, merge",
+        passive_deletes="all",
     )
-    transactions: Mapped[list["TransactionModel"]] = relationship(
-        back_populates="ledger", cascade="all, delete-orphan"
+    transactions: Mapped[list["TransactionAggregateModel"]] = relationship(
+        back_populates="ledger",
+        cascade="save-update, merge",
+        passive_deletes="all",
     )
 
 
@@ -188,6 +215,7 @@ class AccountModel(Base):
         server_default=func.now(),
     )
     __table_args__ = (
+        UniqueConstraint("ledger_id", "id", name="uq_accounts_ledger_id_id"),
         CheckConstraint(
             "type IN ('asset', 'liability', 'credit_card')",
             name="ck_accounts_type_valid",
@@ -195,6 +223,10 @@ class AccountModel(Base):
         CheckConstraint(
             "opening_balance = 0 OR opening_balance_as_of IS NOT NULL",
             name="ck_accounts_opening_balance_has_date",
+        ),
+        CheckConstraint(
+            "currency ~ '^[A-Z]{3}$'",
+            name="ck_accounts_currency_iso",
         ),
         Index(
             "ux_accounts_ledger_normalized_name",
@@ -206,16 +238,6 @@ class AccountModel(Base):
     )
 
     ledger: Mapped["LedgerModel"] = relationship(back_populates="accounts")
-    owned_transactions: Mapped[list["TransactionModel"]] = relationship(
-        "TransactionModel",
-        foreign_keys="TransactionModel.account_id",
-        back_populates="account",
-    )
-    counter_transactions: Mapped[list["TransactionModel"]] = relationship(
-        "TransactionModel",
-        foreign_keys="TransactionModel.counter_account_id",
-        back_populates="counter_account",
-    )
     credit_card_profile: Mapped["CreditCardProfileModel | None"] = relationship(
         back_populates="account",
         cascade="all, delete-orphan",
@@ -495,7 +517,7 @@ class CreditCardStatementPaymentModel(Base):
     statement: Mapped["CreditCardStatementModel"] = relationship(
         back_populates="payments"
     )
-    transaction: Mapped["TransactionModel"] = relationship(
+    transaction: Mapped["TransactionAggregateModel"] = relationship(
         foreign_keys=[transaction_id]
     )
 
@@ -503,6 +525,19 @@ class CreditCardStatementPaymentModel(Base):
 class CategoryModel(Base):
     __tablename__ = "categories"
     __table_args__ = (
+        UniqueConstraint("ledger_id", "id", name="uq_categories_ledger_id_id"),
+        UniqueConstraint(
+            "ledger_id",
+            "id",
+            "type",
+            name="uq_categories_ledger_id_id_type",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "parent_id", "type"],
+            ["categories.ledger_id", "categories.id", "categories.type"],
+            name="fk_categories_ledger_parent_type",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint("btrim(name) <> ''", name="ck_categories_name_not_blank"),
         Index(
             "ux_categories_root_name_per_type",
@@ -534,7 +569,6 @@ class CategoryModel(Base):
     )
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -562,13 +596,10 @@ class CategoryModel(Base):
 
     ledger: Mapped["LedgerModel"] = relationship(back_populates="categories")
     parent: Mapped["CategoryModel | None"] = relationship(
-        remote_side=[id], backref="children"
+        remote_side=[id],
+        backref=backref("children", viewonly=True),
+        viewonly=True,
     )
-    transactions: Mapped[list["TransactionModel"]] = relationship(
-        back_populates="category"
-    )
-
-
 class JournalEntryModel(Base):
     __tablename__ = "journal_entries"
     __table_args__ = (
@@ -576,11 +607,70 @@ class JournalEntryModel(Base):
             "status IN ('posted', 'superseded', 'voided')",
             name="ck_journal_entries_status_valid",
         ),
+        CheckConstraint(
+            "entry_kind IN ("
+            "'expense', 'income', 'transfer', 'foreign_purchase', "
+            "'fx_exchange', 'subscription_charge', 'installment_charge', "
+            "'adjustment', 'reconciliation'"
+            ")",
+            name="ck_journal_entries_entry_kind_valid",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(tags) = 'array'",
+            name="ck_journal_entries_tags_array",
+        ),
+        CheckConstraint(
+            "((status = 'posted' AND status_changed_at IS NULL "
+            "AND status_change_reason IS NULL) OR "
+            "(status IN ('superseded', 'voided') "
+            "AND status_changed_at IS NOT NULL "
+            "AND COALESCE(btrim(status_change_reason), '') <> ''))",
+            name="ck_journal_entries_lifecycle_audit",
+        ),
         Index(
             "ux_journal_entries_single_successor",
             "supersedes_journal_entry_id",
             unique=True,
             postgresql_where=text("supersedes_journal_entry_id IS NOT NULL"),
+        ),
+        Index(
+            "ux_journal_entries_current_transaction",
+            "transaction_id",
+            unique=True,
+            postgresql_where=text("status = 'posted'"),
+        ),
+        UniqueConstraint(
+            "ledger_id",
+            "id",
+            name="uq_journal_entries_ledger_id_id",
+        ),
+        UniqueConstraint(
+            "ledger_id",
+            "transaction_id",
+            "id",
+            name="uq_journal_entries_ledger_transaction_id",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "transaction_id"],
+            ["transactions.ledger_id", "transactions.id"],
+            name="fk_journal_entries_ledger_transaction",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "primary_category_id"],
+            ["categories.ledger_id", "categories.id"],
+            name="fk_journal_entries_ledger_category",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "transaction_id", "supersedes_journal_entry_id"],
+            [
+                "journal_entries.ledger_id",
+                "journal_entries.transaction_id",
+                "journal_entries.id",
+            ],
+            name="fk_journal_entries_same_transaction_predecessor",
+            ondelete="RESTRICT",
         ),
     )
 
@@ -593,24 +683,34 @@ class JournalEntryModel(Base):
         nullable=False,
         index=True,
     )
+    transaction_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
     entry_kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     occurred_at: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     primary_category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
-    source_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    source_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     external_ref: Mapped[str | None] = mapped_column(
         String(255), nullable=True, index=True
+    )
+    tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    exclude_from_budget: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+    exclude_from_ei: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
     )
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="posted")
     supersedes_journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("journal_entries.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )
@@ -630,16 +730,16 @@ class JournalEntryModel(Base):
     )
     postings: Mapped[list["PostingModel"]] = relationship(
         back_populates="journal_entry",
-        cascade="all, delete-orphan",
+        viewonly=True,
     )
     fx_execution_context: Mapped["FxExecutionContextModel | None"] = relationship(
         back_populates="journal_entry",
-        cascade="all, delete-orphan",
+        viewonly=True,
         uselist=False,
     )
-    transaction_projection: Mapped["TransactionModel | None"] = relationship(
-        back_populates="journal_entry",
-        uselist=False,
+    transaction: Mapped["TransactionAggregateModel"] = relationship(
+        back_populates="journal_entries",
+        viewonly=True,
     )
     supersedes: Mapped["JournalEntryModel | None"] = relationship(
         remote_side=[id],
@@ -660,20 +760,54 @@ class PostingModel(Base):
             "amount_signed <> 0",
             name="ck_postings_amount_non_zero",
         ),
+        CheckConstraint(
+            "posting_role IN "
+            "('settlement', 'primary', 'fx_fee', 'source', 'destination', "
+            "'transfer_fee')",
+            name="ck_postings_role_valid",
+        ),
+        CheckConstraint(
+            "currency ~ '^[A-Z]{3}$'",
+            name="ck_postings_currency_iso",
+        ),
+        UniqueConstraint(
+            "journal_entry_id",
+            "posting_role",
+            name="uq_postings_journal_role",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "journal_entry_id"],
+            ["journal_entries.ledger_id", "journal_entries.id"],
+            name="fk_postings_ledger_journal",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "account_id"],
+            ["accounts.ledger_id", "accounts.id"],
+            name="fk_postings_ledger_account",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "category_id"],
+            ["categories.ledger_id", "categories.id"],
+            name="fk_postings_ledger_category",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
     journal_entry_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("journal_entries.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     account_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
@@ -682,7 +816,6 @@ class PostingModel(Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("categories.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
@@ -692,23 +825,41 @@ class PostingModel(Base):
         server_default=func.now(),
     )
 
-    journal_entry: Mapped["JournalEntryModel"] = relationship(back_populates="postings")
+    journal_entry: Mapped["JournalEntryModel"] = relationship(
+        back_populates="postings",
+        viewonly=True,
+    )
     account: Mapped["AccountModel"] = relationship(foreign_keys=[account_id])
     category: Mapped["CategoryModel | None"] = relationship(foreign_keys=[category_id])
 
 
 class FxExecutionContextModel(Base):
     __tablename__ = "fx_execution_contexts"
+    __table_args__ = (
+        CheckConstraint(
+            "original_currency ~ '^[A-Z]{3}$' "
+            "AND settled_currency ~ '^[A-Z]{3}$' "
+            "AND (fee_currency IS NULL OR fee_currency ~ '^[A-Z]{3}$') "
+            "AND (gain_loss_currency IS NULL "
+            "OR gain_loss_currency ~ '^[A-Z]{3}$')",
+            name="ck_fx_execution_currency_iso",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "journal_entry_id"],
+            ["journal_entries.ledger_id", "journal_entries.id"],
+            name="fk_fx_execution_ledger_journal",
+            ondelete="RESTRICT",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
     journal_entry_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("journal_entries.id", ondelete="CASCADE"),
-        nullable=False,
-        unique=True,
-        index=True,
+        UUID(as_uuid=True), nullable=False, unique=True, index=True
     )
     original_amount: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
     original_currency: Mapped[str] = mapped_column(String(3), nullable=False)
@@ -736,7 +887,8 @@ class FxExecutionContextModel(Base):
     )
 
     journal_entry: Mapped["JournalEntryModel"] = relationship(
-        back_populates="fx_execution_context"
+        back_populates="fx_execution_context",
+        viewonly=True,
     )
 
 
@@ -768,10 +920,9 @@ class FxRateModel(Base):
     ledger: Mapped["LedgerModel"] = relationship(back_populates="fx_rates")
 
 
-class TransactionModel(Base):
+class TransactionAggregateModel(Base):
     __tablename__ = "transactions"
     __table_args__ = (
-        CheckConstraint("amount > 0", name="ck_transactions_amount_positive"),
         CheckConstraint(
             "idempotency_key IS NULL OR btrim(idempotency_key) <> ''",
             name="ck_transactions_idempotency_key_not_blank",
@@ -780,6 +931,11 @@ class TransactionModel(Base):
             "ledger_id",
             "idempotency_key",
             name="uq_transactions_ledger_idempotency_key",
+        ),
+        UniqueConstraint(
+            "ledger_id",
+            "id",
+            name="uq_transactions_ledger_id_id",
         ),
     )
 
@@ -792,51 +948,8 @@ class TransactionModel(Base):
         nullable=False,
         index=True,
     )
-    account_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    counter_account_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="RESTRICT"),
-        nullable=True,
-        index=True,
-    )
-    category_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("categories.id", ondelete="RESTRICT"),
-        nullable=True,
-        index=True,
-    )
-    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("journal_entries.id", ondelete="RESTRICT"),
-        nullable=True,
-        index=True,
-    )
-    amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False)
-    type: Mapped[str] = mapped_column(String(32), nullable=False, default="expense")
-    date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
-    external_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    source_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    source_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    exclude_from_budget: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-    )
-    exclude_from_ei: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -844,18 +957,135 @@ class TransactionModel(Base):
     )
 
     ledger: Mapped["LedgerModel"] = relationship(back_populates="transactions")
-    account: Mapped["AccountModel"] = relationship(
-        foreign_keys=[account_id], back_populates="owned_transactions"
+    journal_entries: Mapped[list["JournalEntryModel"]] = relationship(
+        back_populates="transaction",
+        viewonly=True,
     )
-    counter_account: Mapped["AccountModel | None"] = relationship(
-        foreign_keys=[counter_account_id],
-        back_populates="counter_transactions",
+    source_identities: Mapped[list["TransactionSourceIdentityModel"]] = relationship(
+        back_populates="transaction",
+        viewonly=True,
     )
-    category: Mapped["CategoryModel | None"] = relationship(
-        back_populates="transactions"
+
+
+class TransactionSourceIdentityModel(Base):
+    __tablename__ = "transaction_source_identities"
+    __table_args__ = (
+        CheckConstraint(
+            "btrim(provider) <> ''",
+            name="ck_transaction_source_provider",
+        ),
+        CheckConstraint(
+            "provider = lower(btrim(provider))",
+            name="ck_transaction_source_provider_canonical",
+        ),
+        CheckConstraint(
+            "provider <> 'transaction'",
+            name="ck_transaction_source_provider_not_manual",
+        ),
+        CheckConstraint(
+            "btrim(external_id) <> ''",
+            name="ck_transaction_source_external_id",
+        ),
+        CheckConstraint(
+            "external_id = btrim(external_id)",
+            name="ck_transaction_source_external_id_canonical",
+        ),
+        CheckConstraint(
+            "entity_id IS NULL OR "
+            "(btrim(entity_id) <> '' AND entity_id = btrim(entity_id))",
+            name="ck_transaction_source_entity_id_canonical",
+        ),
+        Index(
+            "ux_transaction_source_scope",
+            "ledger_id",
+            "provider",
+            "source_account_id",
+            "external_id",
+            unique=True,
+            postgresql_nulls_not_distinct=True,
+        ),
+        Index(
+            "ux_transaction_source_primary",
+            "transaction_id",
+            unique=True,
+            postgresql_where=text("is_primary = true"),
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "transaction_id"],
+            ["transactions.ledger_id", "transactions.id"],
+            name="fk_transaction_source_ledger_transaction",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "source_account_id"],
+            ["accounts.ledger_id", "accounts.id"],
+            name="fk_transaction_source_ledger_account",
+            ondelete="RESTRICT",
+        ),
     )
-    journal_entry: Mapped["JournalEntryModel | None"] = relationship(
-        back_populates="transaction_projection"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    transaction_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True, index=True
+    )
+    entity_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    external_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    transaction: Mapped["TransactionAggregateModel"] = relationship(
+        back_populates="source_identities",
+        viewonly=True,
+    )
+
+
+class CurrentTransactionModel(Base):
+    """Read-only projection of the single posted Journal revision."""
+
+    __tablename__ = "current_transactions"
+    __table_args__: ClassVar[dict[str, object]] = {"info": {"is_view": True}}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    ledger_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    counter_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    journal_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
+    entry_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    type: Mapped[str] = mapped_column(String(32), nullable=False)
+    date: Mapped[date] = mapped_column(Date, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    external_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    source_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    exclude_from_budget: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    exclude_from_ei: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
     )
 
 
@@ -1435,23 +1665,21 @@ class InstallmentConfirmationModel(Base):
 class GoalModel(Base):
     __tablename__ = "goals"
     __table_args__ = (
+        UniqueConstraint("id", "ledger_id", name="uq_goals_id_ledger_id"),
         CheckConstraint(
-            "status IN ('draft', 'active', 'paused', 'completed', 'archived')",
-            name="ck_goals_status_valid",
+            "lifecycle_state IN ('draft', 'active', 'paused', 'archived')",
+            name="ck_goals_lifecycle_state_valid",
         ),
-        CheckConstraint(
-            "priority IN ('critical', 'standard', 'aspirational')",
-            name="ck_goals_priority_valid",
+        ForeignKeyConstraint(
+            ["current_definition_revision_id", "id"],
+            ["goal_definition_revisions.id", "goal_definition_revisions.goal_id"],
+            name="fk_goals_current_definition_owned",
+            ondelete="RESTRICT",
+            use_alter=True,
+            deferrable=True,
+            initially="DEFERRED",
         ),
-        CheckConstraint(
-            "kind IN ('quantified', 'savings')",
-            name="ck_goals_kind_valid",
-        ),
-        CheckConstraint(
-            "scope_type IN ('ledger', 'account', 'category', 'tag')",
-            name="ck_goals_scope_type_valid",
-        ),
-        Index("ix_goals_ledger_status_priority", "ledger_id", "status", "priority"),
+        Index("ix_goals_ledger_lifecycle", "ledger_id", "lifecycle_state"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -1463,35 +1691,82 @@ class GoalModel(Base):
         nullable=False,
         index=True,
     )
-    title: Mapped[str] = mapped_column(String(255), nullable=False)
-    template_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
-    kind: Mapped[str] = mapped_column(
-        String(32),
-        nullable=False,
-        default="quantified",
-        server_default="quantified",
-        index=True,
-    )
-    status: Mapped[str] = mapped_column(
+    lifecycle_state: Mapped[str] = mapped_column(
         String(32), nullable=False, default="draft", server_default="draft", index=True
     )
-    priority: Mapped[str] = mapped_column(
-        String(32),
-        nullable=False,
-        default="standard",
-        server_default="standard",
+    current_definition_revision_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
         index=True,
     )
-    scope_type: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="ledger", server_default="ledger"
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
     )
-    scope_ref_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    scope_value: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    primary_metric: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    guardrails: Mapped[list[dict]] = mapped_column(
-        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
     )
-    target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class GoalDefinitionRevisionModel(Base):
+    """Immutable, effective-dated definition of what a Goal means."""
+
+    __tablename__ = "goal_definition_revisions"
+    __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "goal_id",
+            name="uq_goal_definition_revisions_id_goal_id",
+        ),
+        UniqueConstraint(
+            "id",
+            "ledger_id",
+            name="uq_goal_definition_revisions_id_ledger_id",
+        ),
+        UniqueConstraint(
+            "goal_id",
+            "revision_number",
+            name="uq_goal_definition_revisions_goal_number",
+        ),
+        CheckConstraint(
+            "importance IN ('essential', 'standard', 'aspirational')",
+            name="ck_goal_definition_revisions_importance_valid",
+        ),
+        CheckConstraint(
+            "revision_number > 0",
+            name="ck_goal_definition_revisions_number_positive",
+        ),
+        ForeignKeyConstraint(
+            ["goal_id", "ledger_id"],
+            ["goals.id", "goals.ledger_id"],
+            name="fk_goal_definition_revisions_goal_ledger",
+            ondelete="CASCADE",
+        ),
+        Index("ix_goal_definition_revisions_goal_effective", "goal_id", "effective_from"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    goal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=False,
+        index=True,
+    )
+    revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    purpose: Mapped[str | None] = mapped_column(Text, nullable=True)
+    importance: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="standard", server_default="standard"
+    )
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
     metadata_json: Mapped[dict] = mapped_column(
         "metadata",
         JSONB,
@@ -1499,34 +1774,190 @@ class GoalModel(Base):
         default=dict,
         server_default=text("'{}'::jsonb"),
     )
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class GoalLifecycleEventModel(Base):
+    """Append-only lifecycle transition history."""
+
+    __tablename__ = "goal_lifecycle_events"
+    __table_args__ = (
+        CheckConstraint(
+            "from_state IS NULL OR from_state IN ('draft', 'active', 'paused', 'archived')",
+            name="ck_goal_lifecycle_events_from_state_valid",
+        ),
+        CheckConstraint(
+            "to_state IN ('draft', 'active', 'paused', 'archived')",
+            name="ck_goal_lifecycle_events_to_state_valid",
+        ),
+        ForeignKeyConstraint(
+            ["goal_id", "ledger_id"],
+            ["goals.id", "goals.ledger_id"],
+            name="fk_goal_lifecycle_events_goal_ledger",
+            ondelete="CASCADE",
+        ),
+        Index("ix_goal_lifecycle_events_goal_occurred", "goal_id", "occurred_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    goal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
+    from_state: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    to_state: Mapped[str] = mapped_column(String(32), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class GoalFactorRuleModel(Base):
+    """One immutable factor boundary inside a Goal definition revision."""
+
+    __tablename__ = "goal_factor_rules"
+    __table_args__ = (
+        CheckConstraint(
+            "presentation_role IN ('primary', 'supporting')",
+            name="ck_goal_factor_rules_presentation_role_valid",
+        ),
+        CheckConstraint(
+            "health_effect IN ('required', 'informational')",
+            name="ck_goal_factor_rules_health_effect_valid",
+        ),
+        CheckConstraint(
+            "direction IN ('at_least', 'at_most')",
+            name="ck_goal_factor_rules_direction_valid",
+        ),
+        CheckConstraint(
+            "metric_key IN ("
+            "'net_worth', 'liquid_assets', 'monthly_income', "
+            "'monthly_expense', 'monthly_net_cash_flow', "
+            "'savings_rate_percent', 'liquidity_coverage_months', "
+            "'survival_runway_months')",
+            name="ck_goal_factor_rules_metric_catalog_valid",
+        ),
+        CheckConstraint(
+            "scope = '{\"type\":\"ledger\"}'::jsonb",
+            name="ck_goal_factor_rules_scope_canonical",
+        ),
+        CheckConstraint(
+            "direction = CASE WHEN metric_key = 'monthly_expense' "
+            "THEN 'at_most' ELSE 'at_least' END",
+            name="ck_goal_factor_rules_catalog_direction",
+        ),
+        CheckConstraint(
+            "(direction = 'at_least' AND critical_boundary < healthy_boundary) "
+            "OR (direction = 'at_most' AND critical_boundary > healthy_boundary)",
+            name="ck_goal_factor_rules_boundaries_ordered",
+        ),
+        CheckConstraint(
+            "position >= 0",
+            name="ck_goal_factor_rules_position_nonnegative",
+        ),
+        ForeignKeyConstraint(
+            ["definition_revision_id", "ledger_id"],
+            ["goal_definition_revisions.id", "goal_definition_revisions.ledger_id"],
+            name="fk_goal_factor_rules_revision_ledger",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "definition_revision_id",
+            "position",
+            name="uq_goal_factor_rules_revision_position",
+        ),
+        UniqueConstraint(
+            "definition_revision_id",
+            "identity_key",
+            name="uq_goal_factor_rules_revision_identity",
+        ),
+        Index(
+            "ux_goal_factor_rules_revision_primary",
+            "definition_revision_id",
+            unique=True,
+            postgresql_where=text(
+                "enabled = true AND presentation_role = 'primary'"
+            ),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    definition_revision_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=False,
+        index=True,
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
+    metric_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    identity_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    label: Mapped[str] = mapped_column(String(255), nullable=False)
+    unit: Mapped[str] = mapped_column(String(32), nullable=False)
+    scope_json: Mapped[dict] = mapped_column(
+        "scope", JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    window_json: Mapped[dict] = mapped_column(
+        "window", JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    presentation_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    health_effect: Mapped[str] = mapped_column(String(32), nullable=False)
+    direction: Mapped[str] = mapped_column(String(32), nullable=False)
+    healthy_boundary: Mapped[Decimal] = mapped_column(Numeric(24, 6), nullable=False)
+    critical_boundary: Mapped[Decimal] = mapped_column(Numeric(24, 6), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-        onupdate=func.now(),
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 
-class GoalSavingsProfileModel(Base):
-    """Funding account and target configuration for a savings Goal."""
+class GoalFundingBindingModel(Base):
+    """Operational account binding for Goals that hold real funds."""
 
-    __tablename__ = "goal_savings_profiles"
+    __tablename__ = "goal_funding_bindings"
     __table_args__ = (
         CheckConstraint(
             "funding_mode IN ('existing', 'virtual')",
-            name="ck_goal_savings_profiles_funding_mode_valid",
+            name="ck_goal_funding_bindings_funding_mode_valid",
         ),
         CheckConstraint(
-            "target_amount IS NULL OR target_amount > 0",
-            name="ck_goal_savings_profiles_target_positive",
+            "revision_number > 0",
+            name="ck_goal_funding_bindings_revision_positive",
+        ),
+        CheckConstraint(
+            "(active_binding = true AND closed_at IS NULL) OR "
+            "(active_binding = false AND closed_at IS NOT NULL)",
+            name="ck_goal_funding_bindings_active_closed_consistent",
+        ),
+        CheckConstraint(
+            "currency ~ '^[A-Z]{3}$'",
+            name="ck_goal_funding_bindings_currency_valid",
+        ),
+        ForeignKeyConstraint(
+            ["goal_id", "ledger_id"],
+            ["goals.id", "goals.ledger_id"],
+            name="fk_goal_funding_bindings_goal_ledger",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "funding_account_id"],
+            ["accounts.ledger_id", "accounts.id"],
+            name="fk_goal_funding_bindings_account_ledger",
+            ondelete="RESTRICT",
         ),
         Index(
-            "ux_goal_savings_profiles_active_account",
+            "ux_goal_funding_bindings_active_account",
             "funding_account_id",
             unique=True,
             postgresql_where=text("active_binding = true"),
@@ -1534,9 +1965,116 @@ class GoalSavingsProfileModel(Base):
     )
 
     goal_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("goals.id", ondelete="CASCADE"),
-        primary_key=True,
+        UUID(as_uuid=True), primary_key=True
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    funding_account_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    funding_mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    revision_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    active_binding: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class GoalFundingBindingEventModel(Base):
+    """Append-only audit event for bind, unbind, and rebind commands."""
+
+    __tablename__ = "goal_funding_binding_events"
+    __table_args__ = (
+        CheckConstraint(
+            "event_type IN ('bound', 'unbound', 'rebound', 'archived')",
+            name="ck_goal_funding_binding_events_type_valid",
+        ),
+        CheckConstraint(
+            "revision_number > 0",
+            name="ck_goal_funding_binding_events_revision_positive",
+        ),
+        ForeignKeyConstraint(
+            ["goal_id", "ledger_id"],
+            ["goals.id", "goals.ledger_id"],
+            name="fk_goal_funding_binding_events_goal_ledger",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "goal_id",
+            "revision_number",
+            name="uq_goal_funding_binding_events_goal_revision",
+        ),
+        Index(
+            "ix_goal_funding_binding_events_goal_occurred",
+            "goal_id",
+            "occurred_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    goal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    ledger_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    previous_binding_json: Mapped[dict | None] = mapped_column(
+        "previous_binding", JSONB, nullable=True
+    )
+    current_binding_json: Mapped[dict | None] = mapped_column(
+        "current_binding", JSONB, nullable=True
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class GoalCommandReceiptModel(Base):
+    """Ledger-scoped, exactly-once receipt for terminal Goal commands."""
+
+    __tablename__ = "goal_command_receipts"
+    __table_args__ = (
+        CheckConstraint(
+            "command_kind IN ('create', 'definition_revision', "
+            "'lifecycle_transition', 'funding_bind', 'funding_rebind', "
+            "'funding_unbind', 'funded_archive')",
+            name="ck_goal_command_receipts_kind_valid",
+        ),
+        CheckConstraint(
+            "(goal_id IS NULL AND result IS NULL AND completed_at IS NULL) OR "
+            "(goal_id IS NOT NULL AND result IS NOT NULL AND completed_at IS NOT NULL)",
+            name="ck_goal_command_receipts_completion_consistent",
+        ),
+        ForeignKeyConstraint(
+            ["goal_id", "ledger_id"],
+            ["goals.id", "goals.ledger_id"],
+            name="fk_goal_command_receipts_goal_ledger",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "ledger_id",
+            "idempotency_key",
+            name="uq_goal_command_receipts_ledger_key",
+        ),
+        Index(
+            "ix_goal_command_receipts_goal_completed",
+            "goal_id",
+            "completed_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     ledger_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -1544,32 +2082,127 @@ class GoalSavingsProfileModel(Base):
         nullable=False,
         index=True,
     )
-    funding_account_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
-    funding_mode: Mapped[str] = mapped_column(String(32), nullable=False)
-    target_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False)
-    active_binding: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=True,
-        server_default="true",
-    )
-    closed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+    idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    command_kind: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    goal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    result_json: Mapped[dict | None] = mapped_column(
+        "result", JSONB, nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-        onupdate=func.now(),
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class GoalFundingRuleModel(Base):
+    """Revisioned funding target; absence of a target means open-ended funding."""
+
+    __tablename__ = "goal_funding_rules"
+    __table_args__ = (
+        CheckConstraint(
+            "target_amount IS NULL OR target_amount > 0",
+            name="ck_goal_funding_rules_target_positive",
+        ),
+        CheckConstraint(
+            "currency ~ '^[A-Z]{3}$'",
+            name="ck_goal_funding_rules_currency_valid",
+        ),
+        ForeignKeyConstraint(
+            ["definition_revision_id", "ledger_id"],
+            ["goal_definition_revisions.id", "goal_definition_revisions.ledger_id"],
+            name="fk_goal_funding_rules_revision_ledger",
+            ondelete="CASCADE",
+        ),
+    )
+
+    definition_revision_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    target_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class GoalAssessmentSnapshotModel(Base):
+    """Immutable closed-period Goal assessment."""
+
+    __tablename__ = "goal_assessment_snapshots"
+    __table_args__ = (
+        CheckConstraint(
+            "availability IN ('available', 'partial', 'unavailable')",
+            name="ck_goal_assessment_snapshots_availability_valid",
+        ),
+        CheckConstraint(
+            "period_end >= period_start",
+            name="ck_goal_assessment_snapshots_period_valid",
+        ),
+        ForeignKeyConstraint(
+            ["goal_id", "ledger_id"],
+            ["goals.id", "goals.ledger_id"],
+            name="fk_goal_assessment_snapshots_goal_ledger",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["definition_revision_id", "ledger_id"],
+            ["goal_definition_revisions.id", "goal_definition_revisions.ledger_id"],
+            name="fk_goal_assessment_snapshots_revision_ledger",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["definition_revision_id", "goal_id"],
+            ["goal_definition_revisions.id", "goal_definition_revisions.goal_id"],
+            name="fk_goal_assessment_snapshots_revision_goal",
+            ondelete="CASCADE",
+        ),
+        Index(
+            "ux_goal_assessment_snapshots_identity",
+            "goal_id",
+            "definition_revision_id",
+            "period_end",
+            "evaluator_version",
+            "scope_fingerprint",
+            "source_revision",
+            unique=True,
+        ),
+        Index(
+            "ix_goal_assessment_snapshots_goal_period",
+            "goal_id",
+            "period_end",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    goal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    ledger_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    definition_revision_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
+    period_start: Mapped[date] = mapped_column(Date, nullable=False)
+    period_end: Mapped[date] = mapped_column(Date, nullable=False)
+    evaluator_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    scope_payload_json: Mapped[dict] = mapped_column(
+        "scope_payload", JSONB, nullable=False
+    )
+    scope_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_revision: Mapped[str] = mapped_column(String(128), nullable=False)
+    source_identity_json: Mapped[dict] = mapped_column(
+        "source_identity", JSONB, nullable=False
+    )
+    availability: Mapped[str] = mapped_column(String(32), nullable=False)
+    assessment_json: Mapped[dict] = mapped_column(
+        "assessment", JSONB, nullable=False
+    )
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 
@@ -1587,6 +2220,18 @@ class GoalFundingSourceModel(Base):
             "contributed_amount >= 0 AND outstanding_amount >= 0",
             name="ck_goal_funding_sources_amounts_non_negative",
         ),
+        ForeignKeyConstraint(
+            ["goal_id", "ledger_id"],
+            ["goals.id", "goals.ledger_id"],
+            name="fk_goal_funding_sources_goal_ledger",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "source_account_id"],
+            ["accounts.ledger_id", "accounts.id"],
+            name="fk_goal_funding_sources_account_ledger",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -1594,19 +2239,16 @@ class GoalFundingSourceModel(Base):
     )
     ledger_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("ledgers.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     goal_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("goals.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     source_account_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )
@@ -1628,96 +2270,19 @@ class GoalFundingSourceModel(Base):
     )
 
 
-class GoalEvaluationSnapshotModel(Base):
-    __tablename__ = "goal_evaluation_snapshots"
-    __table_args__ = (
-        Index(
-            "ix_goal_evaluation_snapshots_goal_evaluated",
-            "goal_id",
-            "evaluated_at",
-        ),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    goal_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("goals.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    ledger_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("ledgers.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    evaluated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-    primary_metric_value: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
-    )
-    guardrail_values: Mapped[list[dict]] = mapped_column(
-        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
-    )
-    health_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
-    status: Mapped[str] = mapped_column(String(32), nullable=False)
-    blockers: Mapped[list[dict]] = mapped_column(
-        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
-    )
-    quant_meta: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-
-
-# --- Approval-gated proposals (legacy single + grouped batches) ----------------
-
-
-class ProposalLegacyRecordModel(Base):
-    """Single-proposal rows retained for the legacy proposal-id alias."""
-
-    __tablename__ = "proposal_legacy_records"
-
-    proposal_id: Mapped[str] = mapped_column(String(80), primary_key=True)
-    session_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
-    actor: Mapped[str] = mapped_column(String(256), nullable=False)
-    action_type: Mapped[str] = mapped_column(String(64), nullable=False)
-    summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-    details: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, server_default=text("'{}'::jsonb")
-    )
-    impact_snapshot: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, server_default=text("'{}'::jsonb")
-    )
-    payload: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, server_default=text("'{}'::jsonb")
-    )
-    status: Mapped[str] = mapped_column(String(32), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
-    approved_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    executed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    execution_result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+# --- Approval-gated proposal groups -------------------------------------------
 
 
 class ProposalGroupORM(Base):
     __tablename__ = "proposal_groups"
 
     __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'partially_approved', "
+            "'rejected', 'expired', 'failed')",
+            name="ck_proposal_groups_status",
+        ),
+        CheckConstraint("version >= 1", name="ck_proposal_groups_version_positive"),
         Index("ix_proposal_groups_session_created", "session_id", "created_at"),
     )
 
@@ -1754,8 +2319,23 @@ class ProposalItemORM(Base):
     __tablename__ = "proposal_items"
 
     __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected', 'failed', 'superseded')",
+            name="ck_proposal_items_status",
+        ),
+        CheckConstraint(
+            "display_order >= 1",
+            name="ck_proposal_items_display_order_positive",
+        ),
         UniqueConstraint(
             "group_id", "display_order", name="uq_proposal_items_group_display_order"
+        ),
+        ForeignKeyConstraint(
+            ["item_id", "current_revision_id"],
+            ["proposal_revisions.item_id", "proposal_revisions.revision_id"],
+            name="fk_proposal_items_current_revision_owner",
+            deferrable=True,
+            initially="DEFERRED",
         ),
     )
 
@@ -1771,7 +2351,6 @@ class ProposalItemORM(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     current_revision_id: Mapped[str] = mapped_column(String(80), nullable=False)
     execution_result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    legacy_proposal_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
     group: Mapped["ProposalGroupORM"] = relationship(back_populates="items")
     revisions: Mapped[list["ProposalRevisionORM"]] = relationship(
@@ -1779,6 +2358,7 @@ class ProposalItemORM(Base):
         back_populates="item",
         cascade="all, delete-orphan",
         passive_deletes=True,
+        foreign_keys="ProposalRevisionORM.item_id",
     )
 
 
@@ -1786,6 +2366,22 @@ class ProposalRevisionORM(Base):
     __tablename__ = "proposal_revisions"
 
     __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected', 'failed', 'superseded')",
+            name="ck_proposal_revisions_status",
+        ),
+        UniqueConstraint(
+            "item_id",
+            "revision_id",
+            name="uq_proposal_revisions_item_revision",
+        ),
+        ForeignKeyConstraint(
+            ["item_id", "supersedes_revision_id"],
+            ["proposal_revisions.item_id", "proposal_revisions.revision_id"],
+            name="fk_proposal_revisions_supersedes_owner",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
         Index("ix_proposal_revisions_item_created", "item_id", "created_at"),
     )
 
@@ -1814,7 +2410,10 @@ class ProposalRevisionORM(Base):
         DateTime(timezone=True), nullable=False
     )
 
-    item: Mapped["ProposalItemORM"] = relationship(back_populates="revisions")
+    item: Mapped["ProposalItemORM"] = relationship(
+        back_populates="revisions",
+        foreign_keys=[item_id],
+    )
 
 
 # --- Public landing-page access requests (waitlist leads) ----------------------

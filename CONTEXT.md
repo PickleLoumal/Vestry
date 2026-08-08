@@ -154,6 +154,27 @@ A Duplicate review group is a unique connected set of ledger transactions that
 may represent the same economic event. Pair matches are internal evidence;
 review groups are the public analysis result.
 
+## Ledger transaction aggregate
+
+A Ledger transaction aggregate is the stable identity of one economic event.
+It owns the transaction ID, ledger scope, tags, exclusion policy, request
+idempotency, source identities, and immutable Journal revisions. It does not
+duplicate account, amount, currency, date, description, category, or current
+Journal state. Every mutation crosses the Ledger transaction Module and creates,
+supersedes, or voids a Journal revision; no repository, tool, import, admin, or
+automation path writes transaction or Posting rows directly.
+
+## Current transaction projection
+
+A Current transaction projection is the canonical read-only relational view of
+one Ledger transaction aggregate's single posted Journal revision and its
+Postings. It preserves the stable transaction ID while deriving account,
+counter-account, amount, currency, type, date, description, category, source,
+and current Journal identity from canonical rows. It is not persisted as a
+second financial fact and cannot be written. Transaction lists, analytics,
+imports, reconciliation, tools, evidence snapshots, and admin diagnostics all
+read this same projection.
+
 ## Dream profile evaluation
 
 A Dream profile evaluation is the durable result of one profile consolidation

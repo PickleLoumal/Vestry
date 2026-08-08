@@ -55,9 +55,10 @@ async def test_initialize_ledger_engine_uses_configured_pool_limits(monkeypatch)
         "async_sessionmaker",
         lambda **_kwargs: "session-factory",
     )
-    monkeypatch.setattr(ledger_db.settings, "ledger_db_pool_size", 4)
-    monkeypatch.setattr(ledger_db.settings, "ledger_db_max_overflow", 2)
-    monkeypatch.setattr(ledger_db.settings, "ledger_db_pool_timeout", 10)
+    monkeypatch.setattr(ledger_db.settings, "ledger_db_pool_size_override", 4)
+    monkeypatch.setattr(ledger_db.settings, "ledger_db_max_overflow_override", 2)
+    monkeypatch.setattr(ledger_db.settings, "ledger_db_pool_timeout_override", 10)
+    monkeypatch.setattr(ledger_db.settings, "ledger_db_pool_pre_ping_override", True)
 
     engine = await ledger_db.initialize_ledger_engine()
 
@@ -67,4 +68,5 @@ async def test_initialize_ledger_engine_uses_configured_pool_limits(monkeypatch)
         "pool_size": 4,
         "max_overflow": 2,
         "pool_timeout": 10,
+        "connect_args": {},
     }
