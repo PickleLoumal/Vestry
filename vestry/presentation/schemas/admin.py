@@ -5,55 +5,10 @@ Schemas for admin API endpoints.
 from __future__ import annotations
 
 from datetime import datetime
-from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
-
-class ReconcileOpeningTarget(BaseModel):
-    """One explicit account target for opening-balance reconciliation."""
-
-    model_config = ConfigDict(strict=False)
-
-    account_id: UUID
-    amount: Decimal
-    currency: str = Field(min_length=3, max_length=3)
-
-    @field_validator("currency")
-    @classmethod
-    def normalize_currency(cls, value: str) -> str:
-        normalized = value.strip().upper()
-        if len(normalized) != 3 or not normalized.isalpha():
-            raise ValueError("currency must be a three-letter ISO code")
-        return normalized
-
-
-class ReconcileOpeningRequest(BaseModel):
-    """Tenant-scoped request for changing account opening balances."""
-
-    model_config = ConfigDict(strict=False)
-
-    owner_user_id: str = Field(min_length=1, max_length=64)
-    ledger_id: UUID
-    targets: list[ReconcileOpeningTarget] = Field(min_length=1, max_length=500)
-
-    @model_validator(mode="after")
-    def reject_duplicate_accounts(self) -> ReconcileOpeningRequest:
-        account_ids = [target.account_id for target in self.targets]
-        if len(account_ids) != len(set(account_ids)):
-            raise ValueError("targets must contain each account exactly once")
-        return self
-
-
-class ReconcileOpeningResponse(BaseModel):
-    """Response for opening-balance reconciliation."""
-
-    model_config = ConfigDict(strict=False)
-
-    updated: list[dict]
-    errors: list[str]
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ImportCookieResponse(BaseModel):
@@ -64,6 +19,7 @@ class ImportCookieResponse(BaseModel):
     path: str | None = None
     rows_total: int | None = None
     transactions_created: int | None = None
+    transactions_existing: int | None = None
     skipped: int | None = None
     ledgers: int | None = None
     accounts: int | None = None

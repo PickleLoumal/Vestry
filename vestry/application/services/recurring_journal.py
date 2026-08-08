@@ -164,6 +164,9 @@ def build_installment_adjustment_payload(
         "external_ref": (
             f"installment_adjustment:{installment_id}:{posted_date.isoformat()}"
         ),
+        "source_occurrence_id": (
+            f"installment_adjustment:{installment_id}:{posted_date.isoformat()}"
+        ),
         "exclude_from_budget": True,
         "exclude_from_ei": True,
         "tags": normalize_transaction_tags_for_write([]),
@@ -208,6 +211,7 @@ def _base_expense_payload(
         "source_type": source_type,
         "source_id": source_id,
         "external_ref": external_ref,
+        "source_occurrence_id": external_ref,
         "exclude_from_budget": exclude_from_budget,
         "exclude_from_ei": exclude_from_ei,
     }

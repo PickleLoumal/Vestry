@@ -12,7 +12,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     normalize_currency_code,
     quantize_currency_amount,
@@ -26,7 +27,6 @@ from vestry.ledger.services.installment_exposure import (
     compute_credit_card_current_balance,
     load_active_installment_exposures,
 )
-from vestry.ledger.business_date import ledger_business_date
 
 RECONCILIATION_CONTRA = "reconciliation_contra"
 INSTALLMENT_ADJUSTMENT_CONTRA = "installment_adjustment_contra"
@@ -469,7 +469,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
         else:
             source_id, dest_id = str(account.id), str(contra.id)
 
-        writer = TransactionWriteService(ledger_id=str(account.ledger_id))
+        transactions = LedgerTransactionModule(ledger_id=str(account.ledger_id))
         transaction_date = canonical.transaction_date.isoformat()
         payload = {
             "type": "transfer",
@@ -489,7 +489,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
                 + hashlib.sha256(key.encode("utf-8")).hexdigest()
             ),
         }
-        result = await writer.create_transaction(
+        result = await transactions.create(
             payload,
             session=session,
             ledger_id=account.ledger_id,
@@ -521,6 +521,10 @@ class AccountReconciliationService(LedgerRepositoryBase):
                 currency=account.currency,
             )
         after_effective = quantize_currency_amount(after_effective, cur)
+        if after_effective != target_dec:
+            raise ReconciliationError(
+                "Reconciliation correction did not reach the target balance"
+            )
         row = AccountReconciliationModel(
             ledger_id=account.ledger_id,
             account_id=account.id,

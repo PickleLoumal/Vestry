@@ -15,6 +15,18 @@ from vestry.presentation.schemas.transactions import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _isolate_actor_provider_credentials(monkeypatch) -> None:
+    async def _load_credentials(_actor: str) -> dict[str, str]:
+        return {}
+
+    monkeypatch.setattr(
+        transactions,
+        "load_actor_provider_credentials",
+        _load_credentials,
+    )
+
+
 def _transactions_app() -> FastAPI:
     app = FastAPI()
     app.include_router(transactions.router, prefix="/transactions")

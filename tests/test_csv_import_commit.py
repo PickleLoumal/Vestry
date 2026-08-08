@@ -46,7 +46,7 @@ class RecordingTransactionWriter:
     def __init__(self) -> None:
         self.payloads: list[dict] = []
 
-    async def create_transaction(self, payload: dict, **_kwargs) -> dict:
+    async def create(self, payload: dict, **_kwargs) -> dict:
         self.payloads.append(payload)
         return {
             "success": True,
@@ -63,7 +63,7 @@ class FailingRowTransactionWriter:
         self.payloads: list[dict] = []
         self._fail_source_ids = fail_source_ids
 
-    async def create_transaction(self, payload: dict, **_kwargs) -> dict:
+    async def create(self, payload: dict, **_kwargs) -> dict:
         self.payloads.append(payload)
         if payload["source_id"] in self._fail_source_ids:
             raise ValueError("JPY supports 0 minor units")
@@ -257,6 +257,10 @@ async def test_commit_posts_included_rows_once_through_transaction_writer() -> N
     assert len(writer.payloads) == 1
     assert writer.payloads[0]["source_account_id"].endswith("444")
     assert writer.payloads[0]["external_ref"] == f"csv_import:{session_id}:1"
+    assert (
+        writer.payloads[0]["source_occurrence_id"]
+        == f"csv_import:{session_id}:1"
+    )
 
 
 async def test_commit_isolates_row_failures_and_returns_them_to_review() -> None:
@@ -703,6 +707,7 @@ async def test_commit_sends_both_accounts_for_semantic_transfer() -> None:
     assert writer.payloads[0]["source_account_id"] == source_id
     assert writer.payloads[0]["destination_account_id"] == destination_id
     assert writer.payloads[0]["external_ref"] == "cookie-transfer-1"
+    assert writer.payloads[0]["source_occurrence_id"] == "cookie-transfer-1"
 
 
 async def test_cookie_cross_currency_transfer_commits_once_with_both_legs() -> None:
@@ -824,6 +829,7 @@ async def test_cookie_cross_currency_transfer_commits_once_with_both_legs() -> N
         "destination_account_id": destination_id,
         "category_id": None,
         "external_ref": transfer_id,
+        "source_occurrence_id": transfer_id,
         "source_type": "csv_import",
         "source_id": f"{session_id}:424",
         "original_amount": 2_477.40,

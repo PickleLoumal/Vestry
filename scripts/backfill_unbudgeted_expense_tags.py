@@ -3,7 +3,7 @@ Back-fill business tags on expense rows that are "unbudgeted" for tag budgets.
 
 In `/budgets/comparison` with `scope_family=tag`, spend without any of the canonical
 business tags (after stripping system/import markers) is counted as **Unbudgeted**.
-This script finds `transactions` with `type='expense'` and no business tag, appends
+This script finds current posted expense revisions with no business tag, appends
 one default long-form tag (default: `日常开支`), and optionally clears
 `exclude_from_budget`.
 
@@ -45,13 +45,14 @@ except ImportError:
 
 from sqlalchemy import select
 
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.ledger.db import (
     close_ledger_engine,
     get_async_session_factory,
     initialize_ledger_engine,
     session_scope,
 )
-from vestry.ledger.models import TransactionModel
+from vestry.ledger.models import CurrentTransactionModel
 from vestry.ledger.tag_query import (
     CANONICAL_LEDGER_TAGS,
     extract_business_tag_from_stored,
@@ -128,12 +129,14 @@ async def _main() -> int:
 
     async def _process(session, persist: bool) -> None:
         nonlocal examined, updated, would_update, skipped_multi
-        stmt = select(TransactionModel).where(TransactionModel.type == "expense")
+        stmt = select(CurrentTransactionModel).where(
+            CurrentTransactionModel.type == "expense"
+        )
         if ledger_uuid is not None:
-            stmt = stmt.where(TransactionModel.ledger_id == ledger_uuid)
+            stmt = stmt.where(CurrentTransactionModel.ledger_id == ledger_uuid)
         stmt = stmt.order_by(
-            TransactionModel.date.asc(),
-            TransactionModel.created_at.asc(),
+            CurrentTransactionModel.date.asc(),
+            CurrentTransactionModel.created_at.asc(),
         )
         rows = (await session.execute(stmt)).scalars().all()
 
@@ -157,9 +160,19 @@ async def _main() -> int:
                 continue
 
             if persist:
-                row.tags = new_tags
+                payload: dict[str, object] = {"tags": new_tags}
                 if args.clear_exclude_from_budget:
-                    row.exclude_from_budget = False
+                    payload["exclude_from_budget"] = False
+                result = await LedgerTransactionModule(
+                    ledger_id=str(row.ledger_id)
+                ).revise(
+                    str(row.id),
+                    payload,
+                    session=session,
+                    ledger_id=row.ledger_id,
+                )
+                if not result.get("success"):
+                    raise RuntimeError(f"Failed to revise transaction {row.id}")
                 updated += 1
                 if args.limit and updated >= args.limit:
                     break

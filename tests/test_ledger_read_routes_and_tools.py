@@ -259,6 +259,13 @@ def _app(*, override_current_user: bool = True) -> FastAPI:
     return app
 
 
+def test_ledger_routes_expose_singleton_read_update_contract_only() -> None:
+    paths = _app().openapi()["paths"]
+
+    assert set(paths["/ledgers"]) == {"get"}
+    assert set(paths["/ledgers/{ledger_id}"]) == {"get", "patch"}
+
+
 def test_account_read_endpoints_require_authentication(monkeypatch) -> None:
     monkeypatch.setattr(accounts, "LedgerReadService", _FakeReadService)
     client = TestClient(_app(override_current_user=False))
@@ -701,6 +708,8 @@ async def test_transaction_query_replaces_unsafe_cross_currency_amount_sort(
                 "distinct_transaction_dates": [],
                 "distinct_transaction_date_count": 0,
                 "returned_count": 0,
+                "returned_period_totals": [],
+                "returned_date_totals": [],
                 "next_cursor": None,
                 "has_more": False,
             }
@@ -747,7 +756,6 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
                         "card_last4": "4242",
                         "currency": "HKD",
                         "forecast": {
-                            "account_id": "card-1",
                             "statement_amount": 1200.0,
                             "new_charges": 300.0,
                             "cycle_start": "2026-05-18",
@@ -821,9 +829,6 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                     {
                         "source_type": "subscription",
                         "source_id": "sub-spotify",
-                        "source_record_key": (
-                            "subscription:sub-spotify:rev-1:2026-06-12"
-                        ),
                         "occurrence_key": ("subscription:sub-spotify:rev-1:2026-06-12"),
                         "name": "Spotify Premium",
                         "amount": 19.41,
@@ -1092,6 +1097,22 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 "distinct_transaction_dates": ["2026-06-10"],
                 "distinct_transaction_date_count": 1,
                 "returned_count": 1,
+                "returned_period_totals": [
+                    {
+                        "period": "2026-06",
+                        "currency": "HKD",
+                        "amount": "42.5",
+                        "count": 1,
+                    }
+                ],
+                "returned_date_totals": [
+                    {
+                        "transaction_date": "2026-06-10",
+                        "currency": "HKD",
+                        "amount": "42.5",
+                        "count": 1,
+                    }
+                ],
                 "next_cursor": None,
                 "has_more": False,
             }
@@ -1122,11 +1143,17 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                         "name": "Netflix",
                         "currency": "HKD",
                         "amount": 88.0,
-                        "schedule": {"frequency": "monthly"},
+                        "frequency": "monthly",
+                        "source_url": None,
+                        "next_due_date": "2026-07-10",
+                        "category_id": None,
                         "account_id": "acct-1",
                         "account_name": "HSBC Pulse HKD",
                         "card_network": "visa",
                         "card_last4": "1234",
+                        "tags": [],
+                        "auto_post": False,
+                        "active": True,
                     }
                 ],
                 "count": 1,
@@ -1142,10 +1169,17 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                                 "name": "Netflix",
                                 "currency": "HKD",
                                 "amount": 88.0,
+                                "frequency": "monthly",
+                                "source_url": None,
+                                "next_due_date": "2026-07-10",
+                                "category_id": None,
                                 "account_id": "acct-1",
                                 "account_name": "HSBC Pulse HKD",
                                 "card_network": "visa",
                                 "card_last4": "1234",
+                                "tags": [],
+                                "auto_post": False,
+                                "active": True,
                             }
                         ],
                     }

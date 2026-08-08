@@ -40,7 +40,7 @@ async def test_account_balance_counts_only_effective_journal_entries() -> None:
 
 
 @pytest.mark.asyncio
-async def test_account_balance_uses_date_and_recorded_time_after_snapshot() -> None:
+async def test_account_balance_reconstructs_revision_embedded_by_snapshot() -> None:
     class _Session:
         def __init__(self) -> None:
             self.statements = []
@@ -66,8 +66,59 @@ async def test_account_balance_uses_date_and_recorded_time_after_snapshot() -> N
         accounts=[account],
     )
 
-    for statement in session.statements:
-        compiled = statement.compile()
-        assert opening_date in compiled.params.values()
-        assert opening_recorded_at in compiled.params.values()
-        assert "created_at" in str(statement)
+    assert len(session.statements) == 2
+    current_query, embedded_query = session.statements
+    assert "journal_entries.status" in str(current_query)
+    embedded_compiled = embedded_query.compile()
+    assert opening_date in embedded_compiled.params.values()
+    assert opening_recorded_at in embedded_compiled.params.values()
+    assert "journal_entries.created_at" in str(embedded_query)
+    assert "journal_entries.status_changed_at" in str(embedded_query)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("current_effects", "embedded_effects", "expected"),
+    [
+        ([Decimal("-15")], [Decimal("-10")], Decimal("95")),
+        ([], [Decimal("-10")], Decimal("110")),
+    ],
+    ids=("pre-snapshot-revision-applies-only-delta", "pre-snapshot-void-reverses"),
+)
+async def test_precise_opening_snapshot_applies_revision_or_void_delta(
+    current_effects: list[Decimal],
+    embedded_effects: list[Decimal],
+    expected: Decimal,
+) -> None:
+    ledger_id = uuid4()
+    account_id = uuid4()
+    account = SimpleNamespace(
+        id=account_id,
+        opening_balance=Decimal("100"),
+        opening_balance_as_of=date(2026, 7, 15),
+        opening_balance_recorded_at=datetime(
+            2026, 7, 15, 11, 30, tzinfo=UTC
+        ),
+    )
+
+    class _Rows:
+        def __init__(self, effects: list[Decimal]) -> None:
+            self._effects = effects
+
+        def all(self):
+            return [(account_id, effect) for effect in self._effects]
+
+    class _Session:
+        def __init__(self) -> None:
+            self.results = iter((_Rows(current_effects), _Rows(embedded_effects)))
+
+        async def execute(self, _statement):
+            return next(self.results)
+
+    balances = await compute_account_balances(
+        session=_Session(),
+        ledger_id=ledger_id,
+        accounts=[account],
+    )
+
+    assert balances[account_id] == expected

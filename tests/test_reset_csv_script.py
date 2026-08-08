@@ -84,8 +84,30 @@ async def test_reset_csv_dry_run_reports_full_scope_without_writes(monkeypatch) 
     async def _initialize():
         return None
 
+    async def _count(_session, *, ledger_id, owner_user_id):
+        assert ledger_id == ledger_id_value
+        assert owner_user_id == str(auth_user_id)
+        return {
+            "accounts": 1,
+            "transactions": 1,
+            "journal_entries": 1,
+            "goals": 1,
+            "csv_import_sessions": 1,
+            "csv_import_rows": 1,
+            "csv_import_blobs": 1,
+            "csv_import_audit": 1,
+            "csv_import_profiles": 1,
+            "proposal_groups": 1,
+        }
+
+    async def _unexpected_purge(*_args, **_kwargs):
+        raise AssertionError("dry run must not open the purge gate")
+
     monkeypatch.setattr(reset_csv, "initialize_ledger_engine", _initialize)
     monkeypatch.setattr(reset_csv, "session_scope", _session_scope)
+    ledger_id_value = ledger_id
+    monkeypatch.setattr(reset_csv, "count_ledger_contents", _count)
+    monkeypatch.setattr(reset_csv, "purge_ledger_contents", _unexpected_purge)
 
     result = await reset_csv.reset_csv_account(dry_run=True)
 
@@ -117,7 +139,7 @@ async def test_reset_csv_apply_deletes_only_scoped_rows_and_keeps_shell(
     auth_user_id = reset_csv.TARGET_AUTH_USER_ID
     ledger_id = uuid4()
     statements: list[str] = []
-    writes_started = False
+    maintenance_calls: list[tuple[str, object, object]] = []
 
     class _Result:
         def __init__(self, *, rows=None, scalar=None, rowcount=0) -> None:
@@ -135,8 +157,7 @@ async def test_reset_csv_apply_deletes_only_scoped_rows_and_keeps_shell(
             return self._scalar
 
     class _Session:
-        async def execute(self, statement, params=None):
-            nonlocal writes_started
+        async def execute(self, statement, _params=None):
             sql = str(statement)
             normalized = " ".join(sql.split())
             statements.append(normalized)
@@ -146,15 +167,6 @@ async def test_reset_csv_apply_deletes_only_scoped_rows_and_keeps_shell(
                 return _Result(rows=[{"id": ledger_id}])
             if "AS anomaly" in sql:
                 return _Result(rows=[])
-            if normalized.upper().startswith(("DELETE", "UPDATE")):
-                writes_started = True
-                assert params == {
-                    "owner_user_id": str(auth_user_id),
-                    "ledger_id": ledger_id,
-                }
-                return _Result(rowcount=1)
-            if "COUNT(*)" in sql:
-                return _Result(scalar=0 if writes_started else 1)
             raise AssertionError(f"Unexpected SQL during apply: {sql}")
 
     @asynccontextmanager
@@ -164,32 +176,34 @@ async def test_reset_csv_apply_deletes_only_scoped_rows_and_keeps_shell(
     async def _initialize():
         return None
 
+    count_calls = 0
+
+    async def _count(_session, *, ledger_id: object, owner_user_id: object):
+        nonlocal count_calls
+        count_calls += 1
+        maintenance_calls.append(("count", ledger_id, owner_user_id))
+        if count_calls == 1:
+            return {"transactions": 1, "csv_import_sessions": 1}
+        return {"transactions": 0, "csv_import_sessions": 0}
+
+    async def _purge(_session, *, ledger_id: object, owner_user_id: object):
+        maintenance_calls.append(("purge", ledger_id, owner_user_id))
+        return {"transactions": 1, "csv_import_sessions": 1}
+
     monkeypatch.setattr(reset_csv, "initialize_ledger_engine", _initialize)
     monkeypatch.setattr(reset_csv, "session_scope", _session_scope)
+    monkeypatch.setattr(reset_csv, "count_ledger_contents", _count)
+    monkeypatch.setattr(reset_csv, "purge_ledger_contents", _purge)
 
     result = await reset_csv.reset_csv_account(dry_run=False)
 
     assert result["dry_run"] is False
     assert result["deleted_counts"]["transactions"] == 1
     assert result["deleted_counts"]["csv_import_sessions"] == 1
-    assert any(
-        sql.startswith("UPDATE accounts SET linked_account_id = NULL")
-        for sql in statements
-    )
-    assert any(
-        sql.startswith(
-            "UPDATE categories SET name = '__csv_reset__' || id::text, parent_id = NULL"
-        )
-        for sql in statements
-    )
-    delete_statements = [sql for sql in statements if sql.startswith("DELETE")]
-    assert delete_statements
-    assert not any(sql.startswith("DELETE FROM ledgers") for sql in delete_statements)
+    assert [call[0] for call in maintenance_calls] == ["count", "purge", "count"]
+    assert all(call[1:] == (ledger_id, str(auth_user_id)) for call in maintenance_calls)
     assert not any(
-        sql.startswith("DELETE FROM user_profiles") for sql in delete_statements
-    )
-    assert all(
-        ":ledger_id" in sql or ":owner_user_id" in sql for sql in delete_statements
+        sql.lstrip().upper().startswith(("DELETE", "UPDATE")) for sql in statements
     )
 
 

@@ -402,6 +402,7 @@ async def update_account(
             name=request.name,
             currency_code=request.currency_code,
             account_type=request.account_type,
+            opening_balance=request.opening_balance,
             include_net_worth=request.include_net_worth,
             notes=request.notes,
             card_network=request.card_network,

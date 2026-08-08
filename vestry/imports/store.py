@@ -105,7 +105,7 @@ from vestry.ledger.models import (
     AccountModel,
     CategoryModel,
     CreditCardProfileModel,
-    TransactionModel,
+    CurrentTransactionModel,
 )
 from vestry.logging import get_logger
 
@@ -643,17 +643,17 @@ async def _database_duplicate_candidates_are_current(
     rows = (
         await db.execute(
             select(
-                TransactionModel.id,
-                TransactionModel.account_id,
-                TransactionModel.date,
-                TransactionModel.amount,
-                TransactionModel.currency,
-                TransactionModel.description,
-                TransactionModel.category_id,
-                TransactionModel.type,
+                CurrentTransactionModel.id,
+                CurrentTransactionModel.account_id,
+                CurrentTransactionModel.date,
+                CurrentTransactionModel.amount,
+                CurrentTransactionModel.currency,
+                CurrentTransactionModel.description,
+                CurrentTransactionModel.category_id,
+                CurrentTransactionModel.type,
             ).where(
-                TransactionModel.ledger_id == ledger_id,
-                TransactionModel.id.in_(tuple(snapshots)),
+                CurrentTransactionModel.ledger_id == ledger_id,
+                CurrentTransactionModel.id.in_(tuple(snapshots)),
             )
         )
     ).all()
@@ -2395,7 +2395,7 @@ class InMemoryCsvImportStore:
                 next_rows.append(row)
                 continue
             try:
-                result = await transaction_writer.create_transaction(
+                result = await transaction_writer.create(
                     _transaction_payload(session_id, row)
                 )
                 if not isinstance(result.get("transaction"), dict):
@@ -8470,7 +8470,7 @@ class PostgresCsvImportStore:
                     # raises MissingGreenlet (sqlalchemy xd2s), which used to
                     # escalate a single ledger rejection into Import paused.
                     async with db.begin_nested():
-                        result = await transaction_writer.create_transaction(
+                        result = await transaction_writer.create(
                             _transaction_payload(session_id, _row_to_domain(row)),
                             session=db,
                             ledger_id=session_row.ledger_id,
@@ -9818,6 +9818,8 @@ def _transaction_payload(session_id: UUID, row: CsvImportRow) -> dict[str, Any]:
         "destination_account_id": counter_account.get("id"),
         "category_id": category.get("id"),
         "external_ref": source_external_id
+        or f"csv_import:{session_id}:{row.row_number}",
+        "source_occurrence_id": source_external_id
         or f"csv_import:{session_id}:{row.row_number}",
         "source_type": "csv_import",
         "source_id": f"{session_id}:{row.row_number}",

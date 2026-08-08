@@ -168,7 +168,7 @@ class _FakeAccountingConnection:
     async def fetch(self, sql: str, *_args: Any) -> list[dict[str, Any]]:
         self.sql.append(sql)
         if self.kind == "usage":
-            if "FROM transactions t" in sql:
+            if "FROM current_transactions t" in sql:
                 return list(FAKE_FIXTURE_ROWS)
             assert "ai_usage_events" in sql
             assert "rag_intent_tool_execution_attempts" not in sql

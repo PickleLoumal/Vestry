@@ -25,18 +25,21 @@ _LEDGER_GLOBAL_SEARCH_SQL = text(
         SELECT
             'goal'::text AS entity,
             goal.id::text AS id,
-            goal.title AS title,
-            NULL::text AS subtitle,
+            definition.title AS title,
+            definition.purpose AS subtitle,
             NULL::numeric AS amount,
             NULL::text AS currency,
             concat_ws(
                 ' ',
-                goal.title,
-                goal.scope_value,
-                goal.metadata::text
+                definition.title,
+                definition.purpose
             ) AS searchable,
             goal.updated_at AS changed_at
         FROM goals AS goal
+        JOIN goal_definition_revisions AS definition
+          ON definition.id = goal.current_definition_revision_id
+         AND definition.goal_id = goal.id
+         AND definition.ledger_id = goal.ledger_id
         WHERE goal.ledger_id = :ledger_id
 
         UNION ALL
@@ -113,7 +116,7 @@ _LEDGER_GLOBAL_SEARCH_SQL = text(
                 category.name
             ),
             transaction.created_at
-        FROM transactions AS transaction
+        FROM current_transactions AS transaction
         JOIN accounts AS account ON account.id = transaction.account_id
         LEFT JOIN categories AS category ON category.id = transaction.category_id
         WHERE transaction.ledger_id = :ledger_id

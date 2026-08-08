@@ -18,7 +18,6 @@ _CONTEXT_TEXT_FIELDS = frozenset(
         "month",
         "name",
         "next_due_date",
-        "primary_metric",
         "priority",
         "source_type",
         "status",

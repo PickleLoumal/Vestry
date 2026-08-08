@@ -14,11 +14,11 @@ from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     BudgetModel,
     CategoryModel,
+    CurrentTransactionModel,
     InstallmentModel,
     JournalEntryModel,
     PostingModel,
     SubscriptionModel,
-    TransactionModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 
@@ -413,13 +413,6 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
     ) -> None:
         dependency_checks = (
             (
-                "transactions",
-                select(TransactionModel.id).where(
-                    TransactionModel.ledger_id == ledger_id,
-                    TransactionModel.category_id == category_id,
-                ),
-            ),
-            (
                 "journal entries",
                 select(JournalEntryModel.id).where(
                     JournalEntryModel.ledger_id == ledger_id,
@@ -614,12 +607,12 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         rows = (
             await session.execute(
                 select(
-                    TransactionModel.category_id,
-                    func.count(TransactionModel.id),
-                    func.max(TransactionModel.date),
+                    CurrentTransactionModel.category_id,
+                    func.count(CurrentTransactionModel.id),
+                    func.max(CurrentTransactionModel.date),
                 )
-                .where(TransactionModel.category_id.in_(category_ids))
-                .group_by(TransactionModel.category_id)
+                .where(CurrentTransactionModel.category_id.in_(category_ids))
+                .group_by(CurrentTransactionModel.category_id)
             )
         ).all()
         return {

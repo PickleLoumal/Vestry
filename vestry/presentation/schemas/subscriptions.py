@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -35,7 +36,7 @@ class SubscriptionMetadataPatch(BaseModel):
 
     name: str = Field(default=None, min_length=1, max_length=255)
     source_url: str | None = Field(default=None, max_length=2000)
-    amount: float = Field(default=None, gt=0)
+    amount: Decimal | None = Field(default=None, gt=0, strict=False)
     currency: str = Field(default=None, min_length=3, max_length=3)
     category_id: str | None = None
     account_id: str = None
@@ -54,6 +55,13 @@ class SubscriptionMetadataPatch(BaseModel):
     @classmethod
     def validate_currency(cls, value: str) -> str:
         return normalize_currency_code(value)
+
+    @field_validator("amount")
+    @classmethod
+    def reject_null_amount(cls, value: Decimal | None) -> Decimal:
+        if value is None:
+            raise ValueError("amount cannot be null")
+        return value
 
     @field_validator("source_url")
     @classmethod
@@ -77,7 +85,7 @@ class SubscriptionCreateRequest(BaseModel):
 
     name: str = Field(min_length=1, max_length=255)
     source_url: str | None = Field(default=None, max_length=2000)
-    amount: float = Field(gt=0)
+    amount: Decimal = Field(gt=0)
     currency: str = Field(min_length=3, max_length=3)
     as_of: date
     schedule: SubscriptionScheduleInput
@@ -236,12 +244,25 @@ class SubscriptionAutoPostItem(BaseModel):
     next_due_date: str | None
 
 
+class SubscriptionAutoPostFailure(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    subscription_id: str
+    occurrence_key: str | None = None
+    name: str
+    code: Literal["contract_invalid", "account_unavailable", "posting_failed"]
+    message: str
+
+
 class SubscriptionAutoPostResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     as_of: str
+    status: Literal["available", "partial", "unavailable"] = "available"
     posted_count: int
     posted: list[SubscriptionAutoPostItem]
+    failure_count: int = 0
+    failures: list[SubscriptionAutoPostFailure] = Field(default_factory=list)
 
 
 class SubscriptionDeleteResponse(BaseModel):

@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import func, select
 
 from vestry.ledger.db import initialize_ledger_engine, session_scope
-from vestry.ledger.models import LedgerModel, TransactionModel
+from vestry.ledger.models import CurrentTransactionModel, LedgerModel
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 
 
@@ -24,16 +24,16 @@ async def month_summary(year: int, month: int) -> dict[str, Any]:
         per_type_rows = (
             await session.execute(
                 select(
-                    TransactionModel.type,
-                    func.count(TransactionModel.id).label("cnt"),
-                    func.sum(TransactionModel.amount).label("total"),
+                    CurrentTransactionModel.type,
+                    func.count(CurrentTransactionModel.id).label("cnt"),
+                    func.sum(CurrentTransactionModel.amount).label("total"),
                 )
                 .where(
-                    TransactionModel.date >= start,
-                    TransactionModel.date < end,
+                    CurrentTransactionModel.date >= start,
+                    CurrentTransactionModel.date < end,
                 )
-                .group_by(TransactionModel.type)
-                .order_by(TransactionModel.type)
+                .group_by(CurrentTransactionModel.type)
+                .order_by(CurrentTransactionModel.type)
             )
         ).all()
 
@@ -52,18 +52,21 @@ async def month_summary(year: int, month: int) -> dict[str, Any]:
             await session.execute(
                 select(
                     LedgerModel.name,
-                    TransactionModel.type,
-                    func.count(TransactionModel.id).label("cnt"),
-                    func.sum(TransactionModel.amount).label("total"),
+                    CurrentTransactionModel.type,
+                    func.count(CurrentTransactionModel.id).label("cnt"),
+                    func.sum(CurrentTransactionModel.amount).label("total"),
                 )
-                .select_from(TransactionModel)
-                .join(LedgerModel, TransactionModel.ledger_id == LedgerModel.id)
+                .select_from(CurrentTransactionModel)
+                .join(
+                    LedgerModel,
+                    CurrentTransactionModel.ledger_id == LedgerModel.id,
+                )
                 .where(
-                    TransactionModel.date >= start,
-                    TransactionModel.date < end,
+                    CurrentTransactionModel.date >= start,
+                    CurrentTransactionModel.date < end,
                 )
-                .group_by(LedgerModel.name, TransactionModel.type)
-                .order_by(LedgerModel.name, TransactionModel.type)
+                .group_by(LedgerModel.name, CurrentTransactionModel.type)
+                .order_by(LedgerModel.name, CurrentTransactionModel.type)
             )
         ).all()
 
@@ -80,17 +83,23 @@ async def month_summary(year: int, month: int) -> dict[str, Any]:
         per_currency_rows = (
             await session.execute(
                 select(
-                    TransactionModel.type,
-                    TransactionModel.currency,
-                    func.count(TransactionModel.id).label("cnt"),
-                    func.sum(TransactionModel.amount).label("total"),
+                    CurrentTransactionModel.type,
+                    CurrentTransactionModel.currency,
+                    func.count(CurrentTransactionModel.id).label("cnt"),
+                    func.sum(CurrentTransactionModel.amount).label("total"),
                 )
                 .where(
-                    TransactionModel.date >= start,
-                    TransactionModel.date < end,
+                    CurrentTransactionModel.date >= start,
+                    CurrentTransactionModel.date < end,
                 )
-                .group_by(TransactionModel.type, TransactionModel.currency)
-                .order_by(TransactionModel.type, TransactionModel.currency)
+                .group_by(
+                    CurrentTransactionModel.type,
+                    CurrentTransactionModel.currency,
+                )
+                .order_by(
+                    CurrentTransactionModel.type,
+                    CurrentTransactionModel.currency,
+                )
             )
         ).all()
 

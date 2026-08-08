@@ -6,6 +6,10 @@ from typing import Any
 
 import pytest
 
+from vestry.application.services.ledger_read_contract import (
+    ledger_read_tool_output_schema,
+    validate_ledger_read_tool_result,
+)
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.transaction_query import (
@@ -37,6 +41,8 @@ def _tx(
         transaction_type=tx_type,
         date=tx_date,
         description=description or f"Transaction {tx_id}",
+        journal_entry_id=f"journal-{tx_id}",
+        entry_kind=tx_type.value,
         source_account_id=account_id,
         source_account="Card",
         category_id=category_id,
@@ -604,6 +610,7 @@ async def test_accounts_summary_includes_credit_card_repayment_forecast() -> Non
             }
         ]
     ).accounts_summary()
+    validate_ledger_read_tool_result("ledger_accounts_read", out)
 
     summary = out["credit_card_repayment_summaries"][0]
     assert summary["due_date"] == "2026-06-25"
@@ -660,6 +667,7 @@ async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> Non
             }
         ],
     ).subscriptions_summary(as_of=date(2026, 6, 10))
+    validate_ledger_read_tool_result("ledger_subscriptions_read", out)
 
     assert len(out["duplicate_groups"]) == 1
     assert [row["id"] for row in out["duplicate_groups"][0]["subscriptions"]] == [
@@ -708,6 +716,7 @@ async def test_card_statement_preview_uses_pure_forecast() -> None:
             }
         ]
     ).card_statement_preview()
+    validate_ledger_read_tool_result("ledger_card_statement_read", out)
 
     assert out["cards"][0]["forecast"]["statement_amount"] == 1200.0
     assert out["cards"][0]["pending_statement"] is None
@@ -1326,3 +1335,36 @@ def test_ledger_read_amounts_preserve_iso_minor_units(
 def test_ledger_read_amounts_reject_excess_currency_precision() -> None:
     with pytest.raises(ValueError, match="JPY supports 0 minor units"):
         LedgerReadService._normalize_amount(Decimal("1.1"), "JPY")
+
+
+@pytest.mark.parametrize(
+    "tool_name",
+    [
+        "ledger_accounts_read",
+        "ledger_merchant_spending_summary",
+        "ledger_subscriptions_read",
+        "ledger_card_statement_read",
+        "ledger_credit_card_payment_options_read",
+        "ledger_upcoming_payments_read",
+    ],
+)
+def test_every_ledger_read_advertises_a_closed_typed_output(tool_name: str) -> None:
+    schema = ledger_read_tool_output_schema(tool_name)
+
+    assert schema["type"] == "object"
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["tool_name"]["const"] == tool_name
+    with pytest.raises(ValueError, match="undeclared fields"):
+        validate_ledger_read_tool_result(tool_name, {"unexpected": True})
+
+
+def test_ledger_accounts_contract_rejects_count_drift() -> None:
+    with pytest.raises(ValueError, match="count does not match"):
+        validate_ledger_read_tool_result(
+            "ledger_accounts_read",
+            {
+                "accounts": [],
+                "count": 1,
+                "credit_card_repayment_summaries": [],
+            },
+        )

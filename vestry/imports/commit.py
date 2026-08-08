@@ -10,7 +10,7 @@ from vestry.imports.store import CsvImportStore
 
 
 class CsvImportTransactionWriter(Protocol):
-    async def create_transaction(
+    async def create(
         self,
         payload: dict[str, Any],
         *,

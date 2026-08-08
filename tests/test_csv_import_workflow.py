@@ -509,7 +509,7 @@ async def test_commit_workflow_constructs_writer_with_current_identity_contract(
     monkeypatch.setattr(workflow_module, "PostgresCsvImportStore", RecordingStore)
     monkeypatch.setattr(
         workflow_module,
-        "TransactionWriteService",
+        "LedgerTransactionModule",
         RecordingTransactionWriter,
     )
     monkeypatch.setattr(
@@ -575,7 +575,7 @@ async def test_commit_workflow_returns_preflight_blocks_to_review(monkeypatch) -
     monkeypatch.setattr(workflow_module, "PostgresCsvImportStore", RecordingStore)
     monkeypatch.setattr(
         workflow_module,
-        "TransactionWriteService",
+        "LedgerTransactionModule",
         RecordingTransactionWriter,
     )
     monkeypatch.setattr(
@@ -695,7 +695,7 @@ async def test_commit_workflow_persists_unexpected_worker_failure(monkeypatch) -
     monkeypatch.setattr(workflow_module, "PostgresCsvImportStore", RecordingStore)
     monkeypatch.setattr(
         workflow_module,
-        "TransactionWriteService",
+        "LedgerTransactionModule",
         RecordingTransactionWriter,
     )
     monkeypatch.setattr(

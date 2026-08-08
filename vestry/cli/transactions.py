@@ -9,6 +9,7 @@ from decimal import Decimal
 
 import typer
 
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.cli._runner import (
     DATE_TYPE,
     echo_json,
@@ -17,8 +18,8 @@ from vestry.cli._runner import (
     require_confirmation,
     run,
 )
-from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 
 app = typer.Typer(help="Manage transactions.")
 
@@ -30,8 +31,8 @@ def _repo(ledger_id: str | None) -> LedgerTransactionRepository:
 def _map_request_type(tx_type: str) -> str:
     normalized = tx_type.lower().strip()
     mapping = {
-        "expense": "withdrawal",
-        "income": "deposit",
+        "expense": "expense",
+        "income": "income",
         "transfer": "transfer",
     }
     mapped = mapping.get(normalized)
@@ -93,8 +94,8 @@ def create_transaction(
     transaction_date: date | None = typer.Option(
         None, "--date", click_type=DATE_TYPE, help="Transaction date (YYYY-MM-DD). Defaults to today."
     ),
-    category_name: str | None = typer.Option(
-        None, "--category-name", help="Category name."
+    category_id: str | None = typer.Option(
+        None, "--category-id", help="Leaf category ID."
     ),
     tag: list[str] | None = typer.Option(None, "--tag", help="Repeatable tag."),
     notes: str | None = typer.Option(None, "--notes", help="Optional notes."),
@@ -115,22 +116,25 @@ def create_transaction(
         )
 
     try:
+        tx_date = transaction_date or ledger_business_date()
         created = run(
-            _repo(ledger_id).create_transaction(
-                transaction_type=mapped_type,
-                amount=amount_decimal,
-                description=description,
-                tx_date=transaction_date or ledger_business_date(),
-                source_id=source_account_id,
-                destination_id=destination_account_id,
-                category_name=category_name,
-                tags=tag,
-                notes=notes,
+            LedgerTransactionModule(ledger_id).create(
+                {
+                    "type": mapped_type,
+                    "amount": amount_decimal,
+                    "description": description or notes or "",
+                    "date": tx_date.isoformat(),
+                    "transaction_date": tx_date.isoformat(),
+                    "source_account_id": source_account_id,
+                    "destination_account_id": destination_account_id,
+                    "category_id": category_id,
+                    "tags": tag or [],
+                }
             )
         )
-        if created is None:
+        if not created.get("success") or created.get("transaction") is None:
             fail("Transaction could not be created. Validate account/category inputs.")
-        echo_json(created)
+        echo_json(created["transaction"])
     except typer.Exit:
         raise
     except Exception as exc:
@@ -156,8 +160,8 @@ def update_transaction(
     transaction_date: date | None = typer.Option(
         None, "--date", click_type=DATE_TYPE, help="Updated date (YYYY-MM-DD)."
     ),
-    category_name: str | None = typer.Option(
-        None, "--category-name", help="Updated category name."
+    category_id: str | None = typer.Option(
+        None, "--category-id", help="Updated leaf category ID."
     ),
     tag: list[str] | None = typer.Option(None, "--tag", help="Updated repeatable tags."),
     ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
@@ -170,7 +174,7 @@ def update_transaction(
         and source_account_id is None
         and destination_account_id is None
         and transaction_date is None
-        and category_name is None
+        and category_id is None
         and tag is None
     ):
         fail("No update fields provided.")
@@ -184,22 +188,30 @@ def update_transaction(
         mapped_type = _map_request_type(transaction_type)
 
     try:
+        payload: dict[str, object] = {}
+        if mapped_type is not None:
+            payload["type"] = mapped_type
+        if amount_decimal is not None:
+            payload["amount"] = amount_decimal
+        if description is not None:
+            payload["description"] = description
+        if transaction_date is not None:
+            payload["date"] = transaction_date.isoformat()
+            payload["transaction_date"] = transaction_date.isoformat()
+        if source_account_id is not None:
+            payload["source_account_id"] = source_account_id
+        if destination_account_id is not None:
+            payload["destination_account_id"] = destination_account_id
+        if category_id is not None:
+            payload["category_id"] = category_id
+        if tag is not None:
+            payload["tags"] = tag
         updated = run(
-            _repo(ledger_id).update_transaction(
-                transaction_id=transaction_id,
-                transaction_type=mapped_type,
-                amount=amount_decimal,
-                description=description,
-                tx_date=transaction_date,
-                source_id=source_account_id,
-                destination_id=destination_account_id,
-                category_name=category_name,
-                tags=tag,
-            )
+            LedgerTransactionModule(ledger_id).revise(transaction_id, payload)
         )
-        if updated is None:
+        if not updated.get("success") or updated.get("transaction") is None:
             fail("Transaction not found or update payload is invalid.")
-        echo_json(updated)
+        echo_json(updated["transaction"])
     except typer.Exit:
         raise
     except Exception as exc:
@@ -218,7 +230,7 @@ def delete_transaction(
     require_confirmation(yes=yes, action=f"Delete transaction {transaction_id}")
 
     try:
-        deleted = run(_repo(ledger_id).delete_transaction(transaction_id))
+        deleted = run(LedgerTransactionModule(ledger_id).void(transaction_id))
         if not deleted:
             fail("Transaction not found.")
         echo_json({"success": True, "message": "Transaction deleted."})

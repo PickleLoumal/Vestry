@@ -62,16 +62,14 @@ from vestry.presentation.schemas.budgets import (
 from vestry.presentation.schemas.contracts import ResponseType
 from vestry.presentation.schemas.goals import (
     GoalCreateRequest,
-    GoalGuardrail,
-    GoalListResponse,
-    GoalMetricOperator,
-    GoalMetricTarget,
+    GoalDefinitionRevisionRequest,
+    GoalFactorCatalogResponse,
+    GoalHealthSeriesResponse,
+    GoalLifecycleState,
+    GoalLifecycleTransitionRequest,
     GoalMutationResponse,
-    GoalPriority,
+    GoalPortfolioResponse,
     GoalResponse,
-    GoalScopeType,
-    GoalStatus,
-    GoalUpdateRequest,
 )
 from vestry.presentation.schemas.installments import (
     InstallmentAutoPostItem,
@@ -86,8 +84,6 @@ from vestry.presentation.schemas.installments import (
     InstallmentUpdateRequest,
 )
 from vestry.presentation.schemas.ledgers import (
-    LedgerCreateRequest,
-    LedgerDeleteResponse,
     LedgerListResponse,
     LedgerResponse,
     LedgerUpdateRequest,
@@ -112,6 +108,7 @@ from vestry.presentation.schemas.quant import (
     SurvivalRunway,
 )
 from vestry.presentation.schemas.subscriptions import (
+    SubscriptionAutoPostFailure,
     SubscriptionAutoPostItem,
     SubscriptionAutoPostResponse,
     SubscriptionAutoPostRunRequest,
@@ -184,16 +181,14 @@ __all__ = [
     "FinancialStructure",
     # Goals
     "GoalCreateRequest",
-    "GoalGuardrail",
-    "GoalListResponse",
-    "GoalMetricOperator",
-    "GoalMetricTarget",
+    "GoalDefinitionRevisionRequest",
+    "GoalFactorCatalogResponse",
+    "GoalHealthSeriesResponse",
+    "GoalLifecycleState",
+    "GoalLifecycleTransitionRequest",
     "GoalMutationResponse",
-    "GoalPriority",
+    "GoalPortfolioResponse",
     "GoalResponse",
-    "GoalScopeType",
-    "GoalStatus",
-    "GoalUpdateRequest",
     # Installments
     "InstallmentAutoPostItem",
     "InstallmentAutoPostResponse",
@@ -207,8 +202,6 @@ __all__ = [
     "InstallmentUpdateRequest",
     "IntentInfo",
     # Ledgers
-    "LedgerCreateRequest",
-    "LedgerDeleteResponse",
     "LedgerListResponse",
     "LedgerResponse",
     "LedgerUpdateRequest",
@@ -224,6 +217,7 @@ __all__ = [
     "ResponseType",
     "ShockCase",
     # Subscriptions
+    "SubscriptionAutoPostFailure",
     "SubscriptionAutoPostItem",
     "SubscriptionAutoPostResponse",
     "SubscriptionAutoPostRunRequest",

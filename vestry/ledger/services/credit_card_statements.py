@@ -336,7 +336,6 @@ def build_statement_drafts(
     minimum_payment_fixed_amount: Decimal | None,
     as_of: date,
     flows: list[dict[str, Any]],
-    account_id: Any,
     first_cycle_start: date,
     minimum_payment_rule: str | None = None,
     carry_forward_disabled_closing_dates: set[date] | None = None,
@@ -361,7 +360,6 @@ def build_statement_drafts(
             due_date=compute_due_date(open_closing_date, payment_due_day),
         ),
     ]
-    account_id_str = str(account_id)
     carried_balance = _money(opening_owed, currency=currency)
     no_carry_closings = carry_forward_disabled_closing_dates or set()
     manual_close_dates = manual_close_dates_by_closing_date or {}
@@ -413,24 +411,6 @@ def build_statement_drafts(
             return closed_on, False
         return cycle.closing_date, True
 
-    def is_card_charge(flow: dict[str, Any]) -> bool:
-        tx_type = str(flow.get("type") or "").lower()
-        return (
-            tx_type == "expense"
-            and str(flow.get("source_account_id")) == account_id_str
-        )
-
-    def is_card_credit(flow: dict[str, Any]) -> bool:
-        tx_type = str(flow.get("type") or "").lower()
-        source_account_id = flow.get("source_account_id")
-        destination_account_id = flow.get("destination_account_id")
-        if tx_type == "income" and str(source_account_id) == account_id_str:
-            return True
-        return (
-            str(destination_account_id) == account_id_str
-            and str(source_account_id) != account_id_str
-        )
-
     def is_cash_payment(flow: dict[str, Any]) -> bool:
         """Cash settlement is narrower than a positive card adjustment.
 
@@ -438,14 +418,10 @@ def build_statement_drafts(
         money paid from a funding account. Reconciliation is not issuer
         activity at all and is excluded from statement calculations below.
         """
-        tx_type = str(flow.get("type") or "").lower()
         entry_kind = str(flow.get("entry_kind") or "").lower()
         source_type = str(flow.get("source_type") or "").lower()
         return (
-            tx_type == "transfer"
-            and str(flow.get("destination_account_id")) == account_id_str
-            and str(flow.get("source_account_id")) != account_id_str
-            and entry_kind in {"", "transfer", "credit_card_payment"}
+            entry_kind in {"transfer", "credit_card_payment"}
             and source_type != "installment"
         )
 
@@ -481,11 +457,20 @@ def build_statement_drafts(
             flow_date = flow.get("date")
             if flow_date is None:
                 continue
-            amount = _money(flow.get("amount"), currency=currency)
+            flow_currency = str(flow.get("card_currency") or "").upper()
+            if flow_currency != currency:
+                raise ValueError(
+                    "Credit-card statement flow currency must match the card account"
+                )
+            amount_signed = _money(
+                flow.get("card_amount_signed"),
+                currency=currency,
+            )
+            amount = abs(amount_signed)
 
-            if is_card_charge(flow) and charge_cycle(flow_date) == cycle:
+            if amount_signed < 0 and charge_cycle(flow_date) == cycle:
                 new_charges += amount
-            elif is_card_credit(flow) and credit_cycle(flow_date) == cycle:
+            elif amount_signed > 0 and credit_cycle(flow_date) == cycle:
                 # A bookkeeping reconciliation changes the ledger balance, but
                 # it is neither cash received by the issuer nor an issuer
                 # statement credit.  Presenting it as either would make the

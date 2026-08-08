@@ -6,7 +6,7 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.imports.analysis import CsvImportAnalysisService
 from vestry.imports.commit import CsvImportCommitService
 from vestry.imports.context import load_csv_import_analysis_context
@@ -50,7 +50,7 @@ class ImmediateRecordingDispatcher:
 
 
 class RejectUnexpectedWriter:
-    async def create_transaction(self, *_args, **_kwargs):
+    async def create(self, *_args, **_kwargs):
         raise AssertionError("commit guard must run before the transaction writer")
 
 
@@ -94,7 +94,7 @@ async def test_postgres_new_user_import_commits_through_the_journal_writer() -> 
         )
         committed = await CsvImportCommitService(
             store=store,
-            transaction_writer=TransactionWriteService(
+            transaction_writer=LedgerTransactionModule(
                 owner_user_id=owner_user_id,
             ),
         ).commit_import(

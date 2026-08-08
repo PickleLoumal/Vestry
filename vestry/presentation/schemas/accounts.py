@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vestry.ledger.business_date import ledger_business_date
-from vestry.ledger.currencies import normalize_currency_code
+from vestry.ledger.currencies import (
+    normalize_currency_code,
+    validate_currency_amount_precision,
+)
 
 CardNetwork = Literal["generic", "visa", "mastercard", "amex", "unionpay", "jcb"]
 AccountType = Literal["asset", "liability", "credit_card"]
@@ -53,16 +57,20 @@ class CreditCardProfileInput(BaseModel):
     model_config = ConfigDict(strict=True)
 
     issuer: str | None = Field(None, max_length=255)
-    credit_limit: float | None = Field(None, ge=0)
+    credit_limit: Decimal | None = Field(None, ge=0, allow_inf_nan=False, strict=False)
     statement_day: int | None = Field(None, ge=1, le=31)
     payment_due_day: int | None = Field(None, ge=1, le=31)
     autopay_mode: AutopayMode | None = Field(None)
     minimum_payment_rule: MinimumPaymentRule | None = Field(None)
-    minimum_payment_fixed_amount: float | None = Field(None, ge=0)
+    minimum_payment_fixed_amount: Decimal | None = Field(
+        None, ge=0, allow_inf_nan=False, strict=False
+    )
     default_funding_account_id: str | None = Field(None)
     repayment_behavior: Literal["full", "minimum", "custom"] | None = None
     apr: float | None = Field(None, ge=0, le=100)
-    planned_monthly_payment: float | None = Field(None, gt=0)
+    planned_monthly_payment: Decimal | None = Field(
+        None, gt=0, allow_inf_nan=False, strict=False
+    )
 
     @model_validator(mode="after")
     def validate_minimum_payment_rule(self) -> CreditCardProfileInput:
@@ -124,10 +132,12 @@ class CreditCardProfileResponse(CreditCardProfileInput):
 class CreditCardSeedStatementInput(BaseModel):
     model_config = ConfigDict(strict=False)
 
-    statement_balance: float = Field(..., ge=0)
+    statement_balance: Decimal = Field(
+        ..., ge=0, allow_inf_nan=False, strict=False
+    )
     closing_date: date
     due_date: date
-    minimum_due: float = Field(..., ge=0)
+    minimum_due: Decimal = Field(..., ge=0, allow_inf_nan=False, strict=False)
 
     @model_validator(mode="after")
     def validate_statement_dates_and_amounts(self) -> CreditCardSeedStatementInput:
@@ -209,11 +219,15 @@ class CreditCardStatementPaymentRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
     mode: PaymentMode
-    custom_amount: float | None = Field(None, ge=0)
+    custom_amount: Decimal | None = Field(
+        None, ge=0, allow_inf_nan=False, strict=False
+    )
     funding_account_id: str
-    funding_amount: float | None = Field(
+    funding_amount: Decimal | None = Field(
         None,
         gt=0,
+        allow_inf_nan=False,
+        strict=False,
         description="Amount debited from the funding account in its own currency",
     )
     over_under_decision: OverUnderDecision | None = Field(None)
@@ -246,6 +260,12 @@ class AccountUpdateRequest(BaseModel):
         None,
         description="Primary account type (asset, liability, or credit_card)",
     )
+    opening_balance: Decimal | None = Field(
+        default=None,
+        allow_inf_nan=False,
+        strict=False,
+        description="Replacement opening balance in the account currency",
+    )
     include_net_worth: bool | None = Field(
         None, description="Whether to include this account in net worth calculation"
     )
@@ -275,6 +295,15 @@ class AccountUpdateRequest(BaseModel):
     def validate_card_last4(cls, value: str | None) -> str | None:
         return normalize_card_last4(value)
 
+    @model_validator(mode="after")
+    def validate_opening_balance_precision(self) -> AccountUpdateRequest:
+        if self.opening_balance is not None and self.currency_code is not None:
+            validate_currency_amount_precision(
+                self.opening_balance,
+                self.currency_code,
+            )
+        return self
+
 class AccountCreateRequest(BaseModel):
     """Request schema for creating an account."""
 
@@ -283,7 +312,11 @@ class AccountCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     account_type: AccountType = Field(default="asset", description="Account type")
     currency_code: str = Field(..., min_length=3, max_length=3)
-    opening_balance: float = Field(default=0.0)
+    opening_balance: Decimal = Field(
+        default=Decimal("0"),
+        allow_inf_nan=False,
+        strict=False,
+    )
     opening_balance_as_of: date | None = Field(default=None)
     include_net_worth: bool = Field(default=True)
     notes: str | None = Field(default=None)
@@ -317,6 +350,28 @@ class AccountCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_credit_card_payload(self) -> AccountCreateRequest:
+        validate_currency_amount_precision(
+            self.opening_balance,
+            self.currency_code,
+        )
+        if self.credit_card is not None:
+            for field in (
+                "credit_limit",
+                "minimum_payment_fixed_amount",
+                "planned_monthly_payment",
+            ):
+                value = getattr(self.credit_card, field)
+                if value is not None:
+                    validate_currency_amount_precision(value, self.currency_code)
+        if self.seed_statement is not None:
+            validate_currency_amount_precision(
+                self.seed_statement.statement_balance,
+                self.currency_code,
+            )
+            validate_currency_amount_precision(
+                self.seed_statement.minimum_due,
+                self.currency_code,
+            )
         if (
             self.opening_balance_as_of is not None
             and self.opening_balance_as_of > ledger_business_date()

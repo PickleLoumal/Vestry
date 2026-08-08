@@ -1690,7 +1690,7 @@ class PostgresAccountingStore:
                            t.tags::text AS tags, a.name AS account_name,
                            ca.name AS counter_account_name,
                            c.name AS category_name, l.reporting_currency
-                    FROM transactions t
+                    FROM current_transactions t
                     JOIN ledgers l ON l.id = t.ledger_id
                     JOIN accounts a ON a.id = t.account_id
                     LEFT JOIN accounts ca ON ca.id = t.counter_account_id

@@ -26,7 +26,12 @@ async def test_subscription_auto_post_skips_supabase_without_owner_ids(
 
     result = await app_module._run_subscription_auto_post_once()
 
-    assert result == {"posted_count": 0, "owners_processed": 0, "owners": []}
+    assert result == {
+        "posted_count": 0,
+        "failure_count": 0,
+        "owners_processed": 0,
+        "owners": [],
+    }
 
 
 @pytest.mark.asyncio
@@ -60,5 +65,6 @@ async def test_subscription_auto_post_runs_each_configured_owner_in_rls_scope(
 
     assert seen == [(owner_1, owner_1), (owner_2, owner_2)]
     assert result["posted_count"] == 2
+    assert result["failure_count"] == 0
     assert result["owners_processed"] == 2
     assert get_ledger_owner_user_id() is None

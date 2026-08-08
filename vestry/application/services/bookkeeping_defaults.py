@@ -1,8 +1,7 @@
 """
 Deterministic bookkeeping defaults from recent similar ledger rows.
 
-Used by chat agent via ``bookkeeping_suggest_defaults`` before ``propose_transaction``.
-Mirrors ``HabitService`` matching heuristics but returns ranked evidence for the model.
+Used by Chat, CLI, and TUI through one ranked, evidence-bearing matcher.
 """
 
 from __future__ import annotations
@@ -10,28 +9,62 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from vestry.application.services.habit import (
-    _coerce_amount,
-    _normalize_tag_set,
-    _tag_overlap,
-    _top_tags_from_matches,
-)
+from vestry.attribution.scope import scope_fingerprint
 from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
-from vestry.ledger.tag_query import (
-    extract_business_tag_from_stored,
-    long_business_tag_label,
-)
+from vestry.ledger.tag_query import extract_business_tag_from_stored
+from vestry.ledger.transaction_query import transaction_source_revision
 from vestry.ledger.transaction_text_search import (
     extract_transaction_terms as _extract_match_terms,
 )
 from vestry.ledger.transaction_text_search import (
     normalize_transaction_text as _normalize_match_text,
 )
-from vestry.ledger.transaction_text_search import score_transaction_text
+from vestry.ledger.transaction_text_search import (
+    score_transaction_text,
+)
+
+
+def _coerce_amount(value: object) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, Decimal):
+        return value
+    try:
+        normalized = str(value).strip()
+        return Decimal(normalized) if normalized else None
+    except Exception:
+        return None
+
+
+def _normalize_tag_set(tags: list[str] | None) -> frozenset[str]:
+    return frozenset(
+        normalized
+        for tag in tags or []
+        if (normalized := str(tag).strip().lower())
+    )
+
+
+def _tag_overlap(tx_tags: list[str], wanted: frozenset[str]) -> bool:
+    return not wanted or bool(_normalize_tag_set(tx_tags) & wanted)
+
+
+def _top_tags_from_matches(
+    matches: list[Transaction],
+    *,
+    limit: int = 8,
+) -> list[str]:
+    counter: Counter[str] = Counter()
+    for transaction in matches:
+        stored = extract_business_tag_from_stored(transaction.tags)
+        if stored is not None:
+            counter[stored] += 1
+    return [tag for tag, _count in counter.most_common(limit)]
+
 
 _BOOKKEEPING_LEAD = re.compile(
     r"^\s*(?:记账|记一笔|bookkeeping)\s*[:\uFF1A]?\s*",
@@ -431,11 +464,29 @@ class BookkeepingDefaultsService:
         tags: list[str] | None = None,
         transaction_type: str | None = None,
         ledger_id: str | None = None,
+        as_of: date,
     ) -> dict[str, Any]:
         description = _strip_bookkeeping_prefix(query)
-        scope = ledger_id or "all"
-        repo = LedgerTransactionRepository(ledger_id=scope)
-        recent = await repo.get_all(limit=200, max_pages=1)
+        repo = LedgerTransactionRepository(ledger_id=ledger_id)
+        resolved_ledger_id = await repo.resolved_ledger_id()
+        all_rows = await repo.get_all(limit=1000, max_pages=1, as_of=as_of)
+        source_revision = transaction_source_revision(all_rows)
+        scope = {
+            "tool_name": "bookkeeping_suggest_defaults",
+            "ledger_id": resolved_ledger_id,
+            "entity_scope": f"ledger:{resolved_ledger_id}",
+            "as_of": as_of.isoformat(),
+            "history_limit": 1000,
+            "transaction_type": transaction_type or "any",
+        }
+        scope_fields = {
+            "ledger_id": resolved_ledger_id,
+            "as_of": as_of.isoformat(),
+            "scope_fingerprint": scope_fingerprint(scope),
+            "source_revision": source_revision,
+        }
+        recent = all_rows[:200]
+        expanded = list(all_rows)
 
         if transaction_type in ("expense", "income", "transfer"):
             tt_filter = {
@@ -444,9 +495,13 @@ class BookkeepingDefaultsService:
                 "transfer": TransactionType.TRANSFER,
             }[transaction_type]
             recent = [tx for tx in recent if tx.transaction_type == tt_filter]
+            expanded = [tx for tx in expanded if tx.transaction_type == tt_filter]
 
         if transaction_type == "transfer":
-            return self._empty_result(description_signal=description)
+            return {
+                **self._empty_result(description_signal=description),
+                **scope_fields,
+            }
 
         amount_dec = _coerce_amount(amount)
         tags_set = _normalize_tag_set(tags)
@@ -454,7 +509,6 @@ class BookkeepingDefaultsService:
         query_terms = _extract_match_terms(description)
         has_desc_signal = bool(query_text or query_terms)
 
-        expanded: list[Transaction] = recent
         scored_recent = [
             _score_transaction(
                 tx,
@@ -470,13 +524,6 @@ class BookkeepingDefaultsService:
         match_strategy = "text_similarity" if candidates else "none"
 
         if len(candidates) < 3:
-            expanded = await repo.get_all(limit=1000, max_pages=1)
-            if transaction_type in ("expense", "income"):
-                tt_filter = {
-                    "expense": TransactionType.EXPENSE,
-                    "income": TransactionType.INCOME,
-                }[transaction_type]
-                expanded = [tx for tx in expanded if tx.transaction_type == tt_filter]
             scored_expanded = [
                 _score_transaction(
                     tx,
@@ -530,7 +577,10 @@ class BookkeepingDefaultsService:
         matches = [item.tx for item in candidates]
 
         if not candidates and profile is None:
-            return self._empty_result(description_signal=description)
+            return {
+                **self._empty_result(description_signal=description),
+                **scope_fields,
+            }
 
         match_count = len(candidates)
         total_weight = sum(item.score * item.recency_weight for item in candidates)
@@ -622,9 +672,10 @@ class BookkeepingDefaultsService:
         if not top_account and not top_category:
             recent = [
                 {
+                    "transaction_id": item.tx.id,
                     "description": (item.tx.description or "")[:120],
                     "amount": str(item.tx.amount),
-                    "currency": item.tx.currency,
+                    "currency": item.tx.currency.upper(),
                     "date": item.tx.date.isoformat(),
                     "score": _round_score(item.score),
                 }
@@ -655,6 +706,7 @@ class BookkeepingDefaultsService:
                 "suggested_title": suggested_title,
                 "title_confidence": title_confidence,
                 "recent_matches": recent,
+                "matched_transaction_ids": [item.tx.id for item in candidates],
                 "description_signal": description[:500],
                 "match_strategy": match_strategy,
                 "overall_score": _round_score(
@@ -667,6 +719,7 @@ class BookkeepingDefaultsService:
                 )[:8],
                 "candidate_source": candidate_source,
                 "tag_confidence": "none",
+                **scope_fields,
             }
 
         acc_conf = _confidence_from_weighted_votes(
@@ -693,7 +746,7 @@ class BookkeepingDefaultsService:
             for item in candidates:
                 stored_tag = extract_business_tag_from_stored(item.tx.tags)
                 if stored_tag is not None:
-                    tag_counter[long_business_tag_label(stored_tag)] += (
+                    tag_counter[stored_tag] += (
                         item.score * item.recency_weight
                     )
             tag_ranked = tag_counter.most_common()
@@ -712,9 +765,10 @@ class BookkeepingDefaultsService:
         )[:3]
         recent_matches = [
             {
+                "transaction_id": item.tx.id,
                 "description": (item.tx.description or "")[:120],
                 "amount": str(item.tx.amount),
-                "currency": item.tx.currency,
+                "currency": item.tx.currency.upper(),
                 "date": item.tx.date.isoformat(),
                 "source_account_id": item.tx.source_account_id,
                 "source_account": item.tx.source_account,
@@ -758,6 +812,7 @@ class BookkeepingDefaultsService:
             "suggested_title": suggested_title,
             "title_confidence": title_confidence,
             "recent_matches": recent_matches,
+            "matched_transaction_ids": [item.tx.id for item in candidates],
             "description_signal": description[:500],
             "match_strategy": match_strategy,
             "overall_score": _round_score(
@@ -771,6 +826,7 @@ class BookkeepingDefaultsService:
             "matched_terms": matched_terms,
             "candidate_source": candidate_source,
             "tag_confidence": tag_confidence,
+            **scope_fields,
         }
 
     @staticmethod
@@ -794,6 +850,7 @@ class BookkeepingDefaultsService:
             "suggested_title": None,
             "title_confidence": "none",
             "recent_matches": [],
+            "matched_transaction_ids": [],
             "description_signal": description_signal[:500],
             "match_strategy": "none",
             "overall_score": None,

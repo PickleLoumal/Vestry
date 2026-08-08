@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 
 import structlog
 
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.imports.ai_runtime import (
     analyze_csv_semantics_with_configured_ai,
     analyze_csv_with_configured_ai,
@@ -570,7 +570,7 @@ async def run_csv_import_commit(
         with ledger_owner_scope(owner_user_id):
             session = await CsvImportCommitService(
                 store=store,
-                transaction_writer=TransactionWriteService(
+                transaction_writer=LedgerTransactionModule(
                     owner_user_id=owner_user_id,
                 ),
             ).commit_import(

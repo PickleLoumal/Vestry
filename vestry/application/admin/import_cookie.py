@@ -11,7 +11,7 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -21,13 +21,11 @@ from vestry.application.services.installments import (
     InstallmentCommand,
     InstallmentLifecycle,
 )
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import (
-    InstallmentModel,
-    TransactionModel,
-)
+from vestry.ledger.models import CurrentTransactionModel, InstallmentModel
 from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.repositories.category import LedgerCategoryRepository
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
@@ -270,14 +268,7 @@ def _load_csv(path: Path) -> list[CookieRow]:
 
 
 async def _ensure_primary_ledger(ledger_repo: LedgerRepository) -> str:
-    all_ledgers = await ledger_repo.list_ledgers()
-    items = all_ledgers if isinstance(all_ledgers, list) else []
-    if items:
-        preferred = next((item for item in items if item.get("name") == "Primary Ledger"), None)
-        chosen = preferred or items[-1]
-        return chosen["id"]
-    created = await ledger_repo.create_ledger(name="Primary Ledger", reporting_currency="HKD")
-    return created["id"]
+    return str(await ledger_repo.ensure_primary_ledger())
 
 
 def _semantic_tag(ledger_tag: str) -> str | None:
@@ -336,19 +327,6 @@ def _row_sort_key(row: CookieRow) -> tuple[datetime, str]:
     return row.tx_datetime or datetime.min, row.cookie_id
 
 
-def _normalize_transaction_type(tx_type: str | None) -> str:
-    normalized = (tx_type or "expense").strip().lower()
-    if normalized in {"withdrawal", "expense"}:
-        return "expense"
-    if normalized in {"deposit", "income"}:
-        return "income"
-    return "transfer"
-
-
-def _normalize_description(description: str | None) -> str:
-    return (description or "").strip()
-
-
 def _quantize_rate(rate: Decimal) -> Decimal:
     return Decimal(str(rate)).quantize(Decimal("0.0000000001"), rounding=ROUND_HALF_UP)
 
@@ -379,6 +357,7 @@ def _build_row_payload(
     row: CookieRow,
     account: AccountSnapshot,
     *,
+    category_id: str | None,
     settled_amount: Decimal | None = None,
     estimated_rate: Decimal | None = None,
 ) -> dict[str, Any]:
@@ -393,11 +372,13 @@ def _build_row_payload(
         "description": row.description,
         "date": row.tx_date.isoformat(),
         "transaction_date": row.tx_date.isoformat(),
-        "category_name": _category_name(row),
+        "category_id": category_id,
         "tags": _row_tags(row),
         "source_type": "cookie_csv",
         "source_id": row.cookie_id,
         "external_ref": row.external_ref,
+        "source_occurrence_id": row.external_ref,
+        "idempotency_key": row.external_ref,
         "exclude_from_budget": row.metadata.not_include_budget,
         "exclude_from_ei": row.metadata.not_include_ei,
     }
@@ -427,8 +408,11 @@ def _is_balance_update_row(row: CookieRow) -> bool:
     return row.description == "更新余额"
 
 
-def _build_balance_update_payload(row: CookieRow, account: AccountSnapshot) -> dict[str, Any]:
-    payload = _build_row_payload(row, account)
+def _build_balance_update_payload(
+    row: CookieRow,
+    account: AccountSnapshot,
+) -> dict[str, Any]:
+    payload = _build_row_payload(row, account, category_id=None)
     payload["exclude_from_budget"] = True
     payload["exclude_from_ei"] = True
     return payload
@@ -447,6 +431,7 @@ def _build_transfer_payload(
         raise ValueError("Destination transfer row is incomplete")
 
     merged_ids = sorted({source_row.cookie_id, destination_row.cookie_id})
+    external_ref = f"cookie-transfer:{'|'.join(merged_ids)}"
     payload: dict[str, Any] = {
         "type": "transfer",
         "amount": source_row.amount,
@@ -459,7 +444,9 @@ def _build_transfer_payload(
         "tags": _merge_row_tags(source_row, destination_row),
         "source_type": "cookie_csv_transfer",
         "source_id": source_row.cookie_id,
-        "external_ref": f"cookie-transfer:{'|'.join(merged_ids)}",
+        "external_ref": external_ref,
+        "source_occurrence_id": external_ref,
+        "idempotency_key": external_ref,
         "exclude_from_budget": (
             source_row.metadata.not_include_budget or destination_row.metadata.not_include_budget
         ),
@@ -585,55 +572,6 @@ def _coerce_date(value: date | str) -> date:
     return date.fromisoformat(str(value))
 
 
-def _transaction_signature(
-    *,
-    tx_type: str,
-    tx_date: date,
-    account_id: str | None,
-    counter_account_id: str | None,
-    amount: Decimal,
-    currency: str,
-    description: str,
-) -> tuple[str, str, str, str, str, str, str]:
-    return (
-        _normalize_transaction_type(tx_type),
-        tx_date.isoformat(),
-        account_id or "",
-        counter_account_id or "",
-        str(Decimal(str(amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-        currency.upper(),
-        _normalize_description(description),
-    )
-
-
-def _payload_signature(payload: dict[str, Any]) -> tuple[str, str, str, str, str, str, str] | None:
-    if payload.get("settled_amount") is not None or payload.get("entry_kind") in {"foreign_purchase", "fx_exchange"}:
-        return None
-    tx_type = _normalize_transaction_type(payload.get("type") or payload.get("transaction_type"))
-    if tx_type == "income":
-        account_id = payload.get("destination_account_id") or payload.get("source_account_id")
-        counter_account_id = None
-    elif tx_type == "expense":
-        account_id = payload.get("source_account_id") or payload.get("destination_account_id")
-        counter_account_id = None
-    else:
-        account_id = payload.get("source_account_id")
-        counter_account_id = payload.get("destination_account_id")
-    tx_date = _coerce_date(payload.get("transaction_date") or payload.get("date"))
-    amount = Decimal(str(payload["amount"]))
-    currency = str(payload.get("currency") or "HKD")
-    description = str(payload.get("description") or "")
-    return _transaction_signature(
-        tx_type=tx_type,
-        tx_date=tx_date,
-        account_id=str(account_id) if account_id is not None else None,
-        counter_account_id=str(counter_account_id) if counter_account_id is not None else None,
-        amount=amount,
-        currency=currency,
-        description=description,
-    )
-
-
 def _pair_counterpart(row: CookieRow, rows_by_id: dict[str, CookieRow]) -> CookieRow | None:
     for transfer_id in row.metadata.transfer_bill_ids:
         counterpart = rows_by_id.get(transfer_id)
@@ -719,78 +657,94 @@ async def _ensure_accounts(
     return snapshots
 
 
-async def _load_existing_transaction_maps(
+async def _ensure_category_ids(
+    *,
     ledger_id: str,
-) -> tuple[dict[str, str], dict[tuple[str, str, str, str, str, str, str], str]]:
-    async with session_scope() as session:
-        rows = (
-            await session.execute(
-                select(
-                    TransactionModel.id,
-                    TransactionModel.account_id,
-                    TransactionModel.counter_account_id,
-                    TransactionModel.date,
-                    TransactionModel.amount,
-                    TransactionModel.currency,
-                    TransactionModel.type,
-                    TransactionModel.description,
-                    TransactionModel.external_ref,
-                ).where(TransactionModel.ledger_id == ledger_id)
-            )
-        ).all()
+    rows: list[CookieRow],
+) -> dict[tuple[str, str], str]:
+    """Resolve Cookie names at the Adapter boundary to canonical leaf IDs."""
+    repository = LedgerCategoryRepository(ledger_id=ledger_id)
+    existing = await repository.list_categories()
+    by_path = {
+        (str(item["type"]), str(item["full_path"])): item for item in existing
+    }
 
-    by_external_ref: dict[str, str] = {}
-    by_signature: dict[tuple[str, str, str, str, str, str, str], str] = {}
+    planned: dict[tuple[str, str], set[str | None]] = defaultdict(set)
     for row in rows:
-        tx_id = str(row.id)
-        if row.external_ref:
-            by_external_ref[str(row.external_ref)] = tx_id
-        signature = _transaction_signature(
-            tx_type=str(row.type),
-            tx_date=row.date,
-            account_id=str(row.account_id) if row.account_id is not None else None,
-            counter_account_id=(
-                str(row.counter_account_id) if row.counter_account_id is not None else None
-            ),
-            amount=Decimal(str(row.amount)),
-            currency=str(row.currency),
-            description=str(row.description or ""),
-        )
-        by_signature[signature] = tx_id
-    return by_external_ref, by_signature
+        if row.is_transfer_like:
+            continue
+        category_type = row.tx_type
+        root_name = row.cat_1.strip() or "Uncategorized"
+        child_name = row.cat_2.strip() or None
+        planned[(category_type, root_name)].add(child_name)
+
+    resolved: dict[tuple[str, str], str] = {}
+    for (category_type, root_name), child_names in sorted(planned.items()):
+        root_key = (category_type, root_name)
+        root = by_path.get(root_key)
+        if root is None:
+            root = await repository.create(root_name, category_type=category_type)
+            by_path[root_key] = root
+
+        explicit_children = sorted(name for name in child_names if name is not None)
+        needs_parent = bool(explicit_children)
+        if needs_parent and int(root.get("transaction_count") or 0) > 0:
+            raise ValueError(
+                f"Category {root_name!r} already owns transactions and cannot be "
+                "reinterpreted as a parent; migrate those rows to a leaf first"
+            )
+
+        if not needs_parent:
+            if not bool(root.get("is_leaf", True)):
+                leaf_path = f"{root_name} / Uncategorized"
+                leaf = by_path.get((category_type, leaf_path))
+                if leaf is None:
+                    leaf = await repository.create(
+                        "Uncategorized",
+                        category_type=category_type,
+                        parent_id=str(root["id"]),
+                    )
+                    by_path[(category_type, leaf_path)] = leaf
+                resolved[(category_type, root_name)] = str(leaf["id"])
+            else:
+                resolved[(category_type, root_name)] = str(root["id"])
+            continue
+
+        required_children = set(explicit_children)
+        if None in child_names:
+            required_children.add("Uncategorized")
+        for child_name in sorted(required_children):
+            full_path = f"{root_name} / {child_name}"
+            child = by_path.get((category_type, full_path))
+            if child is None:
+                child = await repository.create(
+                    child_name,
+                    category_type=category_type,
+                    parent_id=str(root["id"]),
+                )
+                by_path[(category_type, full_path)] = child
+            resolved[(category_type, full_path)] = str(child["id"])
+        if None in child_names:
+            resolved[(category_type, root_name)] = resolved[
+                (category_type, f"{root_name} / Uncategorized")
+            ]
+
+    return resolved
 
 
 async def _apply_transaction_payload(
     *,
     payload: dict[str, Any],
-    write_service: TransactionWriteService,
-    existing_by_external_ref: dict[str, str],
-    existing_by_signature: dict[tuple[str, str, str, str, str, str, str], str],
+    transaction_module: LedgerTransactionModule,
 ) -> tuple[str, str]:
     external_ref = str(payload.get("external_ref") or "")
-    existing_id = existing_by_external_ref.get(external_ref) if external_ref else None
-    if existing_id is None:
-        signature = _payload_signature(payload)
-        if signature is not None:
-            existing_id = existing_by_signature.get(signature)
-
-    if existing_id is not None:
-        result = await write_service.update_transaction(existing_id, payload)
-        status = "updated"
-    else:
-        result = await write_service.create_transaction(payload)
-        status = "created"
+    result = await transaction_module.create(payload)
+    status = "existing" if result.get("idempotent_replay") else "created"
 
     if not result.get("success") or not result.get("transaction"):
         raise ValueError(f"Failed to apply Cookie payload for {external_ref or payload.get('description')}")
 
-    transaction_id = str(result["transaction"]["id"])
-    if external_ref:
-        existing_by_external_ref[external_ref] = transaction_id
-    signature = _payload_signature(payload)
-    if signature is not None:
-        existing_by_signature[signature] = transaction_id
-    return status, transaction_id
+    return status, str(result["transaction"]["id"])
 
 
 async def _apply_installment_overrides(
@@ -819,7 +773,12 @@ async def _apply_installment_overrides(
             transaction_id = imported_by_external_ref.get(first_payment_row.external_ref)
             if transaction_id is None:
                 continue
-            tx_row = await session.get(TransactionModel, transaction_id)
+            tx_row = await session.scalar(
+                select(CurrentTransactionModel).where(
+                    CurrentTransactionModel.id == transaction_id,
+                    CurrentTransactionModel.ledger_id == ledger_id,
+                )
+            )
             if tx_row is None:
                 continue
 
@@ -901,8 +860,8 @@ async def import_cookie_csv(
     ledger_repo = LedgerRepository()
     ledger_id = await _ensure_primary_ledger(ledger_repo)
     accounts = await _ensure_accounts(ledger_id=ledger_id, rows=rows)
-    existing_by_external_ref, existing_by_signature = await _load_existing_transaction_maps(ledger_id)
-    write_service = TransactionWriteService(ledger_id)
+    category_ids = await _ensure_category_ids(ledger_id=ledger_id, rows=rows)
+    transaction_module = LedgerTransactionModule(ledger_id)
     fx_service = LedgerFxService(ledger_id)
     overrides = _normalize_installment_overrides(installment_overrides)
 
@@ -917,7 +876,7 @@ async def import_cookie_csv(
     skipped_rows: list[str] = []
     unmatched_transfer_rows: list[str] = []
     created_count = 0
-    updated_count = 0
+    existing_count = 0
     fx_exchange_count = 0
     estimated_fx_count = 0
 
@@ -939,14 +898,12 @@ async def import_cookie_csv(
                         payload = _build_balance_update_payload(row, accounts[row.account])
                         status, transaction_id = await _apply_transaction_payload(
                             payload=payload,
-                            write_service=write_service,
-                            existing_by_external_ref=existing_by_external_ref,
-                            existing_by_signature=existing_by_signature,
+                            transaction_module=transaction_module,
                         )
                         if status == "created":
                             created_count += 1
                         else:
-                            updated_count += 1
+                            existing_count += 1
                         imported_by_external_ref[row.external_ref] = transaction_id
                         processed_ids.add(row.cookie_id)
                         continue
@@ -963,16 +920,14 @@ async def import_cookie_csv(
                 )
                 status, transaction_id = await _apply_transaction_payload(
                     payload=payload,
-                    write_service=write_service,
-                    existing_by_external_ref=existing_by_external_ref,
-                    existing_by_signature=existing_by_signature,
+                    transaction_module=transaction_module,
                 )
                 if payload.get("entry_kind") == "fx_exchange":
                     fx_exchange_count += 1
                 if status == "created":
                     created_count += 1
                 else:
-                    updated_count += 1
+                    existing_count += 1
                 imported_by_external_ref[source_row.external_ref] = transaction_id
                 imported_by_external_ref[destination_row.external_ref] = transaction_id
                 processed_ids.add(source_row.cookie_id)
@@ -999,21 +954,20 @@ async def import_cookie_csv(
             payload = _build_row_payload(
                 row,
                 account,
+                category_id=category_ids[(row.tx_type, _category_name(row))],
                 settled_amount=settled_amount,
                 estimated_rate=estimated_rate,
             )
             status, transaction_id = await _apply_transaction_payload(
                 payload=payload,
-                write_service=write_service,
-                existing_by_external_ref=existing_by_external_ref,
-                existing_by_signature=existing_by_signature,
+                transaction_module=transaction_module,
             )
             if settled_amount is not None and estimated_rate is not None:
                 estimated_fx_count += 1
             if status == "created":
                 created_count += 1
             else:
-                updated_count += 1
+                existing_count += 1
             imported_by_external_ref[row.external_ref] = transaction_id
             processed_ids.add(row.cookie_id)
         except Exception as exc:  # pragma: no cover - defensive path
@@ -1033,7 +987,7 @@ async def import_cookie_csv(
         "ledger_id": ledger_id,
         "rows_total": len(rows),
         "transactions_created": created_count,
-        "transactions_updated": updated_count,
+        "transactions_existing": existing_count,
         "skipped": len(skipped_rows),
         "accounts": len(accounts),
         "fx_exchange_count": fx_exchange_count,

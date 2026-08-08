@@ -256,6 +256,54 @@ async def test_reconciliation_unique_race_reloads_and_compares_the_winner(
 
 
 @pytest.mark.asyncio
+async def test_reconciliation_fails_closed_when_correction_misses_target(
+    monkeypatch,
+) -> None:
+    account = _account()
+    account.type = "asset"
+    service = AccountReconciliationService()
+    session = SimpleNamespace(add=lambda _row: None, flush=AsyncMock())
+    transaction_module = SimpleNamespace(
+        create=AsyncMock(
+            return_value={
+                "success": True,
+                "transaction": {"id": str(uuid4())},
+            }
+        )
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.reconciliation.compute_single_account_balance",
+        AsyncMock(side_effect=[Decimal("90.00"), Decimal("99.00")]),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.reconciliation.ensure_reconciliation_contra_account",
+        AsyncMock(return_value=SimpleNamespace(id=uuid4())),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.reconciliation.LedgerTransactionModule",
+        lambda **_kwargs: transaction_module,
+    )
+    canonical = service._canonicalize_request(
+        account=account,
+        target_balance="100.00",
+        currency="HKD",
+        expected_current_balance="90.00",
+        idempotency_key="reconcile-0001",
+        notes=None,
+        trigger_source="account_detail_inline_edit",
+    )
+
+    with pytest.raises(ReconciliationError, match="did not reach"):
+        await service._create_reconciliation(
+            session=session,
+            account=account,
+            canonical=canonical,
+        )
+
+    session.flush.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_reconciliation_router_maps_idempotency_conflict_to_http_409() -> None:
     service = AsyncMock()
     service.apply_target_balance.side_effect = ReconciliationIdempotencyConflictError(

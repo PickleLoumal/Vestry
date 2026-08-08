@@ -108,62 +108,6 @@ async def _hydrate_proposal_groups_from_store(
     return out
 
 
-async def _hydrate_approvals_from_proposal_store(
-    approvals: Any,
-    proposal_service: object | None,
-    *,
-    actor: str | None,
-) -> list[dict[str, Any]]:
-    """
-    Merge live proposal status from ProposalService.
-
-    Stored `approvals` are stale snapshots.
-
-    Maps domain statuses to UI `ApprovalRequest.status` (pending | approved | rejected).
-    """
-    if proposal_service is None or actor is None or not isinstance(approvals, list):
-        return (
-            [x for x in approvals if isinstance(x, dict)]
-            if isinstance(approvals, list)
-            else []
-        )
-
-    out: list[dict[str, Any]] = []
-    for raw in approvals:
-        if not isinstance(raw, dict):
-            continue
-        row = dict(raw)
-        pid = row.get("proposal_id")
-        if not isinstance(pid, str) or not pid.strip():
-            out.append(row)
-            continue
-        try:
-            record = await proposal_service.get_proposal(pid, actor=actor)  # type: ignore[attr-defined]
-        except Exception:
-            out.append(row)
-            continue
-        if record is None:
-            out.append(row)
-            continue
-        payload = (
-            record.model_dump(mode="json") if hasattr(record, "model_dump") else {}
-        )
-        raw_st = str(payload.get("status") or "")
-        if raw_st == "approved":
-            row["status"] = "approved"
-        elif raw_st in ("rejected", "failed", "expired"):
-            row["status"] = "rejected"
-        else:
-            row["status"] = "pending"
-        exec_res = payload.get("execution_result")
-        if isinstance(exec_res, dict):
-            row["executionResult"] = exec_res
-        else:
-            row.pop("executionResult", None)
-        out.append(row)
-    return out
-
-
 def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
     """Return the typed answer/attribution history contract without fallbacks."""
 
@@ -208,7 +152,6 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "posthoc_verification": item.get("posthoc_verification"),
         "interaction_kind": interaction_kind,
         "interaction_metadata": item.get("interaction_metadata"),
-        "approvals": item.get("approvals") or [],
         "proposal_groups": proposal_groups,
         "tool_permissions": item.get("tool_permissions") or [],
         "success": success is not False,
@@ -367,13 +310,6 @@ class AnalysisService:
         rows = [_normalize_session_history_item(dict(row)) for row in raw]
         if self._proposal_service is not None:
             for item in rows:
-                appr = item.get("approvals")
-                if isinstance(appr, list) and appr:
-                    item["approvals"] = await _hydrate_approvals_from_proposal_store(
-                        appr,
-                        self._proposal_service,
-                        actor=user_id,
-                    )
                 groups = item.get("proposal_groups")
                 if isinstance(groups, list) and groups:
                     item["proposal_groups"] = await _hydrate_proposal_groups_from_store(

@@ -4,10 +4,7 @@ Account CLI commands.
 
 from __future__ import annotations
 
-import json
 from decimal import Decimal
-from pathlib import Path
-from uuid import UUID
 
 import typer
 
@@ -25,29 +22,6 @@ app = typer.Typer(help="Manage ledger accounts.")
 
 def _repo(ledger_id: str | None) -> LedgerAccountRepository:
     return LedgerAccountRepository(ledger_id=ledger_id)
-
-
-def _load_reconcile_targets(
-    target_file: Path,
-) -> dict[str, tuple[Decimal, str]]:
-    payload = json.loads(target_file.read_text(encoding="utf-8"))
-    raw_targets = payload.get("targets") if isinstance(payload, dict) else None
-    if not isinstance(raw_targets, list) or not raw_targets:
-        raise ValueError("targets file must contain a non-empty targets list")
-
-    targets: dict[str, tuple[Decimal, str]] = {}
-    for raw_target in raw_targets:
-        if not isinstance(raw_target, dict):
-            raise ValueError("each target must be an object")
-        account_id = str(UUID(str(raw_target.get("account_id"))))
-        if account_id in targets:
-            raise ValueError(f"duplicate target account: {account_id}")
-        amount = Decimal(str(raw_target.get("amount")))
-        currency = str(raw_target.get("currency") or "").strip().upper()
-        if len(currency) != 3 or not currency.isalpha():
-            raise ValueError("currency must be a three-letter ISO code")
-        targets[account_id] = (amount, currency)
-    return targets
 
 
 @app.command("list")
@@ -98,7 +72,7 @@ def create_account(
                 name=name,
                 account_type=account_type,
                 currency_code=currency_code,
-                opening_balance=float(opening_balance_decimal),
+                opening_balance=opening_balance_decimal,
                 include_net_worth=include_net_worth,
                 notes=notes,
                 display_order=display_order,
@@ -176,44 +150,6 @@ def update_account(
         raise
     except Exception as exc:
         fail("Failed to update account.", details=str(exc))
-
-
-@app.command("reconcile-opening")
-def reconcile_opening(
-    owner_user_id: str = typer.Option(
-        ...,
-        "--owner-user-id",
-        help="Owner user ID for the target ledger.",
-    ),
-    ledger_id: str = typer.Option(
-        ...,
-        "--ledger-id",
-        help="Exact ledger ID to reconcile.",
-    ),
-    targets_file: Path = typer.Option(
-        ...,
-        "--targets-file",
-        exists=True,
-        dir_okay=False,
-        readable=True,
-        help="JSON file containing explicit account_id, amount, and currency targets.",
-    ),
-) -> None:
-    """Reconcile explicitly selected accounts in one owned ledger."""
-    try:
-        from vestry.ledger.reconcile import reconcile_opening_balances
-
-        targets = _load_reconcile_targets(targets_file)
-        result = run(
-            reconcile_opening_balances(
-                targets,
-                owner_user_id=owner_user_id,
-                ledger_id=ledger_id,
-            )
-        )
-        echo_json(result)
-    except Exception as exc:
-        fail("Reconcile failed.", details=str(exc))
 
 
 @app.command("delete")

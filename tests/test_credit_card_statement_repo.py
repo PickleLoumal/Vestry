@@ -95,16 +95,14 @@ async def test_upsert_statement_persists_cash_and_issuer_credit_separately() -> 
     assert row.statement_credit_amount == Decimal("50.00")
 
 
-async def test_statement_flow_projection_keeps_domain_source_type() -> None:
+async def test_statement_flow_projection_uses_card_posting_amount_and_currency() -> None:
     class Result:
         def all(self):
             return [
                 SimpleNamespace(
                     date=date(2026, 4, 20),
-                    type="transfer",
-                    amount=Decimal("3000.00"),
-                    account_id=uuid.uuid4(),
-                    counter_account_id=uuid.uuid4(),
+                    amount_signed=Decimal("384.25"),
+                    currency="HKD",
                     entry_kind="transfer",
                     source_type="installment",
                 )
@@ -122,7 +120,15 @@ async def test_statement_flow_projection_keeps_domain_source_type() -> None:
         end_date=date(2026, 4, 30),
     )
 
-    assert flows[0]["source_type"] == "installment"
+    assert flows == [
+        {
+            "date": date(2026, 4, 20),
+            "card_amount_signed": Decimal("384.25"),
+            "card_currency": "HKD",
+            "entry_kind": "transfer",
+            "source_type": "installment",
+        }
+    ]
 
 
 def test_statement_repo_serializes_closed_statement_row() -> None:

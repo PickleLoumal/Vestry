@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from vestry.application.services.reconciliation import AccountReconciliationService
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     quantize_currency_amount,
@@ -24,8 +24,8 @@ from vestry.ledger.models import (
     AccountModel,
     CreditCardStatementModel,
     CreditCardStatementPaymentModel,
+    CurrentTransactionModel,
     LedgerModel,
-    TransactionModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.credit_card_statement import (
@@ -323,7 +323,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     "Overpayment requires decision='overpay' or 'reconcile'"
                 )
 
-            writer = TransactionWriteService(ledger_id=str(account.ledger_id))
+            transactions = LedgerTransactionModule(ledger_id=str(account.ledger_id))
             description = (
                 f"Payment for {account.name} statement "
                 f"{statement.closing_date.isoformat()}"
@@ -361,7 +361,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     statement_id=statement.id,
                     idempotency_key=normalized_idempotency_key,
                 )
-            result = await writer.create_transaction(
+            result = await transactions.create(
                 payment_payload,
                 session=session,
                 ledger_id=account.ledger_id,
@@ -476,22 +476,22 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         statement_id,
         ledger_id,
         idempotency_key: str,
-    ) -> tuple[TransactionModel, Decimal] | None:
+    ) -> tuple[CurrentTransactionModel, Decimal] | None:
         row = (
             await session.execute(
                 select(
-                    TransactionModel,
+                    CurrentTransactionModel,
                     CreditCardStatementPaymentModel.amount,
                 )
                 .join(
                     CreditCardStatementPaymentModel,
                     CreditCardStatementPaymentModel.transaction_id
-                    == TransactionModel.id,
+                    == CurrentTransactionModel.id,
                 )
                 .where(
                     CreditCardStatementPaymentModel.statement_id == statement_id,
-                    TransactionModel.ledger_id == ledger_id,
-                    TransactionModel.idempotency_key == idempotency_key,
+                    CurrentTransactionModel.ledger_id == ledger_id,
+                    CurrentTransactionModel.idempotency_key == idempotency_key,
                 )
             )
         ).first()
@@ -501,7 +501,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
 
     @staticmethod
     def _validate_idempotent_payment_replay(
-        transaction: TransactionModel,
+        transaction: CurrentTransactionModel,
         *,
         payment_amount: Decimal,
         funding_account_id,
@@ -560,7 +560,9 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         return f"credit-card-payment:{statement_id}:{digest}"
 
     @staticmethod
-    def _existing_transaction_payload(transaction: TransactionModel) -> dict[str, Any]:
+    def _existing_transaction_payload(
+        transaction: CurrentTransactionModel,
+    ) -> dict[str, Any]:
         return {
             "id": str(transaction.id),
             "type": transaction.type,
