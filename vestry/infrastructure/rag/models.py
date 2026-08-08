@@ -99,10 +99,6 @@ class Interaction(BaseModel):
         default=None,
         description="Structured interaction metadata for replay and analytics",
     )
-    approvals: list[dict[str, Any]] | None = Field(
-        default=None,
-        description="Serialized approval cards emitted during the interaction",
-    )
     tool_permissions: list[dict[str, Any]] | None = Field(
         default=None,
         description="Serialized tool permission cards emitted during the interaction",

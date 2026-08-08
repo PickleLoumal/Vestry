@@ -318,7 +318,10 @@ describe('useAgentAnalyzeStream — interrupt', () => {
       result.current.analyze.interruptActiveRun({ restorePromptIfNoThinking: true })
     })
 
-    expect(sentOps().some((op) => (op as { op: string }).op === 'interrupt')).toBe(true)
+    expect(sentOps().find((op) => (op as { op: string }).op === 'interrupt')).toMatchObject({
+      op: 'interrupt',
+      run_id: expect.any(String),
+    })
     const snap = result.current.stream.store.getSnapshot(SESSION_ID)
     expect(snap.isProcessing).toBe(false)
     // No thinking had started → the prompt is restored to the composer.

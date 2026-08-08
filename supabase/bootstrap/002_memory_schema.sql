@@ -57,7 +57,6 @@ create table if not exists rag_conversations (
     reasoning_text text,
     interaction_kind text,
     interaction_metadata jsonb,
-    approvals jsonb,
     tool_permissions jsonb,
     document jsonb,
     attribution jsonb,
@@ -140,6 +139,7 @@ create table if not exists rag_intent_checkpoints (
     version bigint not null default 1 check (version > 0),
     lease_id uuid,
     lease_expires_at timestamptz,
+    cancel_requested_at timestamptz,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     primary key (user_id, session_id, run_id)
@@ -642,7 +642,6 @@ create table if not exists rag_memory_short (
     reasoning_text text,
     interaction_kind text,
     interaction_metadata jsonb,
-    approvals jsonb,
     tool_permissions jsonb,
     document jsonb,
     attribution jsonb,

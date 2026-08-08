@@ -52,7 +52,7 @@ export type ChatClientOp =
       milestone: 'browser_first_preview_paint'
       elapsed_ms: number
     }
-  | { op: 'interrupt' }
+  | { op: 'interrupt'; run_id: string }
   | { op: 'tool_permission'; call_id: string; approved: boolean; answers?: Record<string, string> }
   | { op: 'approve' | 'reject'; proposal_id: string }
 

@@ -415,6 +415,18 @@ class _FakeContinuationIntentStore:
     async def list_states(self, **_kwargs: Any) -> tuple[Any, ...]:
         return ()
 
+    async def request_cancellation(self, **_kwargs: Any) -> str:
+        return "active"
+
+    async def cancellation_ready(self, **_kwargs: Any) -> bool:
+        return True
+
+    async def abandon_unclaimed_cancellation(
+        self, *, run_id: str, **_kwargs: Any
+    ) -> bool:
+        self.abandoned.append((run_id, None))
+        return True
+
 
 class _PendingPermissionCoordinator:
     def __init__(self) -> None:
@@ -489,7 +501,7 @@ async def test_interrupt_terminates_orphaned_permission_run() -> None:
         intent_checkpoint_store=intent_store,  # type: ignore[arg-type]
     )
 
-    await actor._interrupt()
+    await actor._interrupt(run_id)
 
     terminal = store.batches[-1][2][-1]
     assert isinstance(terminal, RunFailedEvent)

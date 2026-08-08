@@ -209,6 +209,7 @@ class UserTurnOp:
 class InterruptOp:
     kind: Literal["interrupt"]
     actor: str
+    run_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,14 +228,7 @@ class ToolPermissionOp:
     run_id: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class ProposalDecisionOp:
-    kind: Literal["approve", "reject"]
-    proposal_id: str
-    actor: str
-
-
-SessionOp = UserTurnOp | InterruptOp | ToolPermissionOp | ProposalDecisionOp
+SessionOp = UserTurnOp | InterruptOp | ToolPermissionOp
 
 
 # ---------------------------------------------------------------------------
@@ -299,7 +293,9 @@ class SessionActor:
         self._active_permission_call_id: str | None = None
         self._continuation_recovery_task: asyncio.Task[None] | None = None
         self._intent_lease_heartbeat_task: asyncio.Task[None] | None = None
+        self._active_intent_lease_id: str | None = None
         self._intent_lease_lost_run_id: str | None = None
+        self._intent_cancel_requested_run_id: str | None = None
         self._pending: list[RuntimeStreamEvent] = []
         self._realtime_flush_task: asyncio.Task[None] | None = None
         self._flush_lock = asyncio.Lock()
@@ -605,11 +601,9 @@ class SessionActor:
             await self._start_turn(op)
         elif isinstance(op, InterruptOp):
             self._assert_actor(op.actor)
-            await self._interrupt()
+            await self._interrupt(op.run_id)
         elif isinstance(op, ToolPermissionOp):
             await self._resolve_tool_permission(op)
-        elif isinstance(op, ProposalDecisionOp):
-            await self._decide_proposal(op)
 
     # -- turn execution -------------------------------------------------
 
@@ -890,6 +884,7 @@ class SessionActor:
             if run_id is not None:
                 await self._flush(run_id)
                 preserve_pending = self._intent_lease_lost_run_id == run_id
+                cancel_requested = self._intent_cancel_requested_run_id == run_id
                 if self._closed:
                     try:
                         preserve_pending = await self._has_unresolved_tool_permission(
@@ -923,7 +918,14 @@ class SessionActor:
                                 run_id=run_id,
                                 error=str(exc),
                             )
-                if not preserve_pending:
+                if cancel_requested:
+                    abandoned = await self._abandon_intent_checkpoint(
+                        run_id=run_id,
+                        lease_id=intent_lease_id,
+                    )
+                    if intent_lease_id is None or abandoned:
+                        await self._emit_aborted(run_id, reason="interrupted")
+                elif not preserve_pending:
                     await self._abandon_intent_checkpoint(
                         run_id=run_id,
                         lease_id=intent_lease_id,
@@ -969,6 +971,8 @@ class SessionActor:
             self._stop_intent_lease_heartbeat()
             if self._intent_lease_lost_run_id == run_id:
                 self._intent_lease_lost_run_id = None
+            if self._intent_cancel_requested_run_id == run_id:
+                self._intent_cancel_requested_run_id = None
             if run_id is not None:
                 run_latency_registry.abandon(
                     run_id,
@@ -1162,51 +1166,61 @@ class SessionActor:
                 return original_input
         return fallback
 
-    async def _interrupt(self) -> None:
-        turn = self._active_turn
-        if turn is not None and not turn.done():
-            interrupted_run_id = self._active_run_id
-            turn.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await turn
-            if interrupted_run_id is not None:
-                await self._repair_interrupted_tool_permissions(
-                    (interrupted_run_id,)
-                )
+    async def _interrupt(self, run_id: str) -> None:
+        """Request cancellation for one exact run without stealing ownership."""
 
-        # A desktop restart intentionally preserves an unresolved permission
-        # frontier, but the new actor may not yet own a live asyncio task for
-        # it. Explicit Stop must still terminate that persisted run; otherwise
-        # both the durable permission and the UI's replayed "running" state
-        # survive every relaunch while this method silently does nothing.
+        if not run_id.strip():
+            return
         try:
             with ledger_owner_scope(self.owner_user_id):
-                run_ids = await self._store.running_run_ids(
-                    self.session_id,
+                if await self._has_terminal_event(run_id):
+                    return
+                status = await self._intent_store.request_cancellation(
                     user_id=self.owner_user_id,
+                    session_id=self.session_id,
+                    run_id=run_id,
                 )
-                for run_id in run_ids:
-                    try:
-                        await self._intent_store.abandon(
+                if status is None:
+                    return
+
+                turn = self._active_turn
+                if (
+                    status == "claimed"
+                    and self._active_run_id == run_id
+                    and turn is not None
+                    and not turn.done()
+                ):
+                    # The heartbeat cancels only after any executing tool has
+                    # committed its durable result. Check once immediately to
+                    # keep Stop responsive at provider-only safe points.
+                    lease_id = self._active_intent_lease_id
+                    if lease_id is not None and await (
+                        self._intent_store.cancellation_ready(
                             user_id=self.owner_user_id,
                             session_id=self.session_id,
                             run_id=run_id,
-                            lease_id=None,
+                            lease_id=lease_id,
                         )
-                    except Exception as exc:
-                        logger.warning(
-                            "session_actor_orphan_interrupt_intent_abandon_failed",
-                            session_id=self.session_id,
-                            run_id=run_id,
-                            error=str(exc),
-                        )
+                    ):
+                        self._intent_cancel_requested_run_id = run_id
+                        turn.cancel()
+                        with contextlib.suppress(asyncio.CancelledError, Exception):
+                            await turn
+                elif status == "active" and await (
+                    self._intent_store.abandon_unclaimed_cancellation(
+                        user_id=self.owner_user_id,
+                        session_id=self.session_id,
+                        run_id=run_id,
+                    )
+                ):
                     self._next_abort_seq = await self._next_seq_for_run(run_id)
                     await self._emit_aborted(run_id, reason="interrupted")
-                await self._repair_interrupted_tool_permissions(tuple(run_ids))
+                await self._repair_interrupted_tool_permissions((run_id,))
         except Exception as exc:
             logger.warning(
-                "session_actor_orphan_interrupt_failed",
+                "session_actor_interrupt_failed",
                 session_id=self.session_id,
+                run_id=run_id,
                 error=str(exc),
             )
 
@@ -1496,17 +1510,29 @@ class SessionActor:
             if run_id is not None:
                 await self._flush(run_id)
                 await self._stop_intent_lease_heartbeat_and_wait()
-                if intent_lease_id is not None:
+                cancel_requested = self._intent_cancel_requested_run_id == run_id
+                if cancel_requested:
+                    abandoned = await self._abandon_intent_checkpoint(
+                        run_id=run_id,
+                        lease_id=intent_lease_id,
+                    )
+                    await self._release_tool_permission_continuation_claim(
+                        op,
+                        user_id=owner_id,
+                    )
+                    if intent_lease_id is None or abandoned:
+                        await self._emit_aborted(run_id, reason="interrupted")
+                elif intent_lease_id is not None:
                     await self._release_intent_checkpoint(
                         run_id=run_id,
                         lease_id=intent_lease_id,
                     )
-                await self._release_tool_permission_continuation_claim(
-                    op,
-                    user_id=owner_id,
-                )
-                if not self._closed:
-                    self._schedule_continuation_recovery(0.05)
+                    await self._release_tool_permission_continuation_claim(
+                        op,
+                        user_id=owner_id,
+                    )
+                    if not self._closed:
+                        self._schedule_continuation_recovery(0.05)
             raise
         except Exception as exc:
             logger.warning(
@@ -1560,6 +1586,8 @@ class SessionActor:
             self._stop_intent_lease_heartbeat()
             if self._intent_lease_lost_run_id == run_id:
                 self._intent_lease_lost_run_id = None
+            if self._intent_cancel_requested_run_id == run_id:
+                self._intent_cancel_requested_run_id = None
             if run_id is not None:
                 run_latency_registry.abandon(
                     run_id,
@@ -1604,62 +1632,6 @@ class SessionActor:
                 call_id=op.call_id,
                 error=str(exc),
             )
-
-    async def _decide_proposal(self, op: ProposalDecisionOp) -> None:
-        service = self._proposal_service
-        if service is None:
-            self._broadcast(
-                {
-                    "type": "proposal_decision",
-                    "proposal_id": op.proposal_id,
-                    "status": "error",
-                    "detail": "Proposal service unavailable",
-                }
-            )
-            return
-        try:
-            # Proposal executors build ledger repos at call time and resolve
-            # the owner from the ambient tenancy ContextVar. The WS submission
-            # loop runs outside any request scope, so without this the owner
-            # falls back to None -> first-created ledger, writing one user's
-            # approval into another user's ledger. Mirror the HTTP approve path
-            # (get_current_user -> set_ledger_owner_user_id) by scoping here.
-            with ledger_owner_scope(self.owner_user_id):
-                if op.kind == "approve":
-                    proposal = await service.approve_proposal(
-                        op.proposal_id, actor=op.actor
-                    )
-                else:
-                    proposal = await service.reject_proposal(
-                        op.proposal_id, actor=op.actor
-                    )
-        except KeyError:
-            self._broadcast(
-                {
-                    "type": "proposal_decision",
-                    "proposal_id": op.proposal_id,
-                    "status": "not_found",
-                }
-            )
-            return
-        except ValueError as exc:
-            self._broadcast(
-                {
-                    "type": "proposal_decision",
-                    "proposal_id": op.proposal_id,
-                    "status": "conflict",
-                    "detail": str(exc),
-                }
-            )
-            return
-        self._broadcast(
-            {
-                "type": "proposal_decision",
-                "proposal_id": op.proposal_id,
-                "status": "ok",
-                "proposal": self._proposal_payload(proposal),
-            }
-        )
 
     # -- event persistence + fan-out ------------------------------------
 
@@ -2171,15 +2143,33 @@ class SessionActor:
         continuation_call_id: str | None = None,
     ) -> None:
         self._stop_intent_lease_heartbeat()
+        self._active_intent_lease_id = lease_id
         if self._closed:
             return
 
         async def _heartbeat() -> None:
             consecutive_failures = 0
+            loop = asyncio.get_running_loop()
+            next_renewal = loop.time() + 45.0
             try:
                 while not self._closed:
-                    await asyncio.sleep(45.0 if consecutive_failures == 0 else 5.0)
+                    await asyncio.sleep(1.0)
                     try:
+                        if await self._intent_store.cancellation_ready(
+                            user_id=self.owner_user_id,
+                            session_id=self.session_id,
+                            run_id=run_id,
+                            lease_id=lease_id,
+                        ):
+                            if await self._has_terminal_event(run_id):
+                                return
+                            self._intent_cancel_requested_run_id = run_id
+                            active = self._active_turn
+                            if active is not None and not active.done():
+                                active.cancel()
+                            return
+                        if loop.time() < next_renewal:
+                            continue
                         if continuation_call_id is None:
                             renewed = await self._intent_store.renew(
                                 user_id=self.owner_user_id,
@@ -2211,6 +2201,7 @@ class SessionActor:
                         renewed = False
                     if renewed:
                         consecutive_failures = 0
+                        next_renewal = loop.time() + 45.0
                         continue
                     self._intent_lease_lost_run_id = run_id
                     logger.error(
@@ -2235,12 +2226,14 @@ class SessionActor:
         if task is not None and not task.done():
             task.cancel()
         self._intent_lease_heartbeat_task = None
+        self._active_intent_lease_id = None
 
     async def _stop_intent_lease_heartbeat_and_wait(self) -> None:
         """Stop renewal before atomically retiring its durable checkpoint."""
 
         task = self._intent_lease_heartbeat_task
         self._intent_lease_heartbeat_task = None
+        self._active_intent_lease_id = None
         if task is None or task.done():
             return
         task.cancel()
@@ -2300,14 +2293,14 @@ class SessionActor:
         *,
         run_id: str,
         lease_id: str | None,
-    ) -> None:
+    ) -> bool:
         try:
-            await self._intent_store.abandon(
+            return bool(await self._intent_store.abandon(
                 user_id=self.owner_user_id,
                 session_id=self.session_id,
                 run_id=run_id,
                 lease_id=lease_id,
-            )
+            ))
         except Exception as exc:
             logger.warning(
                 "session_actor_intent_checkpoint_abandon_failed",
@@ -2315,6 +2308,7 @@ class SessionActor:
                 run_id=run_id,
                 error=str(exc),
             )
+            return False
 
     async def _release_intent_checkpoint(
         self,
@@ -2416,15 +2410,6 @@ class SessionActor:
                 f"({event.event})"
             )
         return expected + 1
-
-    @staticmethod
-    def _proposal_payload(record: Any) -> Any:
-        if hasattr(record, "model_dump"):
-            return record.model_dump(mode="json")
-        if isinstance(record, dict):
-            return record
-        return None
-
 
 class SessionManager:
     """Registry of resident :class:`SessionActor`s keyed by ``session_id``."""
@@ -2773,7 +2758,6 @@ class SessionManager:
 
 __all__ = [
     "InterruptOp",
-    "ProposalDecisionOp",
     "SessionActor",
     "SessionEventSequenceInvariantError",
     "SessionManager",

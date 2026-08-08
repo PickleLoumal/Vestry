@@ -280,7 +280,6 @@ class MemoryService:
                 thinking_start_ms BIGINT,
                 interaction_kind TEXT,
                 interaction_metadata JSONB,
-                approvals JSONB,
                 tool_permissions JSONB,
                 document JSONB,
                 attribution JSONB,
@@ -319,10 +318,6 @@ class MemoryService:
         await conn.execute("""
             ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS attribution JSONB
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS approvals JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_conversations
@@ -687,6 +682,7 @@ class MemoryService:
                 version BIGINT NOT NULL DEFAULT 1 CHECK (version > 0),
                 lease_id UUID,
                 lease_expires_at TIMESTAMPTZ,
+                cancel_requested_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, run_id)
@@ -695,6 +691,10 @@ class MemoryService:
         await conn.execute("""
             ALTER TABLE rag_intent_checkpoints
             ADD COLUMN IF NOT EXISTS checkpoint_hash TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_intent_checkpoints
+            ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ
         """)
         await conn.execute("""
             UPDATE rag_intent_checkpoints
@@ -1404,7 +1404,6 @@ class MemoryService:
                 thinking_start_ms BIGINT,
                 interaction_kind TEXT,
                 interaction_metadata JSONB,
-                approvals JSONB,
                 tool_permissions JSONB,
                 document JSONB,
                 attribution JSONB,
@@ -1430,10 +1429,6 @@ class MemoryService:
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_short_expires
             ON rag_memory_short (expires_at)
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_memory_short
-            ADD COLUMN IF NOT EXISTS approvals JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_memory_short
@@ -1792,7 +1787,6 @@ class MemoryService:
     ) -> Interaction:
         """Build Interaction from a rag_conversations row (shared read shape)."""
         thinking_steps = self._parse_jsonb(row["thinking_steps"])
-        approvals = self._parse_jsonb(row.get("approvals"))
         tool_permissions = self._parse_jsonb(row.get("tool_permissions"))
         interaction_metadata = self._parse_jsonb(row.get("interaction_metadata"))
         answer = self._attributed_answer_from_jsonb(
@@ -1814,7 +1808,6 @@ class MemoryService:
             reasoning_text=row.get("reasoning_text"),
             interaction_kind=row.get("interaction_kind"),
             interaction_metadata=interaction_metadata,
-            approvals=approvals,
             tool_permissions=tool_permissions,
             document=answer.document if answer is not None else None,
             attribution=answer.attribution if answer is not None else None,
@@ -2805,11 +2798,6 @@ class MemoryService:
             if interaction.attribution is not None
             else None
         )
-        approvals_json = (
-            json_lib.dumps(interaction.approvals)
-            if interaction.approvals
-            else None
-        )
         interaction_metadata_json = (
             json_lib.dumps(interaction.interaction_metadata)
             if interaction.interaction_metadata
@@ -2883,12 +2871,11 @@ class MemoryService:
                      user_id, query, response_summary, tools_used, output_schema,
                      answer_plain_text, thinking_steps, thinking_start_ms,
                      reasoning_text, interaction_kind, interaction_metadata,
-                     approvals, tool_permissions, document, attribution,
+                     tool_permissions, document, attribution,
                      embedding, success, created_at)
                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
                             $12::jsonb, $13, $14, $15, $16::jsonb, $17::jsonb,
-                            $18::jsonb, $19::jsonb, $20::jsonb, $21::vector,
-                            $22, $23)
+                            $18::jsonb, $19::jsonb, $20::vector, $21, $22)
                     ON CONFLICT (id) DO UPDATE SET
                         user_id = EXCLUDED.user_id,
                         parent_interaction_id = EXCLUDED.parent_interaction_id,
@@ -2903,7 +2890,6 @@ class MemoryService:
                         reasoning_text = EXCLUDED.reasoning_text,
                         interaction_kind = EXCLUDED.interaction_kind,
                         interaction_metadata = EXCLUDED.interaction_metadata,
-                        approvals = EXCLUDED.approvals,
                         tool_permissions = EXCLUDED.tool_permissions,
                         document = EXCLUDED.document,
                         attribution = EXCLUDED.attribution,
@@ -2925,7 +2911,6 @@ class MemoryService:
                     interaction.reasoning_text,
                     interaction.interaction_kind,
                     interaction_metadata_json,
-                    approvals_json,
                     tool_permissions_json,
                     document_json,
                     attribution_json,
@@ -3001,11 +2986,6 @@ class MemoryService:
             if interaction.attribution is not None
             else None
         )
-        approvals_json = (
-            json_lib.dumps(interaction.approvals)
-            if interaction.approvals
-            else None
-        )
         interaction_metadata_json = (
             json_lib.dumps(interaction.interaction_metadata)
             if interaction.interaction_metadata
@@ -3033,12 +3013,12 @@ class MemoryService:
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  answer_plain_text, thinking_steps, thinking_start_ms,
                  reasoning_text, interaction_kind, interaction_metadata,
-                 approvals, tool_permissions, document, attribution,
+                 tool_permissions, document, attribution,
                  embedding, success, importance_weight, created_at, expires_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10,
                         $11, $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb,
-                        $16::jsonb, $17::vector, $18, $19, $20::timestamptz,
-                        $20::timestamptz + INTERVAL '7 days')
+                        $16::vector, $17, $18, $19::timestamptz,
+                        $19::timestamptz + INTERVAL '7 days')
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -3049,7 +3029,6 @@ class MemoryService:
                     reasoning_text = EXCLUDED.reasoning_text,
                     interaction_kind = EXCLUDED.interaction_kind,
                     interaction_metadata = EXCLUDED.interaction_metadata,
-                    approvals = EXCLUDED.approvals,
                     tool_permissions = EXCLUDED.tool_permissions,
                     document = EXCLUDED.document,
                     attribution = EXCLUDED.attribution,
@@ -3067,7 +3046,6 @@ class MemoryService:
                 interaction.reasoning_text,
                 interaction.interaction_kind,
                 interaction_metadata_json,
-                approvals_json,
                 tool_permissions_json,
                 document_json,
                 attribution_json,
@@ -3992,7 +3970,7 @@ class MemoryService:
                        output_schema, answer_plain_text, thinking_steps,
                        thinking_start_ms, reasoning_text, interaction_kind,
                        interaction_metadata,
-                       approvals, tool_permissions,
+                       tool_permissions,
                        document, attribution, success, created_at
                 FROM rag_memory_short
                 WHERE session_id = $1

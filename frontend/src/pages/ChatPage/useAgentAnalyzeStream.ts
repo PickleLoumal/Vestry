@@ -103,7 +103,10 @@ export function useAgentAnalyzeStream({
       if (!meta && !store.getSnapshot(sessionId).isProcessing) {
         return
       }
-      sendInterrupt()
+      if (meta === null) {
+        return
+      }
+      sendInterrupt(meta.runId)
       const shouldRestore =
         meta !== null && options.restorePromptIfNoThinking && !meta.hasStartedThinking
       const removeLoadingMessage = options.removeLoadingMessage || shouldRestore

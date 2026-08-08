@@ -68,10 +68,11 @@ class UserTurnOpModel(BaseModel):
 
 
 class InterruptOpModel(BaseModel):
-    """Cancel the active turn (replaces the SSE unmount-abort / stop key)."""
+    """Request cancellation of one exact active run."""
 
     model_config = _OP_CONFIG
     op: Literal["interrupt"] = "interrupt"
+    run_id: str = Field(min_length=1, max_length=128)
 
 
 class LatencyObservationOpModel(BaseModel):
@@ -95,21 +96,12 @@ class ToolPermissionOpModel(BaseModel):
     answers: dict[str, str] | None = None
 
 
-class ProposalDecisionOpModel(BaseModel):
-    """Approve/reject a ledger proposal via the actor's legacy proposal-id alias."""
-
-    model_config = _OP_CONFIG
-    op: Literal["approve", "reject"]
-    proposal_id: str = Field(min_length=1)
-
-
 ClientOp = Annotated[
     SubscribeOp
     | UserTurnOpModel
     | LatencyObservationOpModel
     | InterruptOpModel
-    | ToolPermissionOpModel
-    | ProposalDecisionOpModel,
+    | ToolPermissionOpModel,
     Field(discriminator="op"),
 ]
 
@@ -125,13 +117,11 @@ CLIENT_OP_ADAPTER: TypeAdapter[ClientOp] = TypeAdapter(ClientOp)
 #                          feedback_votes, interactions}  mutable sidecar
 #                          (votes + hydrated proposal status) sent right after
 #                          replay_complete.
-#   - "proposal_decision": {type, proposal_id, status, proposal?, detail?}
 #   - "error":             {type, detail}     op validation / auth failure
 ServerMessageType = Literal[
     "event",
     "replay_complete",
     "session_state",
-    "proposal_decision",
     "error",
 ]
 
@@ -141,7 +131,6 @@ __all__ = [
     "ClientOp",
     "InterruptOpModel",
     "LatencyObservationOpModel",
-    "ProposalDecisionOpModel",
     "ServerMessageType",
     "SubscribeOp",
     "ToolPermissionOpModel",

@@ -126,7 +126,6 @@ def _interaction_to_history_row(
         ),
         "interaction_kind": interaction.interaction_kind,
         "interaction_metadata": interaction.interaction_metadata,
-        "approvals": interaction.approvals,
         "tool_permissions": interaction.tool_permissions,
         "success": interaction.success,
         "feedback_vote": interaction.feedback_vote,

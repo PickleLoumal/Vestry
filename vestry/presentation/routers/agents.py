@@ -5,8 +5,9 @@ Handles AI agent pipeline endpoints with Dependency Injection.
 
 Chat runtime:
 - /ws: WebSocket session-actor transport (VES-168). User turns, branch
-  edit/regenerate, tool-permission resolution, and proposal approve/reject are
-  typed WS ops; legacy SSE/JSON chat endpoints were removed in the hard cut.
+  edit/regenerate, and tool-permission resolution are typed WS ops; legacy
+  SSE/JSON chat endpoints were removed in the hard cut. Proposal-group
+  decisions use the versioned REST resources below.
 """
 
 from __future__ import annotations
@@ -107,7 +108,6 @@ from vestry.presentation.schemas.ws import (
     CLIENT_OP_ADAPTER,
     InterruptOpModel,
     LatencyObservationOpModel,
-    ProposalDecisionOpModel,
     SubscribeOp,
     ToolPermissionOpModel,
     UserTurnOpModel,
@@ -420,14 +420,12 @@ async def _build_ws_session_state(
         if vote in (1, -1):
             feedback_votes[interaction_id] = int(vote)
         groups = row.get("proposal_groups") or []
-        approvals = row.get("approvals") or []
         posthoc_verification = row.get("posthoc_verification")
-        if groups or approvals or posthoc_verification is not None:
+        if groups or posthoc_verification is not None:
             interactions.append(
                 {
                     "interaction_id": interaction_id,
                     "proposal_groups": groups,
-                    "approvals": approvals,
                     "posthoc_verification": posthoc_verification,
                 }
             )
@@ -568,7 +566,6 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
     """Translate a validated WS op model into a session-actor op."""
     from vestry.runtime.session_actor import (
         InterruptOp,
-        ProposalDecisionOp,
         ToolPermissionOp,
         UserTurnOp,
     )
@@ -619,7 +616,9 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
             required_attributes={"client_turn_id": op.client_turn_id},
         )
     elif isinstance(op, InterruptOpModel):
-        actor_handle.submit(InterruptOp(kind="interrupt", actor=actor))
+        actor_handle.submit(
+            InterruptOp(kind="interrupt", actor=actor, run_id=op.run_id)
+        )
     elif isinstance(op, ToolPermissionOpModel):
         actor_handle.submit(
             ToolPermissionOp(
@@ -631,16 +630,6 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
                 answers=op.answers,
             )
         )
-    elif isinstance(op, ProposalDecisionOpModel):
-        actor_handle.submit(
-            ProposalDecisionOp(
-                kind=op.op,
-                proposal_id=op.proposal_id,
-                actor=actor,
-            )
-        )
-
-
 # =============================================================================
 # Chat endpoints
 # =============================================================================
@@ -648,9 +637,8 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
 # session actor (see above). The legacy SSE endpoints (`/analyze/sse`,
 # `/.../edit/sse`, `/.../regenerate/sse`, `/tool-permissions/resolve[/sse]`)
 # and the single-proposal `/approve` JSON route were removed. User turns,
-# branch edit/regenerate, tool-permission resolution, and proposal
-# approve/reject are now typed WS ops. Proposal *group* endpoints below remain
-# JSON (multi-item approval surface).
+# branch edit/regenerate and tool-permission resolution are typed WS ops.
+# Proposal-group endpoints below are the sole approval surface.
 
 
 @router.get(

@@ -6,7 +6,6 @@ import { DesktopUpdateProgress } from '@/components/desktop/DesktopUpdateProgres
 import { DevProfiler } from '@/components/dev/PerformanceMonitor'
 import { BetaFeedbackProvider } from '@/components/feedback/BetaFeedbackProvider'
 import { Toaster } from '@/components/ui/sonner'
-import { AdminAuthProvider } from '@/contexts/AdminAuthContext'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
 import { OnboardingGate } from '@/features/onboarding/OnboardingGate'
 import { beforeSendAnalyticsEvent } from '@/lib/analytics'
@@ -242,18 +241,16 @@ function App() {
       <BrowserRouter>
         <DesktopNavigationBridge />
         <DesktopUpdateProgress />
-        <AdminAuthProvider>
-          <UserAuthProvider>
-            <BetaFeedbackProvider>
-              <UserDataCacheBoundary>
-                <ChatStreamProvider>
-                  <AppContent />
-                </ChatStreamProvider>
-              </UserDataCacheBoundary>
-              <Toaster />
-            </BetaFeedbackProvider>
-          </UserAuthProvider>
-        </AdminAuthProvider>
+        <UserAuthProvider>
+          <BetaFeedbackProvider>
+            <UserDataCacheBoundary>
+              <ChatStreamProvider>
+                <AppContent />
+              </ChatStreamProvider>
+            </UserDataCacheBoundary>
+            <Toaster />
+          </BetaFeedbackProvider>
+        </UserAuthProvider>
       </BrowserRouter>
       {!isLocalAppMode() && <Analytics beforeSend={beforeSendAnalyticsEvent} />}
     </QueryClientProvider>

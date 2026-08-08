@@ -862,7 +862,7 @@ def _patch_session_state_deps(
 async def test_session_state_legacy_for_fresh_subscribe_with_rest_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    rows = [{"id": "i1", "feedback_vote": 1, "proposal_groups": [], "approvals": []}]
+    rows = [{"id": "i1", "feedback_vote": 1, "proposal_groups": []}]
     _patch_session_state_deps(monkeypatch, rows=rows)
 
     message, transcript_source = await agents_module._build_ws_session_state(
@@ -900,7 +900,7 @@ async def test_session_state_events_for_fresh_subscribe_empty_history(
 async def test_session_state_events_when_replay_had_events(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    rows = [{"id": "i1", "feedback_vote": 1, "proposal_groups": [], "approvals": []}]
+    rows = [{"id": "i1", "feedback_vote": 1, "proposal_groups": []}]
     _patch_session_state_deps(monkeypatch, rows=rows)
 
     _, transcript_source = await agents_module._build_ws_session_state(
@@ -917,7 +917,7 @@ async def test_session_state_events_when_replay_had_events(
 async def test_session_state_events_when_not_fresh_subscribe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    rows = [{"id": "i1", "feedback_vote": 1, "proposal_groups": [], "approvals": []}]
+    rows = [{"id": "i1", "feedback_vote": 1, "proposal_groups": []}]
     _patch_session_state_deps(monkeypatch, rows=rows)
 
     _, transcript_source = await agents_module._build_ws_session_state(
@@ -948,20 +948,17 @@ async def test_session_state_votes_and_proposal_sidecar_filtering(
             "id": "i1",
             "feedback_vote": 1,
             "proposal_groups": [{"group_id": "g1"}],
-            "approvals": [],
         },
-        {"id": "i2", "feedback_vote": -1, "proposal_groups": [], "approvals": []},
+        {"id": "i2", "feedback_vote": -1, "proposal_groups": []},
         {
             "id": "i3",
             "feedback_vote": None,
             "proposal_groups": [],
-            "approvals": [{"call_id": "c1"}],
         },
         {
             "id": "i4",
             "feedback_vote": 0,
             "proposal_groups": [],
-            "approvals": [],
             "posthoc_verification": posthoc_verification,
         },
     ]
@@ -978,8 +975,7 @@ async def test_session_state_votes_and_proposal_sidecar_filtering(
     assert message["feedback_votes"] == {"i1": 1, "i2": -1}
     # Interactions carry every mutable answer-side state needed after event replay.
     by_id = {item["interaction_id"]: item for item in message["interactions"]}
-    assert set(by_id) == {"i1", "i3", "i4"}
+    assert set(by_id) == {"i1", "i4"}
     assert by_id["i1"]["proposal_groups"] == [{"group_id": "g1"}]
-    assert by_id["i3"]["approvals"] == [{"call_id": "c1"}]
     assert by_id["i4"]["posthoc_verification"] == posthoc_verification
     assert message["active_tip_interaction_id"] == "tip-xyz"

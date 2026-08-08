@@ -200,7 +200,6 @@ def _rag_row(
         "reasoning_text": None,
         "interaction_kind": "chat_turn",
         "interaction_metadata": None,
-        "approvals": None,
         "tool_permissions": None,
         "document": document.model_dump(mode="json"),
         "attribution": attribution.model_dump(mode="json"),

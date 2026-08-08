@@ -538,64 +538,6 @@ def _tool_permissions_from_events(
     return [snapshots[call_id] for call_id in order] or None
 
 
-def _proposal_approvals_from_events(
-    events: Iterable[RuntimeStreamEvent],
-) -> list[dict[str, Any]] | None:
-    """Build approval rows for session replay from typed proposal results."""
-    by_id: dict[str, dict[str, Any]] = {}
-    for event in events:
-        if not isinstance(event, ToolResultEvent):
-            continue
-        if event.status != "success":
-            continue
-        if _runtime_event_interaction_kind(event) != "proposal":
-            continue
-        out_raw = event.output
-        if out_raw is None or not isinstance(out_raw, Mapping):
-            continue
-        out_any = thaw_json_value(out_raw)
-        if not isinstance(out_any, dict):
-            continue
-        out: dict[str, Any] = out_any
-        if out.get("kind") == "tool_result_reference":
-            continue
-        proposal_any = out.get("proposal")
-        if not isinstance(proposal_any, dict):
-            continue
-        proposal: dict[str, Any] = proposal_any
-        pid = proposal.get("proposal_id")
-        action_type = proposal.get("action_type")
-        if not isinstance(pid, str) or not isinstance(action_type, str):
-            continue
-        summary_outer = out.get("summary")
-        summary_inner = proposal.get("summary")
-        if isinstance(summary_outer, str) and summary_outer.strip():
-            summary = summary_outer.strip()
-        elif isinstance(summary_inner, str) and summary_inner.strip():
-            summary = summary_inner.strip()
-        else:
-            summary = "Ledger proposal"
-        raw_details = proposal.get("details")
-        details = raw_details if isinstance(raw_details, dict) else {}
-        raw_impact = proposal.get("impact_snapshot")
-        impact = raw_impact if isinstance(raw_impact, dict) else None
-        raw_status = proposal.get("status")
-        status = (
-            raw_status
-            if raw_status in ("pending", "approved", "rejected")
-            else "pending"
-        )
-        by_id[pid] = {
-            "proposal_id": pid,
-            "action_type": action_type,
-            "summary": summary,
-            "details": details,
-            "impact": impact,
-            "status": status,
-        }
-    return list(by_id.values()) if by_id else None
-
-
 def _proposal_groups_from_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> list[dict[str, Any]] | None:
@@ -2497,7 +2439,6 @@ class TurnCoordinator:
         if artifacts:
             interaction_metadata["artifacts"] = artifacts
         interaction_meta_out = interaction_metadata if interaction_metadata else None
-        approval_rows = _proposal_approvals_from_events(events)
         interaction = Interaction(
             interaction_id=request.run_id,
             session_id=request.session_id or request.run_id,
@@ -2517,7 +2458,6 @@ class TurnCoordinator:
             attribution=attribution,
             interaction_kind="chat_turn",
             interaction_metadata=interaction_meta_out,
-            approvals=approval_rows,
             tool_permissions=_tool_permissions_from_events(events),
             success=success,
         )

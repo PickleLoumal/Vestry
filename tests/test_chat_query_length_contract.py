@@ -56,6 +56,16 @@ def test_ws_accepts_browser_first_preview_paint_observation() -> None:
     assert op.elapsed_ms == 142.5
 
 
+def test_ws_rejects_direct_item_approval_op() -> None:
+    with pytest.raises(ValidationError):
+        CLIENT_OP_ADAPTER.validate_python(
+            {
+                "op": "approve",
+                "proposal_id": "single-proposal-is-not-a-resource",
+            }
+        )
+
+
 def test_ws_subscribe_negotiates_work_activity_without_breaking_old_clients() -> None:
     legacy = SubscribeOp(op="subscribe", session_id="session-1")
     capable = SubscribeOp(

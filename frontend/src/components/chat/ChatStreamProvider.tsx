@@ -138,7 +138,7 @@ export interface ChatStreamContextValue {
   /** Install a proposal approve/reject result handler (null to clear). */
   setProposalDecisionHandler: (handler: ((m: ProposalDecisionMessage) => void) | null) => void
   sendUserTurn: (op: Extract<ChatClientOp, { op: 'user_turn' }>) => void
-  sendInterrupt: () => void
+  sendInterrupt: (runId: string) => void
   sendToolPermission: (op: Extract<ChatClientOp, { op: 'tool_permission' }>) => void
   sendProposalDecision: (op: Extract<ChatClientOp, { op: 'approve' | 'reject' }>) => void
 }
@@ -364,8 +364,8 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
     client.send({ ...op, client_sent_at_ms: Date.now() })
   }, [])
 
-  const sendInterrupt = useCallback(() => {
-    activeClientRef.current?.send({ op: 'interrupt' })
+  const sendInterrupt = useCallback((runId: string) => {
+    activeClientRef.current?.send({ op: 'interrupt', run_id: runId })
   }, [])
 
   const sendToolPermission = useCallback((op: Extract<ChatClientOp, { op: 'tool_permission' }>) => {
