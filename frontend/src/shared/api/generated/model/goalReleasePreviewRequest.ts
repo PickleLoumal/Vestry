@@ -5,18 +5,21 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { GoalReleasePreviewRequestSettledAmount } from './goalReleasePreviewRequestSettledAmount'
+import type { GoalReleasePreviewRequestExecutedFxRate } from './goalReleasePreviewRequestExecutedFxRate'
+import type { GoalReleasePreviewRequestFxFeeAmount } from './goalReleasePreviewRequestFxFeeAmount'
+import type { GoalReleasePreviewRequestFxFeeCurrency } from './goalReleasePreviewRequestFxFeeCurrency'
 
-/**
- * Quote a transfer from a savings Goal account into a real account.
- */
 export interface GoalReleasePreviewRequest {
   /**
    * @minLength 1
    * @maxLength 128
    */
   destination_account_id: string
-  /**
-   * Amount debited from the Goal account, in its currency.
-   */
-  amount: number
+  /** @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?$ */
+  amount: string
+  settled_amount?: GoalReleasePreviewRequestSettledAmount
+  executed_fx_rate?: GoalReleasePreviewRequestExecutedFxRate
+  fx_fee_amount?: GoalReleasePreviewRequestFxFeeAmount
+  fx_fee_currency?: GoalReleasePreviewRequestFxFeeCurrency
 }

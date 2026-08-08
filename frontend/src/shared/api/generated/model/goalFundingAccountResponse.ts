@@ -11,5 +11,6 @@ export interface GoalFundingAccountResponse {
   name: string
   currency_code: string
   is_virtual: boolean
-  current_balance: number
+  /** @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?$ */
+  current_balance: string
 }

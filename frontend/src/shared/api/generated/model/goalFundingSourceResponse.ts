@@ -11,6 +11,8 @@ export interface GoalFundingSourceResponse {
   source_id: string
   account_id?: GoalFundingSourceResponseAccountId
   account_name: string
-  contributed_amount: number
-  outstanding_amount: number
+  /** @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?$ */
+  contributed_amount: string
+  /** @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?$ */
+  outstanding_amount: string
 }

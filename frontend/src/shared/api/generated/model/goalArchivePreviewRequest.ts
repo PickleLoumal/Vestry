@@ -6,7 +6,9 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { GoalArchivePreviewRequestReplacementAccountIds } from './goalArchivePreviewRequestReplacementAccountIds'
+import type { GoalArchivePreviewRequestFxOverrides } from './goalArchivePreviewRequestFxOverrides'
 
 export interface GoalArchivePreviewRequest {
   replacement_account_ids?: GoalArchivePreviewRequestReplacementAccountIds
+  fx_overrides?: GoalArchivePreviewRequestFxOverrides
 }

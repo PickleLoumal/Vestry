@@ -8,9 +8,6 @@
 import type { GoalArchiveFxOverrideSettledAmount } from './goalArchiveFxOverrideSettledAmount'
 import type { GoalArchiveFxOverrideExecutedFxRate } from './goalArchiveFxOverrideExecutedFxRate'
 
-/**
- * Bank-confirmed settlement for one source-return leg.
- */
 export interface GoalArchiveFxOverride {
   settled_amount?: GoalArchiveFxOverrideSettledAmount
   executed_fx_rate?: GoalArchiveFxOverrideExecutedFxRate
