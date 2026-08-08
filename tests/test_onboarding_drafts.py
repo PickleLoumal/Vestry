@@ -61,13 +61,20 @@ def test_profile_confirm_tolerates_forward_compatible_draft_fields() -> None:
                 {
                     "draft_id": "goal-1",
                     "title": "Emergency fund",
-                    "priority": "critical",
-                    "primary_metric": {
-                        "metric_id": "survival_runway.months",
-                        "operator": "gte",
-                        "target_value": 6,
-                        "future_metric_field": True,
-                    },
+                    "importance": "standard",
+                    "effective_from": "2026-08-07",
+                    "factors": [
+                        {
+                            "metric_key": "liquidity_coverage_months",
+                            "scope": {"type": "ledger"},
+                            "window": {"kind": "trailing_months", "months": 3},
+                            "presentation_role": "primary",
+                            "health_effect": "required",
+                            "direction": "at_least",
+                            "healthy_boundary": "6",
+                            "critical_boundary": "4",
+                        }
+                    ],
                     "future_goal_field": True,
                 }
             ],
@@ -75,7 +82,11 @@ def test_profile_confirm_tolerates_forward_compatible_draft_fields() -> None:
         },
     )
 
-    assert validated["goals"][0]["title"] == "Emergency fund"
+    assert validated["goals"][0]["definition"]["title"] == "Emergency fund"
+    assert validated["goals"][0]["idempotency_key"] == ("onboarding-goal:goal-1")
+    assert "lifecycle_state" not in validated["goals"][0]
+    assert "metadata" not in validated["goals"][0]["definition"]
+    assert validated["goals"][0]["definition"]["factors"][0]["healthy_boundary"] == "6"
 
 
 def test_profile_recommendation_inputs_are_required_only_for_versioned_drafts() -> None:

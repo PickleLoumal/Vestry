@@ -405,9 +405,7 @@ class DreamContextReader:
             "average_expense": (
                 round(average_expense, 2) if average_expense is not None else None
             ),
-            "average_net": (
-                round(average_net, 2) if average_net is not None else None
-            ),
+            "average_net": (round(average_net, 2) if average_net is not None else None),
             **savings_rate,
         }
 
@@ -441,9 +439,7 @@ class DreamContextReader:
         del as_of_date
         rows = await LedgerInstallmentRepository(
             ledger_id=ledger_id, owner_user_id=user_id
-        ).list(
-            active_only=False
-        )
+        ).list(active_only=False)
         stable_rows = _stable_json_items(rows)[:100]
         items_payload: list[dict[str, Any]] = []
         for row in stable_rows:
@@ -472,9 +468,7 @@ class DreamContextReader:
         items = _stable_json_items(items_payload)
         return {
             "active_count": sum(1 for item in items if item["status"] == "active"),
-            "settled_count": sum(
-                1 for item in items if item["status"] != "active"
-            ),
+            "settled_count": sum(1 for item in items if item["status"] != "active"),
             "items": items,
         }
 
@@ -485,27 +479,25 @@ class DreamContextReader:
         del as_of_date
         rows = await LedgerGoalRepository(
             ledger_id=ledger_id, owner_user_id=user_id
-        ).list(active_only=False)
+        ).list(lifecycle_states=("draft", "active", "paused", "archived"))
         stable_rows = _stable_json_items(rows)[:100]
         items = _stable_json_items(
             [
                 {
                     "id": row.get("id"),
-                    "title": row.get("title"),
-                    "kind": row.get("kind"),
-                    "status": row.get("status"),
-                    "priority": row.get("priority"),
-                    "target_date": row.get("target_date"),
-                    "primary_metric": row.get("primary_metric"),
-                    "latest_snapshot": row.get("latest_snapshot"),
-                    "savings": row.get("savings"),
+                    "lifecycle_state": row.get("lifecycle_state"),
+                    "definition": row.get("definition"),
+                    "assessment": row.get("assessment"),
+                    "funding": row.get("funding"),
                 }
                 for row in stable_rows
                 if isinstance(row, dict)
             ]
         )
         return {
-            "active_count": sum(1 for item in items if item["status"] == "active"),
+            "active_count": sum(
+                1 for item in items if item["lifecycle_state"] == "active"
+            ),
             "items": items,
         }
 
@@ -975,8 +967,7 @@ def _validate_evidence_refs(
     if invalid:
         raise ValueError(
             "evidence_refs must bind an operation to a scalar path in the current "
-            "Dream snapshot: "
-            + ", ".join(sorted(invalid))
+            "Dream snapshot: " + ", ".join(sorted(invalid))
         )
     if require_operation_binding:
         missing = set(range(operation_count)) - bound_operation_indexes

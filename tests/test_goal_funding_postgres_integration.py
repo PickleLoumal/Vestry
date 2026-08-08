@@ -13,7 +13,7 @@ from vestry.ledger.models import (
     AccountModel,
     JournalEntryModel,
     LedgerModel,
-    TransactionModel,
+    TransactionAggregateModel,
 )
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
@@ -104,8 +104,8 @@ async def test_goal_contribution_moves_real_money_without_double_counting() -> N
             if ledger_id is not None:
                 async with session_scope() as db:
                     await db.execute(
-                        delete(TransactionModel).where(
-                            TransactionModel.ledger_id == ledger_id
+                        delete(TransactionAggregateModel).where(
+                            TransactionAggregateModel.ledger_id == ledger_id
                         )
                     )
                     await db.execute(

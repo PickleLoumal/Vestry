@@ -1,47 +1,48 @@
-"""Goal router — quantified financial guardrails and planning targets."""
+"""Goal router — revisioned definitions, lifecycle, health, and funding."""
 
 from __future__ import annotations
 
-from decimal import Decimal
+from datetime import date, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
+from vestry.application.services.goal_funding_contract import (
+    GoalArchiveActionability,
+    GoalFundingBindingActionability,
+    GoalTransferQuote,
+)
+from vestry.domain.goals import (
+    GoalCommandStateConflictError,
+    GoalIdempotencyConflictError,
+)
 from vestry.ledger.business_date import ledger_business_date
-from vestry.ledger.currencies import (
-    normalize_currency_code,
-    quantize_currency_amount,
-    validate_currency_amount_precision,
-)
 from vestry.ledger.repositories.fx import MissingFxRatesError
-from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
-from vestry.presentation.dependencies import (
-    CurrentUser,
-    get_current_user,
-    get_quant_agent,
-)
+from vestry.presentation.dependencies import get_current_user
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.goals import (
     GoalArchivePreviewRequest,
-    GoalArchivePreviewResponse,
     GoalArchiveRequest,
-    GoalArchiveReturnLegResponse,
     GoalContributionPreviewRequest,
     GoalContributionRequest,
     GoalCreateRequest,
-    GoalEvaluationResponse,
-    GoalFundsDirection,
+    GoalDefinitionRevisionRequest,
+    GoalFactorCatalogResponse,
+    GoalFundingBindingPreviewRequest,
+    GoalFundingBindRequest,
+    GoalFundingRebindRequest,
+    GoalFundingUnbindRequest,
     GoalFundsMutationResponse,
-    GoalFundsPreviewResponse,
-    GoalListResponse,
+    GoalHealthSeriesBatchResponse,
+    GoalLifecycleState,
+    GoalLifecycleTransitionRequest,
     GoalMutationResponse,
+    GoalPortfolioResponse,
     GoalReleasePreviewRequest,
     GoalReleaseRequest,
     GoalResponse,
-    GoalUpdateRequest,
 )
-from vestry.presentation.schemas.quant import QuantDeepScanRequest
 
 logger = get_logger(__name__)
 
@@ -54,316 +55,127 @@ def _get_repository():
     return LedgerGoalRepository()
 
 
-def _get_evaluation_service():
-    from vestry.application.services.goal_evaluation import GoalEvaluationService
+def _get_assessment_service():
+    from vestry.application.services.goal_assessment import GoalAssessmentService
 
-    return GoalEvaluationService(repository=_get_repository())
-
-
-def _get_account_repository():
-    from vestry.ledger.repositories.account import LedgerAccountRepository
-
-    return LedgerAccountRepository()
+    return GoalAssessmentService(goal_repository=_get_repository())
 
 
-def _get_fx_service():
-    from vestry.ledger.repositories.fx import LedgerFxService
+def _get_funding_action_service():
+    from vestry.application.services.goal_funding_actions import (
+        GoalFundingActionService,
+    )
 
-    return LedgerFxService()
+    return GoalFundingActionService(goal_repository=_get_repository())
 
 
 def _map_goal(row: dict[str, Any]) -> GoalResponse:
     return GoalResponse.model_validate(row)
 
 
-def _actor_from_current_user(current_user: CurrentUser | dict[str, Any]) -> str | None:
-    if isinstance(current_user, dict):
-        actor = current_user.get("actor")
-        return str(actor) if actor else None
-    actor = getattr(current_user, "actor", None)
-    return str(actor) if actor else None
+def _map_command_goal(row: dict[str, Any]) -> GoalResponse:
+    payload = dict(row)
+    payload.pop("ledger_id", None)
+    payload.pop("_command_receipt", None)
+    return GoalResponse.model_validate(payload)
 
 
-async def _preview_goal_funds_transfer(
+def _mutation_response(
+    row: dict[str, Any],
     *,
-    goal_id: str,
-    direction: GoalFundsDirection,
-    counterparty_account_id: str,
-    amount: float,
-) -> GoalFundsPreviewResponse:
-    goal = await _get_repository().get_by_id(goal_id)
-    if goal is None:
-        raise HTTPException(status_code=404, detail="Goal not found")
-
-    savings = goal.get("savings")
-    if not isinstance(savings, dict):
-        raise ValueError("Goal is not a savings goal")
-    if str(goal.get("status") or "") == "archived":
-        raise ValueError("Goal is not an active savings goal")
-
-    funding_account = savings.get("funding_account")
-    if not isinstance(funding_account, dict):
-        raise ValueError("Goal funding account not found")
-
-    counterparty = await _get_account_repository().get_account_by_id(
-        counterparty_account_id
-    )
-    if (
-        counterparty is None
-        or str(counterparty.get("type") or "") != "asset"
-        or bool(counterparty.get("is_system"))
-    ):
-        role = (
-            "source" if direction == GoalFundsDirection.CONTRIBUTION else "destination"
-        )
-        raise ValueError(f"{role.capitalize()} must be a real asset account")
-
-    funding_id = str(funding_account.get("id") or "")
-    if not funding_id:
-        raise ValueError("Goal funding account not found")
-    if funding_id == str(counterparty.get("id") or counterparty_account_id):
-        raise ValueError("Transfer source and destination must be different accounts")
-
-    funding_currency = normalize_currency_code(
-        str(funding_account.get("currency_code") or "")
-    )
-    counterparty_currency = normalize_currency_code(
-        str(counterparty.get("currency_code") or counterparty.get("currency") or "")
-    )
-    if direction == GoalFundsDirection.CONTRIBUTION:
-        source_id = str(counterparty.get("id") or counterparty_account_id)
-        source_name = str(counterparty.get("name") or "Account")
-        source_currency = counterparty_currency
-        destination_id = funding_id
-        destination_name = str(funding_account.get("name") or "Goal account")
-        destination_currency = funding_currency
-    else:
-        source_id = funding_id
-        source_name = str(funding_account.get("name") or "Goal account")
-        source_currency = funding_currency
-        destination_id = str(counterparty.get("id") or counterparty_account_id)
-        destination_name = str(counterparty.get("name") or "Account")
-        destination_currency = counterparty_currency
-
-    source_amount = validate_currency_amount_precision(
-        Decimal(str(amount)),
-        source_currency,
-    )
-    available_balance = Decimal(
-        str(
-            counterparty.get("current_balance", 0)
-            if direction == GoalFundsDirection.CONTRIBUTION
-            else funding_account.get("current_balance", 0)
-        )
-    )
-    if source_amount > available_balance:
-        if direction == GoalFundsDirection.CONTRIBUTION:
-            raise ValueError("Contribution exceeds the source account balance")
-        raise ValueError("Release exceeds the Goal account balance")
-    is_cross_currency = source_currency != destination_currency
-    if is_cross_currency:
-        system_rate = await _get_fx_service().get_rate(
-            source_currency,
-            destination_currency,
-            as_of=ledger_business_date(),
-        )
-        rate_source = "ledger_fx"
-    else:
-        system_rate = Decimal("1")
-        rate_source = "identity"
-    estimated_settlement = quantize_currency_amount(
-        source_amount * system_rate,
-        destination_currency,
-    )
-
-    return GoalFundsPreviewResponse(
-        direction=direction,
-        source_account_id=source_id,
-        source_account_name=source_name,
-        source_currency=source_currency,
-        destination_account_id=destination_id,
-        destination_account_name=destination_name,
-        destination_currency=destination_currency,
-        source_amount=float(source_amount),
-        system_fx_rate=float(system_rate),
-        estimated_settled_amount=float(estimated_settlement),
-        is_cross_currency=is_cross_currency,
-        requires_settlement_confirmation=is_cross_currency,
-        rate_source=rate_source,
+    message: str,
+) -> GoalMutationResponse:
+    receipt = row.get("_command_receipt")
+    if not isinstance(receipt, dict):
+        raise RuntimeError("Goal terminal command returned no command receipt")
+    return GoalMutationResponse(
+        success=True,
+        goal=_map_command_goal(row),
+        message=message,
+        command_receipt=receipt,
     )
 
 
-async def _preview_goal_archive(
-    *,
-    goal_id: str,
-    replacement_account_ids: dict[str, str],
-) -> GoalArchivePreviewResponse:
-    goal = await _get_repository().get_by_id(goal_id)
-    if goal is None:
-        raise HTTPException(status_code=404, detail="Goal not found")
-    savings = goal.get("savings")
-    if not isinstance(savings, dict):
-        raise ValueError("Goal is not a savings goal")
-    if str(goal.get("status") or "") == "archived":
-        raise ValueError("Goal is already archived")
+@router.get("/factors/catalog", response_model=GoalFactorCatalogResponse)
+async def get_goal_factor_catalog() -> GoalFactorCatalogResponse:
+    from vestry.domain.goals import goal_factor_catalog_payload
 
-    funding_mode = str(savings.get("funding_mode") or "")
-    funding_account = savings.get("funding_account")
-    if not isinstance(funding_account, dict):
-        raise ValueError("Goal funding account not found")
-    currency = normalize_currency_code(
-        str(funding_account.get("currency_code") or "")
-    )
-    current = Decimal(str(savings.get("current_amount") or 0))
-    if funding_mode == "existing":
-        return GoalArchivePreviewResponse(
-            funding_mode="existing",
-            current_amount=float(current),
-            currency=currency,
-            can_archive=True,
-            return_legs=[],
-            blockers=[],
-        )
-    if funding_mode != "virtual":
-        raise ValueError("Savings Goal funding mode is invalid")
+    return GoalFactorCatalogResponse.model_validate(goal_factor_catalog_payload())
 
-    blockers: list[str] = []
-    return_legs: list[GoalArchiveReturnLegResponse] = []
-    sources = savings.get("source_breakdown")
-    if not isinstance(sources, list):
-        sources = []
-    attributed = sum(
-        (
-            Decimal(str(source.get("outstanding_amount") or 0))
-            for source in sources
-            if isinstance(source, dict)
+
+@router.get("/portfolio", response_model=GoalPortfolioResponse)
+async def get_goal_portfolio(
+    lifecycle_states: Annotated[
+        tuple[GoalLifecycleState, ...],
+        Query(
+            description=(
+                "Lifecycle states to include; defaults to active and paused "
+                "monitoring Goals."
+            )
         ),
-        start=Decimal("0"),
-    )
-    if current != attributed:
-        blockers.append(
-            "Goal balance does not match its funding sources; reconcile it before archiving."
-        )
-
-    account_repo = _get_account_repository()
-    for raw_source in sources:
-        if not isinstance(raw_source, dict):
-            continue
-        source_id = str(raw_source.get("source_id") or "")
-        original_account_id = (
-            str(raw_source.get("account_id"))
-            if raw_source.get("account_id") is not None
-            else None
-        )
-        original_name = str(raw_source.get("account_name") or "Funding source")
-        requested_destination_id = (
-            replacement_account_ids.get(source_id)
-            or (
-                replacement_account_ids.get(original_account_id)
-                if original_account_id
-                else None
-            )
-            or original_account_id
-        )
-        destination = (
-            await account_repo.get_account_by_id(requested_destination_id)
-            if requested_destination_id
-            else None
-        )
-        destination_is_real_asset = bool(
-            destination is not None
-            and str(destination.get("type") or "") == "asset"
-            and not bool(destination.get("is_system"))
-        )
-        amount = Decimal(str(raw_source.get("outstanding_amount") or 0))
-        if not destination_is_real_asset:
-            blockers.append(f"Choose a replacement account for {original_name}.")
-            return_legs.append(
-                GoalArchiveReturnLegResponse(
-                    source_id=source_id,
-                    original_account_id=original_account_id,
-                    original_account_name=original_name,
-                    source_amount=float(amount),
-                    source_currency=currency,
-                    requires_replacement=True,
-                )
-            )
-            continue
-
-        destination_id = str(
-            destination.get("id") or requested_destination_id or ""
-        )
-        destination_currency = normalize_currency_code(
-            str(destination.get("currency_code") or destination.get("currency") or "")
-        )
-        is_cross_currency = currency != destination_currency
-        system_rate = (
-            await _get_fx_service().get_rate(
-                currency,
-                destination_currency,
-                as_of=ledger_business_date(),
-            )
-            if is_cross_currency
-            else Decimal("1")
-        )
-        estimated = quantize_currency_amount(
-            amount * system_rate,
-            destination_currency,
-        )
-        return_legs.append(
-            GoalArchiveReturnLegResponse(
-                source_id=source_id,
-                original_account_id=original_account_id,
-                original_account_name=original_name,
-                destination_account_id=destination_id,
-                destination_account_name=str(destination.get("name") or "Account"),
-                source_amount=float(amount),
-                source_currency=currency,
-                destination_currency=destination_currency,
-                system_fx_rate=float(system_rate),
-                estimated_settled_amount=float(estimated),
-                is_cross_currency=is_cross_currency,
-                requires_replacement=False,
-            )
-        )
-
-    return GoalArchivePreviewResponse(
-        funding_mode="virtual",
-        current_amount=float(current),
-        currency=currency,
-        can_archive=not blockers,
-        return_legs=return_legs,
-        blockers=blockers,
-    )
-
-
-@router.get("", response_model=GoalListResponse)
-async def list_goals(
-    active_only: Annotated[
-        bool,
-        Query(description="When true, return only active goals for chat guardrails."),
-    ] = False,
-) -> GoalListResponse:
-    repo = _get_repository()
+    ] = (GoalLifecycleState.ACTIVE, GoalLifecycleState.PAUSED),
+) -> GoalPortfolioResponse:
     try:
-        rows = await repo.list(active_only=active_only)
-        goals = [_map_goal(row) for row in rows]
-        return GoalListResponse(goals=goals, total=len(goals))
+        service = _get_assessment_service()
+        result = await service.portfolio(
+            lifecycle_states=tuple(state.value for state in lifecycle_states)
+        )
+        return GoalPortfolioResponse.model_validate(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        logger.exception("goals_list_error", error=str(exc))
-        raise HTTPException(status_code=500, detail="Failed to fetch goals") from exc
+        logger.exception("goal_portfolio_error", error=str(exc))
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to fetch Goal portfolio",
+        ) from exc
+
+
+@router.get("/health-series", response_model=GoalHealthSeriesBatchResponse)
+async def get_goal_health_series_batch(
+    goal_ids: Annotated[list[str], Query()],
+    factor_keys: Annotated[list[str] | None, Query()] = None,
+    start_date: Annotated[date | None, Query()] = None,
+    end_date: Annotated[date | None, Query()] = None,
+    include_partial: Annotated[bool, Query()] = True,
+) -> GoalHealthSeriesBatchResponse:
+    resolved_end = end_date or ledger_business_date()
+    resolved_start = start_date or (resolved_end - timedelta(days=365))
+    try:
+        result = await _get_assessment_service().health_series_batch(
+            goal_ids,
+            factor_keys=factor_keys,
+            start_date=resolved_start,
+            end_date=resolved_end,
+            include_partial=include_partial,
+        )
+        return GoalHealthSeriesBatchResponse.model_validate(result)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Goal not found: {exc.args[0]}",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("goal_health_series_batch_error", error=str(exc))
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to read Goal health series",
+        ) from exc
 
 
 @router.get("/{goal_id}", response_model=GoalResponse)
 async def get_goal(goal_id: str) -> GoalResponse:
-    repo = _get_repository()
     try:
-        row = await repo.get_by_id(goal_id)
+        row = await _get_assessment_service().definition(goal_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Goal not found")
         return _map_goal(row)
     except HTTPException:
         raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("goal_get_error", error=str(exc), goal_id=goal_id)
         raise HTTPException(status_code=500, detail="Failed to fetch goal") from exc
@@ -374,11 +186,12 @@ async def create_goal(request: GoalCreateRequest) -> GoalMutationResponse:
     repo = _get_repository()
     try:
         row = await repo.create(request.model_dump(mode="json"))
-        return GoalMutationResponse(
-            success=True,
-            goal=_map_goal(row),
+        return _mutation_response(
+            row,
             message="Goal created successfully",
         )
+    except (GoalCommandStateConflictError, GoalIdempotencyConflictError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -386,23 +199,168 @@ async def create_goal(request: GoalCreateRequest) -> GoalMutationResponse:
         raise HTTPException(status_code=500, detail="Failed to create goal") from exc
 
 
+@router.post("/{goal_id}/funding-bindings", response_model=GoalMutationResponse)
+async def bind_goal_funding(
+    goal_id: str,
+    request: GoalFundingBindRequest,
+) -> GoalMutationResponse:
+    try:
+        row = await _get_repository().bind_funding(
+            goal_id,
+            request.model_dump(mode="json"),
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="Goal not found")
+        return _mutation_response(
+            row,
+            message="Goal funding bound successfully",
+        )
+    except HTTPException:
+        raise
+    except (GoalCommandStateConflictError, GoalIdempotencyConflictError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("goal_funding_bind_error", error=str(exc), goal_id=goal_id)
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to bind Goal funding",
+        ) from exc
+
+
+@router.post(
+    "/{goal_id}/funding-bindings/preview",
+    response_model=GoalFundingBindingActionability,
+)
+async def preview_goal_funding_binding(
+    goal_id: str,
+    request: GoalFundingBindingPreviewRequest,
+) -> GoalFundingBindingActionability:
+    try:
+        result = await _get_funding_action_service().preview_binding(
+            goal_id=goal_id,
+            action=request.action,
+            funding_mode=(
+                request.funding_mode.value if request.funding_mode is not None else None
+            ),
+            existing_account_id=request.existing_account_id,
+        )
+        return result
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Goal not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception(
+            "goal_funding_binding_preview_error",
+            error=str(exc),
+            goal_id=goal_id,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to preview Goal funding binding",
+        ) from exc
+
+
+@router.post(
+    "/{goal_id}/funding-bindings/rebind",
+    response_model=GoalMutationResponse,
+)
+async def rebind_goal_funding(
+    goal_id: str,
+    request: GoalFundingRebindRequest,
+) -> GoalMutationResponse:
+    try:
+        row = await _get_repository().rebind_funding(
+            goal_id,
+            request.model_dump(mode="json"),
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="Goal not found")
+        return _mutation_response(
+            row,
+            message="Goal funding rebound successfully",
+        )
+    except HTTPException:
+        raise
+    except (GoalCommandStateConflictError, GoalIdempotencyConflictError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception(
+            "goal_funding_rebind_error",
+            error=str(exc),
+            goal_id=goal_id,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to rebind Goal funding",
+        ) from exc
+
+
+@router.post(
+    "/{goal_id}/funding-bindings/unbind",
+    response_model=GoalMutationResponse,
+)
+async def unbind_goal_funding(
+    goal_id: str,
+    request: GoalFundingUnbindRequest,
+) -> GoalMutationResponse:
+    try:
+        row = await _get_repository().unbind_funding(
+            goal_id,
+            reason=request.reason,
+            idempotency_key=request.idempotency_key,
+            expected_state=request.expected_state.model_dump(mode="json"),
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="Goal not found")
+        return _mutation_response(
+            row,
+            message="Goal funding unbound successfully",
+        )
+    except HTTPException:
+        raise
+    except (GoalCommandStateConflictError, GoalIdempotencyConflictError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception(
+            "goal_funding_unbind_error",
+            error=str(exc),
+            goal_id=goal_id,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to unbind Goal funding",
+        ) from exc
+
+
 @router.post(
     "/{goal_id}/contributions/preview",
-    response_model=GoalFundsPreviewResponse,
+    response_model=GoalTransferQuote,
 )
 async def preview_goal_contribution(
     goal_id: str,
     request: GoalContributionPreviewRequest,
-) -> GoalFundsPreviewResponse:
+) -> GoalTransferQuote:
     try:
-        return await _preview_goal_funds_transfer(
+        quote = await _get_funding_action_service().quote_transfer(
             goal_id=goal_id,
-            direction=GoalFundsDirection.CONTRIBUTION,
+            direction="contribution",
             counterparty_account_id=request.source_account_id,
             amount=request.amount,
+            settled_amount=request.settled_amount,
+            executed_fx_rate=request.executed_fx_rate,
+            fx_fee_amount=request.fx_fee_amount,
+            fx_fee_currency=request.fx_fee_currency,
         )
-    except HTTPException:
-        raise
+        return quote
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Goal not found") from exc
     except MissingFxRatesError as exc:
         raise missing_fx_http_exception(exc) from exc
     except ValueError as exc:
@@ -428,20 +386,28 @@ async def contribute_to_goal(
     request: GoalContributionRequest,
 ) -> GoalFundsMutationResponse:
     try:
-        result = await _get_repository().contribute(
-            goal_id,
-            request.model_dump(mode="json", exclude_none=True),
+        command = request.write_payload
+        if command.goal_id != goal_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Goal write payload does not match the route Goal",
+            )
+        result = await _get_funding_action_service().execute_transfer(
+            command,
+            idempotency_key=request.idempotency_key,
         )
-        if result is None:
-            raise HTTPException(status_code=404, detail="Goal not found")
         return GoalFundsMutationResponse(
             success=True,
-            goal=_map_goal(result["goal"]),
+            goal=_map_command_goal(dict(result["goal"])),
             transaction=dict(result["transaction"]),
             message="Contribution posted successfully",
         )
     except HTTPException:
         raise
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Goal not found") from exc
+    except GoalCommandStateConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -451,21 +417,26 @@ async def contribute_to_goal(
 
 @router.post(
     "/{goal_id}/releases/preview",
-    response_model=GoalFundsPreviewResponse,
+    response_model=GoalTransferQuote,
 )
 async def preview_goal_release(
     goal_id: str,
     request: GoalReleasePreviewRequest,
-) -> GoalFundsPreviewResponse:
+) -> GoalTransferQuote:
     try:
-        return await _preview_goal_funds_transfer(
+        quote = await _get_funding_action_service().quote_transfer(
             goal_id=goal_id,
-            direction=GoalFundsDirection.RELEASE,
+            direction="release",
             counterparty_account_id=request.destination_account_id,
             amount=request.amount,
+            settled_amount=request.settled_amount,
+            executed_fx_rate=request.executed_fx_rate,
+            fx_fee_amount=request.fx_fee_amount,
+            fx_fee_currency=request.fx_fee_currency,
         )
-    except HTTPException:
-        raise
+        return quote
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Goal not found") from exc
     except MissingFxRatesError as exc:
         raise missing_fx_http_exception(exc) from exc
     except ValueError as exc:
@@ -491,20 +462,28 @@ async def release_from_goal(
     request: GoalReleaseRequest,
 ) -> GoalFundsMutationResponse:
     try:
-        result = await _get_repository().release(
-            goal_id,
-            request.model_dump(mode="json", exclude_none=True),
+        command = request.write_payload
+        if command.goal_id != goal_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Goal write payload does not match the route Goal",
+            )
+        result = await _get_funding_action_service().execute_transfer(
+            command,
+            idempotency_key=request.idempotency_key,
         )
-        if result is None:
-            raise HTTPException(status_code=404, detail="Goal not found")
         return GoalFundsMutationResponse(
             success=True,
-            goal=_map_goal(result["goal"]),
+            goal=_map_command_goal(dict(result["goal"])),
             transaction=dict(result["transaction"]),
             message="Funds released successfully",
         )
     except HTTPException:
         raise
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Goal not found") from exc
+    except GoalCommandStateConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -516,21 +495,23 @@ async def release_from_goal(
 
 @router.post(
     "/{goal_id}/archive/preview",
-    response_model=GoalArchivePreviewResponse,
+    response_model=GoalArchiveActionability,
 )
-async def preview_savings_goal_archive(
+async def preview_funded_goal_archive(
     goal_id: str,
     request: GoalArchivePreviewRequest = Body(
         default_factory=GoalArchivePreviewRequest
     ),
-) -> GoalArchivePreviewResponse:
+) -> GoalArchiveActionability:
     try:
-        return await _preview_goal_archive(
+        actionability = await _get_funding_action_service().preview_archive(
             goal_id=goal_id,
             replacement_account_ids=request.replacement_account_ids,
+            fx_overrides=request.fx_overrides,
         )
-    except HTTPException:
-        raise
+        return actionability
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Goal not found") from exc
     except MissingFxRatesError as exc:
         raise missing_fx_http_exception(exc) from exc
     except ValueError as exc:
@@ -544,24 +525,31 @@ async def preview_savings_goal_archive(
 
 
 @router.post("/{goal_id}/archive", response_model=GoalMutationResponse)
-async def archive_savings_goal(
+async def archive_funded_goal(
     goal_id: str,
-    request: GoalArchiveRequest = Body(default_factory=GoalArchiveRequest),
+    request: GoalArchiveRequest,
 ) -> GoalMutationResponse:
     try:
-        row = await _get_repository().archive_savings_goal(
-            goal_id,
-            request.model_dump(mode="json"),
+        command = request.write_payload
+        if command.goal_id != goal_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Goal write payload does not match the route Goal",
+            )
+        row = await _get_funding_action_service().execute_archive(
+            command,
+            idempotency_key=request.idempotency_key,
         )
-        if row is None:
-            raise HTTPException(status_code=404, detail="Goal not found")
-        return GoalMutationResponse(
-            success=True,
-            goal=_map_goal(row),
-            message="Savings goal archived successfully",
+        return _mutation_response(
+            row,
+            message="Funded Goal archived successfully",
         )
     except HTTPException:
         raise
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Goal not found") from exc
+    except (GoalCommandStateConflictError, GoalIdempotencyConflictError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -569,56 +557,63 @@ async def archive_savings_goal(
         raise HTTPException(status_code=500, detail="Failed to archive goal") from exc
 
 
-@router.post("/evaluate", response_model=GoalEvaluationResponse)
-async def evaluate_goals(
-    agent: Annotated[Any, Depends(get_quant_agent)],
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    body: QuantDeepScanRequest = Body(default_factory=QuantDeepScanRequest),
-) -> GoalEvaluationResponse:
-    try:
-        actor = _actor_from_current_user(current_user)
-        with ledger_owner_scope(actor):
-            quant_report = await agent.perform_deep_scan(
-                cash_flow_months=body.cash_flow_months,
-                shock_income_drop_pct=body.shock_income_drop_pct,
-                shock_expense_increase_pct=body.shock_expense_increase_pct,
-                fx_rates=body.fx_rates,
-                account_id=body.account_id,
-                account_activity_days=body.account_activity_days,
-                tag=body.tag,
-                overview_anchor_date=body.overview_anchor_date,
-                overview_range_start=body.overview_range_start,
-            )
-        snapshots = await _get_evaluation_service().evaluate_active_goals(quant_report)
-        return GoalEvaluationResponse.model_validate(
-            {"snapshots": snapshots, "total": len(snapshots)}
-        )
-    except MissingFxRatesError as exc:
-        raise missing_fx_http_exception(exc) from exc
-    except Exception as exc:
-        logger.exception("goals_evaluate_error", error=str(exc))
-        raise HTTPException(status_code=500, detail="Failed to evaluate goals") from exc
-
-
-@router.patch("/{goal_id}", response_model=GoalMutationResponse)
-async def update_goal(
+@router.post("/{goal_id}/definition-revisions", response_model=GoalMutationResponse)
+async def create_goal_definition_revision(
     goal_id: str,
-    request: GoalUpdateRequest,
+    request: GoalDefinitionRevisionRequest,
 ) -> GoalMutationResponse:
     repo = _get_repository()
     try:
-        row = await repo.update(goal_id, request.to_patch())
+        row = await repo.create_definition_revision(
+            goal_id,
+            request.definition.model_dump(mode="json"),
+            idempotency_key=request.idempotency_key,
+            expected_state=request.expected_state.model_dump(mode="json"),
+        )
         if row is None:
             raise HTTPException(status_code=404, detail="Goal not found")
-        return GoalMutationResponse(
-            success=True,
-            goal=_map_goal(row),
-            message="Goal updated successfully",
+        return _mutation_response(
+            row,
+            message="Goal definition revised successfully",
         )
     except HTTPException:
         raise
+    except (GoalCommandStateConflictError, GoalIdempotencyConflictError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        logger.exception("goal_update_error", error=str(exc), goal_id=goal_id)
-        raise HTTPException(status_code=500, detail="Failed to update goal") from exc
+        logger.exception("goal_revision_error", error=str(exc), goal_id=goal_id)
+        raise HTTPException(status_code=500, detail="Failed to revise Goal") from exc
+
+
+@router.post("/{goal_id}/lifecycle-transitions", response_model=GoalMutationResponse)
+async def transition_goal_lifecycle(
+    goal_id: str,
+    request: GoalLifecycleTransitionRequest,
+) -> GoalMutationResponse:
+    try:
+        row = await _get_repository().transition_lifecycle(
+            goal_id,
+            to_state=request.to_state.value,
+            reason=request.reason,
+            idempotency_key=request.idempotency_key,
+            expected_state=request.expected_state.model_dump(mode="json"),
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="Goal not found")
+        return _mutation_response(
+            row,
+            message="Goal lifecycle transitioned successfully",
+        )
+    except HTTPException:
+        raise
+    except (GoalCommandStateConflictError, GoalIdempotencyConflictError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("goal_lifecycle_error", error=str(exc), goal_id=goal_id)
+        raise HTTPException(
+            status_code=500, detail="Failed to transition Goal lifecycle"
+        ) from exc

@@ -34,13 +34,13 @@ def test_account_response_exposes_goal_system_ownership() -> None:
             "current_balance": 5000.0,
             "include_net_worth": True,
             "is_system": True,
-            "system_purpose": "goal_savings",
+            "system_purpose": "goal_funding",
             "card_network": "generic",
         }
     )
 
     assert response.is_system is True
-    assert response.system_purpose == "goal_savings"
+    assert response.system_purpose == "goal_funding"
 
 
 def test_account_payload_marks_virtual_goal_account_as_system_managed() -> None:
@@ -54,14 +54,14 @@ def test_account_payload_marks_virtual_goal_account_as_system_managed() -> None:
         include_in_net_worth=True,
         card_network="generic",
         is_system=True,
-        system_purpose="goal_savings",
+        system_purpose="goal_funding",
     )
 
     payload = LedgerAccountRepository()._to_account_dict(account, 5000.0)
 
     assert "subtype" not in payload
     assert payload["is_system"] is True
-    assert payload["system_purpose"] == "goal_savings"
+    assert payload["system_purpose"] == "goal_funding"
 
 
 def test_visible_account_query_includes_only_active_goal_system_accounts() -> None:
@@ -78,10 +78,10 @@ def test_visible_account_query_includes_only_active_goal_system_accounts() -> No
 
     assert "accounts.is_system IS false" in sql
     assert "accounts.is_system IS true" in sql
-    assert "accounts.system_purpose = 'goal_savings'" in sql
-    assert "goal_savings_profiles.active_binding IS true" in sql
-    assert "goal_savings_profiles.funding_account_id = accounts.id" in sql
-    assert "goal_savings_profiles.ledger_id = accounts.ledger_id" in sql
+    assert "accounts.system_purpose = 'goal_funding'" in sql
+    assert "goal_funding_bindings.active_binding IS true" in sql
+    assert "goal_funding_bindings.funding_account_id = accounts.id" in sql
+    assert "goal_funding_bindings.ledger_id = accounts.ledger_id" in sql
 
 
 def test_real_only_account_query_excludes_every_system_account() -> None:
@@ -97,7 +97,7 @@ def test_real_only_account_query_excludes_every_system_account() -> None:
     )
 
     assert "accounts.is_system IS false" in sql
-    assert "goal_savings_profiles" not in sql
+    assert "goal_funding_bindings" not in sql
     assert "system_purpose" not in sql.split("WHERE", maxsplit=1)[1]
 
 

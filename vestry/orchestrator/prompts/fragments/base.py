@@ -27,11 +27,16 @@ class SessionEnvironment:
 @dataclass(frozen=True, slots=True)
 class ActiveGoalSummary:
     title: str
-    priority: str
-    scope: str
-    primary_metric: str
-    current_status: str
-    guardrails: tuple[str, ...] = ()
+    importance: str
+    lifecycle_state: str
+    factor_monitoring: bool = True
+    health_status: str | None = None
+    availability: str | None = None
+    funding_status: str | None = None
+    weakest_factor_key: str | None = None
+    scope: str = "ledger"
+    enabled_factor_keys: tuple[str, ...] = ()
+    as_of: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +72,9 @@ def _build_registry() -> tuple[Fragment, ...]:
     from vestry.orchestrator.prompts.fragments.environment import (
         render_session_environment_fragment,
     )
+    from vestry.orchestrator.prompts.fragments.goals import (
+        render_active_goals_fragment,
+    )
     from vestry.orchestrator.prompts.fragments.permissions import (
         render_permissions_fragment,
     )
@@ -82,10 +90,9 @@ def _build_registry() -> tuple[Fragment, ...]:
     from vestry.orchestrator.prompts.fragments.user_instructions import (
         render_user_instructions_fragment,
     )
-    from vestry.orchestrator.prompts.fragments.goals import render_active_goals_fragment
 
     # Order contract (identity -> date -> [Task3 permissions] -> [Task4 environment]
-    #   -> [Task5 user_instructions] -> active goals -> skill -> cfo -> memory -> success -> schema).
+    #   -> user instructions -> goals -> skill -> cfo -> memory -> success -> schema).
     # Identity leads so the large static block forms a byte-identical, KV-cacheable
     # prefix; the date header churns daily and would invalidate that cache if it
     # stayed first. Everything from date onward is per-day / per-session dynamic.
