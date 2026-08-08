@@ -12,29 +12,6 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
-LEGACY_AUTOMATION_CAPABILITY_ALIASES: Mapping[str, str] = MappingProxyType(
-    {
-        "ledger_recent_spending_read": "ledger_transactions_query",
-    }
-)
-
-
-def canonical_automation_capability_name(value: object) -> str:
-    """Normalize a persisted capability name without requiring a live catalog."""
-
-    name = str(value).strip()
-    return LEGACY_AUTOMATION_CAPABILITY_ALIASES.get(name, name)
-
-
-def legacy_aliases_for_capability(name: str) -> tuple[str, ...]:
-    """Return persisted aliases owned by one canonical capability."""
-
-    return tuple(
-        alias
-        for alias, canonical in LEGACY_AUTOMATION_CAPABILITY_ALIASES.items()
-        if canonical == name
-    )
-
 
 @dataclass(frozen=True, slots=True)
 class AutomationCapability:
@@ -74,11 +51,7 @@ class AutomationCapabilityCatalog:
                 raise ValueError("Automation capability names cannot be empty")
             by_name[capability.name] = capability
             canonical_by_name[capability.name] = capability.name
-            aliases = (
-                *capability.aliases,
-                *legacy_aliases_for_capability(capability.name),
-            )
-            for alias in dict.fromkeys(aliases):
+            for alias in dict.fromkeys(capability.aliases):
                 if not alias:
                     continue
                 owner = canonical_by_name.get(alias)
@@ -106,8 +79,7 @@ class AutomationCapabilityCatalog:
     def canonical_name(self, value: object) -> str | None:
         """Resolve a live canonical capability name, including persisted aliases."""
 
-        normalized = canonical_automation_capability_name(value)
-        return self._canonical_by_name.get(normalized)
+        return self._canonical_by_name.get(str(value).strip())
 
     def normalize_enabled(self, values: object) -> list[str]:
         """Return a canonical, ordered Automation allowlist or fail closed."""
@@ -228,25 +200,18 @@ class AutomationCapabilityCatalog:
 def normalize_automation_grants(
     grants: Sequence[Mapping[str, Any]],
 ) -> tuple[dict[str, Any], ...]:
-    """Migrate historical grant names when no live catalog is available."""
+    """Normalize persisted grants without inventing capability aliases."""
 
     normalized: list[dict[str, Any]] = []
     for raw_grant in grants:
         grant = dict(raw_grant)
-        if grant.get("tool_name") is not None:
-            grant["tool_name"] = canonical_automation_capability_name(
-                grant["tool_name"]
-            )
         if grant not in normalized:
             normalized.append(grant)
     return tuple(normalized)
 
 
 __all__ = [
-    "LEGACY_AUTOMATION_CAPABILITY_ALIASES",
     "AutomationCapability",
     "AutomationCapabilityCatalog",
-    "canonical_automation_capability_name",
-    "legacy_aliases_for_capability",
     "normalize_automation_grants",
 ]

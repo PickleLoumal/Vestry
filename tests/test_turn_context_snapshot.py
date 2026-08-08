@@ -519,7 +519,7 @@ def test_automation_web_search_adds_only_the_native_search_tools() -> None:
     )
 
 
-def test_automation_context_migrates_retired_capability_snapshot() -> None:
+def test_automation_context_preserves_canonical_capability_snapshot() -> None:
     context = TurnContextSnapshot.from_chat_stream(
         run_id="automation-attempt-legacy",
         query="Review recent spending.",
@@ -529,10 +529,10 @@ def test_automation_context_migrates_retired_capability_snapshot() -> None:
         actor="tenant-1",
         extra_metadata={
             "automation_id": "automation-legacy",
-            "automation_enabled_tool_names": ["ledger_recent_spending_read"],
+            "automation_enabled_tool_names": ["ledger_transactions_query"],
             "automation_grants": [
                 {
-                    "tool_name": "ledger_recent_spending_read",
+                    "tool_name": "ledger_transactions_query",
                     "actions": ["invoke"],
                     "scope": {"user_id": "tenant-1"},
                 }
