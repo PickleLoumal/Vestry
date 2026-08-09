@@ -8,6 +8,7 @@ import {
   multiplyGoalDecimals,
   normalizeGoalDecimal,
   normalizeGoalDecimalPrecision,
+  roundGoalDecimal,
 } from './goalDecimal'
 
 describe('Goal decimal identity', () => {
@@ -42,5 +43,11 @@ describe('Goal decimal identity', () => {
   it('derives settlement values with explicit decimal rounding', () => {
     expect(multiplyGoalDecimals('1000', '18.912345', 0)).toBe('18912')
     expect(divideGoalDecimals('19000', '1000', 10)).toBe('19')
+  })
+
+  it('rounds display values exactly to two decimal places', () => {
+    expect(roundGoalDecimal('5.445', 2)).toBe('5.45')
+    expect(roundGoalDecimal('-44.67161040787623066104078759', 2)).toBe('-44.67')
+    expect(roundGoalDecimal('9007199254740993.125', 2)).toBe('9007199254740993.13')
   })
 })

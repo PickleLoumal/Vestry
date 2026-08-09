@@ -63,6 +63,13 @@ export function normalizeGoalDecimal(value: string): string | null {
   return parsed ? formatDecimal(parsed) : null
 }
 
+/** Rounds a canonical Decimal without crossing the JavaScript number boundary. */
+export function roundGoalDecimal(value: string, fractionDigits: number): string | null {
+  if (!Number.isInteger(fractionDigits) || fractionDigits < 0) return null
+  const parsed = parseDecimal(value)
+  return parsed ? formatDecimal(roundedToScale(parsed, fractionDigits)) : null
+}
+
 /** Formats a canonical Decimal without crossing the JavaScript number boundary. */
 export function formatGoalDecimalExact(value: string): string | null {
   const parsed = parseDecimal(value)
