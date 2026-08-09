@@ -541,10 +541,26 @@ async def test_model_request_projects_every_issue_and_readiness_blocker_signal()
             },
         ),
     )
+    parent_category = _row(
+        5,
+        category={"name": "App 订阅", "path": ["App 订阅"], "type": "expense"},
+        issues=(
+            {
+                "code": "source_parent_category_requires_leaf",
+                "field": "category",
+            },
+        ),
+    )
     runtime = CapturingRuntime()
 
     await _resolve(
-        rows=(missing_core, missing_destination, same_transfer, category_mismatch),
+        rows=(
+            missing_core,
+            missing_destination,
+            same_transfer,
+            category_mismatch,
+            parent_category,
+        ),
         runtime=runtime,
     )
 

@@ -268,14 +268,29 @@ def _category_catalog(
         if str(match.get("resolution") or "") == "create"
         and str(match.get("proposal_key") or "").strip()
     }
+    pending_paths = {
+        key: tuple(
+            str(value).strip()
+            for value in match.get("path", ())
+            if str(value).strip()
+        )
+        for key, match in pending_by_key.items()
+    }
     for index, proposal_key in enumerate(sorted(pending_by_key)):
         match = pending_by_key[proposal_key]
-        path = tuple(
-            str(value).strip() for value in match.get("path", ()) if str(value).strip()
-        )
+        path = pending_paths[proposal_key]
         category_type = str(match.get("category_type") or "").strip()
         name = str(match.get("entity_name") or (path[-1] if path else "")).strip()
         if not path or name != path[-1] or category_type not in {"expense", "income"}:
+            continue
+        if any(
+            other_key != proposal_key
+            and len(other_path) > len(path)
+            and other_path[: len(path)] == path
+            and str(pending_by_key[other_key].get("category_type") or "").strip()
+            == category_type
+            for other_key, other_path in pending_paths.items()
+        ):
             continue
         alias = f"pc{index}"
         reference = PendingCategoryReference(

@@ -13,6 +13,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Final
 
+from vestry.imports.ledger_precheck import classify_ledger_rejection
 from vestry.imports.review_actions import (
     CANONICAL_RECURRING_REVIEW_FIELDS,
     CsvReviewActionKind,
@@ -216,6 +217,7 @@ _ISSUE_CAPABILITY_BY_CODE: Final[Mapping[str, ReviewCapabilityId]] = MappingProx
         "semantic_confirmation_required": ReviewCapabilityId.TYPE_SEMANTIC,
         "missing_category": ReviewCapabilityId.CATEGORY,
         "category_type_mismatch": ReviewCapabilityId.CATEGORY,
+        "source_parent_category_requires_leaf": ReviewCapabilityId.CATEGORY,
         "unapproved_counter_account": ReviewCapabilityId.TRANSFER_RELATIONSHIP,
         "same_transfer_account": ReviewCapabilityId.TRANSFER_RELATIONSHIP,
         "withdrawal_account_unresolved": ReviewCapabilityId.TRANSFER_RELATIONSHIP,
@@ -286,6 +288,7 @@ _BLOCKER_CAPABILITY_BY_CODE: Final[Mapping[str, ReviewCapabilityId]] = (
             "same_transfer_account": ReviewCapabilityId.TRANSFER_RELATIONSHIP,
             "missing_category": ReviewCapabilityId.CATEGORY,
             "category_type_mismatch": ReviewCapabilityId.CATEGORY,
+            "source_parent_category_requires_leaf": ReviewCapabilityId.CATEGORY,
             "fx_settlement": ReviewCapabilityId.FX_SETTLEMENT,
             "ledger_rejected": ReviewCapabilityId.LEDGER_PRECISION,
         }
@@ -886,6 +889,12 @@ def _review_signal_from_payload(
     raw_field = payload.get("field")
     raw_owner = payload.get("owner")
     raw_reason_code = payload.get("reason_code")
+    if str(payload.get("code") or "") == "ledger_rejected":
+        classification = classify_ledger_rejection(str(payload.get("message") or ""))
+        if classification.reason_code != "ledger_rejected_unknown":
+            raw_field = classification.field
+            raw_owner = classification.owner
+            raw_reason_code = classification.reason_code
     return ReviewSignal(
         kind=kind,
         code=str(payload.get("code") or ""),

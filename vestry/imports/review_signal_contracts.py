@@ -27,6 +27,7 @@ CsvReviewIssueCode: TypeAlias = Literal[
     "semantic_confirmation_required",
     "missing_category",
     "category_type_mismatch",
+    "source_parent_category_requires_leaf",
     "unapproved_counter_account",
     "same_transfer_account",
     "withdrawal_account_unresolved",
@@ -53,6 +54,7 @@ CsvReadinessBlockerCode: TypeAlias = Literal[
     "same_transfer_account",
     "missing_category",
     "category_type_mismatch",
+    "source_parent_category_requires_leaf",
     "fx_settlement",
     "ledger_rejected",
 ]

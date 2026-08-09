@@ -66,6 +66,9 @@ from vestry.presentation.schemas.csv_imports import (
     CsvImportRowUpdateRequest,
     CsvImportSessionResponse,
     CsvImportVersionRequest,
+    CsvReviewResolutionBatchAcceptRequest,
+    CsvReviewResolutionBatchAcceptResponse,
+    CsvReviewResolutionBatchReceiptResponse,
     CsvReviewResolutionItemAcceptResponse,
     CsvReviewResolutionResultResponse,
     CsvReviewResolutionRunResponse,
@@ -74,7 +77,7 @@ from vestry.presentation.schemas.csv_imports import (
 from vestry.presentation.websocket_auth import (
     accepted_ws_subprotocol,
     authorize_ws,
-    has_legacy_bearer_subprotocol,
+    has_bearer_subprotocol,
     ws_origin_allowed,
 )
 
@@ -515,7 +518,7 @@ async def stream_csv_review_resolution(
 ) -> None:
     """Stream durable row-resolution projections over the shared Redis bus."""
 
-    if has_legacy_bearer_subprotocol(websocket):
+    if has_bearer_subprotocol(websocket):
         await websocket.close(
             code=4401,
             reason="Bearer tokens are not accepted as WebSocket subprotocols",
@@ -718,6 +721,36 @@ async def stream_csv_review_resolution(
                 code=1011,
                 reason="CSV review resolution transport is unavailable",
             )
+
+
+@router.post(
+    "/{session_id}/review-resolution-items/accept-batch",
+    response_model=CsvReviewResolutionBatchAcceptResponse,
+)
+async def accept_csv_review_resolution_items(
+    session_id: UUID,
+    request: CsvReviewResolutionBatchAcceptRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[CsvImportService, Depends(get_csv_import_service)],
+) -> CsvReviewResolutionBatchAcceptResponse:
+    try:
+        session, receipt = await service.accept_review_resolution_items(
+            owner_user_id=current_user.actor,
+            session_id=session_id,
+            item_ids=tuple(request.item_ids),
+            version=request.version,
+            idempotency_key=request.idempotency_key,
+        )
+    except (
+        CsvImportNotFoundError,
+        CsvImportVersionConflictError,
+        CsvImportStateError,
+    ) as exc:
+        _raise_csv_import_state_error(exc)
+    return CsvReviewResolutionBatchAcceptResponse(
+        session=CsvImportSessionResponse.from_domain(session),
+        receipt=CsvReviewResolutionBatchReceiptResponse.from_domain(receipt),
+    )
 
 
 @router.post(

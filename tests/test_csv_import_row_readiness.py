@@ -101,6 +101,39 @@ def test_category_type_mismatch_keeps_row_in_review() -> None:
     assert category_item["done"] is False
 
 
+def test_parent_category_requires_a_leaf_before_import() -> None:
+    row = _row(
+        normalized_data={
+            "date": "2026-03-03",
+            "amount": 16.99,
+            "currency": "USD",
+            "account": {"id": str(uuid4()), "name": "Card"},
+            "category": {
+                "name": "App 订阅",
+                "path": ["App 订阅"],
+                "type": "expense",
+                "source_value": "App 订阅",
+            },
+            "transaction_type": "expense",
+        },
+        issues=(
+            {
+                "code": "source_parent_category_requires_leaf",
+                "message": "Choose a leaf category under App 订阅.",
+                "field": "category",
+            },
+        ),
+    )
+
+    readiness = compute_row_readiness(row)
+
+    assert readiness["complete"] is False
+    assert {
+        "code": "source_parent_category_requires_leaf",
+        "label": "a leaf category",
+    } in readiness["blockers"]
+
+
 def test_decision_never_gates_review_only_readiness_does() -> None:
     """Include/exclude is an action, not a review state — a Status-complete
     row needs no review regardless of its decision (legacy "pending" rows

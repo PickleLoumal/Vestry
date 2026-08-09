@@ -141,6 +141,12 @@ def classify_ledger_rejection(
             field="account",
             owner="source_account_currency",
         )
+    if "leaf category" in normalized:
+        return LedgerRejectionClassification(
+            reason_code="category_not_leaf",
+            field="category",
+            owner="category",
+        )
     if "category type does not match transaction type" in normalized:
         return LedgerRejectionClassification(
             reason_code="category_type_mismatch",

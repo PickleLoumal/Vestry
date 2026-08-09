@@ -81,6 +81,14 @@ class CsvReviewResolutionItemStatus(str, Enum):
     STALE = "stale"
 
 
+class CsvReviewResolutionBatchUnitStatus(str, Enum):
+    ACCEPTED = "accepted"
+    ALREADY_ACCEPTED = "already_accepted"
+    STALE = "stale"
+    NOT_ACTIONABLE = "not_actionable"
+    REQUIRES_INDIVIDUAL_ACTION = "requires_individual_action"
+
+
 @dataclass(frozen=True, slots=True)
 class CsvImportProgress:
     stage: str
@@ -282,6 +290,31 @@ class CsvReviewResolutionUpdate:
     provider: str
     model: str
     persisted_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class CsvReviewResolutionBatchUnit:
+    """One independently accepted item or atomic item group."""
+
+    key: str
+    item_ids: tuple[uuid.UUID, ...]
+    status: CsvReviewResolutionBatchUnitStatus
+    result: CsvReviewResolutionUpdate | None
+    detail: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CsvReviewResolutionBatchReceipt:
+    """Idempotent, truthful receipt for a page-level apply operation."""
+
+    id: uuid.UUID
+    session_id: uuid.UUID
+    idempotency_key: str
+    requested_item_ids: tuple[uuid.UUID, ...]
+    before_version: int
+    after_version: int
+    units: tuple[CsvReviewResolutionBatchUnit, ...]
+    created_at: datetime
 
 
 @dataclass(frozen=True, slots=True)

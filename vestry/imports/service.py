@@ -18,6 +18,7 @@ from vestry.imports.contracts import (
     CsvImportSession,
     CsvImportStatus,
     CsvImportTaskDispatcher,
+    CsvReviewResolutionBatchReceipt,
     CsvReviewResolutionItem,
     CsvReviewResolutionItemStatus,
     CsvReviewResolutionRun,
@@ -373,13 +374,15 @@ class CsvImportService:
         item_id: uuid.UUID,
         version: int,
     ) -> tuple[CsvImportSession, CsvReviewResolutionUpdate]:
-        session, update, newly_accepted = (
-            await self._store.accept_review_resolution_item(
-                session_id=session_id,
-                item_id=item_id,
-                owner_user_id=owner_user_id,
-                version=version,
-            )
+        (
+            session,
+            update,
+            newly_accepted,
+        ) = await self._store.accept_review_resolution_item(
+            session_id=session_id,
+            item_id=item_id,
+            owner_user_id=owner_user_id,
+            version=version,
         )
         mapping_accepted = newly_accepted and any(
             item.status is CsvReviewResolutionItemStatus.ACCEPTED
@@ -397,6 +400,23 @@ class CsvImportService:
                 version=session.version,
             )
         return session, update
+
+    async def accept_review_resolution_items(
+        self,
+        *,
+        owner_user_id: str,
+        session_id: uuid.UUID,
+        item_ids: tuple[uuid.UUID, ...],
+        version: int,
+        idempotency_key: str,
+    ) -> tuple[CsvImportSession, CsvReviewResolutionBatchReceipt]:
+        return await self._store.accept_review_resolution_items(
+            session_id=session_id,
+            item_ids=item_ids,
+            owner_user_id=owner_user_id,
+            version=version,
+            idempotency_key=idempotency_key,
+        )
 
     async def reject_review_resolution_item(
         self,

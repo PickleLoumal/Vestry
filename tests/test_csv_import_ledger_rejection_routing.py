@@ -46,6 +46,12 @@ from vestry.runtime.loop.model_loop import RuntimeCompleted
             "category",
         ),
         (
+            ValueError("Transactions must be assigned to a leaf category"),
+            "category_not_leaf",
+            "category",
+            "category",
+        ),
+        (
             ValueError(
                 "Cross-currency transfer requires the actual received amount in "
                 "the destination account"
@@ -260,6 +266,76 @@ async def test_resolver_routes_ledger_rejection_back_to_category_action() -> Non
     assert item.action.category.id == "category-expense"
     assert item.required_input is None
     assert item.status is CsvReviewResolutionItemStatus.RESOLVED
+
+
+async def test_resolver_reclassifies_a_persisted_legacy_leaf_rejection() -> None:
+    row = CsvImportRow(
+        id=UUID(int=7004),
+        row_number=1,
+        raw_data={"description": "RIZE"},
+        normalized_data={
+            "date": "2026-08-04",
+            "description": "RIZE",
+            "amount": "16.99",
+            "currency": "USD",
+            "transaction_type": "expense",
+            "account": {"id": "account-1", "name": "Card"},
+            "category": {
+                "id": "category-parent",
+                "name": "App 订阅",
+                "path": ["App 订阅"],
+                "type": "expense",
+            },
+        },
+        confidence=1.0,
+        decision="include",
+        issues=(
+            {
+                "code": "ledger_rejected",
+                "message": (
+                    "Import failed for this row: Transactions must be assigned "
+                    "to a leaf category Fix it and approve again."
+                ),
+                "field": "commit",
+                "reason_code": "ledger_rejected_unknown",
+                "owner": "ledger_precision",
+            },
+        ),
+        duplicate=None,
+        relationship=None,
+        fingerprint="b" * 64,
+        transaction_id=None,
+    )
+
+    runtime = _CategoryRuntime()
+    result = await resolve_selected_review_rows(
+        run_id=UUID(int=7005),
+        session_id=UUID(int=7006),
+        session_version=9,
+        rows=(row,),
+        context=CsvImportAnalysisContext(
+            categories=(
+                ExistingCategory(
+                    category_id="category-parent",
+                    name="App 订阅",
+                    category_type="expense",
+                ),
+                ExistingCategory(
+                    category_id="category-leaf",
+                    name="效率",
+                    category_type="expense",
+                    parent_id="category-parent",
+                ),
+            )
+        ),
+        runtime=runtime,
+    )
+
+    assert result.row_statuses == {str(row.id): "ready"}
+    assert result.items[0].capability_id == ReviewCapabilityId.CATEGORY.value
+    assert isinstance(result.items[0].action, ClassifyRowAction)
+    assert result.items[0].action.category is not None
+    assert result.items[0].action.category.id == "category-leaf"
 
 
 async def test_unknown_ledger_rejection_remains_exact_needs_user() -> None:
