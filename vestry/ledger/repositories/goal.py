@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 from pydantic_core import to_jsonable_python
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.dialects.postgresql import insert
 
 from vestry.application.services.transaction_write import LedgerTransactionModule
@@ -17,6 +17,7 @@ from vestry.domain.goals import (
     GoalCommandStateConflictError,
     GoalIdempotencyConflictError,
     allowed_goal_lifecycle_targets,
+    canonical_goal_factor_window,
     factor_rule_identity,
     validate_factor_rule,
 )
@@ -251,6 +252,14 @@ class LedgerGoalRepository(LedgerRepositoryBase):
     ) -> list[dict[str, Any]]:
         if not goals:
             return []
+        for goal in goals:
+            expired = inspect(goal).expired_attributes
+            timestamp_fields = expired.intersection({"created_at", "updated_at"})
+            if timestamp_fields:
+                await session.refresh(
+                    goal,
+                    attribute_names=sorted(timestamp_fields),
+                )
         revision_ids = [
             goal.current_definition_revision_id
             for goal in goals
@@ -1237,6 +1246,8 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         await session.flush()
         for position, raw_rule in enumerate(definition.get("factors") or []):
             rule = dict(raw_rule)
+            canonical_window = canonical_goal_factor_window(rule.get("window"))
+            rule["window"] = canonical_window
             factor_definition = validate_factor_rule(rule)
             healthy_boundary = self._validate_db_decimal(
                 rule["healthy_boundary"],
@@ -1265,7 +1276,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                     label=factor_definition.label,
                     unit=unit,
                     scope_json=dict(rule.get("scope") or {"type": "ledger"}),
-                    window_json=dict(rule["window"]),
+                    window_json=canonical_window,
                     presentation_role=str(
                         rule.get("presentation_role") or "supporting"
                     ),

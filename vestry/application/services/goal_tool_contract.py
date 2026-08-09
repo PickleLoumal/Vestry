@@ -606,12 +606,18 @@ def _provider_safe_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
             resolved = definitions.get(definition_name)
             if not isinstance(resolved, dict):
                 raise ValueError(f"Unresolved Goal tool schema ref: {reference}")
-            return normalize({**resolved, **{k: v for k, v in value.items() if k != "$ref"}})
-        normalized = {
-            key: normalize(item)
-            for key, item in value.items()
-            if key not in {"$defs", "title"}
-        }
+            return normalize(
+                {**resolved, **{k: v for k, v in value.items() if k != "$ref"}}
+            )
+        normalized: dict[str, Any] = {}
+        for key, item in value.items():
+            if key == "$defs":
+                continue
+            # JSON Schema's title annotation is a string. A property named
+            # "title" maps to its own schema object and must remain callable.
+            if key == "title" and isinstance(item, str):
+                continue
+            normalized[key] = normalize(item)
         variants = normalized.get("anyOf")
         if isinstance(variants, list) and len(variants) == 2:
             non_null = [

@@ -6,6 +6,7 @@ from vestry.domain.goals import (
     GOAL_FACTOR_CATALOG,
     aggregate_goal_health,
     assess_factor,
+    canonical_goal_factor_window,
     validate_factor_rule,
 )
 
@@ -42,6 +43,12 @@ def test_factor_registry_rejects_unimplemented_scope_and_window() -> None:
     rule["window"] = {"kind": "calendar_month"}
     with pytest.raises(ValueError, match="does not support window"):
         validate_factor_rule(rule)
+
+
+def test_non_trailing_window_drops_transport_null_months() -> None:
+    assert canonical_goal_factor_window({"kind": "calendar_month", "months": None}) == {
+        "kind": "calendar_month"
+    }
 
 
 @pytest.mark.parametrize(

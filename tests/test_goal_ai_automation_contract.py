@@ -37,6 +37,32 @@ def _turn_context(request: ToolPoolRequest):
     return SimpleNamespace(tool_pool_request=lambda: request)
 
 
+def _assert_required_properties_are_declared(
+    schema: object,
+    *,
+    path: str = "$",
+) -> None:
+    if isinstance(schema, list):
+        for index, item in enumerate(schema):
+            _assert_required_properties_are_declared(
+                item,
+                path=f"{path}[{index}]",
+            )
+        return
+    if not isinstance(schema, dict):
+        return
+
+    required = schema.get("required")
+    if isinstance(required, list):
+        properties = schema.get("properties")
+        declared = set(properties) if isinstance(properties, dict) else set()
+        missing = set(required) - declared
+        assert missing == set(), f"{path} requires undeclared properties: {missing}"
+
+    for key, value in schema.items():
+        _assert_required_properties_are_declared(value, path=f"{path}.{key}")
+
+
 def test_goal_proposal_is_one_card_approval_after_tool_invocation() -> None:
     proposal = ToolDef(
         name="propose_goal_definition_change",
@@ -366,6 +392,102 @@ def test_goal_proposal_input_schema_and_runtime_use_one_closed_contract() -> Non
     for tool_name, arguments in invalid_arguments:
         with pytest.raises(ValidationError):
             validate_goal_proposal_arguments(tool_name, arguments)
+
+
+def test_use_tool_accepts_valid_factor_goal_from_discovered_schema() -> None:
+    from vestry.orchestrator.tool_contract import ToolCatalogSpec
+    from vestry.orchestrator.tool_invocation import resolve_effective_tool_call
+    from vestry.orchestrator.tool_pool import ToolRegistry
+    from vestry.orchestrator.tool_runtime_state import (
+        DiscoveredCapability,
+        ToolRuntimeState,
+    )
+
+    schemas, handlers = create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+    definition_tool = next(
+        schema
+        for schema in schemas
+        if schema["name"] == "propose_goal_definition_change"
+    )
+    target = ToolDef(
+        name="propose_goal_definition_change",
+        input_schema=definition_tool["parameters"],
+        handler=handlers["propose_goal_definition_change"],
+        description_builder=definition_tool["description"],
+        catalog=ToolCatalogSpec(
+            namespace="ledger",
+            contract_version="1",
+            exposure="searchable",
+        ),
+    )
+    registry = ToolRegistry((target,))
+    runtime_state = ToolRuntimeState()
+    runtime_state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=target.tool_ref,
+            schema_digest=target.schema_digest,
+            catalog_revision=registry.discovery_catalog_revision,
+            discovered_at_turn=1,
+            source="exact",
+        )
+    )
+    payload = {
+        "action": "create",
+        "memo": "Track the three-month savings rate.",
+        "definition": {
+            "title": "Savings rate goal",
+            "importance": "standard",
+            "effective_from": "2026-08-09",
+            "factors": [
+                {
+                    "metric_key": "savings_rate_percent",
+                    "scope": {"type": "ledger"},
+                    "window": {"kind": "trailing_months", "months": 3},
+                    "presentation_role": "primary",
+                    "health_effect": "required",
+                    "direction": "at_least",
+                    "healthy_boundary": "20",
+                    "critical_boundary": "10",
+                }
+            ],
+        },
+    }
+
+    resolved = resolve_effective_tool_call(
+        call_id="goal-definition-create",
+        wire_tool_name="use_tool",
+        wire_arguments={"tool_ref": target.tool_ref, "arguments": payload},
+        registry=registry,
+        runtime_state=runtime_state,
+        provider="xai",
+    )
+
+    assert resolved.effective_tool_name == "propose_goal_definition_change"
+    assert resolved.arguments == payload
+
+
+def test_goal_tool_schemas_never_require_undeclared_properties() -> None:
+    from vestry.application.services.goal_tool_contract import (
+        goal_tool_input_schema,
+    )
+    from vestry.orchestrator.tools.spec import _GOAL_TOOLS
+
+    read_schemas = [goal_tool_input_schema(tool["name"]) for tool in _GOAL_TOOLS]
+    proposal_schemas, _handlers = create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+
+    for schema in [
+        *read_schemas,
+        *(
+            tool["parameters"]
+            for tool in proposal_schemas
+            if tool["name"].startswith("propose_goal_")
+        ),
+    ]:
+        _assert_required_properties_are_declared(schema)
 
 
 def test_goal_read_and_write_tools_use_the_searchable_capability_path() -> None:

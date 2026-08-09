@@ -209,7 +209,7 @@ def factor_rule_identity(rule: dict[str, Any]) -> str:
     """Return the canonical within-revision identity for one factor rule."""
 
     scope = rule.get("scope") or {"type": "ledger"}
-    window = rule.get("window") or {}
+    window = canonical_goal_factor_window(rule.get("window"))
     months = window.get("months")
     return ":".join(
         (
@@ -219,6 +219,35 @@ def factor_rule_identity(rule: dict[str, Any]) -> str:
             str(months) if months is not None else "-",
         )
     )
+
+
+def canonical_goal_factor_window(value: Any) -> dict[str, Any]:
+    """Normalize an API factor window to the closed persistence contract."""
+
+    if not isinstance(value, dict):
+        raise ValueError("Goal factor window must be an object")
+    window = dict(value)
+    kind = str(window.get("kind") or "")
+    unexpected = set(window) - {"kind", "months"}
+    if unexpected:
+        raise ValueError(
+            "Goal factor window contains unsupported fields: "
+            + ", ".join(sorted(unexpected))
+        )
+    if kind == "trailing_months":
+        months = window.get("months")
+        if (
+            not isinstance(months, int)
+            or isinstance(months, bool)
+            or not 1 <= months <= 24
+        ):
+            raise ValueError("trailing_months requires months between 1 and 24")
+        return {"kind": kind, "months": months}
+    if kind in {"current_position", "calendar_month"}:
+        if window.get("months") is not None:
+            raise ValueError("months is valid only for trailing_months")
+        return {"kind": kind}
+    raise ValueError(f"Unsupported Goal factor window {kind or '<empty>'}")
 
 
 def validate_factor_rule(rule: dict[str, Any]) -> GoalFactorDefinition:
@@ -232,20 +261,12 @@ def validate_factor_rule(rule: dict[str, Any]) -> GoalFactorDefinition:
         raise ValueError(
             f"{metric_key} supports scopes: {', '.join(definition.supported_scopes)}"
         )
-    window = rule.get("window") or {}
+    window = canonical_goal_factor_window(rule.get("window"))
     window_kind = str(window.get("kind") or "")
     if window_kind not in definition.supported_windows:
         raise ValueError(
             f"{metric_key} does not support window {window_kind or '<empty>'}"
         )
-    if window_kind == "trailing_months":
-        months = window.get("months")
-        if (
-            not isinstance(months, int)
-            or isinstance(months, bool)
-            or not 1 <= months <= 24
-        ):
-            raise ValueError("trailing_months requires months between 1 and 24")
     direction = str(rule.get("direction") or definition.direction)
     if direction != definition.direction:
         raise ValueError(f"{metric_key} direction must be {definition.direction}")
