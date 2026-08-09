@@ -16,26 +16,6 @@
     ]
   },
   {
-    "signature": "font-semibold text-zinc-950",
-    "kind": "utility",
-    "scope": "Chat answer",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/widgets/AttributedAnswerRenderer.tsx",
-        "lines": [
-          331
-        ]
-      },
-      {
-        "source": "src/pages/ChatPage/StreamingAnswerPreview.tsx",
-        "lines": [
-          24
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[11px] tabular-nums text-zinc-400",
     "kind": "utility",
     "scope": "Chat answer",
@@ -173,6 +153,20 @@
         "source": "src/components/widgets/answerPresentation.ts",
         "lines": [
           18
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-semibold text-zinc-950",
+    "kind": "utility",
+    "scope": "Chat answer",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/components/widgets/AttributedAnswerRenderer.tsx",
+        "lines": [
+          331
         ]
       }
     ]
@@ -484,10 +478,10 @@
       {
         "source": "src/pages/ChatPage/RunActivityTimeline.tsx",
         "lines": [
-          174,
-          178,
-          204,
-          210
+          175,
+          179,
+          205,
+          211
         ]
       },
       {
@@ -565,9 +559,9 @@
       {
         "source": "src/pages/ChatPage/ThinkingTimelineRow.tsx",
         "lines": [
-          101,
-          119,
-          123
+          97,
+          115,
+          119
         ]
       }
     ]
@@ -701,8 +695,23 @@
       {
         "source": "src/pages/ChatPage/StructuredStrategistRow.tsx",
         "lines": [
-          390,
-          1153
+          402,
+          1175
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-center leading-snug",
+    "kind": "utility",
+    "scope": "Chat chrome and activity",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/pages/ChatPage/ChatInputQueue.tsx",
+        "lines": [
+          155,
+          190
         ]
       }
     ]
@@ -776,7 +785,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          970
+          994
         ]
       }
     ]
@@ -818,7 +827,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          970
+          994
         ]
       }
     ]
@@ -846,7 +855,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          1004
+          1028
         ]
       }
     ]
@@ -903,6 +912,20 @@
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
           1274
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-semibold text-zinc-950",
+    "kind": "utility",
+    "scope": "Chat chrome and activity",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/ChatPage/StreamingAgentMessage.tsx",
+        "lines": [
+          24
         ]
       }
     ]
@@ -1042,7 +1065,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          803
+          818
         ]
       }
     ]
@@ -1056,7 +1079,7 @@
       {
         "source": "src/pages/ChatPage/StructuredStrategistRow.tsx",
         "lines": [
-          437
+          458
         ]
       }
     ]
@@ -1098,7 +1121,7 @@
       {
         "source": "src/pages/ChatPage/StructuredStrategistRow.tsx",
         "lines": [
-          611
+          632
         ]
       }
     ]
@@ -1126,7 +1149,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          1097
+          1121
         ]
       }
     ]
@@ -1154,7 +1177,7 @@
       {
         "source": "src/pages/ChatPage/ChatInput.tsx",
         "lines": [
-          187
+          299
         ]
       }
     ]
@@ -1183,6 +1206,20 @@
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
           2070
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[12px] text-amber-700",
+    "kind": "utility",
+    "scope": "Chat chrome and activity",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/ChatPage/ChatInputQueue.tsx",
+        "lines": [
+          288
         ]
       }
     ]
@@ -1308,7 +1345,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          1059
+          1083
         ]
       }
     ]
@@ -1337,20 +1374,6 @@
         "source": "src/pages/ChatPage/mentions/ChatComposer.tsx",
         "lines": [
           275
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[14px] font-normal leading-7 text-zinc-900",
-    "kind": "utility",
-    "scope": "Chat chrome and activity",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/ChatPage/RunActivityTimeline.tsx",
-        "lines": [
-          433
         ]
       }
     ]
@@ -1406,7 +1429,7 @@
       {
         "source": "src/pages/ChatPage/StructuredStrategistRow.tsx",
         "lines": [
-          463
+          484
         ]
       }
     ]
@@ -1448,7 +1471,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          1004
+          1028
         ]
       }
     ]
@@ -1588,7 +1611,7 @@
       {
         "source": "src/pages/ChatPage/ThinkingTimelineRow.tsx",
         "lines": [
-          125
+          121
         ]
       }
     ]
@@ -1644,7 +1667,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          984
+          1008
         ]
       }
     ]
@@ -1818,11 +1841,11 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          1148,
-          2072,
-          2256,
-          2273,
-          2781
+          1242,
+          2166,
+          2350,
+          2367,
+          2875
         ]
       },
       {
@@ -1850,11 +1873,11 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          1169,
+          1137,
+          1348,
           1380,
-          1412,
-          1436,
-          1496
+          1404,
+          1464
         ]
       },
       {
@@ -1872,7 +1895,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          766
+          123
         ]
       },
       {
@@ -1903,7 +1926,7 @@
     "signature": "text-xs text-zinc-500",
     "kind": "utility",
     "scope": "Core application",
-    "count": 57,
+    "count": 44,
     "sources": [
       {
         "source": "src/components/admin/RequireAdmin.tsx",
@@ -1942,20 +1965,18 @@
       {
         "source": "src/components/goals/GoalCreateDialog.tsx",
         "lines": [
-          450,
-          468,
-          485,
-          619,
-          633,
-          723,
-          740
+          515,
+          532,
+          655,
+          753,
+          770
         ]
       },
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          409,
-          427
+          410,
+          428
         ]
       },
       {
@@ -1968,7 +1989,7 @@
       {
         "source": "src/components/goals/GoalFundingBindingDialog.tsx",
         "lines": [
-          196
+          219
         ]
       },
       {
@@ -1981,17 +2002,15 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          59,
-          75,
-          142,
-          190,
-          210,
-          273,
-          319,
-          340,
-          362,
-          397,
-          440
+          132,
+          180,
+          200,
+          263,
+          309,
+          330,
+          352,
+          387,
+          430
         ]
       },
       {
@@ -2012,8 +2031,8 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3266,
-          3651
+          3360,
+          3745
         ]
       },
       {
@@ -2033,16 +2052,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          299,
-          404,
-          719,
-          726,
-          789,
-          823,
-          998,
-          1098,
-          1108,
-          1116
+          736
         ]
       },
       {
@@ -2060,10 +2070,480 @@
     ]
   },
   {
+    "signature": "text-[12px]",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 25,
+    "sources": [
+      {
+        "source": "src/components/accounts/AccountAssignmentPicker.tsx",
+        "lines": [
+          144
+        ]
+      },
+      {
+        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
+        "lines": [
+          251,
+          335
+        ]
+      },
+      {
+        "source": "src/components/accounts/CreditCardRepaymentDialog.tsx",
+        "lines": [
+          374,
+          437
+        ]
+      },
+      {
+        "source": "src/components/budgeting/BudgetScopeTable.tsx",
+        "lines": [
+          324
+        ]
+      },
+      {
+        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
+        "lines": [
+          54
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/AskQuestionCard.tsx",
+        "lines": [
+          678,
+          701
+        ]
+      },
+      {
+        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
+        "lines": [
+          1764,
+          2000
+        ]
+      },
+      {
+        "source": "src/components/ui/VestryFilterPill.tsx",
+        "lines": [
+          32
+        ]
+      },
+      {
+        "source": "src/features/automations/AutomationCard.tsx",
+        "lines": [
+          180
+        ]
+      },
+      {
+        "source": "src/features/automations/AutomationCreateMenu.tsx",
+        "lines": [
+          45
+        ]
+      },
+      {
+        "source": "src/features/automations/ModelReasoningRows.tsx",
+        "lines": [
+          19
+        ]
+      },
+      {
+        "source": "src/features/categories/CategoriesToolbar.tsx",
+        "lines": [
+          97
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportConfirmPill.tsx",
+        "lines": [
+          62,
+          84
+        ]
+      },
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          353,
+          431
+        ]
+      },
+      {
+        "source": "src/pages/AutomationDetailPage.tsx",
+        "lines": [
+          471,
+          478,
+          534,
+          579
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewKpiRow.tsx",
+        "lines": [
+          740
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-sm",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 25,
+    "sources": [
+      {
+        "source": "src/components/accounts/CategoryMatrixTable.tsx",
+        "lines": [
+          342
+        ]
+      },
+      {
+        "source": "src/components/accounts/TableSectionHeaderRow.tsx",
+        "lines": [
+          32
+        ]
+      },
+      {
+        "source": "src/components/admin/AdminLoginCard.tsx",
+        "lines": [
+          67
+        ]
+      },
+      {
+        "source": "src/components/common/CurrencyPicker.tsx",
+        "lines": [
+          314,
+          323
+        ]
+      },
+      {
+        "source": "src/components/contracts/ContractRenderer.tsx",
+        "lines": [
+          76
+        ]
+      },
+      {
+        "source": "src/components/feedback/BetaFeedbackProvider.tsx",
+        "lines": [
+          270
+        ]
+      },
+      {
+        "source": "src/components/installments/InstallmentBrandMark.tsx",
+        "lines": [
+          14
+        ]
+      },
+      {
+        "source": "src/components/memory/MemoryCreateDialog.tsx",
+        "lines": [
+          130,
+          190,
+          204,
+          220
+        ]
+      },
+      {
+        "source": "src/components/memory/MemoryHistoryDialog.tsx",
+        "lines": [
+          51
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
+        "lines": [
+          147
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/transaction/index.tsx",
+        "lines": [
+          370
+        ]
+      },
+      {
+        "source": "src/components/ui/calendar.tsx",
+        "lines": [
+          133,
+          134
+        ]
+      },
+      {
+        "source": "src/components/ui/dropdown-menu.tsx",
+        "lines": [
+          35
+        ]
+      },
+      {
+        "source": "src/components/ui/field.tsx",
+        "lines": [
+          157
+        ]
+      },
+      {
+        "source": "src/components/ui/table.tsx",
+        "lines": [
+          12
+        ]
+      },
+      {
+        "source": "src/features/onboarding/OnboardingWelcome.tsx",
+        "lines": [
+          196
+        ]
+      },
+      {
+        "source": "src/pages/AccountDetailPage/index.tsx",
+        "lines": [
+          2408
+        ]
+      },
+      {
+        "source": "src/pages/SubscriptionDetailPage/index.tsx",
+        "lines": [
+          313,
+          480,
+          493
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[11px] text-zinc-400",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 24,
+    "sources": [
+      {
+        "source": "src/components/budgeting/BudgetScopeTable.tsx",
+        "lines": [
+          259
+        ]
+      },
+      {
+        "source": "src/components/budgeting/BudgetUtilizationHistory.tsx",
+        "lines": [
+          356
+        ]
+      },
+      {
+        "source": "src/components/common/CurrencyPicker.tsx",
+        "lines": [
+          173
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingActions.tsx",
+        "lines": [
+          465
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
+        "lines": [
+          167
+        ]
+      },
+      {
+        "source": "src/components/layout/AppLayout.tsx",
+        "lines": [
+          873
+        ]
+      },
+      {
+        "source": "src/components/memory/DreamProfileDiffView.tsx",
+        "lines": [
+          425
+        ]
+      },
+      {
+        "source": "src/components/subscriptions/SubscriptionCalendarView.tsx",
+        "lines": [
+          366
+        ]
+      },
+      {
+        "source": "src/components/subscriptions/SubscriptionPreviewDialog.tsx",
+        "lines": [
+          121
+        ]
+      },
+      {
+        "source": "src/components/subscriptions/SubscriptionsTable.tsx",
+        "lines": [
+          178
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
+        "lines": [
+          211,
+          242,
+          244,
+          289,
+          374,
+          403
+        ]
+      },
+      {
+        "source": "src/features/categories/CategoryBulkBar.tsx",
+        "lines": [
+          82
+        ]
+      },
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          298
+        ]
+      },
+      {
+        "source": "src/pages/AiUsagePage.tsx",
+        "lines": [
+          552
+        ]
+      },
+      {
+        "source": "src/pages/AutomationDetailPage.tsx",
+        "lines": [
+          415
+        ]
+      },
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          464
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          637
+        ]
+      },
+      {
+        "source": "src/pages/SubscriptionDetailPage/index.tsx",
+        "lines": [
+          459
+        ]
+      },
+      {
+        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "lines": [
+          919
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[11px] text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 24,
+    "sources": [
+      {
+        "source": "src/components/accounts/AccountsLeftRail.tsx",
+        "lines": [
+          181,
+          194
+        ]
+      },
+      {
+        "source": "src/components/accounts/AccountsRoster.tsx",
+        "lines": [
+          113,
+          191
+        ]
+      },
+      {
+        "source": "src/components/contracts/SimulationMatrixCard.tsx",
+        "lines": [
+          154,
+          163,
+          171
+        ]
+      },
+      {
+        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
+        "lines": [
+          32
+        ]
+      },
+      {
+        "source": "src/components/memory/MemoryCard.tsx",
+        "lines": [
+          67
+        ]
+      },
+      {
+        "source": "src/components/memory/MemoryCreateDialog.tsx",
+        "lines": [
+          148
+        ]
+      },
+      {
+        "source": "src/components/memory/MemoryHistoryDialog.tsx",
+        "lines": [
+          70,
+          79
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
+        "lines": [
+          1022
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
+        "lines": [
+          434
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/transaction/index.tsx",
+        "lines": [
+          396,
+          402
+        ]
+      },
+      {
+        "source": "src/components/transactions/TransactionActivityTable.tsx",
+        "lines": [
+          184
+        ]
+      },
+      {
+        "source": "src/components/ui/VestryFilterPill.tsx",
+        "lines": [
+          42
+        ]
+      },
+      {
+        "source": "src/features/automations/AutomationCard.tsx",
+        "lines": [
+          132
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportReviewQueue.tsx",
+        "lines": [
+          499,
+          509
+        ]
+      },
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          273,
+          281,
+          287
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-sm text-zinc-500",
     "kind": "utility",
     "scope": "Core application",
-    "count": 26,
+    "count": 24,
     "sources": [
       {
         "source": "src/components/accounts/AccountsOverviewSection.tsx",
@@ -2153,140 +2633,10 @@
         ]
       },
       {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          860,
-          975
-        ]
-      },
-      {
         "source": "src/pages/SkillsPage.tsx",
         "lines": [
           807,
           826
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-sm",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 25,
-    "sources": [
-      {
-        "source": "src/components/accounts/CategoryMatrixTable.tsx",
-        "lines": [
-          342
-        ]
-      },
-      {
-        "source": "src/components/accounts/TableSectionHeaderRow.tsx",
-        "lines": [
-          32
-        ]
-      },
-      {
-        "source": "src/components/admin/AdminLoginCard.tsx",
-        "lines": [
-          67
-        ]
-      },
-      {
-        "source": "src/components/common/CurrencyPicker.tsx",
-        "lines": [
-          314,
-          323
-        ]
-      },
-      {
-        "source": "src/components/contracts/ContractRenderer.tsx",
-        "lines": [
-          76
-        ]
-      },
-      {
-        "source": "src/components/feedback/BetaFeedbackProvider.tsx",
-        "lines": [
-          270
-        ]
-      },
-      {
-        "source": "src/components/installments/InstallmentBrandMark.tsx",
-        "lines": [
-          14
-        ]
-      },
-      {
-        "source": "src/components/memory/MemoryCreateDialog.tsx",
-        "lines": [
-          130,
-          190,
-          204,
-          220
-        ]
-      },
-      {
-        "source": "src/components/memory/MemoryHistoryDialog.tsx",
-        "lines": [
-          51
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          157
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/transaction/index.tsx",
-        "lines": [
-          370
-        ]
-      },
-      {
-        "source": "src/components/ui/calendar.tsx",
-        "lines": [
-          133,
-          134
-        ]
-      },
-      {
-        "source": "src/components/ui/dropdown-menu.tsx",
-        "lines": [
-          35
-        ]
-      },
-      {
-        "source": "src/components/ui/field.tsx",
-        "lines": [
-          157
-        ]
-      },
-      {
-        "source": "src/components/ui/table.tsx",
-        "lines": [
-          12
-        ]
-      },
-      {
-        "source": "src/features/onboarding/OnboardingWelcome.tsx",
-        "lines": [
-          196
-        ]
-      },
-      {
-        "source": "src/pages/AccountDetailPage/index.tsx",
-        "lines": [
-          2408
-        ]
-      },
-      {
-        "source": "src/pages/SubscriptionDetailPage/index.tsx",
-        "lines": [
-          313,
-          480,
-          493
         ]
       }
     ]
@@ -2368,337 +2718,10 @@
     ]
   },
   {
-    "signature": "text-[11px] text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 23,
-    "sources": [
-      {
-        "source": "src/components/accounts/AccountsLeftRail.tsx",
-        "lines": [
-          181,
-          194
-        ]
-      },
-      {
-        "source": "src/components/accounts/AccountsRoster.tsx",
-        "lines": [
-          113,
-          191
-        ]
-      },
-      {
-        "source": "src/components/contracts/SimulationMatrixCard.tsx",
-        "lines": [
-          154,
-          163,
-          171
-        ]
-      },
-      {
-        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
-        "lines": [
-          32
-        ]
-      },
-      {
-        "source": "src/components/memory/MemoryCard.tsx",
-        "lines": [
-          67
-        ]
-      },
-      {
-        "source": "src/components/memory/MemoryCreateDialog.tsx",
-        "lines": [
-          148
-        ]
-      },
-      {
-        "source": "src/components/memory/MemoryHistoryDialog.tsx",
-        "lines": [
-          70,
-          79
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
-        "lines": [
-          1002
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
-        "lines": [
-          434
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/transaction/index.tsx",
-        "lines": [
-          396,
-          402
-        ]
-      },
-      {
-        "source": "src/components/transactions/TransactionActivityTable.tsx",
-        "lines": [
-          184
-        ]
-      },
-      {
-        "source": "src/components/ui/VestryFilterPill.tsx",
-        "lines": [
-          42
-        ]
-      },
-      {
-        "source": "src/features/automations/AutomationCard.tsx",
-        "lines": [
-          132
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportReviewQueue.tsx",
-        "lines": [
-          499,
-          509
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          333,
-          344
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[12px]",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 23,
-    "sources": [
-      {
-        "source": "src/components/accounts/AccountAssignmentPicker.tsx",
-        "lines": [
-          144
-        ]
-      },
-      {
-        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
-        "lines": [
-          190,
-          212
-        ]
-      },
-      {
-        "source": "src/components/accounts/CreditCardRepaymentDialog.tsx",
-        "lines": [
-          374,
-          437
-        ]
-      },
-      {
-        "source": "src/components/budgeting/BudgetScopeTable.tsx",
-        "lines": [
-          324
-        ]
-      },
-      {
-        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
-        "lines": [
-          54
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/AskQuestionCard.tsx",
-        "lines": [
-          678,
-          701
-        ]
-      },
-      {
-        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
-        "lines": [
-          1750,
-          1986
-        ]
-      },
-      {
-        "source": "src/components/ui/VestryFilterPill.tsx",
-        "lines": [
-          32
-        ]
-      },
-      {
-        "source": "src/features/automations/AutomationCard.tsx",
-        "lines": [
-          180
-        ]
-      },
-      {
-        "source": "src/features/automations/AutomationCreateMenu.tsx",
-        "lines": [
-          45
-        ]
-      },
-      {
-        "source": "src/features/automations/ModelReasoningRows.tsx",
-        "lines": [
-          19
-        ]
-      },
-      {
-        "source": "src/features/categories/CategoriesToolbar.tsx",
-        "lines": [
-          97
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportConfirmPill.tsx",
-        "lines": [
-          62,
-          84
-        ]
-      },
-      {
-        "source": "src/pages/AutomationDetailPage.tsx",
-        "lines": [
-          471,
-          478,
-          534,
-          579
-        ]
-      },
-      {
-        "source": "src/pages/quant/OverviewKpiRow.tsx",
-        "lines": [
-          740
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[11px] text-zinc-400",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 22,
-    "sources": [
-      {
-        "source": "src/components/budgeting/BudgetScopeTable.tsx",
-        "lines": [
-          259
-        ]
-      },
-      {
-        "source": "src/components/budgeting/BudgetUtilizationHistory.tsx",
-        "lines": [
-          356
-        ]
-      },
-      {
-        "source": "src/components/common/CurrencyPicker.tsx",
-        "lines": [
-          173
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingActions.tsx",
-        "lines": [
-          464
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
-        "lines": [
-          167
-        ]
-      },
-      {
-        "source": "src/components/layout/AppLayout.tsx",
-        "lines": [
-          873
-        ]
-      },
-      {
-        "source": "src/components/memory/DreamProfileDiffView.tsx",
-        "lines": [
-          425
-        ]
-      },
-      {
-        "source": "src/components/subscriptions/SubscriptionCalendarView.tsx",
-        "lines": [
-          366
-        ]
-      },
-      {
-        "source": "src/components/subscriptions/SubscriptionPreviewDialog.tsx",
-        "lines": [
-          121
-        ]
-      },
-      {
-        "source": "src/components/subscriptions/SubscriptionsTable.tsx",
-        "lines": [
-          178
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          221,
-          252,
-          254,
-          299,
-          384,
-          413
-        ]
-      },
-      {
-        "source": "src/features/categories/CategoryBulkBar.tsx",
-        "lines": [
-          82
-        ]
-      },
-      {
-        "source": "src/pages/AiUsagePage.tsx",
-        "lines": [
-          552
-        ]
-      },
-      {
-        "source": "src/pages/AutomationDetailPage.tsx",
-        "lines": [
-          415
-        ]
-      },
-      {
-        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
-        "lines": [
-          637
-        ]
-      },
-      {
-        "source": "src/pages/SubscriptionDetailPage/index.tsx",
-        "lines": [
-          459
-        ]
-      },
-      {
-        "source": "src/pages/ToolPlaygroundPage.tsx",
-        "lines": [
-          919
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[12px] text-zinc-400",
     "kind": "utility",
     "scope": "Core application",
-    "count": 22,
+    "count": 23,
     "sources": [
       {
         "source": "src/components/accounts/AccountsRoster.tsx",
@@ -2733,7 +2756,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          944
+          958
         ]
       },
       {
@@ -2764,9 +2787,15 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          2450,
-          2969,
-          2973
+          2544,
+          3063,
+          3067
+        ]
+      },
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          264
         ]
       },
       {
@@ -2803,7 +2832,7 @@
     "signature": "text-xs text-zinc-400",
     "kind": "utility",
     "scope": "Core application",
-    "count": 21,
+    "count": 22,
     "sources": [
       {
         "source": "src/components/accounts/AccountsLeftRail.tsx",
@@ -2827,10 +2856,10 @@
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          366,
-          376,
-          511,
-          518
+          367,
+          377,
+          512,
+          519
         ]
       },
       {
@@ -2849,7 +2878,7 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          520
+          488
         ]
       },
       {
@@ -2872,6 +2901,12 @@
         ]
       },
       {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          734
+        ]
+      },
+      {
         "source": "src/pages/ToolPlaygroundPage.tsx",
         "lines": [
           677,
@@ -2884,103 +2919,10 @@
     ]
   },
   {
-    "signature": "font-medium",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 20,
-    "sources": [
-      {
-        "source": "src/components/contracts/DeepContextCard.tsx",
-        "lines": [
-          86
-        ]
-      },
-      {
-        "source": "src/components/contracts/TacticalActionCard.tsx",
-        "lines": [
-          79
-        ]
-      },
-      {
-        "source": "src/components/layout/AppLayout.tsx",
-        "lines": [
-          417,
-          879
-        ]
-      },
-      {
-        "source": "src/components/memory/MemoryCreateDialog.tsx",
-        "lines": [
-          156
-        ]
-      },
-      {
-        "source": "src/components/subscriptions/CompactSubscriptionCalendar.tsx",
-        "lines": [
-          265
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/creditCardPayment/index.tsx",
-        "lines": [
-          64
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          93
-        ]
-      },
-      {
-        "source": "src/components/ui/calendar.tsx",
-        "lines": [
-          121,
-          131
-        ]
-      },
-      {
-        "source": "src/components/ui/field.tsx",
-        "lines": [
-          32
-        ]
-      },
-      {
-        "source": "src/components/ui/table.tsx",
-        "lines": [
-          46
-        ]
-      },
-      {
-        "source": "src/components/ui/VestrySelectionPill.tsx",
-        "lines": [
-          27
-        ]
-      },
-      {
-        "source": "src/pages/AccountsPage/CreateAccountMorphingForm.tsx",
-        "lines": [
-          1009
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          728,
-          729,
-          730,
-          731,
-          732,
-          733
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[11px] font-medium text-zinc-400",
     "kind": "utility",
     "scope": "Core application",
-    "count": 20,
+    "count": 19,
     "sources": [
       {
         "source": "src/components/budgeting/BudgetScopeTable.tsx",
@@ -2997,8 +2939,8 @@
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          456,
-          476
+          457,
+          477
         ]
       },
       {
@@ -3011,17 +2953,15 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          50,
-          70,
-          155,
-          185,
-          204,
-          218,
-          268,
-          358,
-          376,
-          395,
-          492
+          145,
+          175,
+          194,
+          208,
+          258,
+          348,
+          366,
+          385,
+          482
         ]
       },
       {
@@ -3032,9 +2972,107 @@
         ]
       },
       {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          238
+        ]
+      },
+      {
         "source": "src/pages/ToolPlaygroundPage.tsx",
         "lines": [
           816
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[12px] text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 19,
+    "sources": [
+      {
+        "source": "src/components/accounts/AccountAssignmentPicker.tsx",
+        "lines": [
+          181
+        ]
+      },
+      {
+        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
+        "lines": [
+          110
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingActions.tsx",
+        "lines": [
+          348,
+          445,
+          462,
+          488
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
+        "lines": [
+          81,
+          150,
+          164
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingBindingDialog.tsx",
+        "lines": [
+          226
+        ]
+      },
+      {
+        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
+        "lines": [
+          115
+        ]
+      },
+      {
+        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
+        "lines": [
+          308
+        ]
+      },
+      {
+        "source": "src/components/transactions/CategoryPicker.tsx",
+        "lines": [
+          103
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportReviewBulkBar.tsx",
+        "lines": [
+          451
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
+        "lines": [
+          1824
+        ]
+      },
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          81,
+          314
+        ]
+      },
+      {
+        "source": "src/pages/AccountDetailPage/index.tsx",
+        "lines": [
+          990
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          634
         ]
       }
     ]
@@ -3089,8 +3127,8 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          283,
-          373
+          273,
+          363
         ]
       },
       {
@@ -3166,7 +3204,7 @@
         "source": "src/components/transactions/TransactionActivityTable.tsx",
         "lines": [
           176,
-          387
+          385
         ]
       },
       {
@@ -3227,80 +3265,251 @@
     ]
   },
   {
-    "signature": "text-[12px] text-zinc-500",
+    "signature": "text-[13px] font-medium text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
     "count": 16,
     "sources": [
       {
-        "source": "src/components/accounts/AccountAssignmentPicker.tsx",
+        "source": "src/components/goals/GoalCreateDialog.tsx",
         "lines": [
-          181
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingActions.tsx",
-        "lines": [
-          347,
-          444,
-          461,
-          487
+          501,
+          667
         ]
       },
       {
         "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
         "lines": [
-          81,
-          150,
-          164
+          426,
+          478
         ]
       },
       {
-        "source": "src/components/goals/GoalFundingBindingDialog.tsx",
+        "source": "src/components/memory/DreamProfileDiffView.tsx",
         "lines": [
-          203
+          397,
+          415
         ]
       },
       {
-        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
+        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
         "lines": [
-          115
+          344,
+          362,
+          394,
+          431
         ]
       },
       {
-        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
+        "source": "src/features/categories/CategoryRow.tsx",
         "lines": [
-          294
+          514
         ]
       },
       {
-        "source": "src/components/transactions/CategoryPicker.tsx",
+        "source": "src/features/csv-import/CsvImportCategoriesConfirm.tsx",
         "lines": [
-          103
+          533
         ]
       },
       {
-        "source": "src/features/csv-import/CsvImportReviewBulkBar.tsx",
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
         "lines": [
-          452
+          260
         ]
       },
       {
-        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
+        "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          1730
+          412
+        ]
+      },
+      {
+        "source": "src/pages/AutomationsPage.tsx",
+        "lines": [
+          218
+        ]
+      },
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          731
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-sans text-foreground",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 15,
+    "sources": [
+      {
+        "source": "src/features/automations/AutomationForm.tsx",
+        "lines": [
+          2001
         ]
       },
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          990
+          1723
         ]
       },
       {
-        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          634
+          294
+        ]
+      },
+      {
+        "source": "src/pages/AutomationDetailPage.tsx",
+        "lines": [
+          126,
+          141,
+          228
+        ]
+      },
+      {
+        "source": "src/pages/AutomationFormPage.tsx",
+        "lines": [
+          26,
+          42
+        ]
+      },
+      {
+        "source": "src/pages/CategoriesPage/index.tsx",
+        "lines": [
+          209
+        ]
+      },
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          773
+        ]
+      },
+      {
+        "source": "src/pages/InstallmentsPage/index.tsx",
+        "lines": [
+          342
+        ]
+      },
+      {
+        "source": "src/pages/quant/index.tsx",
+        "lines": [
+          40
+        ]
+      },
+      {
+        "source": "src/pages/quant/QuantMetricDetailPage.tsx",
+        "lines": [
+          68
+        ]
+      },
+      {
+        "source": "src/pages/SubscriptionDetailPage/index.tsx",
+        "lines": [
+          290
+        ]
+      },
+      {
+        "source": "src/pages/SubscriptionsPage/index.tsx",
+        "lines": [
+          293
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[13px] text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 15,
+    "sources": [
+      {
+        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
+        "lines": [
+          147
+        ]
+      },
+      {
+        "source": "src/components/accounts/CreditCardRepaymentDialog.tsx",
+        "lines": [
+          340
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingActions.tsx",
+        "lines": [
+          401
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
+        "lines": [
+          413
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingBindingDialog.tsx",
+        "lines": [
+          259
+        ]
+      },
+      {
+        "source": "src/components/timeline/StatementTimeline.tsx",
+        "lines": [
+          69
+        ]
+      },
+      {
+        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
+        "lines": [
+          1847
+        ]
+      },
+      {
+        "source": "src/components/transactions/TransactionDateRangeDialog.tsx",
+        "lines": [
+          97
+        ]
+      },
+      {
+        "source": "src/components/transactions/TransactionList.tsx",
+        "lines": [
+          823,
+          851
+        ]
+      },
+      {
+        "source": "src/components/ui/workspace-form-dialog.tsx",
+        "lines": [
+          40
+        ]
+      },
+      {
+        "source": "src/features/categories/CategoryTreeTable.tsx",
+        "lines": [
+          171
+        ]
+      },
+      {
+        "source": "src/pages/AccountDetailPage/index.tsx",
+        "lines": [
+          2492
+        ]
+      },
+      {
+        "source": "src/pages/AutomationFormPage.tsx",
+        "lines": [
+          33
+        ]
+      },
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          562
         ]
       }
     ]
@@ -3309,12 +3518,12 @@
     "signature": "font-medium text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
-    "count": 15,
+    "count": 14,
     "sources": [
       {
         "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
         "lines": [
-          205
+          266
         ]
       },
       {
@@ -3356,14 +3565,13 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          105,
-          541
+          531
         ]
       },
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1069
+          1083
         ]
       },
       {
@@ -3385,9 +3593,9 @@
         ]
       },
       {
-        "source": "src/pages/GoalsPage/index.tsx",
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
         "lines": [
-          745
+          531
         ]
       },
       {
@@ -3402,7 +3610,7 @@
     "signature": "text-[11px]",
     "kind": "utility",
     "scope": "Core application",
-    "count": 15,
+    "count": 14,
     "sources": [
       {
         "source": "src/components/layout/AppLayout.tsx",
@@ -3425,7 +3633,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1144
+          1158
         ]
       },
       {
@@ -3467,12 +3675,6 @@
         ]
       },
       {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          645
-        ]
-      },
-      {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
           937
@@ -3482,181 +3684,6 @@
         "source": "src/pages/quant/SpendingSummaryCard.tsx",
         "lines": [
           80
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-sm leading-6 text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 15,
-    "sources": [
-      {
-        "source": "src/components/memory/DreamProfilePreview.tsx",
-        "lines": [
-          71
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
-        "lines": [
-          3189
-        ]
-      },
-      {
-        "source": "src/pages/AiModelsPage.tsx",
-        "lines": [
-          203
-        ]
-      },
-      {
-        "source": "src/pages/AiProviderKeysPage.tsx",
-        "lines": [
-          24
-        ]
-      },
-      {
-        "source": "src/pages/AiUsagePage.tsx",
-        "lines": [
-          459
-        ]
-      },
-      {
-        "source": "src/pages/ArchivedChatsPage.tsx",
-        "lines": [
-          128
-        ]
-      },
-      {
-        "source": "src/pages/BudgetingPage/index.tsx",
-        "lines": [
-          316
-        ]
-      },
-      {
-        "source": "src/pages/CategoriesPage/index.tsx",
-        "lines": [
-          217
-        ]
-      },
-      {
-        "source": "src/pages/DesktopSettingsPage.tsx",
-        "lines": [
-          62
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          1230
-        ]
-      },
-      {
-        "source": "src/pages/MemoryManagerPage.tsx",
-        "lines": [
-          195
-        ]
-      },
-      {
-        "source": "src/pages/PrivacyDiagnosticsPage.tsx",
-        "lines": [
-          120
-        ]
-      },
-      {
-        "source": "src/pages/ProfilePage.tsx",
-        "lines": [
-          328
-        ]
-      },
-      {
-        "source": "src/pages/SkillsPage.tsx",
-        "lines": [
-          742
-        ]
-      },
-      {
-        "source": "src/pages/ToolPlaygroundPage.tsx",
-        "lines": [
-          642
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "font-sans text-foreground",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 14,
-    "sources": [
-      {
-        "source": "src/features/automations/AutomationForm.tsx",
-        "lines": [
-          2001
-        ]
-      },
-      {
-        "source": "src/pages/AccountDetailPage/index.tsx",
-        "lines": [
-          1723
-        ]
-      },
-      {
-        "source": "src/pages/AccountsPage/index.tsx",
-        "lines": [
-          307
-        ]
-      },
-      {
-        "source": "src/pages/AutomationDetailPage.tsx",
-        "lines": [
-          126,
-          141,
-          228
-        ]
-      },
-      {
-        "source": "src/pages/AutomationFormPage.tsx",
-        "lines": [
-          26,
-          42
-        ]
-      },
-      {
-        "source": "src/pages/CategoriesPage/index.tsx",
-        "lines": [
-          209
-        ]
-      },
-      {
-        "source": "src/pages/InstallmentsPage/index.tsx",
-        "lines": [
-          342
-        ]
-      },
-      {
-        "source": "src/pages/quant/index.tsx",
-        "lines": [
-          40
-        ]
-      },
-      {
-        "source": "src/pages/quant/QuantMetricDetailPage.tsx",
-        "lines": [
-          68
-        ]
-      },
-      {
-        "source": "src/pages/SubscriptionDetailPage/index.tsx",
-        "lines": [
-          290
-        ]
-      },
-      {
-        "source": "src/pages/SubscriptionsPage/index.tsx",
-        "lines": [
-          293
         ]
       }
     ]
@@ -3727,7 +3754,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          404
+          418
         ]
       },
       {
@@ -3764,15 +3791,15 @@
       {
         "source": "src/features/csv-import/CsvImportReviewBulkBar.tsx",
         "lines": [
-          205
+          209
         ]
       },
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          1019,
-          2948,
-          2962
+          1113,
+          3042,
+          3056
         ]
       },
       {
@@ -3786,93 +3813,6 @@
         "lines": [
           691,
           700
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[13px] text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 14,
-    "sources": [
-      {
-        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
-        "lines": [
-          104
-        ]
-      },
-      {
-        "source": "src/components/accounts/CreditCardRepaymentDialog.tsx",
-        "lines": [
-          340
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingActions.tsx",
-        "lines": [
-          400
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
-        "lines": [
-          412
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingBindingDialog.tsx",
-        "lines": [
-          236
-        ]
-      },
-      {
-        "source": "src/components/timeline/StatementTimeline.tsx",
-        "lines": [
-          69
-        ]
-      },
-      {
-        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
-        "lines": [
-          1833
-        ]
-      },
-      {
-        "source": "src/components/transactions/TransactionDateRangeDialog.tsx",
-        "lines": [
-          97
-        ]
-      },
-      {
-        "source": "src/components/transactions/TransactionList.tsx",
-        "lines": [
-          823,
-          851
-        ]
-      },
-      {
-        "source": "src/components/ui/workspace-form-dialog.tsx",
-        "lines": [
-          40
-        ]
-      },
-      {
-        "source": "src/features/categories/CategoryTreeTable.tsx",
-        "lines": [
-          171
-        ]
-      },
-      {
-        "source": "src/pages/AccountDetailPage/index.tsx",
-        "lines": [
-          2492
-        ]
-      },
-      {
-        "source": "src/pages/AutomationFormPage.tsx",
-        "lines": [
-          33
         ]
       }
     ]
@@ -3955,6 +3895,174 @@
     ]
   },
   {
+    "signature": "text-sm leading-6 text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 14,
+    "sources": [
+      {
+        "source": "src/components/memory/DreamProfilePreview.tsx",
+        "lines": [
+          71
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
+        "lines": [
+          3283
+        ]
+      },
+      {
+        "source": "src/pages/AiModelsPage.tsx",
+        "lines": [
+          203
+        ]
+      },
+      {
+        "source": "src/pages/AiProviderKeysPage.tsx",
+        "lines": [
+          24
+        ]
+      },
+      {
+        "source": "src/pages/AiUsagePage.tsx",
+        "lines": [
+          459
+        ]
+      },
+      {
+        "source": "src/pages/ArchivedChatsPage.tsx",
+        "lines": [
+          128
+        ]
+      },
+      {
+        "source": "src/pages/BudgetingPage/index.tsx",
+        "lines": [
+          316
+        ]
+      },
+      {
+        "source": "src/pages/CategoriesPage/index.tsx",
+        "lines": [
+          217
+        ]
+      },
+      {
+        "source": "src/pages/DesktopSettingsPage.tsx",
+        "lines": [
+          62
+        ]
+      },
+      {
+        "source": "src/pages/MemoryManagerPage.tsx",
+        "lines": [
+          195
+        ]
+      },
+      {
+        "source": "src/pages/PrivacyDiagnosticsPage.tsx",
+        "lines": [
+          120
+        ]
+      },
+      {
+        "source": "src/pages/ProfilePage.tsx",
+        "lines": [
+          328
+        ]
+      },
+      {
+        "source": "src/pages/SkillsPage.tsx",
+        "lines": [
+          742
+        ]
+      },
+      {
+        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "lines": [
+          642
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-medium",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 13,
+    "sources": [
+      {
+        "source": "src/components/contracts/DeepContextCard.tsx",
+        "lines": [
+          86
+        ]
+      },
+      {
+        "source": "src/components/contracts/TacticalActionCard.tsx",
+        "lines": [
+          79
+        ]
+      },
+      {
+        "source": "src/components/layout/AppLayout.tsx",
+        "lines": [
+          417,
+          879
+        ]
+      },
+      {
+        "source": "src/components/memory/MemoryCreateDialog.tsx",
+        "lines": [
+          156
+        ]
+      },
+      {
+        "source": "src/components/subscriptions/CompactSubscriptionCalendar.tsx",
+        "lines": [
+          265
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/creditCardPayment/index.tsx",
+        "lines": [
+          64
+        ]
+      },
+      {
+        "source": "src/components/ui/calendar.tsx",
+        "lines": [
+          121,
+          131
+        ]
+      },
+      {
+        "source": "src/components/ui/field.tsx",
+        "lines": [
+          32
+        ]
+      },
+      {
+        "source": "src/components/ui/table.tsx",
+        "lines": [
+          46
+        ]
+      },
+      {
+        "source": "src/components/ui/VestrySelectionPill.tsx",
+        "lines": [
+          27
+        ]
+      },
+      {
+        "source": "src/pages/AccountsPage/CreateAccountMorphingForm.tsx",
+        "lines": [
+          1009
+        ]
+      }
+    ]
+  },
+  {
     "signature": "font-normal text-zinc-400",
     "kind": "utility",
     "scope": "Core application",
@@ -3981,15 +4089,15 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          1149,
-          1501,
-          2317,
-          2321,
-          2356,
-          2360,
-          2400,
-          2404,
-          2477
+          1243,
+          1595,
+          2411,
+          2415,
+          2450,
+          2454,
+          2494,
+          2498,
+          2571
         ]
       },
       {
@@ -4001,57 +4109,127 @@
     ]
   },
   {
-    "signature": "text-sm font-medium text-zinc-900",
+    "signature": "text-[10px] text-zinc-400",
     "kind": "utility",
     "scope": "Core application",
     "count": 13,
     "sources": [
       {
-        "source": "src/components/installments/InstallmentConfirmationSheet.tsx",
+        "source": "src/components/accounts/CategoryMatrixTable.tsx",
         "lines": [
-          206
+          628
         ]
       },
       {
-        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
+        "source": "src/components/budgeting/BudgetScopeTable.tsx",
         "lines": [
-          114
+          242
         ]
       },
       {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
+        "source": "src/components/subscriptions/SubscriptionAmountStack.tsx",
         "lines": [
-          51,
-          205,
-          219,
-          253
+          68
+        ]
+      },
+      {
+        "source": "src/components/subscriptions/SubscriptionsTable.tsx",
+        "lines": [
+          149
+        ]
+      },
+      {
+        "source": "src/components/transactions/TransactionCard.tsx",
+        "lines": [
+          340
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
+        "lines": [
+          3794,
+          5610
+        ]
+      },
+      {
+        "source": "src/features/onboarding/OnboardingProfileForm.tsx",
+        "lines": [
+          788
+        ]
+      },
+      {
+        "source": "src/pages/AccountDetailPage/index.tsx",
+        "lines": [
+          750,
+          759,
+          785,
+          922
         ]
       },
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          460
+          491
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-medium text-zinc-800",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 12,
+    "sources": [
+      {
+        "source": "src/components/accounts/AccountsOverviewSection.tsx",
+        "lines": [
+          168,
+          174
         ]
       },
       {
-        "source": "src/pages/InstallmentsPage/index.tsx",
+        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
         "lines": [
-          476
+          113
         ]
       },
       {
-        "source": "src/pages/SkillsPage.tsx",
+        "source": "src/components/accounts/StatementBreakdownDialog.tsx",
         "lines": [
-          825
+          101,
+          269
         ]
       },
       {
-        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          676,
-          940,
-          1035,
-          1125
+          324,
+          1133
+        ]
+      },
+      {
+        "source": "src/components/transactions/CategoryPicker.tsx",
+        "lines": [
+          122
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
+        "lines": [
+          1052
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportWorkspace.tsx",
+        "lines": [
+          178,
+          239
+        ]
+      },
+      {
+        "source": "src/pages/AccountDetailPage/index.tsx",
+        "lines": [
+          3092
         ]
       }
     ]
@@ -4102,61 +4280,76 @@
     ]
   },
   {
-    "signature": "text-[10px] text-zinc-400",
+    "signature": "text-[11px] tabular-nums text-zinc-400",
     "kind": "utility",
     "scope": "Core application",
     "count": 12,
     "sources": [
       {
-        "source": "src/components/accounts/CategoryMatrixTable.tsx",
+        "source": "src/components/accounts/AccountAssignmentPicker.tsx",
         "lines": [
-          628
+          169
+        ]
+      },
+      {
+        "source": "src/components/accounts/AccountIdentityPicker.tsx",
+        "lines": [
+          213
+        ]
+      },
+      {
+        "source": "src/components/accounts/AccountsRoster.tsx",
+        "lines": [
+          172
+        ]
+      },
+      {
+        "source": "src/components/accounts/CategoryMatrixDrilldown.tsx",
+        "lines": [
+          72,
+          78
         ]
       },
       {
         "source": "src/components/budgeting/BudgetScopeTable.tsx",
         "lines": [
-          242
+          304
         ]
       },
       {
-        "source": "src/components/subscriptions/SubscriptionAmountStack.tsx",
+        "source": "src/components/subscriptions/SubscriptionCalendarView.tsx",
         "lines": [
-          68
+          238
         ]
       },
       {
-        "source": "src/components/subscriptions/SubscriptionsTable.tsx",
+        "source": "src/components/subscriptions/SubscriptionPreviewDialog.tsx",
         "lines": [
-          149
+          84
         ]
       },
       {
-        "source": "src/components/transactions/TransactionCard.tsx",
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
         "lines": [
-          340
+          309
         ]
       },
       {
-        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
+        "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          3700,
-          5476
+          545
         ]
       },
       {
-        "source": "src/features/onboarding/OnboardingProfileForm.tsx",
+        "source": "src/pages/SubscriptionDetailPage/index.tsx",
         "lines": [
-          788
+          425
         ]
       },
       {
-        "source": "src/pages/AccountDetailPage/index.tsx",
+        "source": "src/pages/SubscriptionsPage/index.tsx",
         "lines": [
-          750,
-          759,
-          785,
-          922
+          422
         ]
       }
     ]
@@ -4242,16 +4435,16 @@
       {
         "source": "src/features/csv-import/CsvImportReviewBulkBar.tsx",
         "lines": [
-          220
+          219
         ]
       },
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          2189,
-          5483,
-          5937,
-          5947
+          2283,
+          5617,
+          6071,
+          6081
         ]
       },
       {
@@ -4272,61 +4465,6 @@
     ]
   },
   {
-    "signature": "text-[13px] font-medium text-zinc-900",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 12,
-    "sources": [
-      {
-        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
-        "lines": [
-          425,
-          477
-        ]
-      },
-      {
-        "source": "src/components/memory/DreamProfileDiffView.tsx",
-        "lines": [
-          397,
-          415
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
-        "lines": [
-          344,
-          362,
-          394,
-          431
-        ]
-      },
-      {
-        "source": "src/features/categories/CategoryRow.tsx",
-        "lines": [
-          514
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportCategoriesConfirm.tsx",
-        "lines": [
-          533
-        ]
-      },
-      {
-        "source": "src/pages/AutomationDetailPage.tsx",
-        "lines": [
-          412
-        ]
-      },
-      {
-        "source": "src/pages/AutomationsPage.tsx",
-        "lines": [
-          218
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[13px] leading-5 text-zinc-500",
     "kind": "utility",
     "scope": "Core application",
@@ -4341,15 +4479,9 @@
       {
         "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
         "lines": [
-          393,
-          461,
-          506
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingBindingDialog.tsx",
-        "lines": [
-          146
+          394,
+          462,
+          507
         ]
       },
       {
@@ -4377,6 +4509,12 @@
         ]
       },
       {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          323
+        ]
+      },
+      {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
           3091
@@ -4385,8 +4523,8 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          487,
-          591
+          455,
+          559
         ]
       }
     ]
@@ -4423,10 +4561,10 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          2491,
-          2524,
-          2767,
-          2873
+          2585,
+          2618,
+          2861,
+          2967
         ]
       }
     ]
@@ -4467,7 +4605,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          5845
+          5977
         ]
       },
       {
@@ -4479,7 +4617,7 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          519
+          487
         ]
       },
       {
@@ -4532,7 +4670,7 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          348
+          330
         ]
       },
       {
@@ -4562,60 +4700,6 @@
     ]
   },
   {
-    "signature": "font-medium text-zinc-800",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 11,
-    "sources": [
-      {
-        "source": "src/components/accounts/AccountsOverviewSection.tsx",
-        "lines": [
-          168,
-          174
-        ]
-      },
-      {
-        "source": "src/components/accounts/StatementBreakdownDialog.tsx",
-        "lines": [
-          101,
-          269
-        ]
-      },
-      {
-        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
-        "lines": [
-          310,
-          1119
-        ]
-      },
-      {
-        "source": "src/components/transactions/CategoryPicker.tsx",
-        "lines": [
-          122
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
-        "lines": [
-          958
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportWorkspace.tsx",
-        "lines": [
-          178,
-          239
-        ]
-      },
-      {
-        "source": "src/pages/AccountDetailPage/index.tsx",
-        "lines": [
-          3092
-        ]
-      }
-    ]
-  },
-  {
     "signature": "font-normal",
     "kind": "utility",
     "scope": "Core application",
@@ -4630,7 +4714,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1179
+          1193
         ]
       },
       {
@@ -4655,7 +4739,7 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          1067
+          1035
         ]
       },
       {
@@ -4670,108 +4754,50 @@
     ]
   },
   {
-    "signature": "text-xs font-medium",
+    "signature": "text-sm font-medium text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
     "count": 11,
     "sources": [
       {
-        "source": "src/components/accounts/AccountActivityStatCard.tsx",
+        "source": "src/components/installments/InstallmentConfirmationSheet.tsx",
         "lines": [
-          428,
-          434,
-          440,
-          446
+          206
         ]
       },
       {
-        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
+        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
         "lines": [
-          3391
+          114
         ]
       },
       {
-        "source": "src/pages/AccountsPage/CreateAccountMorphingForm.tsx",
+        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          1037
+          195,
+          209,
+          243
         ]
       },
       {
-        "source": "src/pages/GoalsPage/index.tsx",
+        "source": "src/pages/InstallmentsPage/index.tsx",
         "lines": [
-          131,
-          312,
-          324,
-          372
+          476
+        ]
+      },
+      {
+        "source": "src/pages/SkillsPage.tsx",
+        "lines": [
+          825
         ]
       },
       {
         "source": "src/pages/ToolPlaygroundPage.tsx",
         "lines": [
-          475
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[11px] tabular-nums text-zinc-400",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 10,
-    "sources": [
-      {
-        "source": "src/components/accounts/AccountAssignmentPicker.tsx",
-        "lines": [
-          169
-        ]
-      },
-      {
-        "source": "src/components/accounts/AccountIdentityPicker.tsx",
-        "lines": [
-          213
-        ]
-      },
-      {
-        "source": "src/components/accounts/AccountsRoster.tsx",
-        "lines": [
-          172
-        ]
-      },
-      {
-        "source": "src/components/accounts/CategoryMatrixDrilldown.tsx",
-        "lines": [
-          72,
-          78
-        ]
-      },
-      {
-        "source": "src/components/budgeting/BudgetScopeTable.tsx",
-        "lines": [
-          304
-        ]
-      },
-      {
-        "source": "src/components/subscriptions/SubscriptionCalendarView.tsx",
-        "lines": [
-          238
-        ]
-      },
-      {
-        "source": "src/components/subscriptions/SubscriptionPreviewDialog.tsx",
-        "lines": [
-          84
-        ]
-      },
-      {
-        "source": "src/pages/SubscriptionDetailPage/index.tsx",
-        "lines": [
-          425
-        ]
-      },
-      {
-        "source": "src/pages/SubscriptionsPage/index.tsx",
-        "lines": [
-          422
+          676,
+          940,
+          1035,
+          1125
         ]
       }
     ]
@@ -4810,11 +4836,11 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          2052,
-          2462,
-          2640,
-          2689,
-          2736
+          2146,
+          2556,
+          2734,
+          2783,
+          2830
         ]
       }
     ]
@@ -4846,8 +4872,8 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          366,
-          401
+          348,
+          369
         ]
       },
       {
@@ -4920,8 +4946,8 @@
       {
         "source": "src/components/goals/GoalCreateDialog.tsx",
         "lines": [
-          471,
-          726
+          518,
+          756
         ]
       },
       {
@@ -4976,58 +5002,6 @@
           424,
           487,
           506
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[12px] font-medium tracking-[-0.01em] text-zinc-700",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 9,
-    "sources": [
-      {
-        "source": "src/components/accounts/CategoryMatrixTable.tsx",
-        "lines": [
-          327
-        ]
-      },
-      {
-        "source": "src/components/dashboard/NetWorthTrendChart.tsx",
-        "lines": [
-          66
-        ]
-      },
-      {
-        "source": "src/components/transactions/TransactionList.tsx",
-        "lines": [
-          725,
-          857
-        ]
-      },
-      {
-        "source": "src/features/automations/AutomationRoster.tsx",
-        "lines": [
-          321
-        ]
-      },
-      {
-        "source": "src/pages/AccountsPage/index.tsx",
-        "lines": [
-          376,
-          409
-        ]
-      },
-      {
-        "source": "src/pages/AiUsagePage.tsx",
-        "lines": [
-          646
-        ]
-      },
-      {
-        "source": "src/pages/MemoryManagerPage.tsx",
-        "lines": [
-          113
         ]
       }
     ]
@@ -5112,63 +5086,6 @@
         "source": "src/pages/SkillsPage.tsx",
         "lines": [
           741
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-sm text-red-600",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 9,
-    "sources": [
-      {
-        "source": "src/components/accounts/AccountActivityStatCard.tsx",
-        "lines": [
-          328
-        ]
-      },
-      {
-        "source": "src/components/desktop/DesktopApiKeysCard.tsx",
-        "lines": [
-          177
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalCreateDialog.tsx",
-        "lines": [
-          769
-        ]
-      },
-      {
-        "source": "src/pages/AiUsagePage.tsx",
-        "lines": [
-          494
-        ]
-      },
-      {
-        "source": "src/pages/ArchivedChatsPage.tsx",
-        "lines": [
-          134
-        ]
-      },
-      {
-        "source": "src/pages/AutomationDetailPage.tsx",
-        "lines": [
-          149
-        ]
-      },
-      {
-        "source": "src/pages/ProfilePage.tsx",
-        "lines": [
-          422,
-          458
-        ]
-      },
-      {
-        "source": "src/pages/SkillsPage.tsx",
-        "lines": [
-          517
         ]
       }
     ]
@@ -5297,6 +5214,57 @@
     ]
   },
   {
+    "signature": "text-[12px] font-medium tracking-[-0.01em] text-zinc-700",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 8,
+    "sources": [
+      {
+        "source": "src/components/accounts/CategoryMatrixTable.tsx",
+        "lines": [
+          327
+        ]
+      },
+      {
+        "source": "src/components/dashboard/NetWorthTrendChart.tsx",
+        "lines": [
+          66
+        ]
+      },
+      {
+        "source": "src/components/transactions/TransactionList.tsx",
+        "lines": [
+          725,
+          857
+        ]
+      },
+      {
+        "source": "src/features/automations/AutomationRoster.tsx",
+        "lines": [
+          321
+        ]
+      },
+      {
+        "source": "src/pages/AccountsPage/index.tsx",
+        "lines": [
+          377
+        ]
+      },
+      {
+        "source": "src/pages/AiUsagePage.tsx",
+        "lines": [
+          646
+        ]
+      },
+      {
+        "source": "src/pages/MemoryManagerPage.tsx",
+        "lines": [
+          113
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[13px] font-medium text-zinc-700",
     "kind": "utility",
     "scope": "Core application",
@@ -5365,8 +5333,8 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          369,
-          402
+          351,
+          370
         ]
       },
       {
@@ -5384,114 +5352,97 @@
     ]
   },
   {
-    "signature": "text-sm leading-6 text-zinc-600",
+    "signature": "text-sm text-red-600",
     "kind": "utility",
     "scope": "Core application",
     "count": 8,
     "sources": [
       {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
+        "source": "src/components/accounts/AccountActivityStatCard.tsx",
         "lines": [
-          84,
-          170,
-          244
+          328
         ]
       },
       {
-        "source": "src/pages/GoalsPage/index.tsx",
+        "source": "src/components/desktop/DesktopApiKeysCard.tsx",
         "lines": [
-          1089,
-          1188
+          177
         ]
       },
       {
-        "source": "src/pages/SkillsPage.tsx",
+        "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          281
+          494
         ]
       },
       {
-        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "source": "src/pages/ArchivedChatsPage.tsx",
         "lines": [
-          890,
-          1042
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-xs font-medium text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 8,
-    "sources": [
-      {
-        "source": "src/features/onboarding/OnboardingWelcome.tsx",
-        "lines": [
-          174
+          134
         ]
       },
       {
-        "source": "src/pages/GoalsPage/index.tsx",
+        "source": "src/pages/AutomationDetailPage.tsx",
         "lines": [
-          186
-        ]
-      },
-      {
-        "source": "src/pages/ToolPlaygroundPage.tsx",
-        "lines": [
-          1080,
-          1085,
-          1091,
-          1156,
-          1186,
-          1225
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-xs leading-5 text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 8,
-    "sources": [
-      {
-        "source": "src/components/desktop/DesktopUpdateProgress.tsx",
-        "lines": [
-          70
-        ]
-      },
-      {
-        "source": "src/components/feedback/BetaFeedbackProvider.tsx",
-        "lines": [
-          387
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportCategoriesConfirm.tsx",
-        "lines": [
-          486,
-          497
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          1006,
-          1012
+          149
         ]
       },
       {
         "source": "src/pages/ProfilePage.tsx",
         "lines": [
-          450
+          422,
+          458
         ]
       },
       {
-        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "source": "src/pages/SkillsPage.tsx",
         "lines": [
-          362
+          517
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-family: var(--font-family-sans)]\"",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 7,
+    "sources": [
+      {
+        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
+        "lines": [
+          303
+        ]
+      },
+      {
+        "source": "src/components/accounts/CreditCardRepaymentDialog.tsx",
+        "lines": [
+          336
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingActions.tsx",
+        "lines": [
+          341,
+          342
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/accountReconciliation/index.tsx",
+        "lines": [
+          36
+        ]
+      },
+      {
+        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
+        "lines": [
+          1111
+        ]
+      },
+      {
+        "source": "src/components/transactions/TransactionDateRangeDialog.tsx",
+        "lines": [
+          88
         ]
       }
     ]
@@ -5547,51 +5498,6 @@
     ]
   },
   {
-    "signature": "text-[11px] font-medium",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 7,
-    "sources": [
-      {
-        "source": "src/components/common/CurrencyPicker.tsx",
-        "lines": [
-          270
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          36
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/permission/index.tsx",
-        "lines": [
-          332
-        ]
-      },
-      {
-        "source": "src/components/transactions/AiParseInput.tsx",
-        "lines": [
-          155,
-          166
-        ]
-      },
-      {
-        "source": "src/components/ui/badge.tsx",
-        "lines": [
-          31
-        ]
-      },
-      {
-        "source": "src/pages/ToolPlaygroundPage.tsx",
-        "lines": [
-          322
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[12px] tabular-nums text-zinc-500",
     "kind": "utility",
     "scope": "Core application",
@@ -5619,8 +5525,8 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          2821,
-          2898
+          2915,
+          2992
         ]
       },
       {
@@ -5682,6 +5588,66 @@
     ]
   },
   {
+    "signature": "text-xs font-medium",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 7,
+    "sources": [
+      {
+        "source": "src/components/accounts/AccountActivityStatCard.tsx",
+        "lines": [
+          428,
+          434,
+          440,
+          446
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
+        "lines": [
+          3485
+        ]
+      },
+      {
+        "source": "src/pages/AccountsPage/CreateAccountMorphingForm.tsx",
+        "lines": [
+          1037
+        ]
+      },
+      {
+        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "lines": [
+          475
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-xs font-medium text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 7,
+    "sources": [
+      {
+        "source": "src/features/onboarding/OnboardingWelcome.tsx",
+        "lines": [
+          174
+        ]
+      },
+      {
+        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "lines": [
+          1080,
+          1085,
+          1091,
+          1156,
+          1186,
+          1225
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-xs text-muted-foreground",
     "kind": "utility",
     "scope": "Core application",
@@ -5727,74 +5693,84 @@
     ]
   },
   {
-    "signature": "font-family: var(--font-family-sans)]\"",
-    "kind": "css",
-    "scope": "Core application",
-    "count": 6,
-    "sources": [
-      {
-        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
-        "lines": [
-          100
-        ]
-      },
-      {
-        "source": "src/components/accounts/CreditCardRepaymentDialog.tsx",
-        "lines": [
-          336
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingActions.tsx",
-        "lines": [
-          340,
-          341
-        ]
-      },
-      {
-        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
-        "lines": [
-          1097
-        ]
-      },
-      {
-        "source": "src/components/transactions/TransactionDateRangeDialog.tsx",
-        "lines": [
-          88
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-sm font-medium",
+    "signature": "tabular-nums text-zinc-400",
     "kind": "utility",
     "scope": "Core application",
     "count": 6,
     "sources": [
       {
-        "source": "src/components/ui/Button.tsx",
+        "source": "src/components/budgeting/MonthlyPaceCard.tsx",
         "lines": [
-          9
+          642
         ]
       },
       {
-        "source": "src/pages/GoalsPage/index.tsx",
+        "source": "src/components/profile/TimezoneMapSelectDialog.tsx",
         "lines": [
-          630
+          118
         ]
       },
       {
-        "source": "src/pages/legal/LegalPageShell.tsx",
+        "source": "src/components/tool-permission/ToolPermissionCard/budgetPlan/index.tsx",
         "lines": [
-          22
+          1102
         ]
       },
       {
-        "source": "src/pages/quant/OverviewWalletCard.tsx",
+        "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          160,
-          188,
-          216
+          231
+        ]
+      },
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          355
+        ]
+      },
+      {
+        "source": "src/pages/ProfilePage.tsx",
+        "lines": [
+          405
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[11px] font-medium",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 6,
+    "sources": [
+      {
+        "source": "src/components/common/CurrencyPicker.tsx",
+        "lines": [
+          270
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/permission/index.tsx",
+        "lines": [
+          332
+        ]
+      },
+      {
+        "source": "src/components/transactions/AiParseInput.tsx",
+        "lines": [
+          155,
+          166
+        ]
+      },
+      {
+        "source": "src/components/ui/badge.tsx",
+        "lines": [
+          31
+        ]
+      },
+      {
+        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "lines": [
+          322
         ]
       }
     ]
@@ -5814,7 +5790,7 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          507
+          475
         ]
       },
       {
@@ -5842,7 +5818,7 @@
       {
         "source": "src/components/goals/GoalFundingBindingDialog.tsx",
         "lines": [
-          197
+          220
         ]
       },
       {
@@ -5854,7 +5830,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3696
+          3790
         ]
       },
       {
@@ -5866,8 +5842,8 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          1148,
-          1387
+          1116,
+          1355
         ]
       }
     ]
@@ -5881,7 +5857,7 @@
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          481
+          482
         ]
       },
       {
@@ -5902,6 +5878,45 @@
           787,
           809,
           1177
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-xs leading-5 text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 6,
+    "sources": [
+      {
+        "source": "src/components/desktop/DesktopUpdateProgress.tsx",
+        "lines": [
+          70
+        ]
+      },
+      {
+        "source": "src/components/feedback/BetaFeedbackProvider.tsx",
+        "lines": [
+          387
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportCategoriesConfirm.tsx",
+        "lines": [
+          486,
+          497
+        ]
+      },
+      {
+        "source": "src/pages/ProfilePage.tsx",
+        "lines": [
+          450
+        ]
+      },
+      {
+        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "lines": [
+          362
         ]
       }
     ]
@@ -6048,77 +6063,6 @@
     ]
   },
   {
-    "signature": "tabular-nums text-zinc-400",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 5,
-    "sources": [
-      {
-        "source": "src/components/budgeting/MonthlyPaceCard.tsx",
-        "lines": [
-          642
-        ]
-      },
-      {
-        "source": "src/components/profile/TimezoneMapSelectDialog.tsx",
-        "lines": [
-          118
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/budgetPlan/index.tsx",
-        "lines": [
-          1102
-        ]
-      },
-      {
-        "source": "src/components/transactions/TransactionList.tsx",
-        "lines": [
-          231
-        ]
-      },
-      {
-        "source": "src/pages/ProfilePage.tsx",
-        "lines": [
-          405
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "tabular-nums text-zinc-600",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 5,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
-        "lines": [
-          592
-        ]
-      },
-      {
-        "source": "src/components/transactions/TransactionActivityTable.tsx",
-        "lines": [
-          492
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportReviewQueue.tsx",
-        "lines": [
-          691
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          776,
-          780
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[11px] font-normal",
     "kind": "utility",
     "scope": "Core application",
@@ -6221,6 +6165,77 @@
     ]
   },
   {
+    "signature": "text-[13px] text-red-600",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 5,
+    "sources": [
+      {
+        "source": "src/components/goals/GoalCreateDialog.tsx",
+        "lines": [
+          785
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingActions.tsx",
+        "lines": [
+          389
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
+        "lines": [
+          445
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingBindingDialog.tsx",
+        "lines": [
+          245
+        ]
+      },
+      {
+        "source": "src/pages/AutomationFormPage.tsx",
+        "lines": [
+          50
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[14px] font-medium tracking-[-0.02em] text-zinc-950",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 5,
+    "sources": [
+      {
+        "source": "src/components/ui/workspace-form-dialog.tsx",
+        "lines": [
+          39
+        ]
+      },
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          239
+        ]
+      },
+      {
+        "source": "src/pages/AccountDetailPage/index.tsx",
+        "lines": [
+          2489,
+          3088
+        ]
+      },
+      {
+        "source": "src/pages/AccountsPage/index.tsx",
+        "lines": [
+          452
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[15px] font-medium tabular-nums text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
@@ -6308,29 +6323,6 @@
     ]
   },
   {
-    "signature": "text-right font-medium",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 5,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          94,
-          95,
-          96,
-          97
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          734
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-right tabular-nums",
     "kind": "utility",
     "scope": "Core application",
@@ -6358,7 +6350,35 @@
       {
         "source": "src/components/transactions/TransactionActivityTable.tsx",
         "lines": [
-          552
+          546
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-sm font-medium",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 5,
+    "sources": [
+      {
+        "source": "src/components/ui/Button.tsx",
+        "lines": [
+          9
+        ]
+      },
+      {
+        "source": "src/pages/legal/LegalPageShell.tsx",
+        "lines": [
+          22
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewWalletCard.tsx",
+        "lines": [
+          160,
+          188,
+          216
         ]
       }
     ]
@@ -6392,30 +6412,7 @@
     ]
   },
   {
-    "signature": "text-sm font-semibold text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 5,
-    "sources": [
-      {
-        "source": "src/components/goals/GoalCreateDialog.tsx",
-        "lines": [
-          449,
-          632
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          298,
-          718,
-          821
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-xl font-semibold tracking-tight text-zinc-900",
+    "signature": "text-sm leading-6 text-zinc-600",
     "kind": "utility",
     "scope": "Core application",
     "count": 5,
@@ -6423,34 +6420,21 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          74,
-          156,
-          189,
-          272,
-          361
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-xs capitalize text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 5,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          223
+          160,
+          234
         ]
       },
       {
-        "source": "src/pages/GoalsPage/index.tsx",
+        "source": "src/pages/SkillsPage.tsx",
         "lines": [
-          461,
-          633,
-          752,
-          1081
+          281
+        ]
+      },
+      {
+        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "lines": [
+          890,
+          1042
         ]
       }
     ]
@@ -6470,8 +6454,8 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3151,
-          3241
+          3245,
+          3335
         ]
       },
       {
@@ -6489,28 +6473,39 @@
     ]
   },
   {
-    "signature": "capitalize",
+    "signature": "tracking-[-0.01em] [font-family:var(--font-family-sans)]",
     "kind": "utility",
     "scope": "Core application",
-    "count": 4,
+    "count": 5,
     "sources": [
       {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
+        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
         "lines": [
-          76,
-          80
+          303
         ]
       },
       {
-        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
+        "source": "src/components/accounts/CreditCardRepaymentDialog.tsx",
         "lines": [
-          2713
+          336
         ]
       },
       {
-        "source": "src/pages/quant/OverviewSidebar.tsx",
+        "source": "src/components/tool-permission/ToolPermissionCard/accountReconciliation/index.tsx",
         "lines": [
-          327
+          36
+        ]
+      },
+      {
+        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
+        "lines": [
+          1111
+        ]
+      },
+      {
+        "source": "src/components/transactions/TransactionDateRangeDialog.tsx",
+        "lines": [
+          88
         ]
       }
     ]
@@ -6712,38 +6707,6 @@
     ]
   },
   {
-    "signature": "tabular-nums text-zinc-900",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 4,
-    "sources": [
-      {
-        "source": "src/components/budgeting/BudgetScopeTable.tsx",
-        "lines": [
-          387
-        ]
-      },
-      {
-        "source": "src/components/budgeting/MonthlyPaceCard.tsx",
-        "lines": [
-          211
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          756
-        ]
-      },
-      {
-        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
-        "lines": [
-          220
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[10px]",
     "kind": "utility",
     "scope": "Core application",
@@ -6885,7 +6848,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          5922
+          6056
         ]
       },
       {
@@ -6917,9 +6880,9 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          1114,
-          1250,
-          2223
+          1208,
+          1344,
+          2317
         ]
       }
     ]
@@ -6961,8 +6924,8 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          778,
-          840
+          792,
+          854
         ]
       },
       {
@@ -7020,9 +6983,9 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          1122,
-          1258,
-          2232
+          1216,
+          1352,
+          2326
         ]
       }
     ]
@@ -7076,7 +7039,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          2031
+          2045
         ]
       }
     ]
@@ -7090,20 +7053,20 @@
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          536
+          537
         ]
       },
       {
         "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
         "lines": [
-          469,
-          530
+          470,
+          531
         ]
       },
       {
         "source": "src/components/goals/GoalFundingBindingDialog.tsx",
         "lines": [
-          251
+          274
         ]
       }
     ]
@@ -7121,65 +7084,6 @@
           729,
           897,
           902
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[13px] text-red-600",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 4,
-    "sources": [
-      {
-        "source": "src/components/goals/GoalFundingActions.tsx",
-        "lines": [
-          388
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
-        "lines": [
-          444
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingBindingDialog.tsx",
-        "lines": [
-          222
-        ]
-      },
-      {
-        "source": "src/pages/AutomationFormPage.tsx",
-        "lines": [
-          50
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[14px] font-medium tracking-[-0.02em] text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 4,
-    "sources": [
-      {
-        "source": "src/components/ui/workspace-form-dialog.tsx",
-        "lines": [
-          39
-        ]
-      },
-      {
-        "source": "src/pages/AccountDetailPage/index.tsx",
-        "lines": [
-          2489,
-          3088
-        ]
-      },
-      {
-        "source": "src/pages/AccountsPage/index.tsx",
-        "lines": [
-          484
         ]
       }
     ]
@@ -7299,9 +7203,9 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          116,
-          121,
-          125
+          106,
+          111,
+          115
         ]
       }
     ]
@@ -7403,10 +7307,10 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          295,
-          313,
-          410,
-          431
+          285,
+          303,
+          400,
+          421
         ]
       }
     ]
@@ -7442,7 +7346,7 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          540
+          530
         ]
       },
       {
@@ -7466,6 +7370,23 @@
     ]
   },
   {
+    "signature": "text-xl font-semibold tracking-tight text-zinc-900",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 4,
+    "sources": [
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
+        "lines": [
+          146,
+          179,
+          262,
+          351
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-xs font-medium text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
@@ -7474,10 +7395,10 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3094,
-          3127,
-          3142,
-          3676
+          3188,
+          3221,
+          3236,
+          3770
         ]
       }
     ]
@@ -7518,42 +7439,36 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          233,
-          240,
-          388,
-          468
+          223,
+          230,
+          378,
+          458
         ]
       }
     ]
   },
   {
-    "signature": "tracking-[-0.01em] [font-family:var(--font-family-sans)]",
+    "signature": "capitalize",
     "kind": "utility",
     "scope": "Core application",
-    "count": 4,
+    "count": 3,
     "sources": [
       {
-        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
+        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          100
+          69
         ]
       },
       {
-        "source": "src/components/accounts/CreditCardRepaymentDialog.tsx",
+        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          336
+          2807
         ]
       },
       {
-        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
+        "source": "src/pages/quant/OverviewSidebar.tsx",
         "lines": [
-          1097
-        ]
-      },
-      {
-        "source": "src/components/transactions/TransactionDateRangeDialog.tsx",
-        "lines": [
-          88
+          327
         ]
       }
     ]
@@ -7567,7 +7482,7 @@
       {
         "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
         "lines": [
-          153
+          208
         ]
       },
       {
@@ -7579,7 +7494,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1944
+          1958
         ]
       }
     ]
@@ -7599,8 +7514,8 @@
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          372,
-          382
+          373,
+          383
         ]
       }
     ]
@@ -7620,7 +7535,7 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          320
+          310
         ]
       },
       {
@@ -7690,6 +7605,32 @@
     ]
   },
   {
+    "signature": "tabular-nums text-zinc-600",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 3,
+    "sources": [
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
+        "lines": [
+          592
+        ]
+      },
+      {
+        "source": "src/components/transactions/TransactionActivityTable.tsx",
+        "lines": [
+          488
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportReviewQueue.tsx",
+        "lines": [
+          691
+        ]
+      }
+    ]
+  },
+  {
     "signature": "tabular-nums text-zinc-700 hover:text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
@@ -7698,9 +7639,35 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          1159,
-          1297,
-          2160
+          1253,
+          1391,
+          2254
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "tabular-nums text-zinc-900",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 3,
+    "sources": [
+      {
+        "source": "src/components/budgeting/BudgetScopeTable.tsx",
+        "lines": [
+          387
+        ]
+      },
+      {
+        "source": "src/components/budgeting/MonthlyPaceCard.tsx",
+        "lines": [
+          211
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          220
         ]
       }
     ]
@@ -7716,33 +7683,7 @@
         "lines": [
           121,
           143,
-          418
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[10px] font-medium text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 3,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
-        "lines": [
-          1006
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          107
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          747
+          419
         ]
       }
     ]
@@ -7804,13 +7745,13 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
         "lines": [
-          1017
+          1037
         ]
       },
       {
         "source": "src/features/csv-import/CsvImportReviewBulkBar.tsx",
         "lines": [
-          475
+          474
         ]
       }
     ]
@@ -7868,7 +7809,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewBulkBar.tsx",
         "lines": [
-          455
+          454
         ]
       }
     ]
@@ -7945,13 +7886,13 @@
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          528
+          529
         ]
       },
       {
         "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
         "lines": [
-          522
+          523
         ]
       },
       {
@@ -8051,7 +7992,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1775
+          1789
         ]
       }
     ]
@@ -8097,8 +8038,8 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          1106,
-          1231
+          1200,
+          1325
         ]
       }
     ]
@@ -8112,7 +8053,7 @@
       {
         "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
         "lines": [
-          173
+          230
         ]
       },
       {
@@ -8224,6 +8165,22 @@
     ]
   },
   {
+    "signature": "text-[13px] font-medium tracking-[-0.01em] text-zinc-900",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 3,
+    "sources": [
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          541,
+          697,
+          718
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[13px] font-normal leading-snug",
     "kind": "utility",
     "scope": "Core application",
@@ -8271,6 +8228,32 @@
     ]
   },
   {
+    "signature": "text-[13px] leading-5 text-zinc-600",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 3,
+    "sources": [
+      {
+        "source": "src/components/goals/GoalFundingBindingDialog.tsx",
+        "lines": [
+          267
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
+        "lines": [
+          1031
+        ]
+      },
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          240
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[13px] leading-5 text-zinc-700",
     "kind": "utility",
     "scope": "Core application",
@@ -8285,8 +8268,8 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          2694,
-          2700
+          2788,
+          2794
         ]
       }
     ]
@@ -8373,7 +8356,7 @@
       {
         "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
         "lines": [
-          153
+          208
         ]
       },
       {
@@ -8385,7 +8368,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1944
+          1958
         ]
       }
     ]
@@ -8415,7 +8398,7 @@
       {
         "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
         "lines": [
-          150
+          205
         ]
       },
       {
@@ -8427,7 +8410,23 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1943
+          1957
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[23px] font-normal tracking-[-0.035em] tabular-nums text-zinc-950",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 3,
+    "sources": [
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          270,
+          278,
+          284
         ]
       }
     ]
@@ -8493,7 +8492,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3646
+          3740
         ]
       },
       {
@@ -8547,7 +8546,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewBulkBar.tsx",
         "lines": [
-          445
+          444
         ]
       }
     ]
@@ -8573,7 +8572,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewBulkBar.tsx",
         "lines": [
-          447
+          446
         ]
       }
     ]
@@ -8626,7 +8625,7 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          493
+          483
         ]
       }
     ]
@@ -8732,22 +8731,6 @@
         "lines": [
           300,
           489
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-sm text-amber-700",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 3,
-    "sources": [
-      {
-        "source": "src/components/goals/GoalCreateDialog.tsx",
-        "lines": [
-          751,
-          757,
-          763
         ]
       }
     ]
@@ -8875,33 +8858,13 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1163
+          1177
         ]
       },
       {
         "source": "src/components/transactions/TransactionDateRangeDialog.tsx",
         "lines": [
           157
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "capitalize text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          158
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          784
         ]
       }
     ]
@@ -8930,8 +8893,8 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          287,
-          379
+          277,
+          369
         ]
       }
     ]
@@ -8945,8 +8908,8 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          335,
-          457
+          325,
+          447
         ]
       }
     ]
@@ -9035,8 +8998,8 @@
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          340,
-          341
+          341,
+          342
         ]
       }
     ]
@@ -9342,6 +9305,26 @@
         "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
         "lines": [
           248
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[10px] font-medium text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
+        "lines": [
+          1026
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
+        "lines": [
+          97
         ]
       }
     ]
@@ -9780,7 +9763,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1171
+          1185
         ]
       },
       {
@@ -9836,7 +9819,7 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          562
+          530
         ]
       }
     ]
@@ -9971,7 +9954,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1873
+          1887
         ]
       }
     ]
@@ -10081,7 +10064,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          2026
+          2040
         ]
       }
     ]
@@ -10187,26 +10170,6 @@
     ]
   },
   {
-    "signature": "text-[13px] leading-5 text-zinc-600",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/goals/GoalFundingBindingDialog.tsx",
-        "lines": [
-          244
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
-        "lines": [
-          937
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[13px] leading-none",
     "kind": "utility",
     "scope": "Core application",
@@ -10280,7 +10243,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          940
+          954
         ]
       },
       {
@@ -10300,13 +10263,33 @@
       {
         "source": "src/components/goals/GoalFundingBindingDialog.tsx",
         "lines": [
-          145
+          173
         ]
       },
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          588
+          556
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[14px] font-medium tracking-[-0.02em] text-zinc-900",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/components/transactions/TransactionDateRangeDialog.tsx",
+        "lines": [
+          92
+        ]
+      },
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          320
         ]
       }
     ]
@@ -10320,8 +10303,8 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          809,
-          873
+          823,
+          887
         ]
       }
     ]
@@ -10365,13 +10348,13 @@
       {
         "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
         "lines": [
-          169
+          226
         ]
       },
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1974
+          1988
         ]
       }
     ]
@@ -10572,21 +10555,6 @@
     ]
   },
   {
-    "signature": "text-3xl font-light tracking-[-0.045em] text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          972,
-          1085
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-base font-medium text-foreground",
     "kind": "utility",
     "scope": "Core application",
@@ -10660,33 +10628,13 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          493
+          461
         ]
       },
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
           572
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-center text-xs text-red-600",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/features/onboarding/OnboardingWelcome.tsx",
-        "lines": [
-          200
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          386
         ]
       }
     ]
@@ -10807,21 +10755,6 @@
     ]
   },
   {
-    "signature": "text-lg font-medium text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          1099,
-          1117
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-pretty text-[15px] font-medium leading-5 tracking-[-0.015em] text-zinc-950",
     "kind": "utility",
     "scope": "Core application",
@@ -10836,7 +10769,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          2028
+          2122
         ]
       }
     ]
@@ -10880,8 +10813,8 @@
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          454,
-          474
+          455,
+          475
         ]
       }
     ]
@@ -11127,6 +11060,26 @@
     ]
   },
   {
+    "signature": "text-xs capitalize text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
+        "lines": [
+          213
+        ]
+      },
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          721
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-xs font-medium text-zinc-400",
     "kind": "utility",
     "scope": "Core application",
@@ -11142,26 +11095,6 @@
         "source": "src/pages/ToolPlaygroundPage.tsx",
         "lines": [
           887
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-xs font-medium text-zinc-600",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          502
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          1077
         ]
       }
     ]
@@ -11215,8 +11148,8 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3709,
-          5528
+          3803,
+          5662
         ]
       }
     ]
@@ -11230,28 +11163,8 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3104,
-          3132
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-xs tabular-nums",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/ui/calendar.tsx",
-        "lines": [
-          294
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          473
+          3198,
+          3226
         ]
       }
     ]
@@ -11265,8 +11178,8 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3254,
-          5828
+          3348,
+          5962
         ]
       }
     ]
@@ -11320,28 +11233,13 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          5823
+          5957
         ]
       },
       {
         "source": "src/pages/ToolPlaygroundPage.tsx",
         "lines": [
           763
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-xs text-zinc-700",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          341,
-          352
         ]
       }
     ]
@@ -11355,8 +11253,8 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3110,
-          3159
+          3204,
+          3253
         ]
       }
     ]
@@ -11558,6 +11456,20 @@
     ]
   },
   {
+    "signature": "[&_label]:text-[13px] [&_label]:font-normal",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/components/goals/GoalCreateDialog.tsx",
+        "lines": [
+          402
+        ]
+      }
+    ]
+  },
+  {
     "signature": "[&::part(decimal)]:text-[0.78em] [&::part(decimal)]:tracking-normal",
     "kind": "utility",
     "scope": "Core application",
@@ -11622,7 +11534,21 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          112
+          102
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "capitalize text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
+        "lines": [
+          148
         ]
       }
     ]
@@ -11636,7 +11562,7 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          377
+          367
         ]
       }
     ]
@@ -11692,7 +11618,7 @@
       {
         "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
         "lines": [
-          169
+          226
         ]
       }
     ]
@@ -11706,7 +11632,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1974
+          1988
         ]
       }
     ]
@@ -11720,7 +11646,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1943
+          1957
         ]
       }
     ]
@@ -11734,7 +11660,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1818
+          1832
         ]
       }
     ]
@@ -11748,7 +11674,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          640
+          654
         ]
       }
     ]
@@ -11762,7 +11688,7 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          166
+          156
         ]
       }
     ]
@@ -11986,7 +11912,21 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1794
+          1808
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-medium tracking-[-0.01em]",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          832
         ]
       }
     ]
@@ -12364,7 +12304,7 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          1540
+          1508
         ]
       }
     ]
@@ -12378,7 +12318,7 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          1532
+          1500
         ]
       }
     ]
@@ -12714,7 +12654,7 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          1550
+          1518
         ]
       }
     ]
@@ -12784,7 +12724,7 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
         "lines": [
-          1012
+          1032
         ]
       }
     ]
@@ -13134,7 +13074,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          880
+          974
         ]
       }
     ]
@@ -13261,6 +13201,20 @@
         "source": "src/components/subscriptions/SubscriptionPreviewDialog.tsx",
         "lines": [
           135
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[10px] tabular-nums text-zinc-400",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          487
         ]
       }
     ]
@@ -13456,7 +13410,21 @@
       {
         "source": "src/features/csv-import/CsvImportReviewBulkBar.tsx",
         "lines": [
-          297
+          296
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[11px] font-medium tabular-nums text-zinc-700",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          74
         ]
       }
     ]
@@ -13518,6 +13486,20 @@
     ]
   },
   {
+    "signature": "text-[11px] font-medium text-zinc-700",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          455
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[11px] font-medium tracking-tight text-zinc-500",
     "kind": "utility",
     "scope": "Core application",
@@ -13540,7 +13522,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          825
+          839
         ]
       }
     ]
@@ -13694,7 +13676,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          2034
+          2128
         ]
       }
     ]
@@ -13988,7 +13970,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          383
+          397
         ]
       }
     ]
@@ -14078,6 +14060,20 @@
     ]
   },
   {
+    "signature": "text-[12px] leading-[18px]",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          144
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[12px] leading-4",
     "kind": "utility",
     "scope": "Core application",
@@ -14128,7 +14124,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3575
+          3669
         ]
       }
     ]
@@ -14352,7 +14348,21 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3571
+          3665
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[13px] font-medium leading-5 tracking-[-0.01em]",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          136
         ]
       }
     ]
@@ -14366,7 +14376,7 @@
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          303
+          304
         ]
       }
     ]
@@ -14465,6 +14475,20 @@
         "source": "src/features/csv-import/CsvImportCard.tsx",
         "lines": [
           83
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[13px] font-medium tracking-[-0.02em] text-zinc-900",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          422
         ]
       }
     ]
@@ -14800,7 +14824,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1136
+          1150
         ]
       }
     ]
@@ -14843,6 +14867,20 @@
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
           2075
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[13px] text-zinc-600",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          305
         ]
       }
     ]
@@ -14969,20 +15007,6 @@
         "source": "src/components/profile/TimezoneMapSelectDialog.tsx",
         "lines": [
           95
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[14px] font-medium tracking-[-0.02em] text-zinc-900",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/transactions/TransactionDateRangeDialog.tsx",
-        "lines": [
-          92
         ]
       }
     ]
@@ -15136,7 +15160,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1118
+          1132
         ]
       }
     ]
@@ -15164,7 +15188,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1836
+          1850
         ]
       }
     ]
@@ -15178,7 +15202,21 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1169
+          1183
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[15px] font-medium tracking-[-0.02em] text-zinc-950",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/guidance/GettingStartedChecklistDemo.tsx",
+        "lines": [
+          78
         ]
       }
     ]
@@ -15318,7 +15356,7 @@
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          509
+          510
         ]
       }
     ]
@@ -15402,7 +15440,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1818
+          1832
         ]
       }
     ]
@@ -15500,7 +15538,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          1101
+          1115
         ]
       }
     ]
@@ -15556,7 +15594,7 @@
       {
         "source": "src/components/common/CurrencyAmountInput.tsx",
         "lines": [
-          128
+          131
         ]
       }
     ]
@@ -15626,7 +15664,7 @@
       {
         "source": "src/components/goals/GoalFundingActions.tsx",
         "lines": [
-          508
+          509
         ]
       }
     ]
@@ -15640,7 +15678,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3665
+          3759
         ]
       }
     ]
@@ -15766,7 +15804,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3185
+          3279
         ]
       }
     ]
@@ -15780,7 +15818,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          807
+          821
         ]
       }
     ]
@@ -15794,7 +15832,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          871
+          885
         ]
       }
     ]
@@ -16052,20 +16090,6 @@
     ]
   },
   {
-    "signature": "text-2xl font-light tracking-[-0.04em] text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          192
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-2xl font-light tracking-tight tabular-nums",
     "kind": "utility",
     "scope": "Core application",
@@ -16276,20 +16300,6 @@
     ]
   },
   {
-    "signature": "text-4xl font-light tracking-[-0.05em] text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          1185
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-4xl font-medium tracking-[-0.04em] text-zinc-950 sm:text-5xl",
     "kind": "utility",
     "scope": "Core application",
@@ -16326,7 +16336,7 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
         "lines": [
-          993
+          1013
         ]
       }
     ]
@@ -16438,7 +16448,7 @@
       {
         "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
         "lines": [
-          390
+          391
         ]
       }
     ]
@@ -16606,7 +16616,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3292
+          3386
         ]
       }
     ]
@@ -16634,7 +16644,21 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          495
+          463
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-center text-xs text-red-600",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/OnboardingWelcome.tsx",
+        "lines": [
+          200
         ]
       }
     ]
@@ -16774,7 +16798,7 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          633
+          647
         ]
       }
     ]
@@ -16900,7 +16924,7 @@
       {
         "source": "src/components/transactions/TransactionActivityTable.tsx",
         "lines": [
-          523
+          518
         ]
       }
     ]
@@ -17018,20 +17042,6 @@
     ]
   },
   {
-    "signature": "text-left text-sm",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          725
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-left text-sm text-zinc-700 hover:text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
@@ -17041,20 +17051,6 @@
         "source": "src/components/accounts/CategoryMatrixTable.tsx",
         "lines": [
           770
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-left text-xs",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          90
         ]
       }
     ]
@@ -17083,20 +17079,6 @@
         "source": "src/pages/quant/SpendingSummaryCard.tsx",
         "lines": [
           70
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-lg font-medium capitalize text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          1109
         ]
       }
     ]
@@ -17153,20 +17135,6 @@
         "source": "src/components/ui/dialog.tsx",
         "lines": [
           100
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-lg font-semibold text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          1229
         ]
       }
     ]
@@ -17250,21 +17218,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          2839
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-pretty text-[12px] leading-relaxed text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
-        "lines": [
-          961
+          2933
         ]
       }
     ]
@@ -17278,7 +17232,7 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/controller.tsx",
         "lines": [
-          1007
+          1027
         ]
       }
     ]
@@ -17530,7 +17484,7 @@
       {
         "source": "src/components/common/CurrencyAmountInput.tsx",
         "lines": [
-          120
+          123
         ]
       }
     ]
@@ -17573,20 +17527,6 @@
         "source": "src/components/accounts/CategoryMatrixTable.tsx",
         "lines": [
           854
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-right text-sm tabular-nums text-zinc-900",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
-        "lines": [
-          53
         ]
       }
     ]
@@ -17741,20 +17681,6 @@
         "source": "src/components/ui/field.tsx",
         "lines": [
           122
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-sm font-medium tabular-nums text-zinc-900",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          468
         ]
       }
     ]
@@ -18090,7 +18016,7 @@
       {
         "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
         "lines": [
-          213
+          203
         ]
       }
     ]
@@ -18160,7 +18086,7 @@
       {
         "source": "src/pages/AccountsPage/index.tsx",
         "lines": [
-          1519
+          1487
         ]
       }
     ]
@@ -18286,7 +18212,7 @@
       {
         "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
         "lines": [
-          417
+          418
         ]
       }
     ]
@@ -18314,7 +18240,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          5527
+          5661
         ]
       }
     ]
@@ -18460,6 +18386,34 @@
     ]
   },
   {
+    "signature": "text-xs font-medium text-zinc-600",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/goal/index.tsx",
+        "lines": [
+          492
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-xs font-medium text-zinc-800",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          463
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-xs font-medium tracking-wide",
     "kind": "utility",
     "scope": "Core application",
@@ -18469,20 +18423,6 @@
         "source": "src/pages/quant/OverviewWalletCard.tsx",
         "lines": [
           52
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-xs font-medium uppercase tracking-[0.12em] text-zinc-400",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          971
         ]
       }
     ]
@@ -18586,34 +18526,6 @@
     ]
   },
   {
-    "signature": "text-xs font-semibold uppercase tracking-[0.12em] text-zinc-400",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          610
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-xs font-semibold uppercase tracking-[0.14em]",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          1181
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-xs leading-5",
     "kind": "utility",
     "scope": "Core application",
@@ -18664,7 +18576,7 @@
       {
         "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
         "lines": [
-          3704
+          3798
         ]
       }
     ]
@@ -18698,6 +18610,20 @@
     ]
   },
   {
+    "signature": "text-xs tabular-nums",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/components/ui/calendar.tsx",
+        "lines": [
+          294
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-xs tabular-nums text-muted-foreground",
     "kind": "utility",
     "scope": "Core application",
@@ -18712,6 +18638,20 @@
     ]
   },
   {
+    "signature": "text-xs tabular-nums text-zinc-400",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          698
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-xs tabular-nums text-zinc-500",
     "kind": "utility",
     "scope": "Core application",
@@ -18721,20 +18661,6 @@
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
           674
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-xs text-amber-600",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          761
         ]
       }
     ]
