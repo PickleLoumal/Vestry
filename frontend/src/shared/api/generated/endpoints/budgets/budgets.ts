@@ -43,27 +43,6 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary List Budgets
  */
-export type listBudgetsBudgetsGetResponse200 = {
-  data: BudgetListResponse
-  status: 200
-}
-
-export type listBudgetsBudgetsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listBudgetsBudgetsGetResponseSuccess = listBudgetsBudgetsGetResponse200 & {
-  headers: Headers
-}
-export type listBudgetsBudgetsGetResponseError = listBudgetsBudgetsGetResponse422 & {
-  headers: Headers
-}
-
-export type listBudgetsBudgetsGetResponse =
-  | listBudgetsBudgetsGetResponseSuccess
-  | listBudgetsBudgetsGetResponseError
-
 export const getListBudgetsBudgetsGetUrl = (params?: ListBudgetsBudgetsGetParams) => {
   const normalizedParams = new URLSearchParams()
 
@@ -81,8 +60,8 @@ export const getListBudgetsBudgetsGetUrl = (params?: ListBudgetsBudgetsGetParams
 export const listBudgetsBudgetsGet = async (
   params?: ListBudgetsBudgetsGetParams,
   options?: RequestInit
-): Promise<listBudgetsBudgetsGetResponse> => {
-  return customFetch<listBudgetsBudgetsGetResponse>(getListBudgetsBudgetsGetUrl(params), {
+): Promise<BudgetListResponse> => {
+  return customFetch<BudgetListResponse>(getListBudgetsBudgetsGetUrl(params), {
     ...options,
     method: 'GET',
   })
@@ -107,8 +86,8 @@ export const getListBudgetsBudgetsGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getListBudgetsBudgetsGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listBudgetsBudgetsGet>>> = ({ signal }) =>
-    listBudgetsBudgetsGet(params, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listBudgetsBudgetsGet>>> = () =>
+    listBudgetsBudgetsGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listBudgetsBudgetsGet>>,
@@ -204,27 +183,6 @@ export function useListBudgetsBudgetsGet<
 /**
  * @summary Upsert Budget
  */
-export type upsertBudgetBudgetsPutResponse200 = {
-  data: BudgetResponse
-  status: 200
-}
-
-export type upsertBudgetBudgetsPutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type upsertBudgetBudgetsPutResponseSuccess = upsertBudgetBudgetsPutResponse200 & {
-  headers: Headers
-}
-export type upsertBudgetBudgetsPutResponseError = upsertBudgetBudgetsPutResponse422 & {
-  headers: Headers
-}
-
-export type upsertBudgetBudgetsPutResponse =
-  | upsertBudgetBudgetsPutResponseSuccess
-  | upsertBudgetBudgetsPutResponseError
-
 export const getUpsertBudgetBudgetsPutUrl = () => {
   return `/budgets`
 }
@@ -232,8 +190,8 @@ export const getUpsertBudgetBudgetsPutUrl = () => {
 export const upsertBudgetBudgetsPut = async (
   budgetUpsertRequest: BudgetUpsertRequest,
   options?: RequestInit
-): Promise<upsertBudgetBudgetsPutResponse> => {
-  return customFetch<upsertBudgetBudgetsPutResponse>(getUpsertBudgetBudgetsPutUrl(), {
+): Promise<BudgetResponse> => {
+  return customFetch<BudgetResponse>(getUpsertBudgetBudgetsPutUrl(), {
     ...options,
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
@@ -308,27 +266,6 @@ export const useUpsertBudgetBudgetsPut = <TError = HTTPValidationError, TContext
 /**
  * @summary Get Budget Plan
  */
-export type getBudgetPlanBudgetsPlanGetResponse200 = {
-  data: GetBudgetPlanBudgetsPlanGet200
-  status: 200
-}
-
-export type getBudgetPlanBudgetsPlanGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getBudgetPlanBudgetsPlanGetResponseSuccess = getBudgetPlanBudgetsPlanGetResponse200 & {
-  headers: Headers
-}
-export type getBudgetPlanBudgetsPlanGetResponseError = getBudgetPlanBudgetsPlanGetResponse422 & {
-  headers: Headers
-}
-
-export type getBudgetPlanBudgetsPlanGetResponse =
-  | getBudgetPlanBudgetsPlanGetResponseSuccess
-  | getBudgetPlanBudgetsPlanGetResponseError
-
 export const getGetBudgetPlanBudgetsPlanGetUrl = (params: GetBudgetPlanBudgetsPlanGetParams) => {
   const normalizedParams = new URLSearchParams()
 
@@ -346,14 +283,11 @@ export const getGetBudgetPlanBudgetsPlanGetUrl = (params: GetBudgetPlanBudgetsPl
 export const getBudgetPlanBudgetsPlanGet = async (
   params: GetBudgetPlanBudgetsPlanGetParams,
   options?: RequestInit
-): Promise<getBudgetPlanBudgetsPlanGetResponse> => {
-  return customFetch<getBudgetPlanBudgetsPlanGetResponse>(
-    getGetBudgetPlanBudgetsPlanGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<GetBudgetPlanBudgetsPlanGet200> => {
+  return customFetch<GetBudgetPlanBudgetsPlanGet200>(getGetBudgetPlanBudgetsPlanGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetBudgetPlanBudgetsPlanGetQueryKey = (
@@ -377,9 +311,8 @@ export const getGetBudgetPlanBudgetsPlanGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getGetBudgetPlanBudgetsPlanGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>> = ({
-    signal,
-  }) => getBudgetPlanBudgetsPlanGet(params, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>> = () =>
+    getBudgetPlanBudgetsPlanGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getBudgetPlanBudgetsPlanGet>>,
@@ -475,28 +408,6 @@ export function useGetBudgetPlanBudgetsPlanGet<
 /**
  * @summary Save Budget Plan
  */
-export type saveBudgetPlanBudgetsPlanPutResponse200 = {
-  data: BudgetPlanAvailable
-  status: 200
-}
-
-export type saveBudgetPlanBudgetsPlanPutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type saveBudgetPlanBudgetsPlanPutResponseSuccess =
-  saveBudgetPlanBudgetsPlanPutResponse200 & {
-    headers: Headers
-  }
-export type saveBudgetPlanBudgetsPlanPutResponseError = saveBudgetPlanBudgetsPlanPutResponse422 & {
-  headers: Headers
-}
-
-export type saveBudgetPlanBudgetsPlanPutResponse =
-  | saveBudgetPlanBudgetsPlanPutResponseSuccess
-  | saveBudgetPlanBudgetsPlanPutResponseError
-
 export const getSaveBudgetPlanBudgetsPlanPutUrl = () => {
   return `/budgets/plan`
 }
@@ -504,8 +415,8 @@ export const getSaveBudgetPlanBudgetsPlanPutUrl = () => {
 export const saveBudgetPlanBudgetsPlanPut = async (
   budgetPlanSaveRequest: BudgetPlanSaveRequest,
   options?: RequestInit
-): Promise<saveBudgetPlanBudgetsPlanPutResponse> => {
-  return customFetch<saveBudgetPlanBudgetsPlanPutResponse>(getSaveBudgetPlanBudgetsPlanPutUrl(), {
+): Promise<BudgetPlanAvailable> => {
+  return customFetch<BudgetPlanAvailable>(getSaveBudgetPlanBudgetsPlanPutUrl(), {
     ...options,
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
@@ -580,29 +491,6 @@ export const useSaveBudgetPlanBudgetsPlanPut = <TError = HTTPValidationError, TC
 /**
  * @summary Get Budget History
  */
-export type getBudgetHistoryBudgetsPlanHistoryGetResponse200 = {
-  data: BudgetHistoryReadResult
-  status: 200
-}
-
-export type getBudgetHistoryBudgetsPlanHistoryGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getBudgetHistoryBudgetsPlanHistoryGetResponseSuccess =
-  getBudgetHistoryBudgetsPlanHistoryGetResponse200 & {
-    headers: Headers
-  }
-export type getBudgetHistoryBudgetsPlanHistoryGetResponseError =
-  getBudgetHistoryBudgetsPlanHistoryGetResponse422 & {
-    headers: Headers
-  }
-
-export type getBudgetHistoryBudgetsPlanHistoryGetResponse =
-  | getBudgetHistoryBudgetsPlanHistoryGetResponseSuccess
-  | getBudgetHistoryBudgetsPlanHistoryGetResponseError
-
 export const getGetBudgetHistoryBudgetsPlanHistoryGetUrl = (
   params: GetBudgetHistoryBudgetsPlanHistoryGetParams
 ) => {
@@ -624,14 +512,11 @@ export const getGetBudgetHistoryBudgetsPlanHistoryGetUrl = (
 export const getBudgetHistoryBudgetsPlanHistoryGet = async (
   params: GetBudgetHistoryBudgetsPlanHistoryGetParams,
   options?: RequestInit
-): Promise<getBudgetHistoryBudgetsPlanHistoryGetResponse> => {
-  return customFetch<getBudgetHistoryBudgetsPlanHistoryGetResponse>(
-    getGetBudgetHistoryBudgetsPlanHistoryGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<BudgetHistoryReadResult> => {
+  return customFetch<BudgetHistoryReadResult>(getGetBudgetHistoryBudgetsPlanHistoryGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetBudgetHistoryBudgetsPlanHistoryGetQueryKey = (
@@ -662,7 +547,7 @@ export const getGetBudgetHistoryBudgetsPlanHistoryGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>
-  > = ({ signal }) => getBudgetHistoryBudgetsPlanHistoryGet(params, signal)
+  > = () => getBudgetHistoryBudgetsPlanHistoryGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getBudgetHistoryBudgetsPlanHistoryGet>>,
@@ -774,29 +659,6 @@ export function useGetBudgetHistoryBudgetsPlanHistoryGet<
 /**
  * @summary Budget Comparison
  */
-export type budgetComparisonBudgetsComparisonGetResponse200 = {
-  data: BudgetComparisonResponse
-  status: 200
-}
-
-export type budgetComparisonBudgetsComparisonGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type budgetComparisonBudgetsComparisonGetResponseSuccess =
-  budgetComparisonBudgetsComparisonGetResponse200 & {
-    headers: Headers
-  }
-export type budgetComparisonBudgetsComparisonGetResponseError =
-  budgetComparisonBudgetsComparisonGetResponse422 & {
-    headers: Headers
-  }
-
-export type budgetComparisonBudgetsComparisonGetResponse =
-  | budgetComparisonBudgetsComparisonGetResponseSuccess
-  | budgetComparisonBudgetsComparisonGetResponseError
-
 export const getBudgetComparisonBudgetsComparisonGetUrl = (
   params: BudgetComparisonBudgetsComparisonGetParams
 ) => {
@@ -818,14 +680,11 @@ export const getBudgetComparisonBudgetsComparisonGetUrl = (
 export const budgetComparisonBudgetsComparisonGet = async (
   params: BudgetComparisonBudgetsComparisonGetParams,
   options?: RequestInit
-): Promise<budgetComparisonBudgetsComparisonGetResponse> => {
-  return customFetch<budgetComparisonBudgetsComparisonGetResponse>(
-    getBudgetComparisonBudgetsComparisonGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<BudgetComparisonResponse> => {
+  return customFetch<BudgetComparisonResponse>(getBudgetComparisonBudgetsComparisonGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getBudgetComparisonBudgetsComparisonGetQueryKey = (
@@ -855,7 +714,7 @@ export const getBudgetComparisonBudgetsComparisonGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof budgetComparisonBudgetsComparisonGet>>
-  > = ({ signal }) => budgetComparisonBudgetsComparisonGet(params, signal)
+  > = () => budgetComparisonBudgetsComparisonGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof budgetComparisonBudgetsComparisonGet>>,
@@ -967,29 +826,6 @@ export function useBudgetComparisonBudgetsComparisonGet<
 /**
  * @summary Delete Budget
  */
-export type deleteBudgetBudgetsBudgetIdDeleteResponse200 = {
-  data: BudgetDeleteResponse
-  status: 200
-}
-
-export type deleteBudgetBudgetsBudgetIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteBudgetBudgetsBudgetIdDeleteResponseSuccess =
-  deleteBudgetBudgetsBudgetIdDeleteResponse200 & {
-    headers: Headers
-  }
-export type deleteBudgetBudgetsBudgetIdDeleteResponseError =
-  deleteBudgetBudgetsBudgetIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteBudgetBudgetsBudgetIdDeleteResponse =
-  | deleteBudgetBudgetsBudgetIdDeleteResponseSuccess
-  | deleteBudgetBudgetsBudgetIdDeleteResponseError
-
 export const getDeleteBudgetBudgetsBudgetIdDeleteUrl = (budgetId: string) => {
   return `/budgets/${budgetId}`
 }
@@ -997,14 +833,11 @@ export const getDeleteBudgetBudgetsBudgetIdDeleteUrl = (budgetId: string) => {
 export const deleteBudgetBudgetsBudgetIdDelete = async (
   budgetId: string,
   options?: RequestInit
-): Promise<deleteBudgetBudgetsBudgetIdDeleteResponse> => {
-  return customFetch<deleteBudgetBudgetsBudgetIdDeleteResponse>(
-    getDeleteBudgetBudgetsBudgetIdDeleteUrl(budgetId),
-    {
-      ...options,
-      method: 'DELETE',
-    }
-  )
+): Promise<BudgetDeleteResponse> => {
+  return customFetch<BudgetDeleteResponse>(getDeleteBudgetBudgetsBudgetIdDeleteUrl(budgetId), {
+    ...options,
+    method: 'DELETE',
+  })
 }
 
 export const getDeleteBudgetBudgetsBudgetIdDeleteMutationOptions = <

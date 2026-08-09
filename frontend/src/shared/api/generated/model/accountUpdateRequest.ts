@@ -8,6 +8,7 @@
 import type { AccountUpdateRequestName } from './accountUpdateRequestName'
 import type { AccountUpdateRequestCurrencyCode } from './accountUpdateRequestCurrencyCode'
 import type { AccountUpdateRequestAccountType } from './accountUpdateRequestAccountType'
+import type { AccountUpdateRequestOpeningBalance } from './accountUpdateRequestOpeningBalance'
 import type { AccountUpdateRequestIncludeNetWorth } from './accountUpdateRequestIncludeNetWorth'
 import type { AccountUpdateRequestNotes } from './accountUpdateRequestNotes'
 import type { AccountUpdateRequestCardNetwork } from './accountUpdateRequestCardNetwork'
@@ -24,6 +25,8 @@ export interface AccountUpdateRequest {
   currency_code?: AccountUpdateRequestCurrencyCode
   /** Primary account type (asset, liability, or credit_card) */
   account_type?: AccountUpdateRequestAccountType
+  /** Replacement opening balance in the account currency */
+  opening_balance?: AccountUpdateRequestOpeningBalance
   /** Whether to include this account in net worth calculation */
   include_net_worth?: AccountUpdateRequestIncludeNetWorth
   /** Account notes */

@@ -41,29 +41,6 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary List Installments
  */
-export type listInstallmentsInstallmentsGetResponse200 = {
-  data: InstallmentListResponse
-  status: 200
-}
-
-export type listInstallmentsInstallmentsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listInstallmentsInstallmentsGetResponseSuccess =
-  listInstallmentsInstallmentsGetResponse200 & {
-    headers: Headers
-  }
-export type listInstallmentsInstallmentsGetResponseError =
-  listInstallmentsInstallmentsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listInstallmentsInstallmentsGetResponse =
-  | listInstallmentsInstallmentsGetResponseSuccess
-  | listInstallmentsInstallmentsGetResponseError
-
 export const getListInstallmentsInstallmentsGetUrl = (
   params?: ListInstallmentsInstallmentsGetParams
 ) => {
@@ -83,14 +60,11 @@ export const getListInstallmentsInstallmentsGetUrl = (
 export const listInstallmentsInstallmentsGet = async (
   params?: ListInstallmentsInstallmentsGetParams,
   options?: RequestInit
-): Promise<listInstallmentsInstallmentsGetResponse> => {
-  return customFetch<listInstallmentsInstallmentsGetResponse>(
-    getListInstallmentsInstallmentsGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<InstallmentListResponse> => {
+  return customFetch<InstallmentListResponse>(getListInstallmentsInstallmentsGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getListInstallmentsInstallmentsGetQueryKey = (
@@ -114,9 +88,8 @@ export const getListInstallmentsInstallmentsGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getListInstallmentsInstallmentsGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>> = ({
-    signal,
-  }) => listInstallmentsInstallmentsGet(params, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>> = () =>
+    listInstallmentsInstallmentsGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>,
@@ -212,29 +185,6 @@ export function useListInstallmentsInstallmentsGet<
 /**
  * @summary Create Installment
  */
-export type createInstallmentInstallmentsPostResponse200 = {
-  data: InstallmentResponse
-  status: 200
-}
-
-export type createInstallmentInstallmentsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type createInstallmentInstallmentsPostResponseSuccess =
-  createInstallmentInstallmentsPostResponse200 & {
-    headers: Headers
-  }
-export type createInstallmentInstallmentsPostResponseError =
-  createInstallmentInstallmentsPostResponse422 & {
-    headers: Headers
-  }
-
-export type createInstallmentInstallmentsPostResponse =
-  | createInstallmentInstallmentsPostResponseSuccess
-  | createInstallmentInstallmentsPostResponseError
-
 export const getCreateInstallmentInstallmentsPostUrl = () => {
   return `/installments`
 }
@@ -242,16 +192,13 @@ export const getCreateInstallmentInstallmentsPostUrl = () => {
 export const createInstallmentInstallmentsPost = async (
   installmentCreateRequest: InstallmentCreateRequest,
   options?: RequestInit
-): Promise<createInstallmentInstallmentsPostResponse> => {
-  return customFetch<createInstallmentInstallmentsPostResponse>(
-    getCreateInstallmentInstallmentsPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(installmentCreateRequest),
-    }
-  )
+): Promise<InstallmentResponse> => {
+  return customFetch<InstallmentResponse>(getCreateInstallmentInstallmentsPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(installmentCreateRequest),
+  })
 }
 
 export const getCreateInstallmentInstallmentsPostMutationOptions = <
@@ -324,29 +271,6 @@ export const useCreateInstallmentInstallmentsPost = <
 /**
  * @summary Preview Installment
  */
-export type previewInstallmentInstallmentsPreviewPostResponse200 = {
-  data: InstallmentPreviewResponse
-  status: 200
-}
-
-export type previewInstallmentInstallmentsPreviewPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type previewInstallmentInstallmentsPreviewPostResponseSuccess =
-  previewInstallmentInstallmentsPreviewPostResponse200 & {
-    headers: Headers
-  }
-export type previewInstallmentInstallmentsPreviewPostResponseError =
-  previewInstallmentInstallmentsPreviewPostResponse422 & {
-    headers: Headers
-  }
-
-export type previewInstallmentInstallmentsPreviewPostResponse =
-  | previewInstallmentInstallmentsPreviewPostResponseSuccess
-  | previewInstallmentInstallmentsPreviewPostResponseError
-
 export const getPreviewInstallmentInstallmentsPreviewPostUrl = () => {
   return `/installments/preview`
 }
@@ -354,8 +278,8 @@ export const getPreviewInstallmentInstallmentsPreviewPostUrl = () => {
 export const previewInstallmentInstallmentsPreviewPost = async (
   installmentPreviewRequest: InstallmentPreviewRequest,
   options?: RequestInit
-): Promise<previewInstallmentInstallmentsPreviewPostResponse> => {
-  return customFetch<previewInstallmentInstallmentsPreviewPostResponse>(
+): Promise<InstallmentPreviewResponse> => {
+  return customFetch<InstallmentPreviewResponse>(
     getPreviewInstallmentInstallmentsPreviewPostUrl(),
     {
       ...options,
@@ -436,29 +360,6 @@ export const usePreviewInstallmentInstallmentsPreviewPost = <
 /**
  * @summary Update Installment
  */
-export type updateInstallmentInstallmentsInstallmentIdPatchResponse200 = {
-  data: InstallmentResponse
-  status: 200
-}
-
-export type updateInstallmentInstallmentsInstallmentIdPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateInstallmentInstallmentsInstallmentIdPatchResponseSuccess =
-  updateInstallmentInstallmentsInstallmentIdPatchResponse200 & {
-    headers: Headers
-  }
-export type updateInstallmentInstallmentsInstallmentIdPatchResponseError =
-  updateInstallmentInstallmentsInstallmentIdPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateInstallmentInstallmentsInstallmentIdPatchResponse =
-  | updateInstallmentInstallmentsInstallmentIdPatchResponseSuccess
-  | updateInstallmentInstallmentsInstallmentIdPatchResponseError
-
 export const getUpdateInstallmentInstallmentsInstallmentIdPatchUrl = (installmentId: string) => {
   return `/installments/${installmentId}`
 }
@@ -467,8 +368,8 @@ export const updateInstallmentInstallmentsInstallmentIdPatch = async (
   installmentId: string,
   installmentUpdateRequest: InstallmentUpdateRequest,
   options?: RequestInit
-): Promise<updateInstallmentInstallmentsInstallmentIdPatchResponse> => {
-  return customFetch<updateInstallmentInstallmentsInstallmentIdPatchResponse>(
+): Promise<InstallmentResponse> => {
+  return customFetch<InstallmentResponse>(
     getUpdateInstallmentInstallmentsInstallmentIdPatchUrl(installmentId),
     {
       ...options,
@@ -549,29 +450,6 @@ export const useUpdateInstallmentInstallmentsInstallmentIdPatch = <
 /**
  * @summary Pay Installment
  */
-export type payInstallmentInstallmentsInstallmentIdPayPostResponse200 = {
-  data: InstallmentPayResponse
-  status: 200
-}
-
-export type payInstallmentInstallmentsInstallmentIdPayPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type payInstallmentInstallmentsInstallmentIdPayPostResponseSuccess =
-  payInstallmentInstallmentsInstallmentIdPayPostResponse200 & {
-    headers: Headers
-  }
-export type payInstallmentInstallmentsInstallmentIdPayPostResponseError =
-  payInstallmentInstallmentsInstallmentIdPayPostResponse422 & {
-    headers: Headers
-  }
-
-export type payInstallmentInstallmentsInstallmentIdPayPostResponse =
-  | payInstallmentInstallmentsInstallmentIdPayPostResponseSuccess
-  | payInstallmentInstallmentsInstallmentIdPayPostResponseError
-
 export const getPayInstallmentInstallmentsInstallmentIdPayPostUrl = (installmentId: string) => {
   return `/installments/${installmentId}/pay`
 }
@@ -580,8 +458,8 @@ export const payInstallmentInstallmentsInstallmentIdPayPost = async (
   installmentId: string,
   installmentPayRequest: InstallmentPayRequest,
   options?: RequestInit
-): Promise<payInstallmentInstallmentsInstallmentIdPayPostResponse> => {
-  return customFetch<payInstallmentInstallmentsInstallmentIdPayPostResponse>(
+): Promise<InstallmentPayResponse> => {
+  return customFetch<InstallmentPayResponse>(
     getPayInstallmentInstallmentsInstallmentIdPayPostUrl(installmentId),
     {
       ...options,
@@ -662,29 +540,6 @@ export const usePayInstallmentInstallmentsInstallmentIdPayPost = <
 /**
  * @summary Run Installment Auto Post
  */
-export type runInstallmentAutoPostInstallmentsAutoPostPostResponse200 = {
-  data: InstallmentAutoPostResponse
-  status: 200
-}
-
-export type runInstallmentAutoPostInstallmentsAutoPostPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type runInstallmentAutoPostInstallmentsAutoPostPostResponseSuccess =
-  runInstallmentAutoPostInstallmentsAutoPostPostResponse200 & {
-    headers: Headers
-  }
-export type runInstallmentAutoPostInstallmentsAutoPostPostResponseError =
-  runInstallmentAutoPostInstallmentsAutoPostPostResponse422 & {
-    headers: Headers
-  }
-
-export type runInstallmentAutoPostInstallmentsAutoPostPostResponse =
-  | runInstallmentAutoPostInstallmentsAutoPostPostResponseSuccess
-  | runInstallmentAutoPostInstallmentsAutoPostPostResponseError
-
 export const getRunInstallmentAutoPostInstallmentsAutoPostPostUrl = (
   params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams
 ) => {
@@ -706,8 +561,8 @@ export const getRunInstallmentAutoPostInstallmentsAutoPostPostUrl = (
 export const runInstallmentAutoPostInstallmentsAutoPostPost = async (
   params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams,
   options?: RequestInit
-): Promise<runInstallmentAutoPostInstallmentsAutoPostPostResponse> => {
-  return customFetch<runInstallmentAutoPostInstallmentsAutoPostPostResponse>(
+): Promise<InstallmentAutoPostResponse> => {
+  return customFetch<InstallmentAutoPostResponse>(
     getRunInstallmentAutoPostInstallmentsAutoPostPostUrl(params),
     {
       ...options,

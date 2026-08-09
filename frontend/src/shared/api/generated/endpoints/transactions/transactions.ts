@@ -52,43 +52,17 @@ import { customFetch } from '../../../fetcher'
  * Distinct business budget tags from stored transactions, with counts.
  * @summary List Business Tags
  */
-export type listBusinessTagsTransactionsBusinessTagsGetResponse200 = {
-  data: BusinessTagsResponse
-  status: 200
-}
-
-export type listBusinessTagsTransactionsBusinessTagsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listBusinessTagsTransactionsBusinessTagsGetResponseSuccess =
-  listBusinessTagsTransactionsBusinessTagsGetResponse200 & {
-    headers: Headers
-  }
-export type listBusinessTagsTransactionsBusinessTagsGetResponseError =
-  listBusinessTagsTransactionsBusinessTagsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listBusinessTagsTransactionsBusinessTagsGetResponse =
-  | listBusinessTagsTransactionsBusinessTagsGetResponseSuccess
-  | listBusinessTagsTransactionsBusinessTagsGetResponseError
-
 export const getListBusinessTagsTransactionsBusinessTagsGetUrl = () => {
   return `/transactions/business-tags`
 }
 
 export const listBusinessTagsTransactionsBusinessTagsGet = async (
   options?: RequestInit
-): Promise<listBusinessTagsTransactionsBusinessTagsGetResponse> => {
-  return customFetch<listBusinessTagsTransactionsBusinessTagsGetResponse>(
-    getListBusinessTagsTransactionsBusinessTagsGetUrl(),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<BusinessTagsResponse> => {
+  return customFetch<BusinessTagsResponse>(getListBusinessTagsTransactionsBusinessTagsGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getListBusinessTagsTransactionsBusinessTagsGetQueryKey = () => {
@@ -114,7 +88,7 @@ export const getListBusinessTagsTransactionsBusinessTagsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>
-  > = ({ signal }) => listBusinessTagsTransactionsBusinessTagsGet(signal)
+  > = () => listBusinessTagsTransactionsBusinessTagsGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
@@ -222,29 +196,6 @@ export function useListBusinessTagsTransactionsBusinessTagsGet<
 /**
  * @summary Recent Spending Read
  */
-export type recentSpendingReadTransactionsRecentSpendingGetResponse200 = {
-  data: LedgerRecentSpendingReadResponse
-  status: 200
-}
-
-export type recentSpendingReadTransactionsRecentSpendingGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type recentSpendingReadTransactionsRecentSpendingGetResponseSuccess =
-  recentSpendingReadTransactionsRecentSpendingGetResponse200 & {
-    headers: Headers
-  }
-export type recentSpendingReadTransactionsRecentSpendingGetResponseError =
-  recentSpendingReadTransactionsRecentSpendingGetResponse422 & {
-    headers: Headers
-  }
-
-export type recentSpendingReadTransactionsRecentSpendingGetResponse =
-  | recentSpendingReadTransactionsRecentSpendingGetResponseSuccess
-  | recentSpendingReadTransactionsRecentSpendingGetResponseError
-
 export const getRecentSpendingReadTransactionsRecentSpendingGetUrl = (
   params?: RecentSpendingReadTransactionsRecentSpendingGetParams
 ) => {
@@ -266,8 +217,8 @@ export const getRecentSpendingReadTransactionsRecentSpendingGetUrl = (
 export const recentSpendingReadTransactionsRecentSpendingGet = async (
   params?: RecentSpendingReadTransactionsRecentSpendingGetParams,
   options?: RequestInit
-): Promise<recentSpendingReadTransactionsRecentSpendingGetResponse> => {
-  return customFetch<recentSpendingReadTransactionsRecentSpendingGetResponse>(
+): Promise<LedgerRecentSpendingReadResponse> => {
+  return customFetch<LedgerRecentSpendingReadResponse>(
     getRecentSpendingReadTransactionsRecentSpendingGetUrl(params),
     {
       ...options,
@@ -304,7 +255,7 @@ export const getRecentSpendingReadTransactionsRecentSpendingGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>
-  > = ({ signal }) => recentSpendingReadTransactionsRecentSpendingGet(params, signal)
+  > = () => recentSpendingReadTransactionsRecentSpendingGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof recentSpendingReadTransactionsRecentSpendingGet>>,
@@ -431,29 +382,6 @@ Returns:
     Paginated list of transactions.
  * @summary List Transactions
  */
-export type listTransactionsTransactionsListGetResponse200 = {
-  data: TransactionListResponse
-  status: 200
-}
-
-export type listTransactionsTransactionsListGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listTransactionsTransactionsListGetResponseSuccess =
-  listTransactionsTransactionsListGetResponse200 & {
-    headers: Headers
-  }
-export type listTransactionsTransactionsListGetResponseError =
-  listTransactionsTransactionsListGetResponse422 & {
-    headers: Headers
-  }
-
-export type listTransactionsTransactionsListGetResponse =
-  | listTransactionsTransactionsListGetResponseSuccess
-  | listTransactionsTransactionsListGetResponseError
-
 export const getListTransactionsTransactionsListGetUrl = (
   params?: ListTransactionsTransactionsListGetParams
 ) => {
@@ -475,14 +403,11 @@ export const getListTransactionsTransactionsListGetUrl = (
 export const listTransactionsTransactionsListGet = async (
   params?: ListTransactionsTransactionsListGetParams,
   options?: RequestInit
-): Promise<listTransactionsTransactionsListGetResponse> => {
-  return customFetch<listTransactionsTransactionsListGetResponse>(
-    getListTransactionsTransactionsListGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<TransactionListResponse> => {
+  return customFetch<TransactionListResponse>(getListTransactionsTransactionsListGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getListTransactionsTransactionsListGetQueryKey = (
@@ -510,9 +435,9 @@ export const getListTransactionsTransactionsListGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getListTransactionsTransactionsListGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listTransactionsTransactionsListGet>>> = ({
-    signal,
-  }) => listTransactionsTransactionsListGet(params, signal)
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listTransactionsTransactionsListGet>>
+  > = () => listTransactionsTransactionsListGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listTransactionsTransactionsListGet>>,
@@ -625,29 +550,6 @@ export function useListTransactionsTransactionsListGet<
  * Get tag/date/category-filtered transaction summary for the journal header.
  * @summary Transaction Summary
  */
-export type transactionSummaryTransactionsSummaryGetResponse200 = {
-  data: TransactionSummaryResponse
-  status: 200
-}
-
-export type transactionSummaryTransactionsSummaryGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type transactionSummaryTransactionsSummaryGetResponseSuccess =
-  transactionSummaryTransactionsSummaryGetResponse200 & {
-    headers: Headers
-  }
-export type transactionSummaryTransactionsSummaryGetResponseError =
-  transactionSummaryTransactionsSummaryGetResponse422 & {
-    headers: Headers
-  }
-
-export type transactionSummaryTransactionsSummaryGetResponse =
-  | transactionSummaryTransactionsSummaryGetResponseSuccess
-  | transactionSummaryTransactionsSummaryGetResponseError
-
 export const getTransactionSummaryTransactionsSummaryGetUrl = (
   params?: TransactionSummaryTransactionsSummaryGetParams
 ) => {
@@ -669,8 +571,8 @@ export const getTransactionSummaryTransactionsSummaryGetUrl = (
 export const transactionSummaryTransactionsSummaryGet = async (
   params?: TransactionSummaryTransactionsSummaryGetParams,
   options?: RequestInit
-): Promise<transactionSummaryTransactionsSummaryGetResponse> => {
-  return customFetch<transactionSummaryTransactionsSummaryGetResponse>(
+): Promise<TransactionSummaryResponse> => {
+  return customFetch<TransactionSummaryResponse>(
     getTransactionSummaryTransactionsSummaryGetUrl(params),
     {
       ...options,
@@ -707,7 +609,7 @@ export const getTransactionSummaryTransactionsSummaryGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof transactionSummaryTransactionsSummaryGet>>
-  > = ({ signal }) => transactionSummaryTransactionsSummaryGet(params, signal)
+  > = () => transactionSummaryTransactionsSummaryGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof transactionSummaryTransactionsSummaryGet>>,
@@ -820,29 +722,6 @@ export function useTransactionSummaryTransactionsSummaryGet<
  * Get expense totals grouped by category for the selected tag/date range.
  * @summary Transaction Category Breakdown
  */
-export type transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponse200 = {
-  data: TransactionCategoryBreakdownResponse
-  status: 200
-}
-
-export type transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponseSuccess =
-  transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponse200 & {
-    headers: Headers
-  }
-export type transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponseError =
-  transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponse422 & {
-    headers: Headers
-  }
-
-export type transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponse =
-  | transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponseSuccess
-  | transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponseError
-
 export const getTransactionCategoryBreakdownTransactionsCategoryBreakdownGetUrl = (
   params?: TransactionCategoryBreakdownTransactionsCategoryBreakdownGetParams
 ) => {
@@ -864,8 +743,8 @@ export const getTransactionCategoryBreakdownTransactionsCategoryBreakdownGetUrl 
 export const transactionCategoryBreakdownTransactionsCategoryBreakdownGet = async (
   params?: TransactionCategoryBreakdownTransactionsCategoryBreakdownGetParams,
   options?: RequestInit
-): Promise<transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponse> => {
-  return customFetch<transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponse>(
+): Promise<TransactionCategoryBreakdownResponse> => {
+  return customFetch<TransactionCategoryBreakdownResponse>(
     getTransactionCategoryBreakdownTransactionsCategoryBreakdownGetUrl(params),
     {
       ...options,
@@ -903,7 +782,7 @@ export const getTransactionCategoryBreakdownTransactionsCategoryBreakdownGetQuer
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof transactionCategoryBreakdownTransactionsCategoryBreakdownGet>>
-  > = ({ signal }) => transactionCategoryBreakdownTransactionsCategoryBreakdownGet(params, signal)
+  > = () => transactionCategoryBreakdownTransactionsCategoryBreakdownGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof transactionCategoryBreakdownTransactionsCategoryBreakdownGet>>,
@@ -1024,29 +903,6 @@ Resolves account from the canonical account list.
 Output is ready for create_transaction when source_account_id is set.
  * @summary Parse Transaction
  */
-export type parseTransactionTransactionsParsePostResponse200 = {
-  data: TransactionParseResponse
-  status: 200
-}
-
-export type parseTransactionTransactionsParsePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type parseTransactionTransactionsParsePostResponseSuccess =
-  parseTransactionTransactionsParsePostResponse200 & {
-    headers: Headers
-  }
-export type parseTransactionTransactionsParsePostResponseError =
-  parseTransactionTransactionsParsePostResponse422 & {
-    headers: Headers
-  }
-
-export type parseTransactionTransactionsParsePostResponse =
-  | parseTransactionTransactionsParsePostResponseSuccess
-  | parseTransactionTransactionsParsePostResponseError
-
 export const getParseTransactionTransactionsParsePostUrl = () => {
   return `/transactions/parse`
 }
@@ -1054,16 +910,13 @@ export const getParseTransactionTransactionsParsePostUrl = () => {
 export const parseTransactionTransactionsParsePost = async (
   transactionParseRequest: TransactionParseRequest,
   options?: RequestInit
-): Promise<parseTransactionTransactionsParsePostResponse> => {
-  return customFetch<parseTransactionTransactionsParsePostResponse>(
-    getParseTransactionTransactionsParsePostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(transactionParseRequest),
-    }
-  )
+): Promise<TransactionParseResponse> => {
+  return customFetch<TransactionParseResponse>(getParseTransactionTransactionsParsePostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(transactionParseRequest),
+  })
 }
 
 export const getParseTransactionTransactionsParsePostMutationOptions = <
@@ -1137,29 +990,6 @@ export const useParseTransactionTransactionsParsePost = <
  * Suggest validated defaults through the transaction_defaults model slot.
  * @summary Suggest Transaction Defaults
  */
-export type suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse200 = {
-  data: TransactionDefaultsSuggestionResponse
-  status: 200
-}
-
-export type suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseSuccess =
-  suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse200 & {
-    headers: Headers
-  }
-export type suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseError =
-  suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse422 & {
-    headers: Headers
-  }
-
-export type suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
-  | suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseSuccess
-  | suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseError
-
 export const getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostUrl = () => {
   return `/transactions/suggest-defaults`
 }
@@ -1167,8 +997,8 @@ export const getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostUrl = (
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPost = async (
   transactionDefaultsSuggestionRequest: TransactionDefaultsSuggestionRequest,
   options?: RequestInit
-): Promise<suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse> => {
-  return customFetch<suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse>(
+): Promise<TransactionDefaultsSuggestionResponse> => {
+  return customFetch<TransactionDefaultsSuggestionResponse>(
     getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostUrl(),
     {
       ...options,
@@ -1253,29 +1083,6 @@ export const useSuggestTransactionDefaultsTransactionsSuggestDefaultsPost = <
  * Return one transaction using the same projection as the journal list.
  * @summary Get Transaction
  */
-export type getTransactionTransactionsTransactionIdGetResponse200 = {
-  data: TransactionResponse
-  status: 200
-}
-
-export type getTransactionTransactionsTransactionIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getTransactionTransactionsTransactionIdGetResponseSuccess =
-  getTransactionTransactionsTransactionIdGetResponse200 & {
-    headers: Headers
-  }
-export type getTransactionTransactionsTransactionIdGetResponseError =
-  getTransactionTransactionsTransactionIdGetResponse422 & {
-    headers: Headers
-  }
-
-export type getTransactionTransactionsTransactionIdGetResponse =
-  | getTransactionTransactionsTransactionIdGetResponseSuccess
-  | getTransactionTransactionsTransactionIdGetResponseError
-
 export const getGetTransactionTransactionsTransactionIdGetUrl = (transactionId: string) => {
   return `/transactions/${transactionId}`
 }
@@ -1283,8 +1090,8 @@ export const getGetTransactionTransactionsTransactionIdGetUrl = (transactionId: 
 export const getTransactionTransactionsTransactionIdGet = async (
   transactionId: string,
   options?: RequestInit
-): Promise<getTransactionTransactionsTransactionIdGetResponse> => {
-  return customFetch<getTransactionTransactionsTransactionIdGetResponse>(
+): Promise<TransactionResponse> => {
+  return customFetch<TransactionResponse>(
     getGetTransactionTransactionsTransactionIdGetUrl(transactionId),
     {
       ...options,
@@ -1319,7 +1126,7 @@ export const getGetTransactionTransactionsTransactionIdGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>
-  > = ({ signal }) => getTransactionTransactionsTransactionIdGet(transactionId, signal)
+  > = () => getTransactionTransactionsTransactionIdGet(transactionId)
 
   return { queryKey, queryFn, enabled: !!transactionId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getTransactionTransactionsTransactionIdGet>>,
@@ -1442,29 +1249,6 @@ Returns:
     Updated transaction with success status.
  * @summary Update Transaction
  */
-export type updateTransactionTransactionsTransactionIdPutResponse200 = {
-  data: TransactionCreateResponse
-  status: 200
-}
-
-export type updateTransactionTransactionsTransactionIdPutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateTransactionTransactionsTransactionIdPutResponseSuccess =
-  updateTransactionTransactionsTransactionIdPutResponse200 & {
-    headers: Headers
-  }
-export type updateTransactionTransactionsTransactionIdPutResponseError =
-  updateTransactionTransactionsTransactionIdPutResponse422 & {
-    headers: Headers
-  }
-
-export type updateTransactionTransactionsTransactionIdPutResponse =
-  | updateTransactionTransactionsTransactionIdPutResponseSuccess
-  | updateTransactionTransactionsTransactionIdPutResponseError
-
 export const getUpdateTransactionTransactionsTransactionIdPutUrl = (transactionId: string) => {
   return `/transactions/${transactionId}`
 }
@@ -1473,8 +1257,8 @@ export const updateTransactionTransactionsTransactionIdPut = async (
   transactionId: string,
   transactionUpdateRequest: TransactionUpdateRequest,
   options?: RequestInit
-): Promise<updateTransactionTransactionsTransactionIdPutResponse> => {
-  return customFetch<updateTransactionTransactionsTransactionIdPutResponse>(
+): Promise<TransactionCreateResponse> => {
+  return customFetch<TransactionCreateResponse>(
     getUpdateTransactionTransactionsTransactionIdPutUrl(transactionId),
     {
       ...options,
@@ -1562,29 +1346,6 @@ Returns:
     Deletion status.
  * @summary Delete Transaction
  */
-export type deleteTransactionTransactionsTransactionIdDeleteResponse200 = {
-  data: TransactionDeleteResponse
-  status: 200
-}
-
-export type deleteTransactionTransactionsTransactionIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteTransactionTransactionsTransactionIdDeleteResponseSuccess =
-  deleteTransactionTransactionsTransactionIdDeleteResponse200 & {
-    headers: Headers
-  }
-export type deleteTransactionTransactionsTransactionIdDeleteResponseError =
-  deleteTransactionTransactionsTransactionIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteTransactionTransactionsTransactionIdDeleteResponse =
-  | deleteTransactionTransactionsTransactionIdDeleteResponseSuccess
-  | deleteTransactionTransactionsTransactionIdDeleteResponseError
-
 export const getDeleteTransactionTransactionsTransactionIdDeleteUrl = (transactionId: string) => {
   return `/transactions/${transactionId}`
 }
@@ -1592,8 +1353,8 @@ export const getDeleteTransactionTransactionsTransactionIdDeleteUrl = (transacti
 export const deleteTransactionTransactionsTransactionIdDelete = async (
   transactionId: string,
   options?: RequestInit
-): Promise<deleteTransactionTransactionsTransactionIdDeleteResponse> => {
-  return customFetch<deleteTransactionTransactionsTransactionIdDeleteResponse>(
+): Promise<TransactionDeleteResponse> => {
+  return customFetch<TransactionDeleteResponse>(
     getDeleteTransactionTransactionsTransactionIdDeleteUrl(transactionId),
     {
       ...options,
@@ -1685,29 +1446,6 @@ Returns:
     Created transaction with success status.
  * @summary Create Transaction
  */
-export type createTransactionTransactionsPostResponse200 = {
-  data: TransactionCreateResponse
-  status: 200
-}
-
-export type createTransactionTransactionsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type createTransactionTransactionsPostResponseSuccess =
-  createTransactionTransactionsPostResponse200 & {
-    headers: Headers
-  }
-export type createTransactionTransactionsPostResponseError =
-  createTransactionTransactionsPostResponse422 & {
-    headers: Headers
-  }
-
-export type createTransactionTransactionsPostResponse =
-  | createTransactionTransactionsPostResponseSuccess
-  | createTransactionTransactionsPostResponseError
-
 export const getCreateTransactionTransactionsPostUrl = () => {
   return `/transactions`
 }
@@ -1715,16 +1453,13 @@ export const getCreateTransactionTransactionsPostUrl = () => {
 export const createTransactionTransactionsPost = async (
   transactionCreateRequest: TransactionCreateRequest,
   options?: RequestInit
-): Promise<createTransactionTransactionsPostResponse> => {
-  return customFetch<createTransactionTransactionsPostResponse>(
-    getCreateTransactionTransactionsPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(transactionCreateRequest),
-    }
-  )
+): Promise<TransactionCreateResponse> => {
+  return customFetch<TransactionCreateResponse>(getCreateTransactionTransactionsPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(transactionCreateRequest),
+  })
 }
 
 export const getCreateTransactionTransactionsPostMutationOptions = <
@@ -1808,29 +1543,6 @@ Returns:
     Source and destination account options.
  * @summary Get Accounts For Type
  */
-export type getAccountsForTypeTransactionsAccountsForTypeGetResponse200 = {
-  data: AccountsForTypeResponse
-  status: 200
-}
-
-export type getAccountsForTypeTransactionsAccountsForTypeGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getAccountsForTypeTransactionsAccountsForTypeGetResponseSuccess =
-  getAccountsForTypeTransactionsAccountsForTypeGetResponse200 & {
-    headers: Headers
-  }
-export type getAccountsForTypeTransactionsAccountsForTypeGetResponseError =
-  getAccountsForTypeTransactionsAccountsForTypeGetResponse422 & {
-    headers: Headers
-  }
-
-export type getAccountsForTypeTransactionsAccountsForTypeGetResponse =
-  | getAccountsForTypeTransactionsAccountsForTypeGetResponseSuccess
-  | getAccountsForTypeTransactionsAccountsForTypeGetResponseError
-
 export const getGetAccountsForTypeTransactionsAccountsForTypeGetUrl = (
   params: GetAccountsForTypeTransactionsAccountsForTypeGetParams
 ) => {
@@ -1852,8 +1564,8 @@ export const getGetAccountsForTypeTransactionsAccountsForTypeGetUrl = (
 export const getAccountsForTypeTransactionsAccountsForTypeGet = async (
   params: GetAccountsForTypeTransactionsAccountsForTypeGetParams,
   options?: RequestInit
-): Promise<getAccountsForTypeTransactionsAccountsForTypeGetResponse> => {
-  return customFetch<getAccountsForTypeTransactionsAccountsForTypeGetResponse>(
+): Promise<AccountsForTypeResponse> => {
+  return customFetch<AccountsForTypeResponse>(
     getGetAccountsForTypeTransactionsAccountsForTypeGetUrl(params),
     {
       ...options,
@@ -1890,7 +1602,7 @@ export const getGetAccountsForTypeTransactionsAccountsForTypeGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>
-  > = ({ signal }) => getAccountsForTypeTransactionsAccountsForTypeGet(params, signal)
+  > = () => getAccountsForTypeTransactionsAccountsForTypeGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
@@ -2009,43 +1721,17 @@ Returns:
     List of all accounts.
  * @summary Get All Accounts
  */
-export type getAllAccountsTransactionsAccountsAllGetResponse200 = {
-  data: AllAccountsResponse
-  status: 200
-}
-
-export type getAllAccountsTransactionsAccountsAllGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getAllAccountsTransactionsAccountsAllGetResponseSuccess =
-  getAllAccountsTransactionsAccountsAllGetResponse200 & {
-    headers: Headers
-  }
-export type getAllAccountsTransactionsAccountsAllGetResponseError =
-  getAllAccountsTransactionsAccountsAllGetResponse422 & {
-    headers: Headers
-  }
-
-export type getAllAccountsTransactionsAccountsAllGetResponse =
-  | getAllAccountsTransactionsAccountsAllGetResponseSuccess
-  | getAllAccountsTransactionsAccountsAllGetResponseError
-
 export const getGetAllAccountsTransactionsAccountsAllGetUrl = () => {
   return `/transactions/accounts/all`
 }
 
 export const getAllAccountsTransactionsAccountsAllGet = async (
   options?: RequestInit
-): Promise<getAllAccountsTransactionsAccountsAllGetResponse> => {
-  return customFetch<getAllAccountsTransactionsAccountsAllGetResponse>(
-    getGetAllAccountsTransactionsAccountsAllGetUrl(),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<AllAccountsResponse> => {
+  return customFetch<AllAccountsResponse>(getGetAllAccountsTransactionsAccountsAllGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetAllAccountsTransactionsAccountsAllGetQueryKey = () => {
@@ -2070,7 +1756,7 @@ export const getGetAllAccountsTransactionsAccountsAllGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>
-  > = ({ signal }) => getAllAccountsTransactionsAccountsAllGet(signal)
+  > = () => getAllAccountsTransactionsAccountsAllGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>,

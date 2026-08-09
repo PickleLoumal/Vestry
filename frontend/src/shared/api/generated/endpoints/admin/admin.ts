@@ -48,8 +48,6 @@ import type {
   ProviderReconciliationResponse,
   ProviderStatementRequest,
   ProviderStatementResponse,
-  ReconcileOpeningRequest,
-  ReconcileOpeningResponse,
   ResetLedgerResponse,
   SupersedeChainResponse,
 } from '../../model'
@@ -63,28 +61,6 @@ Rate-limited per IP to ``5 attempts / minute`` so a leaked log file
 or curious LAN actor can't brute-force the token.
  * @summary Admin Login
  */
-export type adminLoginAdminAuthLoginPostResponse200 = {
-  data: AuthMeResponse
-  status: 200
-}
-
-export type adminLoginAdminAuthLoginPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminLoginAdminAuthLoginPostResponseSuccess =
-  adminLoginAdminAuthLoginPostResponse200 & {
-    headers: Headers
-  }
-export type adminLoginAdminAuthLoginPostResponseError = adminLoginAdminAuthLoginPostResponse422 & {
-  headers: Headers
-}
-
-export type adminLoginAdminAuthLoginPostResponse =
-  | adminLoginAdminAuthLoginPostResponseSuccess
-  | adminLoginAdminAuthLoginPostResponseError
-
 export const getAdminLoginAdminAuthLoginPostUrl = () => {
   return `/admin/auth/login`
 }
@@ -92,8 +68,8 @@ export const getAdminLoginAdminAuthLoginPostUrl = () => {
 export const adminLoginAdminAuthLoginPost = async (
   loginRequest: LoginRequest,
   options?: RequestInit
-): Promise<adminLoginAdminAuthLoginPostResponse> => {
-  return customFetch<adminLoginAdminAuthLoginPostResponse>(getAdminLoginAdminAuthLoginPostUrl(), {
+): Promise<AuthMeResponse> => {
+  return customFetch<AuthMeResponse>(getAdminLoginAdminAuthLoginPostUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
@@ -169,32 +145,15 @@ export const useAdminLoginAdminAuthLoginPost = <TError = HTTPValidationError, TC
  * Clear the session cookie. Always 204 — logging out is idempotent.
  * @summary Admin Logout
  */
-export type adminLogoutAdminAuthLogoutPostResponse204 = {
-  data: void
-  status: 204
-}
-
-export type adminLogoutAdminAuthLogoutPostResponseSuccess =
-  adminLogoutAdminAuthLogoutPostResponse204 & {
-    headers: Headers
-  }
-
-export type adminLogoutAdminAuthLogoutPostResponse = adminLogoutAdminAuthLogoutPostResponseSuccess
-
 export const getAdminLogoutAdminAuthLogoutPostUrl = () => {
   return `/admin/auth/logout`
 }
 
-export const adminLogoutAdminAuthLogoutPost = async (
-  options?: RequestInit
-): Promise<adminLogoutAdminAuthLogoutPostResponse> => {
-  return customFetch<adminLogoutAdminAuthLogoutPostResponse>(
-    getAdminLogoutAdminAuthLogoutPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-    }
-  )
+export const adminLogoutAdminAuthLogoutPost = async (options?: RequestInit): Promise<void> => {
+  return customFetch<void>(getAdminLogoutAdminAuthLogoutPostUrl(), {
+    ...options,
+    method: 'POST',
+  })
 }
 
 export const getAdminLogoutAdminAuthLogoutPostMutationOptions = <
@@ -263,35 +222,12 @@ export const useAdminLogoutAdminAuthLogoutPost = <TError = unknown, TContext = u
  * Report auth state + admin-relevant feature flags to the SPA.
  * @summary Admin Me
  */
-export type adminMeAdminAuthMeGetResponse200 = {
-  data: AuthMeResponse
-  status: 200
-}
-
-export type adminMeAdminAuthMeGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminMeAdminAuthMeGetResponseSuccess = adminMeAdminAuthMeGetResponse200 & {
-  headers: Headers
-}
-export type adminMeAdminAuthMeGetResponseError = adminMeAdminAuthMeGetResponse422 & {
-  headers: Headers
-}
-
-export type adminMeAdminAuthMeGetResponse =
-  | adminMeAdminAuthMeGetResponseSuccess
-  | adminMeAdminAuthMeGetResponseError
-
 export const getAdminMeAdminAuthMeGetUrl = () => {
   return `/admin/auth/me`
 }
 
-export const adminMeAdminAuthMeGet = async (
-  options?: RequestInit
-): Promise<adminMeAdminAuthMeGetResponse> => {
-  return customFetch<adminMeAdminAuthMeGetResponse>(getAdminMeAdminAuthMeGetUrl(), {
+export const adminMeAdminAuthMeGet = async (options?: RequestInit): Promise<AuthMeResponse> => {
+  return customFetch<AuthMeResponse>(getAdminMeAdminAuthMeGetUrl(), {
     ...options,
     method: 'GET',
   })
@@ -311,8 +247,8 @@ export const getAdminMeAdminAuthMeGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getAdminMeAdminAuthMeGetQueryKey()
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>> = ({ signal }) =>
-    adminMeAdminAuthMeGet(signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>> = () =>
+    adminMeAdminAuthMeGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>,
@@ -402,146 +338,8 @@ export function useAdminMeAdminAuthMeGet<
 }
 
 /**
- * @summary Admin Reconcile Opening
- */
-export type adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse200 = {
-  data: ReconcileOpeningResponse
-  status: 200
-}
-
-export type adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminReconcileOpeningAdminAccountsReconcileOpeningPostResponseSuccess =
-  adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse200 & {
-    headers: Headers
-  }
-export type adminReconcileOpeningAdminAccountsReconcileOpeningPostResponseError =
-  adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse422 & {
-    headers: Headers
-  }
-
-export type adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse =
-  | adminReconcileOpeningAdminAccountsReconcileOpeningPostResponseSuccess
-  | adminReconcileOpeningAdminAccountsReconcileOpeningPostResponseError
-
-export const getAdminReconcileOpeningAdminAccountsReconcileOpeningPostUrl = () => {
-  return `/admin/accounts/reconcile-opening`
-}
-
-export const adminReconcileOpeningAdminAccountsReconcileOpeningPost = async (
-  reconcileOpeningRequest: ReconcileOpeningRequest,
-  options?: RequestInit
-): Promise<adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse> => {
-  return customFetch<adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse>(
-    getAdminReconcileOpeningAdminAccountsReconcileOpeningPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(reconcileOpeningRequest),
-    }
-  )
-}
-
-export const getAdminReconcileOpeningAdminAccountsReconcileOpeningPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>,
-    TError,
-    { data: ReconcileOpeningRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>,
-  TError,
-  { data: ReconcileOpeningRequest },
-  TContext
-> => {
-  const mutationKey = ['adminReconcileOpeningAdminAccountsReconcileOpeningPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>,
-    { data: ReconcileOpeningRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return adminReconcileOpeningAdminAccountsReconcileOpeningPost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type AdminReconcileOpeningAdminAccountsReconcileOpeningPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>
->
-export type AdminReconcileOpeningAdminAccountsReconcileOpeningPostMutationBody =
-  ReconcileOpeningRequest
-export type AdminReconcileOpeningAdminAccountsReconcileOpeningPostMutationError =
-  HTTPValidationError
-
-/**
- * @summary Admin Reconcile Opening
- */
-export const useAdminReconcileOpeningAdminAccountsReconcileOpeningPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>,
-      TError,
-      { data: ReconcileOpeningRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof adminReconcileOpeningAdminAccountsReconcileOpeningPost>>,
-  TError,
-  { data: ReconcileOpeningRequest },
-  TContext
-> => {
-  const mutationOptions =
-    getAdminReconcileOpeningAdminAccountsReconcileOpeningPostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
  * @summary Admin Import Cookie
  */
-export type adminImportCookieAdminImportCookiePostResponse200 = {
-  data: ImportCookieResponse
-  status: 200
-}
-
-export type adminImportCookieAdminImportCookiePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminImportCookieAdminImportCookiePostResponseSuccess =
-  adminImportCookieAdminImportCookiePostResponse200 & {
-    headers: Headers
-  }
-export type adminImportCookieAdminImportCookiePostResponseError =
-  adminImportCookieAdminImportCookiePostResponse422 & {
-    headers: Headers
-  }
-
-export type adminImportCookieAdminImportCookiePostResponse =
-  | adminImportCookieAdminImportCookiePostResponseSuccess
-  | adminImportCookieAdminImportCookiePostResponseError
-
 export const getAdminImportCookieAdminImportCookiePostUrl = () => {
   return `/admin/import/cookie`
 }
@@ -549,18 +347,15 @@ export const getAdminImportCookieAdminImportCookiePostUrl = () => {
 export const adminImportCookieAdminImportCookiePost = async (
   bodyAdminImportCookieAdminImportCookiePost: BodyAdminImportCookieAdminImportCookiePost,
   options?: RequestInit
-): Promise<adminImportCookieAdminImportCookiePostResponse> => {
+): Promise<ImportCookieResponse> => {
   const formData = new FormData()
   formData.append(`file`, bodyAdminImportCookieAdminImportCookiePost.file)
 
-  return customFetch<adminImportCookieAdminImportCookiePostResponse>(
-    getAdminImportCookieAdminImportCookiePostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      body: formData,
-    }
-  )
+  return customFetch<ImportCookieResponse>(getAdminImportCookieAdminImportCookiePostUrl(), {
+    ...options,
+    method: 'POST',
+    body: formData,
+  })
 }
 
 export const getAdminImportCookieAdminImportCookiePostMutationOptions = <
@@ -634,29 +429,6 @@ export const useAdminImportCookieAdminImportCookiePost = <
 /**
  * @summary Admin Reset Run
  */
-export type adminResetRunAdminResetRunPostResponse200 = {
-  data: ResetLedgerResponse
-  status: 200
-}
-
-export type adminResetRunAdminResetRunPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminResetRunAdminResetRunPostResponseSuccess =
-  adminResetRunAdminResetRunPostResponse200 & {
-    headers: Headers
-  }
-export type adminResetRunAdminResetRunPostResponseError =
-  adminResetRunAdminResetRunPostResponse422 & {
-    headers: Headers
-  }
-
-export type adminResetRunAdminResetRunPostResponse =
-  | adminResetRunAdminResetRunPostResponseSuccess
-  | adminResetRunAdminResetRunPostResponseError
-
 export const getAdminResetRunAdminResetRunPostUrl = () => {
   return `/admin/reset/run`
 }
@@ -664,7 +436,7 @@ export const getAdminResetRunAdminResetRunPostUrl = () => {
 export const adminResetRunAdminResetRunPost = async (
   bodyAdminResetRunAdminResetRunPost: BodyAdminResetRunAdminResetRunPost,
   options?: RequestInit
-): Promise<adminResetRunAdminResetRunPostResponse> => {
+): Promise<ResetLedgerResponse> => {
   const formData = new FormData()
   formData.append(`file`, bodyAdminResetRunAdminResetRunPost.file)
   formData.append(`owner_user_id`, bodyAdminResetRunAdminResetRunPost.owner_user_id)
@@ -673,14 +445,11 @@ export const adminResetRunAdminResetRunPost = async (
     formData.append(`apply`, bodyAdminResetRunAdminResetRunPost.apply.toString())
   }
 
-  return customFetch<adminResetRunAdminResetRunPostResponse>(
-    getAdminResetRunAdminResetRunPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      body: formData,
-    }
-  )
+  return customFetch<ResetLedgerResponse>(getAdminResetRunAdminResetRunPostUrl(), {
+    ...options,
+    method: 'POST',
+    body: formData,
+  })
 }
 
 export const getAdminResetRunAdminResetRunPostMutationOptions = <
@@ -750,29 +519,6 @@ export const useAdminResetRunAdminResetRunPost = <TError = HTTPValidationError, 
 /**
  * @summary Admin Diag Month
  */
-export type adminDiagMonthAdminDiagMonthGetResponse200 = {
-  data: DiagMonthResponse
-  status: 200
-}
-
-export type adminDiagMonthAdminDiagMonthGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminDiagMonthAdminDiagMonthGetResponseSuccess =
-  adminDiagMonthAdminDiagMonthGetResponse200 & {
-    headers: Headers
-  }
-export type adminDiagMonthAdminDiagMonthGetResponseError =
-  adminDiagMonthAdminDiagMonthGetResponse422 & {
-    headers: Headers
-  }
-
-export type adminDiagMonthAdminDiagMonthGetResponse =
-  | adminDiagMonthAdminDiagMonthGetResponseSuccess
-  | adminDiagMonthAdminDiagMonthGetResponseError
-
 export const getAdminDiagMonthAdminDiagMonthGetUrl = (
   params?: AdminDiagMonthAdminDiagMonthGetParams
 ) => {
@@ -794,14 +540,11 @@ export const getAdminDiagMonthAdminDiagMonthGetUrl = (
 export const adminDiagMonthAdminDiagMonthGet = async (
   params?: AdminDiagMonthAdminDiagMonthGetParams,
   options?: RequestInit
-): Promise<adminDiagMonthAdminDiagMonthGetResponse> => {
-  return customFetch<adminDiagMonthAdminDiagMonthGetResponse>(
-    getAdminDiagMonthAdminDiagMonthGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<DiagMonthResponse> => {
+  return customFetch<DiagMonthResponse>(getAdminDiagMonthAdminDiagMonthGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getAdminDiagMonthAdminDiagMonthGetQueryKey = (
@@ -825,9 +568,8 @@ export const getAdminDiagMonthAdminDiagMonthGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getAdminDiagMonthAdminDiagMonthGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminDiagMonthAdminDiagMonthGet>>> = ({
-    signal,
-  }) => adminDiagMonthAdminDiagMonthGet(params, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminDiagMonthAdminDiagMonthGet>>> = () =>
+    adminDiagMonthAdminDiagMonthGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminDiagMonthAdminDiagMonthGet>>,
@@ -927,29 +669,6 @@ source / superseded_by field for audit so we deliberately do not
 expose this through the user-facing API.
  * @summary Admin List Curated Memory
  */
-export type adminListCuratedMemoryAdminMemoryCuratedGetResponse200 = {
-  data: CuratedMemoryListResponse
-  status: 200
-}
-
-export type adminListCuratedMemoryAdminMemoryCuratedGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminListCuratedMemoryAdminMemoryCuratedGetResponseSuccess =
-  adminListCuratedMemoryAdminMemoryCuratedGetResponse200 & {
-    headers: Headers
-  }
-export type adminListCuratedMemoryAdminMemoryCuratedGetResponseError =
-  adminListCuratedMemoryAdminMemoryCuratedGetResponse422 & {
-    headers: Headers
-  }
-
-export type adminListCuratedMemoryAdminMemoryCuratedGetResponse =
-  | adminListCuratedMemoryAdminMemoryCuratedGetResponseSuccess
-  | adminListCuratedMemoryAdminMemoryCuratedGetResponseError
-
 export const getAdminListCuratedMemoryAdminMemoryCuratedGetUrl = (
   params?: AdminListCuratedMemoryAdminMemoryCuratedGetParams
 ) => {
@@ -971,8 +690,8 @@ export const getAdminListCuratedMemoryAdminMemoryCuratedGetUrl = (
 export const adminListCuratedMemoryAdminMemoryCuratedGet = async (
   params?: AdminListCuratedMemoryAdminMemoryCuratedGetParams,
   options?: RequestInit
-): Promise<adminListCuratedMemoryAdminMemoryCuratedGetResponse> => {
-  return customFetch<adminListCuratedMemoryAdminMemoryCuratedGetResponse>(
+): Promise<CuratedMemoryListResponse> => {
+  return customFetch<CuratedMemoryListResponse>(
     getAdminListCuratedMemoryAdminMemoryCuratedGetUrl(params),
     {
       ...options,
@@ -1009,7 +728,7 @@ export const getAdminListCuratedMemoryAdminMemoryCuratedGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>
-  > = ({ signal }) => adminListCuratedMemoryAdminMemoryCuratedGet(params, signal)
+  > = () => adminListCuratedMemoryAdminMemoryCuratedGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
@@ -1127,29 +846,6 @@ Operators occasionally need to seed one by hand; the force path
 audit-logs the override.
  * @summary Admin Create Curated Memory
  */
-export type adminCreateCuratedMemoryAdminMemoryCuratedPostResponse200 = {
-  data: CreateCuratedResponse
-  status: 200
-}
-
-export type adminCreateCuratedMemoryAdminMemoryCuratedPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminCreateCuratedMemoryAdminMemoryCuratedPostResponseSuccess =
-  adminCreateCuratedMemoryAdminMemoryCuratedPostResponse200 & {
-    headers: Headers
-  }
-export type adminCreateCuratedMemoryAdminMemoryCuratedPostResponseError =
-  adminCreateCuratedMemoryAdminMemoryCuratedPostResponse422 & {
-    headers: Headers
-  }
-
-export type adminCreateCuratedMemoryAdminMemoryCuratedPostResponse =
-  | adminCreateCuratedMemoryAdminMemoryCuratedPostResponseSuccess
-  | adminCreateCuratedMemoryAdminMemoryCuratedPostResponseError
-
 export const getAdminCreateCuratedMemoryAdminMemoryCuratedPostUrl = (
   params?: AdminCreateCuratedMemoryAdminMemoryCuratedPostParams
 ) => {
@@ -1172,8 +868,8 @@ export const adminCreateCuratedMemoryAdminMemoryCuratedPost = async (
   createCuratedRequest: CreateCuratedRequest,
   params?: AdminCreateCuratedMemoryAdminMemoryCuratedPostParams,
   options?: RequestInit
-): Promise<adminCreateCuratedMemoryAdminMemoryCuratedPostResponse> => {
-  return customFetch<adminCreateCuratedMemoryAdminMemoryCuratedPostResponse>(
+): Promise<CreateCuratedResponse> => {
+  return customFetch<CreateCuratedResponse>(
     getAdminCreateCuratedMemoryAdminMemoryCuratedPostUrl(params),
     {
       ...options,
@@ -1258,29 +954,6 @@ Inserts a new row and points ``old.superseded_by`` at it — never an
 in-place UPDATE. Same audit semantics as agent edits.
  * @summary Admin Edit Curated Memory
  */
-export type adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse200 = {
-  data: EditCuratedResponse
-  status: 200
-}
-
-export type adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponseSuccess =
-  adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse200 & {
-    headers: Headers
-  }
-export type adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponseError =
-  adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse422 & {
-    headers: Headers
-  }
-
-export type adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse =
-  | adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponseSuccess
-  | adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponseError
-
 export const getAdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchUrl = (
   memoryId: string,
   params?: AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams
@@ -1305,8 +978,8 @@ export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch = async (
   editCuratedRequest: EditCuratedRequest,
   params?: AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams,
   options?: RequestInit
-): Promise<adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse> => {
-  return customFetch<adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse>(
+): Promise<EditCuratedResponse> => {
+  return customFetch<EditCuratedResponse>(
     getAdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchUrl(memoryId, params),
     {
       ...options,
@@ -1411,29 +1084,6 @@ unless ``force=true`` — the same protected-profile guardrail used by the
 ``/forget`` slash command.
  * @summary Admin Delete Curated Memory
  */
-export type adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse200 = {
-  data: AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete200
-  status: 200
-}
-
-export type adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponseSuccess =
-  adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse200 & {
-    headers: Headers
-  }
-export type adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponseError =
-  adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse =
-  | adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponseSuccess
-  | adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponseError
-
 export const getAdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteUrl = (
   memoryId: string,
   params?: AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams
@@ -1457,8 +1107,8 @@ export const adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete = async (
   memoryId: string,
   params?: AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams,
   options?: RequestInit
-): Promise<adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse> => {
-  return customFetch<adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse>(
+): Promise<AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete200> => {
+  return customFetch<AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete200>(
     getAdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteUrl(memoryId, params),
     {
       ...options,
@@ -1543,43 +1193,17 @@ Implemented inline against ``memory._connection()`` to avoid spinning up
 a new service surface for a single query.
  * @summary Admin List Curated Users
  */
-export type adminListCuratedUsersAdminMemoryUsersGetResponse200 = {
-  data: CuratedMemoryUsersResponse
-  status: 200
-}
-
-export type adminListCuratedUsersAdminMemoryUsersGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminListCuratedUsersAdminMemoryUsersGetResponseSuccess =
-  adminListCuratedUsersAdminMemoryUsersGetResponse200 & {
-    headers: Headers
-  }
-export type adminListCuratedUsersAdminMemoryUsersGetResponseError =
-  adminListCuratedUsersAdminMemoryUsersGetResponse422 & {
-    headers: Headers
-  }
-
-export type adminListCuratedUsersAdminMemoryUsersGetResponse =
-  | adminListCuratedUsersAdminMemoryUsersGetResponseSuccess
-  | adminListCuratedUsersAdminMemoryUsersGetResponseError
-
 export const getAdminListCuratedUsersAdminMemoryUsersGetUrl = () => {
   return `/admin/memory/users`
 }
 
 export const adminListCuratedUsersAdminMemoryUsersGet = async (
   options?: RequestInit
-): Promise<adminListCuratedUsersAdminMemoryUsersGetResponse> => {
-  return customFetch<adminListCuratedUsersAdminMemoryUsersGetResponse>(
-    getAdminListCuratedUsersAdminMemoryUsersGetUrl(),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<CuratedMemoryUsersResponse> => {
+  return customFetch<CuratedMemoryUsersResponse>(getAdminListCuratedUsersAdminMemoryUsersGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getAdminListCuratedUsersAdminMemoryUsersGetQueryKey = () => {
@@ -1604,7 +1228,7 @@ export const getAdminListCuratedUsersAdminMemoryUsersGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>
-  > = ({ signal }) => adminListCuratedUsersAdminMemoryUsersGet(signal)
+  > = () => adminListCuratedUsersAdminMemoryUsersGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
@@ -1717,29 +1341,6 @@ Walks backward from ``memory_id`` (older versions) and forward via
 order (oldest first).
  * @summary Admin Curated Memory History
  */
-export type adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse200 = {
-  data: SupersedeChainResponse
-  status: 200
-}
-
-export type adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponseSuccess =
-  adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse200 & {
-    headers: Headers
-  }
-export type adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponseError =
-  adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse422 & {
-    headers: Headers
-  }
-
-export type adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse =
-  | adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponseSuccess
-  | adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponseError
-
 export const getAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetUrl = (
   memoryId: string,
   params?: AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams
@@ -1763,8 +1364,8 @@ export const adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet = asy
   memoryId: string,
   params?: AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams,
   options?: RequestInit
-): Promise<adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse> => {
-  return customFetch<adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse>(
+): Promise<SupersedeChainResponse> => {
+  return customFetch<SupersedeChainResponse>(
     getAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetUrl(memoryId, params),
     {
       ...options,
@@ -1804,8 +1405,7 @@ export const getAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetQue
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>
-  > = ({ signal }) =>
-    adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet(memoryId, params, signal)
+  > = () => adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet(memoryId, params)
 
   return { queryKey, queryFn, enabled: !!memoryId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
@@ -1926,29 +1526,6 @@ export function useAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet
 /**
  * @summary Import Provider Statement
  */
-export type importProviderStatementAdminCreditBillingStatementsPostResponse200 = {
-  data: ProviderStatementResponse
-  status: 200
-}
-
-export type importProviderStatementAdminCreditBillingStatementsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type importProviderStatementAdminCreditBillingStatementsPostResponseSuccess =
-  importProviderStatementAdminCreditBillingStatementsPostResponse200 & {
-    headers: Headers
-  }
-export type importProviderStatementAdminCreditBillingStatementsPostResponseError =
-  importProviderStatementAdminCreditBillingStatementsPostResponse422 & {
-    headers: Headers
-  }
-
-export type importProviderStatementAdminCreditBillingStatementsPostResponse =
-  | importProviderStatementAdminCreditBillingStatementsPostResponseSuccess
-  | importProviderStatementAdminCreditBillingStatementsPostResponseError
-
 export const getImportProviderStatementAdminCreditBillingStatementsPostUrl = () => {
   return `/admin/credit-billing/statements`
 }
@@ -1956,8 +1533,8 @@ export const getImportProviderStatementAdminCreditBillingStatementsPostUrl = () 
 export const importProviderStatementAdminCreditBillingStatementsPost = async (
   providerStatementRequest: ProviderStatementRequest,
   options?: RequestInit
-): Promise<importProviderStatementAdminCreditBillingStatementsPostResponse> => {
-  return customFetch<importProviderStatementAdminCreditBillingStatementsPostResponse>(
+): Promise<ProviderStatementResponse> => {
+  return customFetch<ProviderStatementResponse>(
     getImportProviderStatementAdminCreditBillingStatementsPostUrl(),
     {
       ...options,
@@ -2041,29 +1618,6 @@ export const useImportProviderStatementAdminCreditBillingStatementsPost = <
 /**
  * @summary Get Provider Reconciliation
  */
-export type getProviderReconciliationAdminCreditBillingReconciliationGetResponse200 = {
-  data: ProviderReconciliationResponse
-  status: 200
-}
-
-export type getProviderReconciliationAdminCreditBillingReconciliationGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getProviderReconciliationAdminCreditBillingReconciliationGetResponseSuccess =
-  getProviderReconciliationAdminCreditBillingReconciliationGetResponse200 & {
-    headers: Headers
-  }
-export type getProviderReconciliationAdminCreditBillingReconciliationGetResponseError =
-  getProviderReconciliationAdminCreditBillingReconciliationGetResponse422 & {
-    headers: Headers
-  }
-
-export type getProviderReconciliationAdminCreditBillingReconciliationGetResponse =
-  | getProviderReconciliationAdminCreditBillingReconciliationGetResponseSuccess
-  | getProviderReconciliationAdminCreditBillingReconciliationGetResponseError
-
 export const getGetProviderReconciliationAdminCreditBillingReconciliationGetUrl = (
   params: GetProviderReconciliationAdminCreditBillingReconciliationGetParams
 ) => {
@@ -2085,8 +1639,8 @@ export const getGetProviderReconciliationAdminCreditBillingReconciliationGetUrl 
 export const getProviderReconciliationAdminCreditBillingReconciliationGet = async (
   params: GetProviderReconciliationAdminCreditBillingReconciliationGetParams,
   options?: RequestInit
-): Promise<getProviderReconciliationAdminCreditBillingReconciliationGetResponse> => {
-  return customFetch<getProviderReconciliationAdminCreditBillingReconciliationGetResponse>(
+): Promise<ProviderReconciliationResponse> => {
+  return customFetch<ProviderReconciliationResponse>(
     getGetProviderReconciliationAdminCreditBillingReconciliationGetUrl(params),
     {
       ...options,
@@ -2124,7 +1678,7 @@ export const getGetProviderReconciliationAdminCreditBillingReconciliationGetQuer
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>
-  > = ({ signal }) => getProviderReconciliationAdminCreditBillingReconciliationGet(params, signal)
+  > = () => getProviderReconciliationAdminCreditBillingReconciliationGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getProviderReconciliationAdminCreditBillingReconciliationGet>>,
@@ -2241,29 +1795,6 @@ export function useGetProviderReconciliationAdminCreditBillingReconciliationGet<
  * Admin-only: list captured access requests, newest first.
  * @summary List Access Requests
  */
-export type listAccessRequestsAdminLandingAccessRequestsGetResponse200 = {
-  data: AccessRequestListResponse
-  status: 200
-}
-
-export type listAccessRequestsAdminLandingAccessRequestsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listAccessRequestsAdminLandingAccessRequestsGetResponseSuccess =
-  listAccessRequestsAdminLandingAccessRequestsGetResponse200 & {
-    headers: Headers
-  }
-export type listAccessRequestsAdminLandingAccessRequestsGetResponseError =
-  listAccessRequestsAdminLandingAccessRequestsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listAccessRequestsAdminLandingAccessRequestsGetResponse =
-  | listAccessRequestsAdminLandingAccessRequestsGetResponseSuccess
-  | listAccessRequestsAdminLandingAccessRequestsGetResponseError
-
 export const getListAccessRequestsAdminLandingAccessRequestsGetUrl = (
   params?: ListAccessRequestsAdminLandingAccessRequestsGetParams
 ) => {
@@ -2285,8 +1816,8 @@ export const getListAccessRequestsAdminLandingAccessRequestsGetUrl = (
 export const listAccessRequestsAdminLandingAccessRequestsGet = async (
   params?: ListAccessRequestsAdminLandingAccessRequestsGetParams,
   options?: RequestInit
-): Promise<listAccessRequestsAdminLandingAccessRequestsGetResponse> => {
-  return customFetch<listAccessRequestsAdminLandingAccessRequestsGetResponse>(
+): Promise<AccessRequestListResponse> => {
+  return customFetch<AccessRequestListResponse>(
     getListAccessRequestsAdminLandingAccessRequestsGetUrl(params),
     {
       ...options,
@@ -2323,7 +1854,7 @@ export const getListAccessRequestsAdminLandingAccessRequestsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>
-  > = ({ signal }) => listAccessRequestsAdminLandingAccessRequestsGet(params, signal)
+  > = () => listAccessRequestsAdminLandingAccessRequestsGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAccessRequestsAdminLandingAccessRequestsGet>>,

@@ -30,27 +30,6 @@ import { customFetch } from '../../../fetcher'
  * Search user-facing entities, or return recent items when no query is supplied.
  * @summary Global Search
  */
-export type globalSearchSearchGlobalGetResponse200 = {
-  data: GlobalSearchResponse
-  status: 200
-}
-
-export type globalSearchSearchGlobalGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type globalSearchSearchGlobalGetResponseSuccess = globalSearchSearchGlobalGetResponse200 & {
-  headers: Headers
-}
-export type globalSearchSearchGlobalGetResponseError = globalSearchSearchGlobalGetResponse422 & {
-  headers: Headers
-}
-
-export type globalSearchSearchGlobalGetResponse =
-  | globalSearchSearchGlobalGetResponseSuccess
-  | globalSearchSearchGlobalGetResponseError
-
 export const getGlobalSearchSearchGlobalGetUrl = (params?: GlobalSearchSearchGlobalGetParams) => {
   const normalizedParams = new URLSearchParams()
 
@@ -68,14 +47,11 @@ export const getGlobalSearchSearchGlobalGetUrl = (params?: GlobalSearchSearchGlo
 export const globalSearchSearchGlobalGet = async (
   params?: GlobalSearchSearchGlobalGetParams,
   options?: RequestInit
-): Promise<globalSearchSearchGlobalGetResponse> => {
-  return customFetch<globalSearchSearchGlobalGetResponse>(
-    getGlobalSearchSearchGlobalGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<GlobalSearchResponse> => {
+  return customFetch<GlobalSearchResponse>(getGlobalSearchSearchGlobalGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGlobalSearchSearchGlobalGetQueryKey = (
@@ -99,9 +75,8 @@ export const getGlobalSearchSearchGlobalGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getGlobalSearchSearchGlobalGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof globalSearchSearchGlobalGet>>> = ({
-    signal,
-  }) => globalSearchSearchGlobalGet(params, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof globalSearchSearchGlobalGet>>> = () =>
+    globalSearchSearchGlobalGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof globalSearchSearchGlobalGet>>,

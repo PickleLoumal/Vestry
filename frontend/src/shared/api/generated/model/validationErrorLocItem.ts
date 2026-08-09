@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type ValidationErrorLocItem = string | number;
+export type ValidationErrorLocItem = string | number

@@ -1878,97 +1878,6 @@
         }
       }
     },
-    "/admin/accounts/reconcile-opening": {
-      "post": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Admin Reconcile Opening",
-        "operationId": "admin_reconcile_opening_admin_accounts_reconcile_opening_post",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Admin",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Admin"
-            }
-          },
-          {
-            "name": "vestry_admin_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Admin Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReconcileOpeningRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReconcileOpeningResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/admin/import/cookie": {
       "post": {
         "tags": [
@@ -6580,79 +6489,6 @@
             }
           }
         }
-      },
-      "post": {
-        "tags": [
-          "Ledgers"
-        ],
-        "summary": "Create Ledger",
-        "operationId": "create_ledger_ledgers_post",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LedgerCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LedgerResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/ledgers/upcoming-payments": {
@@ -6896,10 +6732,11 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "Ledger ID",
+              "format": "uuid",
+              "description": "Canonical ledger ID",
               "title": "Ledger Id"
             },
-            "description": "Ledger ID"
+            "description": "Canonical ledger ID"
           },
           {
             "name": "authorization",
@@ -6970,10 +6807,11 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "Ledger ID",
+              "format": "uuid",
+              "description": "Canonical ledger ID",
               "title": "Ledger Id"
             },
-            "description": "Ledger ID"
+            "description": "Canonical ledger ID"
           },
           {
             "name": "authorization",
@@ -7040,80 +6878,6 @@
             }
           }
         }
-      },
-      "delete": {
-        "tags": [
-          "Ledgers"
-        ],
-        "summary": "Delete Ledger",
-        "operationId": "delete_ledger_ledgers__ledger_id__delete",
-        "parameters": [
-          {
-            "name": "ledger_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Ledger ID"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LedgerDeleteResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/ledgers/{ledger_id}/analytics/net-worth": {
@@ -7130,10 +6894,11 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "Ledger ID",
+              "format": "uuid",
+              "description": "Canonical ledger ID",
               "title": "Ledger Id"
             },
-            "description": "Ledger ID"
+            "description": "Canonical ledger ID"
           },
           {
             "name": "avg_monthly_expense",
@@ -7219,10 +6984,11 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "Ledger ID",
+              "format": "uuid",
+              "description": "Canonical ledger ID",
               "title": "Ledger Id"
             },
-            "description": "Ledger ID"
+            "description": "Canonical ledger ID"
           },
           {
             "name": "months",
@@ -7309,10 +7075,11 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "Ledger ID",
+              "format": "uuid",
+              "description": "Canonical ledger ID",
               "title": "Ledger Id"
             },
-            "description": "Ledger ID"
+            "description": "Canonical ledger ID"
           },
           {
             "name": "account_type",
@@ -8095,26 +7862,14 @@
         }
       }
     },
-    "/goals": {
+    "/goals/factors/catalog": {
       "get": {
         "tags": [
           "Goals"
         ],
-        "summary": "List Goals",
-        "operationId": "list_goals_goals_get",
+        "summary": "Get Goal Factor Catalog",
+        "operationId": "get_goal_factor_catalog_goals_factors_catalog_get",
         "parameters": [
-          {
-            "name": "active_only",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "description": "When true, return only active goals for chat guardrails.",
-              "default": false,
-              "title": "Active Only"
-            },
-            "description": "When true, return only active goals for chat guardrails."
-          },
           {
             "name": "authorization",
             "in": "header",
@@ -8154,7 +7909,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GoalListResponse"
+                  "$ref": "#/components/schemas/GoalFactorCatalogResponse"
                 }
               }
             }
@@ -8170,14 +7925,34 @@
             }
           }
         }
-      },
-      "post": {
+      }
+    },
+    "/goals/portfolio": {
+      "get": {
         "tags": [
           "Goals"
         ],
-        "summary": "Create Goal",
-        "operationId": "create_goal_goals_post",
+        "summary": "Get Goal Portfolio",
+        "operationId": "get_goal_portfolio_goals_portfolio_get",
         "parameters": [
+          {
+            "name": "lifecycle_states",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/GoalLifecycleState"
+              },
+              "description": "Lifecycle states to include; defaults to active and paused monitoring Goals.",
+              "default": [
+                "active",
+                "paused"
+              ],
+              "title": "Lifecycle States"
+            },
+            "description": "Lifecycle states to include; defaults to active and paused monitoring Goals."
+          },
           {
             "name": "authorization",
             "in": "header",
@@ -8211,23 +7986,153 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GoalCreateRequest"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GoalMutationResponse"
+                  "$ref": "#/components/schemas/GoalPortfolioResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/health-series": {
+      "get": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Get Goal Health Series Batch",
+        "operationId": "get_goal_health_series_batch_goals_health_series_get",
+        "parameters": [
+          {
+            "name": "goal_ids",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "title": "Goal Ids"
+            }
+          },
+          {
+            "name": "factor_keys",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Factor Keys"
+            }
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Date"
+            }
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End Date"
+            }
+          },
+          {
+            "name": "include_partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Include Partial"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalHealthSeriesBatchResponse"
                 }
               }
             }
@@ -8317,13 +8222,90 @@
             }
           }
         }
-      },
-      "patch": {
+      }
+    },
+    "/goals": {
+      "post": {
         "tags": [
           "Goals"
         ],
-        "summary": "Update Goal",
-        "operationId": "update_goal_goals__goal_id__patch",
+        "summary": "Create Goal",
+        "operationId": "create_goal_goals_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/funding-bindings": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Bind Goal Funding",
+        "operationId": "bind_goal_funding_goals__goal_id__funding_bindings_post",
         "parameters": [
           {
             "name": "goal_id",
@@ -8372,7 +8354,259 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GoalUpdateRequest"
+                "$ref": "#/components/schemas/GoalFundingBindRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/funding-bindings/preview": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Preview Goal Funding Binding",
+        "operationId": "preview_goal_funding_binding_goals__goal_id__funding_bindings_preview_post",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalFundingBindingPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalFundingBindingActionability"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/funding-bindings/rebind": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Rebind Goal Funding",
+        "operationId": "rebind_goal_funding_goals__goal_id__funding_bindings_rebind_post",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalFundingRebindRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/funding-bindings/unbind": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Unbind Goal Funding",
+        "operationId": "unbind_goal_funding_goals__goal_id__funding_bindings_unbind_post",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalFundingUnbindRequest"
               }
             }
           }
@@ -8467,7 +8701,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GoalFundsPreviewResponse"
+                  "$ref": "#/components/schemas/GoalTransferQuote"
                 }
               }
             }
@@ -8635,7 +8869,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GoalFundsPreviewResponse"
+                  "$ref": "#/components/schemas/GoalTransferQuote"
                 }
               }
             }
@@ -8742,8 +8976,8 @@
         "tags": [
           "Goals"
         ],
-        "summary": "Preview Savings Goal Archive",
-        "operationId": "preview_savings_goal_archive_goals__goal_id__archive_preview_post",
+        "summary": "Preview Funded Goal Archive",
+        "operationId": "preview_funded_goal_archive_goals__goal_id__archive_preview_post",
         "parameters": [
           {
             "name": "goal_id",
@@ -8802,7 +9036,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GoalArchivePreviewResponse"
+                  "$ref": "#/components/schemas/GoalArchiveActionability"
                 }
               }
             }
@@ -8825,8 +9059,8 @@
         "tags": [
           "Goals"
         ],
-        "summary": "Archive Savings Goal",
-        "operationId": "archive_savings_goal_goals__goal_id__archive_post",
+        "summary": "Archive Funded Goal",
+        "operationId": "archive_funded_goal_goals__goal_id__archive_post",
         "parameters": [
           {
             "name": "goal_id",
@@ -8871,6 +9105,7 @@
           }
         ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -8903,14 +9138,23 @@
         }
       }
     },
-    "/goals/evaluate": {
+    "/goals/{goal_id}/definition-revisions": {
       "post": {
         "tags": [
           "Goals"
         ],
-        "summary": "Evaluate Goals",
-        "operationId": "evaluate_goals_goals_evaluate_post",
+        "summary": "Create Goal Definition Revision",
+        "operationId": "create_goal_definition_revision_goals__goal_id__definition_revisions_post",
         "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
           {
             "name": "authorization",
             "in": "header",
@@ -8945,10 +9189,11 @@
           }
         ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/QuantDeepScanRequest"
+                "$ref": "#/components/schemas/GoalDefinitionRevisionRequest"
               }
             }
           }
@@ -8959,7 +9204,91 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GoalEvaluationResponse"
+                  "$ref": "#/components/schemas/GoalMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/lifecycle-transitions": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Transition Goal Lifecycle",
+        "operationId": "transition_goal_lifecycle_goals__goal_id__lifecycle_transitions_post",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalLifecycleTransitionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalMutationResponse"
                 }
               }
             }
@@ -16244,6 +16573,91 @@
         }
       }
     },
+    "/imports/{session_id}/review-resolution-items/accept-batch": {
+      "post": {
+        "tags": [
+          "Imports"
+        ],
+        "summary": "Accept Csv Review Resolution Items",
+        "operationId": "accept_csv_review_resolution_items_imports__session_id__review_resolution_items_accept_batch_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CsvReviewResolutionBatchAcceptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsvReviewResolutionBatchAcceptResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/imports/{session_id}/review-resolution-items/{item_id}/accept": {
       "post": {
         "tags": [
@@ -18003,9 +18417,17 @@
             "title": "Currency Code"
           },
           "opening_balance": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
             "title": "Opening Balance",
-            "default": 0.0
+            "default": "0"
           },
           "opening_balance_as_of": {
             "anyOf": [
@@ -18552,6 +18974,22 @@
             ],
             "title": "Account Type",
             "description": "Primary account type (asset, liability, or credit_card)"
+          },
+          "opening_balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Balance",
+            "description": "Replacement opening balance in the account currency"
           },
           "include_net_worth": {
             "anyOf": [
@@ -21202,8 +21640,16 @@
             "title": "Category Id"
           },
           "amount": {
-            "type": "number",
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
             "title": "Amount"
           }
         },
@@ -21241,6 +21687,14 @@
             "type": "number",
             "title": "Utilization Pct"
           },
+          "overspend_amount": {
+            "type": "number",
+            "title": "Overspend Amount"
+          },
+          "overspend_pct": {
+            "type": "number",
+            "title": "Overspend Pct"
+          },
           "allocation_pct": {
             "type": "number",
             "title": "Allocation Pct"
@@ -21263,6 +21717,8 @@
           "spent",
           "remaining",
           "utilization_pct",
+          "overspend_amount",
+          "overspend_pct",
           "allocation_pct",
           "period_daily_budget_amount",
           "daily_budget_amount"
@@ -21630,8 +22086,16 @@
             "title": "Month"
           },
           "total_amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
             "title": "Total Amount"
           },
           "currency": {
@@ -21672,8 +22136,16 @@
             "title": "Tag"
           },
           "amount": {
-            "type": "number",
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
             "title": "Amount"
           }
         },
@@ -21707,6 +22179,14 @@
             "type": "number",
             "title": "Utilization Pct"
           },
+          "overspend_amount": {
+            "type": "number",
+            "title": "Overspend Amount"
+          },
+          "overspend_pct": {
+            "type": "number",
+            "title": "Overspend Pct"
+          },
           "allocation_pct": {
             "type": "number",
             "title": "Allocation Pct"
@@ -21728,6 +22208,8 @@
           "spent",
           "remaining",
           "utilization_pct",
+          "overspend_amount",
+          "overspend_pct",
           "allocation_pct",
           "period_daily_budget_amount",
           "daily_budget_amount"
@@ -21921,8 +22403,16 @@
             "description": "Budget month in YYYY-MM format"
           },
           "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
             "title": "Amount"
           },
           "currency": {
@@ -21936,6 +22426,10 @@
               {
                 "type": "number",
                 "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -23353,6 +23847,10 @@
                 "minimum": 0.0
               },
               {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -23423,6 +23921,10 @@
                 "minimum": 0.0
               },
               {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -23473,6 +23975,10 @@
               {
                 "type": "number",
                 "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -23501,8 +24007,8 @@
           "credit_limit": {
             "anyOf": [
               {
-                "type": "number",
-                "minimum": 0.0
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -23571,8 +24077,8 @@
           "minimum_payment_fixed_amount": {
             "anyOf": [
               {
-                "type": "number",
-                "minimum": 0.0
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -23623,8 +24129,8 @@
           "planned_monthly_payment": {
             "anyOf": [
               {
-                "type": "number",
-                "exclusiveMinimum": 0.0
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -23735,8 +24241,16 @@
       "CreditCardSeedStatementInput": {
         "properties": {
           "statement_balance": {
-            "type": "number",
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
             "title": "Statement Balance"
           },
           "closing_date": {
@@ -23750,8 +24264,16 @@
             "title": "Due Date"
           },
           "minimum_due": {
-            "type": "number",
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
             "title": "Minimum Due"
           }
         },
@@ -23844,6 +24366,10 @@
                 "minimum": 0.0
               },
               {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -23858,6 +24384,10 @@
               {
                 "type": "number",
                 "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -25770,6 +26300,7 @@
                   "semantic_confirmation_required",
                   "missing_category",
                   "category_type_mismatch",
+                  "source_parent_category_requires_leaf",
                   "unapproved_counter_account",
                   "same_transfer_account",
                   "withdrawal_account_unresolved",
@@ -25904,6 +26435,7 @@
                   "same_transfer_account",
                   "missing_category",
                   "category_type_mismatch",
+                  "source_parent_category_requires_leaf",
                   "fx_settlement",
                   "ledger_rejected"
                 ]
@@ -26943,6 +27475,173 @@
           "version"
         ],
         "title": "CsvImportVersionRequest"
+      },
+      "CsvReviewResolutionBatchAcceptRequest": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "item_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Item Ids"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "item_ids",
+          "idempotency_key"
+        ],
+        "title": "CsvReviewResolutionBatchAcceptRequest"
+      },
+      "CsvReviewResolutionBatchAcceptResponse": {
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/CsvImportSessionResponse"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/CsvReviewResolutionBatchReceiptResponse"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session",
+          "receipt"
+        ],
+        "title": "CsvReviewResolutionBatchAcceptResponse"
+      },
+      "CsvReviewResolutionBatchReceiptResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "title": "Idempotency Key"
+          },
+          "requested_item_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Requested Item Ids"
+          },
+          "before_version": {
+            "type": "integer",
+            "title": "Before Version"
+          },
+          "after_version": {
+            "type": "integer",
+            "title": "After Version"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/CsvReviewResolutionBatchUnitResponse"
+            },
+            "type": "array",
+            "title": "Units"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "session_id",
+          "idempotency_key",
+          "requested_item_ids",
+          "before_version",
+          "after_version",
+          "units",
+          "created_at"
+        ],
+        "title": "CsvReviewResolutionBatchReceiptResponse"
+      },
+      "CsvReviewResolutionBatchUnitResponse": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "item_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Item Ids"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "already_accepted",
+              "stale",
+              "not_actionable",
+              "requires_individual_action"
+            ],
+            "title": "Status"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CsvReviewResolutionResultResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "item_ids",
+          "status",
+          "result",
+          "detail"
+        ],
+        "title": "CsvReviewResolutionBatchUnitResponse"
       },
       "CsvReviewResolutionItemAcceptResponse": {
         "properties": {
@@ -28814,6 +29513,18 @@
             ],
             "title": "Source"
           },
+          "source_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Revision"
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -29602,13 +30313,39 @@
         ],
         "title": "GlobalSearchResponse"
       },
+      "GoalArchiveActionability": {
+        "properties": {
+          "preview": {
+            "$ref": "#/components/schemas/GoalArchivePreview"
+          },
+          "write_payload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalArchiveWriteCommand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "preview",
+          "write_payload"
+        ],
+        "title": "GoalArchiveActionability",
+        "description": "Funded-archive preview plus its frozen executable command."
+      },
       "GoalArchiveFxOverride": {
         "properties": {
           "settled_amount": {
             "anyOf": [
               {
-                "type": "number",
-                "exclusiveMinimum": 0.0
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "gt": 0
               },
               {
                 "type": "null"
@@ -29619,8 +30356,9 @@
           "executed_fx_rate": {
             "anyOf": [
               {
-                "type": "number",
-                "exclusiveMinimum": 0.0
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "gt": 0
               },
               {
                 "type": "null"
@@ -29629,35 +30367,63 @@
             "title": "Executed Fx Rate"
           }
         },
+        "additionalProperties": false,
         "type": "object",
-        "title": "GoalArchiveFxOverride",
-        "description": "Bank-confirmed settlement for one source-return leg."
+        "title": "GoalArchiveFxOverride"
       },
-      "GoalArchivePreviewRequest": {
+      "GoalArchivePreview": {
         "properties": {
-          "replacement_account_ids": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Replacement Account Ids"
-          }
-        },
-        "type": "object",
-        "title": "GoalArchivePreviewRequest"
-      },
-      "GoalArchivePreviewResponse": {
-        "properties": {
+          "goal_id": {
+            "type": "string",
+            "title": "Goal Id"
+          },
+          "goal_title": {
+            "type": "string",
+            "title": "Goal Title"
+          },
+          "definition_revision_id": {
+            "type": "string",
+            "title": "Definition Revision Id"
+          },
+          "lifecycle_state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "paused"
+            ],
+            "title": "Lifecycle State"
+          },
+          "binding_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Binding Revision"
+          },
+          "funding_account_id": {
+            "type": "string",
+            "title": "Funding Account Id"
+          },
           "funding_mode": {
-            "$ref": "#/components/schemas/GoalFundingMode"
+            "type": "string",
+            "enum": [
+              "existing",
+              "virtual"
+            ],
+            "title": "Funding Mode"
           },
           "current_amount": {
-            "type": "number",
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "title": "Current Amount"
           },
           "currency": {
             "type": "string",
             "title": "Currency"
+          },
+          "quote_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Quote Date"
           },
           "can_archive": {
             "type": "boolean",
@@ -29665,7 +30431,7 @@
           },
           "return_legs": {
             "items": {
-              "$ref": "#/components/schemas/GoalArchiveReturnLegResponse"
+              "$ref": "#/components/schemas/GoalArchiveReturnLeg"
             },
             "type": "array",
             "title": "Return Legs"
@@ -29678,16 +30444,26 @@
             "title": "Blockers"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
+          "goal_id",
+          "goal_title",
+          "definition_revision_id",
+          "lifecycle_state",
+          "binding_revision",
+          "funding_account_id",
           "funding_mode",
           "current_amount",
           "currency",
-          "can_archive"
+          "quote_date",
+          "can_archive",
+          "return_legs",
+          "blockers"
         ],
-        "title": "GoalArchivePreviewResponse"
+        "title": "GoalArchivePreview"
       },
-      "GoalArchiveRequest": {
+      "GoalArchivePreviewRequest": {
         "properties": {
           "replacement_account_ids": {
             "additionalProperties": {
@@ -29704,10 +30480,31 @@
             "title": "Fx Overrides"
           }
         },
+        "additionalProperties": false,
         "type": "object",
+        "title": "GoalArchivePreviewRequest"
+      },
+      "GoalArchiveRequest": {
+        "properties": {
+          "write_payload": {
+            "$ref": "#/components/schemas/GoalArchiveWriteCommand"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "write_payload",
+          "idempotency_key"
+        ],
         "title": "GoalArchiveRequest"
       },
-      "GoalArchiveReturnLegResponse": {
+      "GoalArchiveReturnLeg": {
         "properties": {
           "source_id": {
             "type": "string",
@@ -29751,7 +30548,8 @@
             "title": "Destination Account Name"
           },
           "source_amount": {
-            "type": "number",
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "title": "Source Amount"
           },
           "source_currency": {
@@ -29772,8 +30570,8 @@
           "system_fx_rate": {
             "anyOf": [
               {
-                "type": "number",
-                "exclusiveMinimum": 0.0
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$"
               },
               {
                 "type": "null"
@@ -29784,8 +30582,8 @@
           "estimated_settled_amount": {
             "anyOf": [
               {
-                "type": "number",
-                "exclusiveMinimum": 0.0
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$"
               },
               {
                 "type": "null"
@@ -29793,9 +30591,55 @@
             ],
             "title": "Estimated Settled Amount"
           },
+          "executed_fx_rate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Fx Rate"
+          },
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount"
+          },
+          "settlement_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "identity",
+                  "system_quote",
+                  "user_rate_override",
+                  "user_settlement_override"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settlement Source"
+          },
           "is_cross_currency": {
             "type": "boolean",
             "title": "Is Cross Currency",
+            "default": false
+          },
+          "requires_settlement_confirmation": {
+            "type": "boolean",
+            "title": "Requires Settlement Confirmation",
             "default": false
           },
           "requires_replacement": {
@@ -29804,6 +30648,7 @@
             "default": false
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "source_id",
@@ -29811,7 +30656,339 @@
           "source_amount",
           "source_currency"
         ],
-        "title": "GoalArchiveReturnLegResponse"
+        "title": "GoalArchiveReturnLeg"
+      },
+      "GoalArchiveWriteCommand": {
+        "properties": {
+          "goal_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Goal Id"
+          },
+          "replacement_account_ids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Replacement Account Ids"
+          },
+          "fx_overrides": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GoalArchiveFxOverride"
+            },
+            "type": "object",
+            "title": "Fx Overrides"
+          },
+          "expected_definition_revision_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Expected Definition Revision Id"
+          },
+          "expected_lifecycle_state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "paused"
+            ],
+            "title": "Expected Lifecycle State"
+          },
+          "expected_funding_account_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Expected Funding Account Id"
+          },
+          "expected_binding_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Expected Binding Revision"
+          },
+          "expected_funding_amount": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Expected Funding Amount"
+          },
+          "expected_source_outstanding_amounts": {
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$"
+            },
+            "type": "object",
+            "title": "Expected Source Outstanding Amounts"
+          },
+          "expected_replacement_currencies": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Expected Replacement Currencies"
+          },
+          "expected_quote_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Expected Quote Date"
+          },
+          "expected_system_fx_rates": {
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$"
+            },
+            "type": "object",
+            "title": "Expected System Fx Rates"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "goal_id",
+          "replacement_account_ids",
+          "fx_overrides",
+          "expected_definition_revision_id",
+          "expected_lifecycle_state",
+          "expected_funding_account_id",
+          "expected_binding_revision",
+          "expected_funding_amount",
+          "expected_source_outstanding_amounts",
+          "expected_replacement_currencies",
+          "expected_quote_date",
+          "expected_system_fx_rates"
+        ],
+        "title": "GoalArchiveWriteCommand"
+      },
+      "GoalAssessmentOrigin": {
+        "type": "string",
+        "enum": [
+          "live",
+          "closed_period_snapshot"
+        ],
+        "title": "GoalAssessmentOrigin"
+      },
+      "GoalAssessmentResponse": {
+        "properties": {
+          "assessed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Assessed At"
+          },
+          "data_as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "Data As Of"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/GoalDataAvailability"
+          },
+          "scope_payload": {
+            "$ref": "#/components/schemas/GoalAssessmentScopePayload"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "health": {
+            "$ref": "#/components/schemas/GoalHealth"
+          },
+          "completeness": {
+            "$ref": "#/components/schemas/GoalCompleteness"
+          },
+          "weakest_factor_rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weakest Factor Rule Id"
+          },
+          "health_inputs": {
+            "items": {
+              "$ref": "#/components/schemas/GoalHealthInputResponse"
+            },
+            "type": "array",
+            "title": "Health Inputs"
+          },
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/GoalFactorAssessmentResponse"
+            },
+            "type": "array",
+            "title": "Factors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "assessed_at",
+          "data_as_of",
+          "evaluator_version",
+          "availability",
+          "scope_payload",
+          "scope_fingerprint",
+          "health",
+          "completeness",
+          "health_inputs",
+          "factors"
+        ],
+        "title": "GoalAssessmentResponse"
+      },
+      "GoalAssessmentScopeFactor": {
+        "properties": {
+          "factor_rule_id": {
+            "type": "string",
+            "title": "Factor Rule Id"
+          },
+          "identity_key": {
+            "type": "string",
+            "title": "Identity Key"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "healthy_boundary": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Healthy Boundary"
+          },
+          "critical_boundary": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Critical Boundary"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/GoalFactorDirection"
+          },
+          "health_effect": {
+            "$ref": "#/components/schemas/GoalHealthEffect"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "factor_rule_id",
+          "identity_key",
+          "unit",
+          "healthy_boundary",
+          "critical_boundary",
+          "direction",
+          "health_effect"
+        ],
+        "title": "GoalAssessmentScopeFactor"
+      },
+      "GoalAssessmentScopePayload": {
+        "properties": {
+          "scope_kind": {
+            "type": "string",
+            "const": "goal_assessment",
+            "title": "Scope Kind"
+          },
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "goal_id": {
+            "type": "string",
+            "title": "Goal Id"
+          },
+          "definition_revision_id": {
+            "type": "string",
+            "title": "Definition Revision Id"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Period End"
+          },
+          "period_state": {
+            "$ref": "#/components/schemas/GoalPeriodState"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          },
+          "factor_rules": {
+            "items": {
+              "$ref": "#/components/schemas/GoalAssessmentScopeFactor"
+            },
+            "type": "array",
+            "title": "Factor Rules"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope_kind",
+          "ledger_id",
+          "goal_id",
+          "definition_revision_id",
+          "period_end",
+          "period_state",
+          "evaluator_version",
+          "factor_rules"
+        ],
+        "title": "GoalAssessmentScopePayload"
+      },
+      "GoalCommandReceiptResponse": {
+        "properties": {
+          "idempotency_key": {
+            "type": "string",
+            "title": "Idempotency Key"
+          },
+          "command_kind": {
+            "type": "string",
+            "enum": [
+              "create",
+              "definition_revision",
+              "lifecycle_transition",
+              "funding_bind",
+              "funding_rebind",
+              "funding_unbind",
+              "funded_archive"
+            ],
+            "title": "Command Kind"
+          },
+          "payload_fingerprint": {
+            "type": "string",
+            "title": "Payload Fingerprint"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Completed At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "idempotency_key",
+          "command_kind",
+          "payload_fingerprint",
+          "replayed",
+          "completed_at"
+        ],
+        "title": "GoalCommandReceiptResponse"
+      },
+      "GoalCompleteness": {
+        "type": "string",
+        "enum": [
+          "complete",
+          "partial",
+          "none"
+        ],
+        "title": "GoalCompleteness"
       },
       "GoalContributionPreviewRequest": {
         "properties": {
@@ -29822,38 +30999,16 @@
             "title": "Source Account Id"
           },
           "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
-            "title": "Amount",
-            "description": "Amount debited from the source account, in its currency."
-          }
-        },
-        "type": "object",
-        "required": [
-          "source_account_id",
-          "amount"
-        ],
-        "title": "GoalContributionPreviewRequest",
-        "description": "Quote a transfer from a real account into a savings Goal account."
-      },
-      "GoalContributionRequest": {
-        "properties": {
-          "source_account_id": {
             "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Source Account Id"
-          },
-          "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "title": "Amount"
           },
           "settled_amount": {
             "anyOf": [
               {
-                "type": "number",
-                "exclusiveMinimum": 0.0
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "gt": 0
               },
               {
                 "type": "null"
@@ -29864,8 +31019,9 @@
           "executed_fx_rate": {
             "anyOf": [
               {
-                "type": "number",
-                "exclusiveMinimum": 0.0
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "gt": 0
               },
               {
                 "type": "null"
@@ -29876,8 +31032,9 @@
           "fx_fee_amount": {
             "anyOf": [
               {
-                "type": "number",
-                "minimum": 0.0
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "ge": 0
               },
               {
                 "type": "null"
@@ -29897,6 +31054,20 @@
               }
             ],
             "title": "Fx Fee Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_account_id",
+          "amount"
+        ],
+        "title": "GoalContributionPreviewRequest"
+      },
+      "GoalContributionRequest": {
+        "properties": {
+          "write_payload": {
+            "$ref": "#/components/schemas/GoalTransferWriteCommand"
           },
           "idempotency_key": {
             "type": "string",
@@ -29905,15 +31076,44 @@
             "title": "Idempotency Key"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "source_account_id",
-          "amount",
+          "write_payload",
           "idempotency_key"
         ],
         "title": "GoalContributionRequest"
       },
       "GoalCreateRequest": {
+        "properties": {
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/GoalDefinitionInput"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "idempotency_key",
+          "definition"
+        ],
+        "title": "GoalCreateRequest"
+      },
+      "GoalDataAvailability": {
+        "type": "string",
+        "enum": [
+          "available",
+          "partial",
+          "unavailable"
+        ],
+        "title": "GoalDataAvailability"
+      },
+      "GoalDefinitionInput": {
         "properties": {
           "title": {
             "type": "string",
@@ -29921,85 +31121,98 @@
             "minLength": 1,
             "title": "Title"
           },
-          "kind": {
-            "$ref": "#/components/schemas/GoalKind",
-            "default": "quantified"
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
           },
-          "template_id": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Template Id"
-          },
-          "status": {
-            "$ref": "#/components/schemas/GoalStatus",
-            "default": "draft"
-          },
-          "priority": {
-            "$ref": "#/components/schemas/GoalPriority",
+          "importance": {
+            "$ref": "#/components/schemas/GoalImportance",
             "default": "standard"
           },
-          "scope_type": {
-            "$ref": "#/components/schemas/GoalScopeType",
-            "default": "ledger"
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
           },
-          "scope_ref_id": {
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/GoalFactorRuleInput"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Factors"
+          },
+          "funding_plan": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 128
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scope Ref Id"
-          },
-          "scope_value": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scope Value"
-          },
-          "primary_metric": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalMetricTarget"
+                "$ref": "#/components/schemas/GoalFundingPlanInput"
               },
               {
                 "type": "null"
               }
             ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "effective_from"
+        ],
+        "title": "GoalDefinitionInput"
+      },
+      "GoalDefinitionResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
           },
-          "guardrails": {
-            "items": {
-              "$ref": "#/components/schemas/GoalGuardrail"
-            },
-            "type": "array",
-            "title": "Guardrails"
+          "revision_number": {
+            "type": "integer",
+            "title": "Revision Number"
           },
-          "target_date": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "purpose": {
             "anyOf": [
               {
-                "type": "string",
-                "format": "date"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Target Date"
+            "title": "Purpose"
           },
-          "savings": {
+          "importance": {
+            "$ref": "#/components/schemas/GoalImportance"
+          },
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
+          },
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/GoalFactorRuleResponse"
+            },
+            "type": "array",
+            "title": "Factors"
+          },
+          "funding_plan": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/GoalSavingsProfile"
+                "$ref": "#/components/schemas/GoalFundingPlanInput"
               },
               {
                 "type": "null"
@@ -30010,108 +31223,672 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Metadata"
-          }
-        },
-        "type": "object",
-        "required": [
-          "title",
-          "template_id"
-        ],
-        "title": "GoalCreateRequest",
-        "description": "Request body for creating a quantified goal draft or active guardrail."
-      },
-      "GoalEvaluationResponse": {
-        "properties": {
-          "snapshots": {
-            "items": {
-              "$ref": "#/components/schemas/GoalEvaluationSnapshotResponse"
-            },
-            "type": "array",
-            "title": "Snapshots"
           },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "snapshots",
-          "total"
-        ],
-        "title": "GoalEvaluationResponse"
-      },
-      "GoalEvaluationSnapshotResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "goal_id": {
-            "type": "string",
-            "title": "Goal Id"
-          },
-          "evaluated_at": {
+          "recorded_at": {
             "type": "string",
             "format": "date-time",
-            "title": "Evaluated At"
+            "title": "Recorded At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "revision_number",
+          "title",
+          "importance",
+          "effective_from",
+          "factors",
+          "metadata",
+          "recorded_at"
+        ],
+        "title": "GoalDefinitionResponse"
+      },
+      "GoalDefinitionRevisionRequest": {
+        "properties": {
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
           },
-          "primary_metric_value": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Primary Metric Value"
+          "expected_state": {
+            "$ref": "#/components/schemas/GoalExpectedOperationalState"
           },
-          "guardrail_values": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Guardrail Values"
+          "definition": {
+            "$ref": "#/components/schemas/GoalDefinitionInput"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "idempotency_key",
+          "expected_state",
+          "definition"
+        ],
+        "title": "GoalDefinitionRevisionRequest"
+      },
+      "GoalExpectedOperationalState": {
+        "properties": {
+          "definition_revision_id": {
+            "type": "string",
+            "title": "Definition Revision Id"
           },
-          "health_score": {
+          "lifecycle_state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "paused",
+              "archived"
+            ],
+            "title": "Lifecycle State"
+          },
+          "funding_binding_revision": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "integer",
+                "minimum": 1.0
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Health Score"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "blockers": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Blockers"
-          },
-          "quant_meta": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Quant Meta"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
+            "title": "Funding Binding Revision"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "id",
-          "goal_id",
-          "evaluated_at",
-          "status",
-          "created_at"
+          "definition_revision_id",
+          "lifecycle_state"
         ],
-        "title": "GoalEvaluationSnapshotResponse"
+        "title": "GoalExpectedOperationalState",
+        "description": "Operational state a command must still observe while holding its lock."
+      },
+      "GoalFactorAssessmentResponse": {
+        "properties": {
+          "factor_rule_id": {
+            "type": "string",
+            "title": "Factor Rule Id"
+          },
+          "metric_key": {
+            "type": "string",
+            "title": "Metric Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "health": {
+            "$ref": "#/components/schemas/GoalHealth"
+          },
+          "signed_gap": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed Gap"
+          },
+          "normalized_margin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normalized Margin"
+          },
+          "observation": {
+            "$ref": "#/components/schemas/GoalFactorObservationResponse"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "factor_rule_id",
+          "metric_key",
+          "label",
+          "health",
+          "observation"
+        ],
+        "title": "GoalFactorAssessmentResponse"
+      },
+      "GoalFactorCatalogItem": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "unit_kind": {
+            "type": "string",
+            "enum": [
+              "reporting_currency",
+              "percent",
+              "months"
+            ],
+            "title": "Unit Kind"
+          },
+          "measure": {
+            "type": "string",
+            "enum": [
+              "net_worth_amount",
+              "liquid_assets_amount",
+              "cash_flow_amount",
+              "savings_rate_percent",
+              "coverage_duration_months",
+              "runway_duration_months"
+            ],
+            "title": "Measure"
+          },
+          "aggregation": {
+            "type": "string",
+            "enum": [
+              "closing_position",
+              "average_monthly_income",
+              "average_monthly_expense",
+              "average_monthly_net_cash_flow",
+              "ratio_of_average_monthly_flows",
+              "closing_liquid_assets_over_average_monthly_expense",
+              "closing_liquid_assets_over_average_monthly_net_burn"
+            ],
+            "title": "Aggregation"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/GoalFactorDirection"
+          },
+          "supported_scopes": {
+            "items": {
+              "type": "string",
+              "const": "ledger"
+            },
+            "type": "array",
+            "title": "Supported Scopes"
+          },
+          "supported_windows": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "current_position",
+                "calendar_month",
+                "trailing_months"
+              ]
+            },
+            "type": "array",
+            "title": "Supported Windows"
+          },
+          "historical_resolver": {
+            "type": "string",
+            "enum": [
+              "ledger_position",
+              "ledger_cashflow",
+              "ledger_position_and_cashflow"
+            ],
+            "title": "Historical Resolver"
+          },
+          "partial_period_policy": {
+            "type": "string",
+            "enum": [
+              "as_of_position",
+              "current_month_run_rate"
+            ],
+            "title": "Partial Period Policy"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "unit_kind",
+          "measure",
+          "aggregation",
+          "direction",
+          "supported_scopes",
+          "supported_windows",
+          "historical_resolver",
+          "partial_period_policy",
+          "evaluator_version",
+          "description"
+        ],
+        "title": "GoalFactorCatalogItem"
+      },
+      "GoalFactorCatalogResponse": {
+        "properties": {
+          "catalog_version": {
+            "type": "string",
+            "title": "Catalog Version"
+          },
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/GoalFactorCatalogItem"
+            },
+            "type": "array",
+            "title": "Factors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "catalog_version",
+          "factors"
+        ],
+        "title": "GoalFactorCatalogResponse"
+      },
+      "GoalFactorDirection": {
+        "type": "string",
+        "enum": [
+          "at_least",
+          "at_most"
+        ],
+        "title": "GoalFactorDirection"
+      },
+      "GoalFactorObservationResponse": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "metric_key": {
+            "type": "string",
+            "title": "Metric Key"
+          },
+          "window_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Window End"
+          },
+          "canonical_value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Value"
+          },
+          "value_kind": {
+            "$ref": "#/components/schemas/GoalObservationValueKind"
+          },
+          "special_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalObservationSpecialState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "period_state": {
+            "$ref": "#/components/schemas/GoalPeriodState"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "measure": {
+            "type": "string",
+            "title": "Measure"
+          },
+          "aggregation": {
+            "type": "string",
+            "title": "Aggregation"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/GoalDataAvailability"
+          },
+          "is_partial": {
+            "type": "boolean",
+            "title": "Is Partial"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalObservationUnavailableReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unavailable_details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalObservationUnavailableDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_kind": {
+            "type": "string",
+            "title": "Source Kind"
+          },
+          "source_record_key": {
+            "type": "string",
+            "title": "Source Record Key"
+          },
+          "source_revision": {
+            "type": "string",
+            "title": "Source Revision"
+          },
+          "source_locator": {
+            "type": "string",
+            "title": "Source Locator"
+          },
+          "scope_payload": {
+            "$ref": "#/components/schemas/GoalObservationScopePayload"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          },
+          "calculated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Calculated At"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At"
+          },
+          "derivation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalObservationDerivation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "metric_key",
+          "window_start",
+          "window_end",
+          "value_kind",
+          "period_state",
+          "unit",
+          "measure",
+          "aggregation",
+          "availability",
+          "is_partial",
+          "source_kind",
+          "source_record_key",
+          "source_revision",
+          "source_locator",
+          "scope_payload",
+          "scope_fingerprint",
+          "evaluator_version",
+          "calculated_at",
+          "captured_at"
+        ],
+        "title": "GoalFactorObservationResponse"
+      },
+      "GoalFactorRole": {
+        "type": "string",
+        "enum": [
+          "primary",
+          "supporting"
+        ],
+        "title": "GoalFactorRole"
+      },
+      "GoalFactorRuleInput": {
+        "properties": {
+          "metric_key": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Metric Key"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "scope": {
+            "$ref": "#/components/schemas/GoalFactorScope"
+          },
+          "window": {
+            "$ref": "#/components/schemas/GoalFactorWindow"
+          },
+          "presentation_role": {
+            "$ref": "#/components/schemas/GoalFactorRole",
+            "default": "supporting"
+          },
+          "health_effect": {
+            "$ref": "#/components/schemas/GoalHealthEffect",
+            "default": "required"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/GoalFactorDirection"
+          },
+          "healthy_boundary": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Healthy Boundary"
+          },
+          "critical_boundary": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Critical Boundary"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "metric_key",
+          "window",
+          "direction",
+          "healthy_boundary",
+          "critical_boundary"
+        ],
+        "title": "GoalFactorRuleInput"
+      },
+      "GoalFactorRuleResponse": {
+        "properties": {
+          "metric_key": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Metric Key"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "scope": {
+            "$ref": "#/components/schemas/GoalFactorScope"
+          },
+          "window": {
+            "$ref": "#/components/schemas/GoalFactorWindow"
+          },
+          "presentation_role": {
+            "$ref": "#/components/schemas/GoalFactorRole",
+            "default": "supporting"
+          },
+          "health_effect": {
+            "$ref": "#/components/schemas/GoalHealthEffect",
+            "default": "required"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/GoalFactorDirection"
+          },
+          "healthy_boundary": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Healthy Boundary"
+          },
+          "critical_boundary": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Critical Boundary"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "identity_key": {
+            "type": "string",
+            "title": "Identity Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "metric_key",
+          "window",
+          "direction",
+          "healthy_boundary",
+          "critical_boundary",
+          "id",
+          "identity_key",
+          "label",
+          "unit",
+          "position"
+        ],
+        "title": "GoalFactorRuleResponse"
+      },
+      "GoalFactorScope": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "ledger",
+            "title": "Type",
+            "default": "ledger"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "GoalFactorScope"
+      },
+      "GoalFactorWindow": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "current_position",
+              "calendar_month",
+              "trailing_months"
+            ],
+            "title": "Kind"
+          },
+          "months": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 24.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Months"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "GoalFactorWindow"
+      },
+      "GoalFreshness": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/GoalFreshnessStatus"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "as_of",
+          "captured_at",
+          "evaluator_version"
+        ],
+        "title": "GoalFreshness"
+      },
+      "GoalFreshnessStatus": {
+        "type": "string",
+        "enum": [
+          "fresh",
+          "stale"
+        ],
+        "title": "GoalFreshnessStatus"
       },
       "GoalFundingAccountResponse": {
         "properties": {
@@ -30132,10 +31909,12 @@
             "title": "Is Virtual"
           },
           "current_balance": {
-            "type": "number",
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "title": "Current Balance"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "id",
@@ -30146,6 +31925,206 @@
         ],
         "title": "GoalFundingAccountResponse"
       },
+      "GoalFundingBindRequest": {
+        "properties": {
+          "funding_mode": {
+            "$ref": "#/components/schemas/GoalFundingMode"
+          },
+          "existing_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Account Id"
+          },
+          "expected_state": {
+            "$ref": "#/components/schemas/GoalExpectedOperationalState"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "funding_mode",
+          "expected_state",
+          "idempotency_key"
+        ],
+        "title": "GoalFundingBindRequest"
+      },
+      "GoalFundingBindingActionability": {
+        "properties": {
+          "goal_id": {
+            "type": "string",
+            "title": "Goal Id"
+          },
+          "goal_title": {
+            "type": "string",
+            "title": "Goal Title"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "bind",
+              "rebind",
+              "unbind"
+            ],
+            "title": "Action"
+          },
+          "funding_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "existing",
+                  "virtual"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Mode"
+          },
+          "plan_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Currency"
+          },
+          "selected_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Account Id"
+          },
+          "selected_account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Account Name"
+          },
+          "selected_account_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Account Currency"
+          },
+          "current_binding_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Binding Revision"
+          },
+          "current_funding_amount": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Current Funding Amount"
+          },
+          "expected_state": {
+            "$ref": "#/components/schemas/GoalExpectedOperationalState"
+          },
+          "can_execute": {
+            "type": "boolean",
+            "title": "Can Execute"
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Blockers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "goal_id",
+          "goal_title",
+          "action",
+          "current_funding_amount",
+          "expected_state",
+          "can_execute",
+          "blockers"
+        ],
+        "title": "GoalFundingBindingActionability"
+      },
+      "GoalFundingBindingPreviewRequest": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "bind",
+              "rebind",
+              "unbind"
+            ],
+            "title": "Action"
+          },
+          "funding_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalFundingMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "existing_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Account Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "GoalFundingBindingPreviewRequest"
+      },
       "GoalFundingMode": {
         "type": "string",
         "enum": [
@@ -30153,6 +32132,221 @@
           "virtual"
         ],
         "title": "GoalFundingMode"
+      },
+      "GoalFundingPlanInput": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency"
+          },
+          "target_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "decimal_places": 4,
+                "gt": 0,
+                "max_digits": 24
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Amount"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "currency"
+        ],
+        "title": "GoalFundingPlanInput",
+        "description": "Revisioned funding intent; account binding is an operational command."
+      },
+      "GoalFundingProgressScopePayload": {
+        "properties": {
+          "scope_kind": {
+            "type": "string",
+            "const": "goal_funding_progress",
+            "title": "Scope Kind"
+          },
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "goal_id": {
+            "type": "string",
+            "title": "Goal Id"
+          },
+          "definition_revision_id": {
+            "type": "string",
+            "title": "Definition Revision Id"
+          },
+          "binding_revision": {
+            "type": "integer",
+            "title": "Binding Revision"
+          },
+          "funding_account_id": {
+            "type": "string",
+            "title": "Funding Account Id"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope_kind",
+          "ledger_id",
+          "goal_id",
+          "definition_revision_id",
+          "binding_revision",
+          "funding_account_id",
+          "currency",
+          "as_of",
+          "evaluator_version"
+        ],
+        "title": "GoalFundingProgressScopePayload"
+      },
+      "GoalFundingRebindRequest": {
+        "properties": {
+          "funding_mode": {
+            "$ref": "#/components/schemas/GoalFundingMode"
+          },
+          "existing_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Account Id"
+          },
+          "expected_state": {
+            "$ref": "#/components/schemas/GoalExpectedOperationalState"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "funding_mode",
+          "expected_state",
+          "idempotency_key"
+        ],
+        "title": "GoalFundingRebindRequest"
+      },
+      "GoalFundingResponse": {
+        "properties": {
+          "binding_revision": {
+            "type": "integer",
+            "title": "Binding Revision"
+          },
+          "funding_mode": {
+            "$ref": "#/components/schemas/GoalFundingMode"
+          },
+          "funding_account": {
+            "$ref": "#/components/schemas/GoalFundingAccountResponse"
+          },
+          "current_amount": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Current Amount"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GoalFundingStatus"
+          },
+          "source_breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/GoalFundingSourceResponse"
+            },
+            "type": "array",
+            "title": "Source Breakdown"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/GoalDataAvailability"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At"
+          },
+          "source_record_key": {
+            "type": "string",
+            "title": "Source Record Key"
+          },
+          "source_revision": {
+            "type": "string",
+            "title": "Source Revision"
+          },
+          "scope_payload": {
+            "$ref": "#/components/schemas/GoalFundingProgressScopePayload"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "binding_revision",
+          "funding_mode",
+          "funding_account",
+          "current_amount",
+          "status",
+          "availability",
+          "as_of",
+          "captured_at",
+          "source_record_key",
+          "source_revision",
+          "scope_payload",
+          "scope_fingerprint",
+          "evaluator_version"
+        ],
+        "title": "GoalFundingResponse"
       },
       "GoalFundingSourceResponse": {
         "properties": {
@@ -30176,14 +32370,17 @@
             "title": "Account Name"
           },
           "contributed_amount": {
-            "type": "number",
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "title": "Contributed Amount"
           },
           "outstanding_amount": {
-            "type": "number",
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "title": "Outstanding Amount"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "source_id",
@@ -30193,13 +32390,46 @@
         ],
         "title": "GoalFundingSourceResponse"
       },
-      "GoalFundsDirection": {
+      "GoalFundingStatus": {
         "type": "string",
         "enum": [
-          "contribution",
-          "release"
+          "open_ended",
+          "below_target",
+          "funded"
         ],
-        "title": "GoalFundsDirection"
+        "title": "GoalFundingStatus"
+      },
+      "GoalFundingUnbindRequest": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "expected_state": {
+            "$ref": "#/components/schemas/GoalExpectedOperationalState"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_state",
+          "idempotency_key"
+        ],
+        "title": "GoalFundingUnbindRequest"
       },
       "GoalFundsMutationResponse": {
         "properties": {
@@ -30220,6 +32450,7 @@
             "title": "Message"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "success",
@@ -30229,10 +32460,927 @@
         ],
         "title": "GoalFundsMutationResponse"
       },
-      "GoalFundsPreviewResponse": {
+      "GoalHealth": {
+        "type": "string",
+        "enum": [
+          "healthy",
+          "at_risk",
+          "critical",
+          "unknown"
+        ],
+        "title": "GoalHealth"
+      },
+      "GoalHealthCounts": {
         "properties": {
+          "healthy": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Healthy"
+          },
+          "at_risk": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "At Risk"
+          },
+          "critical": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Critical"
+          },
+          "unknown": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Unknown"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "healthy",
+          "at_risk",
+          "critical",
+          "unknown"
+        ],
+        "title": "GoalHealthCounts"
+      },
+      "GoalHealthEffect": {
+        "type": "string",
+        "enum": [
+          "required",
+          "informational"
+        ],
+        "title": "GoalHealthEffect"
+      },
+      "GoalHealthInputResponse": {
+        "properties": {
+          "factor_rule_id": {
+            "type": "string",
+            "title": "Factor Rule Id"
+          },
+          "metric_key": {
+            "type": "string",
+            "title": "Metric Key"
+          },
+          "health": {
+            "$ref": "#/components/schemas/GoalHealth"
+          },
+          "health_effect": {
+            "$ref": "#/components/schemas/GoalHealthEffect"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/GoalDataAvailability"
+          },
+          "is_partial": {
+            "type": "boolean",
+            "title": "Is Partial"
+          },
+          "source_record_key": {
+            "type": "string",
+            "title": "Source Record Key"
+          },
+          "source_revision": {
+            "type": "string",
+            "title": "Source Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "factor_rule_id",
+          "metric_key",
+          "health",
+          "health_effect",
+          "availability",
+          "is_partial",
+          "source_record_key",
+          "source_revision"
+        ],
+        "title": "GoalHealthInputResponse",
+        "description": "Compact ordered inputs sufficient to replay aggregate Goal health."
+      },
+      "GoalHealthSeriesBatchResponse": {
+        "properties": {
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/GoalHealthSeriesResponse"
+            },
+            "type": "array",
+            "title": "Series"
+          },
+          "grain": {
+            "type": "string",
+            "const": "month",
+            "title": "Grain"
+          },
+          "scope_payload": {
+            "$ref": "#/components/schemas/GoalHealthSeriesScopePayload"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/GoalFreshness"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "series",
+          "grain",
+          "scope_payload",
+          "scope_fingerprint",
+          "as_of",
+          "freshness"
+        ],
+        "title": "GoalHealthSeriesBatchResponse"
+      },
+      "GoalHealthSeriesPoint": {
+        "properties": {
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/GoalAssessmentOrigin"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Period Start"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Period End"
+          },
+          "period_state": {
+            "$ref": "#/components/schemas/GoalPeriodState"
+          },
+          "definition_revision_id": {
+            "type": "string",
+            "title": "Definition Revision Id"
+          },
+          "definition_effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Definition Effective From"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/GoalDataAvailability"
+          },
+          "scope_payload": {
+            "$ref": "#/components/schemas/GoalAssessmentScopePayload"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "source_revision": {
+            "type": "string",
+            "title": "Source Revision"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At"
+          },
+          "health": {
+            "$ref": "#/components/schemas/GoalHealth"
+          },
+          "completeness": {
+            "$ref": "#/components/schemas/GoalCompleteness"
+          },
+          "weakest_factor_rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weakest Factor Rule Id"
+          },
+          "health_inputs": {
+            "items": {
+              "$ref": "#/components/schemas/GoalHealthInputResponse"
+            },
+            "type": "array",
+            "title": "Health Inputs"
+          },
+          "factor_rules": {
+            "items": {
+              "$ref": "#/components/schemas/GoalFactorRuleResponse"
+            },
+            "type": "array",
+            "title": "Factor Rules"
+          },
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/GoalFactorAssessmentResponse"
+            },
+            "type": "array",
+            "title": "Factors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "origin",
+          "period_start",
+          "period_end",
+          "period_state",
+          "definition_revision_id",
+          "definition_effective_from",
+          "evaluator_version",
+          "availability",
+          "scope_payload",
+          "scope_fingerprint",
+          "source_revision",
+          "captured_at",
+          "health",
+          "completeness",
+          "health_inputs",
+          "factor_rules",
+          "factors"
+        ],
+        "title": "GoalHealthSeriesPoint"
+      },
+      "GoalHealthSeriesResponse": {
+        "properties": {
+          "goal_id": {
+            "type": "string",
+            "title": "Goal Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "lifecycle_state": {
+            "$ref": "#/components/schemas/GoalLifecycleState"
+          },
+          "importance": {
+            "$ref": "#/components/schemas/GoalImportance"
+          },
+          "current_or_last_health": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalHealth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weakest_factor_rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weakest Factor Rule Id"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/GoalHealthSeriesPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "goal_id",
+          "title",
+          "lifecycle_state",
+          "importance",
+          "points"
+        ],
+        "title": "GoalHealthSeriesResponse"
+      },
+      "GoalHealthSeriesScopePayload": {
+        "properties": {
+          "scope_kind": {
+            "type": "string",
+            "const": "goal_health_series_batch",
+            "title": "Scope Kind"
+          },
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "reporting_currency": {
+            "type": "string",
+            "title": "Reporting Currency"
+          },
+          "goal_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Goal Ids"
+          },
+          "factor_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Factor Keys"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "include_partial": {
+            "type": "boolean",
+            "title": "Include Partial"
+          },
+          "grain": {
+            "type": "string",
+            "const": "month",
+            "title": "Grain"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope_kind",
+          "ledger_id",
+          "timezone",
+          "reporting_currency",
+          "goal_ids",
+          "factor_keys",
+          "start_date",
+          "end_date",
+          "as_of",
+          "include_partial",
+          "grain",
+          "evaluator_version"
+        ],
+        "title": "GoalHealthSeriesScopePayload"
+      },
+      "GoalImportance": {
+        "type": "string",
+        "enum": [
+          "essential",
+          "standard",
+          "aspirational"
+        ],
+        "title": "GoalImportance"
+      },
+      "GoalLifecycleState": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "active",
+          "paused",
+          "archived"
+        ],
+        "title": "GoalLifecycleState"
+      },
+      "GoalLifecycleTransitionRequest": {
+        "properties": {
+          "to_state": {
+            "$ref": "#/components/schemas/GoalLifecycleState"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "expected_state": {
+            "$ref": "#/components/schemas/GoalExpectedOperationalState"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "to_state",
+          "expected_state",
+          "idempotency_key"
+        ],
+        "title": "GoalLifecycleTransitionRequest"
+      },
+      "GoalMissingFxRate": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "title": "From"
+          },
+          "to": {
+            "type": "string",
+            "title": "To"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "GoalMissingFxRate"
+      },
+      "GoalMutationResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "goal": {
+            "$ref": "#/components/schemas/GoalResponse"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "command_receipt": {
+            "$ref": "#/components/schemas/GoalCommandReceiptResponse"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "success",
+          "goal",
+          "message",
+          "command_receipt"
+        ],
+        "title": "GoalMutationResponse"
+      },
+      "GoalObservationDerivation": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "title": "Operation"
+          },
+          "expression": {
+            "type": "string",
+            "title": "Expression"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$"
+            },
+            "type": "object",
+            "title": "Inputs"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation",
+          "expression",
+          "inputs",
+          "evaluator_version"
+        ],
+        "title": "GoalObservationDerivation"
+      },
+      "GoalObservationScopePayload": {
+        "properties": {
+          "scope_kind": {
+            "type": "string",
+            "const": "goal_factor_observation",
+            "title": "Scope Kind"
+          },
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "metric_key": {
+            "type": "string",
+            "title": "Metric Key"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "reporting_currency": {
+            "type": "string",
+            "title": "Reporting Currency"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/GoalFactorScope"
+          },
+          "window": {
+            "$ref": "#/components/schemas/GoalFactorWindow"
+          },
+          "window_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Window End"
+          },
+          "period_state": {
+            "$ref": "#/components/schemas/GoalPeriodState"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope_kind",
+          "ledger_id",
+          "metric_key",
+          "unit",
+          "reporting_currency",
+          "scope",
+          "window",
+          "window_start",
+          "window_end",
+          "period_state",
+          "evaluator_version"
+        ],
+        "title": "GoalObservationScopePayload"
+      },
+      "GoalObservationSpecialState": {
+        "type": "string",
+        "enum": [
+          "not_depleting"
+        ],
+        "title": "GoalObservationSpecialState"
+      },
+      "GoalObservationUnavailableDetails": {
+        "properties": {
+          "missing_fx_rates": {
+            "items": {
+              "$ref": "#/components/schemas/GoalMissingFxRate"
+            },
+            "type": "array",
+            "title": "Missing Fx Rates"
+          },
+          "basis_locator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis Locator"
+          },
+          "expected_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Currency"
+          },
+          "actual_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "GoalObservationUnavailableDetails"
+      },
+      "GoalObservationUnavailableReason": {
+        "type": "string",
+        "enum": [
+          "missing_fx_rates",
+          "position_basis_unavailable",
+          "cashflow_buckets_unavailable",
+          "non_positive_income",
+          "non_positive_expense_basis",
+          "reporting_currency_mismatch"
+        ],
+        "title": "GoalObservationUnavailableReason"
+      },
+      "GoalObservationValueKind": {
+        "type": "string",
+        "enum": [
+          "as_of_position",
+          "closed_period_actual",
+          "current_period_run_rate"
+        ],
+        "title": "GoalObservationValueKind"
+      },
+      "GoalPeriodState": {
+        "type": "string",
+        "enum": [
+          "closed",
+          "current_partial"
+        ],
+        "title": "GoalPeriodState"
+      },
+      "GoalPortfolioResponse": {
+        "properties": {
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/GoalResponse"
+            },
+            "type": "array",
+            "title": "Goals"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "health_goal_total": {
+            "type": "integer",
+            "title": "Health Goal Total"
+          },
+          "health_counts": {
+            "$ref": "#/components/schemas/GoalHealthCounts"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/GoalFreshness"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "goals",
+          "total",
+          "health_goal_total",
+          "health_counts",
+          "as_of",
+          "freshness"
+        ],
+        "title": "GoalPortfolioResponse"
+      },
+      "GoalReleasePreviewRequest": {
+        "properties": {
+          "destination_account_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Destination Account Id"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Amount"
+          },
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "gt": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount"
+          },
+          "executed_fx_rate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "gt": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Fx Rate"
+          },
+          "fx_fee_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "ge": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Amount"
+          },
+          "fx_fee_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destination_account_id",
+          "amount"
+        ],
+        "title": "GoalReleasePreviewRequest"
+      },
+      "GoalReleaseRequest": {
+        "properties": {
+          "write_payload": {
+            "$ref": "#/components/schemas/GoalTransferWriteCommand"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "write_payload",
+          "idempotency_key"
+        ],
+        "title": "GoalReleaseRequest"
+      },
+      "GoalResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "lifecycle_state": {
+            "$ref": "#/components/schemas/GoalLifecycleState"
+          },
+          "allowed_lifecycle_targets": {
+            "items": {
+              "$ref": "#/components/schemas/GoalLifecycleState"
+            },
+            "type": "array",
+            "title": "Allowed Lifecycle Targets"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/GoalDefinitionResponse"
+          },
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalAssessmentResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "funding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalFundingResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "lifecycle_state",
+          "allowed_lifecycle_targets",
+          "definition",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "GoalResponse"
+      },
+      "GoalTransferPreview": {
+        "properties": {
+          "goal_id": {
+            "type": "string",
+            "title": "Goal Id"
+          },
+          "goal_title": {
+            "type": "string",
+            "title": "Goal Title"
+          },
+          "definition_revision_id": {
+            "type": "string",
+            "title": "Definition Revision Id"
+          },
+          "lifecycle_state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "paused"
+            ],
+            "title": "Lifecycle State"
+          },
+          "binding_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Binding Revision"
+          },
+          "funding_account_id": {
+            "type": "string",
+            "title": "Funding Account Id"
+          },
+          "funding_amount": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Funding Amount"
+          },
           "direction": {
-            "$ref": "#/components/schemas/GoalFundsDirection"
+            "type": "string",
+            "enum": [
+              "contribution",
+              "release"
+            ],
+            "title": "Direction"
           },
           "source_account_id": {
             "type": "string",
@@ -30245,6 +33393,11 @@
           "source_currency": {
             "type": "string",
             "title": "Source Currency"
+          },
+          "source_available_balance": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Source Available Balance"
           },
           "destination_account_id": {
             "type": "string",
@@ -30259,20 +33412,29 @@
             "title": "Destination Currency"
           },
           "source_amount": {
-            "type": "number",
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "title": "Source Amount"
           },
           "system_fx_rate": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
-            "title": "System Fx Rate",
-            "description": "System reference quote from source to destination currency. The confirmation request may override executed_fx_rate and settled_amount."
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "System Fx Rate"
           },
           "estimated_settled_amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
-            "title": "Estimated Settled Amount",
-            "description": "Estimated destination credit. Send this or the actual received amount as settled_amount when confirming a cross-currency transfer."
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Estimated Settled Amount"
+          },
+          "executed_fx_rate": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Executed Fx Rate"
+          },
+          "settled_amount": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Settled Amount"
           },
           "is_cross_currency": {
             "type": "boolean",
@@ -30280,323 +33442,195 @@
           },
           "requires_settlement_confirmation": {
             "type": "boolean",
-            "title": "Requires Settlement Confirmation",
-            "description": "True when confirmation must include settled_amount; the user may replace the estimate with the bank's actual received amount."
+            "title": "Requires Settlement Confirmation"
           },
           "rate_source": {
             "type": "string",
+            "enum": [
+              "identity",
+              "ledger_fx"
+            ],
             "title": "Rate Source"
+          },
+          "settlement_source": {
+            "type": "string",
+            "enum": [
+              "identity",
+              "system_quote",
+              "user_rate_override",
+              "user_settlement_override"
+            ],
+            "title": "Settlement Source"
+          },
+          "quote_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Quote Date"
+          },
+          "fx_fee_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Amount"
+          },
+          "fx_fee_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Currency"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
+          "goal_id",
+          "goal_title",
+          "definition_revision_id",
+          "lifecycle_state",
+          "binding_revision",
+          "funding_account_id",
+          "funding_amount",
           "direction",
           "source_account_id",
           "source_account_name",
           "source_currency",
+          "source_available_balance",
           "destination_account_id",
           "destination_account_name",
           "destination_currency",
           "source_amount",
           "system_fx_rate",
           "estimated_settled_amount",
+          "executed_fx_rate",
+          "settled_amount",
           "is_cross_currency",
           "requires_settlement_confirmation",
-          "rate_source"
+          "rate_source",
+          "settlement_source",
+          "quote_date"
         ],
-        "title": "GoalFundsPreviewResponse",
-        "description": "System FX quote used to populate, but not lock, transfer confirmation."
+        "title": "GoalTransferPreview"
       },
-      "GoalGuardrail": {
+      "GoalTransferQuote": {
         "properties": {
-          "metric_id": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Metric Id"
+          "preview": {
+            "$ref": "#/components/schemas/GoalTransferPreview"
           },
-          "operator": {
-            "$ref": "#/components/schemas/GoalMetricOperator",
-            "default": "gte"
-          },
-          "target_value": {
-            "type": "number",
-            "title": "Target Value"
-          },
-          "unit": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unit"
-          },
-          "label": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
-          },
-          "enabled": {
-            "type": "boolean",
-            "title": "Enabled",
-            "default": true
+          "write_payload": {
+            "$ref": "#/components/schemas/GoalTransferWriteCommand"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "metric_id",
-          "target_value"
+          "preview",
+          "write_payload"
         ],
-        "title": "GoalGuardrail",
-        "description": "Secondary diagnostic or guardrail metric for a goal."
+        "title": "GoalTransferQuote",
+        "description": "One frozen transfer quote and its directly executable command."
       },
-      "GoalInitialContribution": {
+      "GoalTransferWriteCommand": {
         "properties": {
-          "source_account_id": {
+          "goal_id": {
             "type": "string",
             "maxLength": 128,
             "minLength": 1,
-            "title": "Source Account Id"
+            "title": "Goal Id"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "contribution",
+              "release"
+            ],
+            "title": "Direction"
+          },
+          "counterparty_account_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Counterparty Account Id"
           },
           "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "title": "Amount"
           },
-          "settled_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Settled Amount"
+          "expected_definition_revision_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Expected Definition Revision Id"
           },
-          "executed_fx_rate": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
+          "expected_lifecycle_state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "paused"
             ],
-            "title": "Executed Fx Rate"
+            "title": "Expected Lifecycle State"
           },
-          "fx_fee_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fx Fee Amount"
+          "expected_funding_account_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Expected Funding Account Id"
           },
-          "fx_fee_currency": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 3,
-                "minLength": 3
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fx Fee Currency"
-          }
-        },
-        "type": "object",
-        "required": [
-          "source_account_id",
-          "amount"
-        ],
-        "title": "GoalInitialContribution",
-        "description": "Optional first posted transfer into a newly-created virtual Goal account."
-      },
-      "GoalKind": {
-        "type": "string",
-        "enum": [
-          "quantified",
-          "savings"
-        ],
-        "title": "GoalKind"
-      },
-      "GoalListResponse": {
-        "properties": {
-          "goals": {
-            "items": {
-              "$ref": "#/components/schemas/GoalResponse"
-            },
-            "type": "array",
-            "title": "Goals"
-          },
-          "total": {
+          "expected_binding_revision": {
             "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "goals",
-          "total"
-        ],
-        "title": "GoalListResponse"
-      },
-      "GoalMetricOperator": {
-        "type": "string",
-        "enum": [
-          "gte",
-          "lte",
-          "eq"
-        ],
-        "title": "GoalMetricOperator"
-      },
-      "GoalMetricTarget": {
-        "properties": {
-          "metric_id": {
+            "minimum": 1.0,
+            "title": "Expected Binding Revision"
+          },
+          "expected_funding_amount": {
             "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Metric Id"
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Expected Funding Amount"
           },
-          "operator": {
-            "$ref": "#/components/schemas/GoalMetricOperator",
-            "default": "gte"
-          },
-          "target_value": {
-            "type": "number",
-            "title": "Target Value"
-          },
-          "unit": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unit"
-          },
-          "label": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
-          }
-        },
-        "type": "object",
-        "required": [
-          "metric_id",
-          "target_value"
-        ],
-        "title": "GoalMetricTarget",
-        "description": "A metric threshold resolved from Quant/deepscan output."
-      },
-      "GoalMutationResponse": {
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "title": "Success"
-          },
-          "goal": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "message": {
+          "expected_source_available_balance": {
             "type": "string",
-            "title": "Message"
-          }
-        },
-        "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
-        "title": "GoalMutationResponse"
-      },
-      "GoalPriority": {
-        "type": "string",
-        "enum": [
-          "critical",
-          "standard",
-          "aspirational"
-        ],
-        "title": "GoalPriority"
-      },
-      "GoalReleasePreviewRequest": {
-        "properties": {
-          "destination_account_id": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Destination Account Id"
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Expected Source Available Balance"
           },
-          "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
-            "title": "Amount",
-            "description": "Amount debited from the Goal account, in its currency."
-          }
-        },
-        "type": "object",
-        "required": [
-          "destination_account_id",
-          "amount"
-        ],
-        "title": "GoalReleasePreviewRequest",
-        "description": "Quote a transfer from a savings Goal account into a real account."
-      },
-      "GoalReleaseRequest": {
-        "properties": {
-          "destination_account_id": {
+          "expected_source_currency": {
             "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Destination Account Id"
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Expected Source Currency"
           },
-          "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
-            "title": "Amount"
+          "expected_destination_currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Expected Destination Currency"
+          },
+          "expected_quote_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Expected Quote Date"
+          },
+          "expected_system_fx_rate": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Expected System Fx Rate"
           },
           "settled_amount": {
             "anyOf": [
               {
-                "type": "number",
-                "exclusiveMinimum": 0.0
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "gt": 0
               },
               {
                 "type": "null"
@@ -30607,8 +33641,9 @@
           "executed_fx_rate": {
             "anyOf": [
               {
-                "type": "number",
-                "exclusiveMinimum": 0.0
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "gt": 0
               },
               {
                 "type": "null"
@@ -30619,8 +33654,9 @@
           "fx_fee_amount": {
             "anyOf": [
               {
-                "type": "number",
-                "minimum": 0.0
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "ge": 0
               },
               {
                 "type": "null"
@@ -30640,437 +33676,27 @@
               }
             ],
             "title": "Fx Fee Currency"
-          },
-          "idempotency_key": {
-            "type": "string",
-            "maxLength": 255,
-            "minLength": 8,
-            "title": "Idempotency Key"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "destination_account_id",
+          "goal_id",
+          "direction",
+          "counterparty_account_id",
           "amount",
-          "idempotency_key"
+          "expected_definition_revision_id",
+          "expected_lifecycle_state",
+          "expected_funding_account_id",
+          "expected_binding_revision",
+          "expected_funding_amount",
+          "expected_source_available_balance",
+          "expected_source_currency",
+          "expected_destination_currency",
+          "expected_quote_date",
+          "expected_system_fx_rate"
         ],
-        "title": "GoalReleaseRequest"
-      },
-      "GoalResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/GoalKind",
-            "default": "quantified"
-          },
-          "template_id": {
-            "type": "string",
-            "title": "Template Id"
-          },
-          "status": {
-            "$ref": "#/components/schemas/GoalStatus"
-          },
-          "priority": {
-            "$ref": "#/components/schemas/GoalPriority"
-          },
-          "scope_type": {
-            "$ref": "#/components/schemas/GoalScopeType"
-          },
-          "scope_ref_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scope Ref Id"
-          },
-          "scope_value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scope Value"
-          },
-          "primary_metric": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalMetricTarget"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "guardrails": {
-            "items": {
-              "$ref": "#/components/schemas/GoalGuardrail"
-            },
-            "type": "array",
-            "title": "Guardrails"
-          },
-          "target_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Date"
-          },
-          "savings": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalSavingsResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "metadata": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Metadata"
-          },
-          "latest_snapshot": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Latest Snapshot"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "title",
-          "template_id",
-          "status",
-          "priority",
-          "scope_type",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "GoalResponse",
-        "description": "API projection of a goal definition."
-      },
-      "GoalSavingsProfile": {
-        "properties": {
-          "funding_mode": {
-            "$ref": "#/components/schemas/GoalFundingMode"
-          },
-          "existing_account_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Existing Account Id"
-          },
-          "currency": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 3,
-                "minLength": 3
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Currency"
-          },
-          "target_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Amount"
-          },
-          "initial_contribution": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalInitialContribution"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "funding_mode"
-        ],
-        "title": "GoalSavingsProfile",
-        "description": "Creation contract for an account-backed savings Goal."
-      },
-      "GoalSavingsResponse": {
-        "properties": {
-          "funding_mode": {
-            "$ref": "#/components/schemas/GoalFundingMode"
-          },
-          "funding_account": {
-            "$ref": "#/components/schemas/GoalFundingAccountResponse"
-          },
-          "target_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Amount"
-          },
-          "current_amount": {
-            "type": "number",
-            "title": "Current Amount"
-          },
-          "percentage": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Percentage"
-          },
-          "funded": {
-            "type": "boolean",
-            "title": "Funded",
-            "default": false
-          },
-          "source_breakdown": {
-            "items": {
-              "$ref": "#/components/schemas/GoalFundingSourceResponse"
-            },
-            "type": "array",
-            "title": "Source Breakdown"
-          }
-        },
-        "type": "object",
-        "required": [
-          "funding_mode",
-          "funding_account",
-          "current_amount"
-        ],
-        "title": "GoalSavingsResponse"
-      },
-      "GoalSavingsUpdate": {
-        "properties": {
-          "target_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Amount"
-          }
-        },
-        "type": "object",
-        "title": "GoalSavingsUpdate"
-      },
-      "GoalScopeType": {
-        "type": "string",
-        "enum": [
-          "ledger",
-          "account",
-          "category",
-          "tag"
-        ],
-        "title": "GoalScopeType"
-      },
-      "GoalStatus": {
-        "type": "string",
-        "enum": [
-          "draft",
-          "active",
-          "paused",
-          "completed",
-          "archived"
-        ],
-        "title": "GoalStatus"
-      },
-      "GoalUpdateRequest": {
-        "properties": {
-          "title": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "priority": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalPriority"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "scope_type": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalScopeType"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "scope_ref_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scope Ref Id"
-          },
-          "scope_value": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Scope Value"
-          },
-          "primary_metric": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalMetricTarget"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "guardrails": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/GoalGuardrail"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Guardrails"
-          },
-          "target_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Target Date"
-          },
-          "savings": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalSavingsUpdate"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Metadata"
-          }
-        },
-        "type": "object",
-        "title": "GoalUpdateRequest",
-        "description": "Request body for manual edits to an existing goal."
+        "title": "GoalTransferWriteCommand"
       },
       "HTTPValidationError": {
         "properties": {
@@ -31280,6 +33906,17 @@
               }
             ],
             "title": "Transactions Created"
+          },
+          "transactions_existing": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transactions Existing"
           },
           "skipped": {
             "anyOf": [
@@ -32995,18 +35632,7 @@
             "type": "number",
             "title": "Current Balance"
           },
-          "current_balance_reporting": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Balance Reporting"
-          },
-          "reporting_currency": {
+          "opening_balance_as_of": {
             "anyOf": [
               {
                 "type": "string"
@@ -33015,7 +35641,7 @@
                 "type": "null"
               }
             ],
-            "title": "Reporting Currency"
+            "title": "Opening Balance As Of"
           },
           "account_role": {
             "anyOf": [
@@ -33031,17 +35657,6 @@
           "include_net_worth": {
             "type": "boolean",
             "title": "Include Net Worth"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
           },
           "card_network": {
             "type": "string",
@@ -33067,18 +35682,6 @@
             ],
             "title": "Card Last4"
           },
-          "credit_card": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Credit Card"
-          },
           "last_activity_date": {
             "anyOf": [
               {
@@ -33101,6 +35704,7 @@
             ]
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "id",
@@ -33144,6 +35748,17 @@
               }
             ],
             "title": "Card Last4"
+          },
+          "statement_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Id"
           },
           "currency": {
             "type": "string",
@@ -33203,6 +35818,7 @@
             "title": "Recommendation Allowed"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "account_id",
@@ -33237,6 +35853,7 @@
             "title": "Credit Card Repayment Summaries"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "accounts",
@@ -33307,6 +35924,7 @@
             "title": "Source"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "source"
@@ -33418,6 +36036,7 @@
             "title": "Amount Kind"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "statement_id",
@@ -33480,6 +36099,7 @@
             ]
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "account_id",
@@ -33504,6 +36124,7 @@
             "title": "Count"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "cards",
@@ -33590,6 +36211,7 @@
             "$ref": "#/components/schemas/LedgerCardStatementObligationDetail"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "account_id",
@@ -33607,30 +36229,6 @@
           "detail_snapshot"
         ],
         "title": "LedgerCardStatementUpcomingPaymentItem"
-      },
-      "LedgerCreateRequest": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Name"
-          },
-          "reporting_currency": {
-            "type": "string",
-            "maxLength": 3,
-            "minLength": 3,
-            "title": "Reporting Currency"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name",
-          "reporting_currency"
-        ],
-        "title": "LedgerCreateRequest",
-        "description": "Request payload for ledger creation."
       },
       "LedgerCreditCardFundingAccount": {
         "properties": {
@@ -33651,6 +36249,7 @@
             "title": "Current Balance"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "account_id",
@@ -33691,6 +36290,7 @@
             "title": "Issues"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "state"
@@ -33753,6 +36353,7 @@
             "title": "Payable Statements"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "account_id",
@@ -33807,6 +36408,7 @@
             "title": "Funding Account Count"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "availability",
@@ -33867,6 +36469,7 @@
             "title": "Scope Fingerprint"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "ledger_id",
@@ -33952,6 +36555,7 @@
             "title": "Payment Snapshot Fingerprint"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "statement_id",
@@ -33987,6 +36591,7 @@
             "title": "Count"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "currency",
@@ -33994,25 +36599,6 @@
           "count"
         ],
         "title": "LedgerCurrencyTotal"
-      },
-      "LedgerDeleteResponse": {
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "title": "Success"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          }
-        },
-        "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
-        "title": "LedgerDeleteResponse",
-        "description": "Deletion response for ledgers."
       },
       "LedgerInstallmentObligationDetail": {
         "properties": {
@@ -34129,6 +36715,7 @@
             "title": "Source Transaction Id"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "frequency",
@@ -34220,6 +36807,7 @@
             "$ref": "#/components/schemas/LedgerInstallmentObligationDetail"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "account_id",
@@ -34290,6 +36878,7 @@
             "title": "Issues"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "state"
@@ -34327,6 +36916,7 @@
             "title": "Reason"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "source_type",
@@ -34378,6 +36968,7 @@
             "title": "Scope Fingerprint"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "entity_scope",
@@ -34486,6 +37077,7 @@
             "title": "Transaction Id"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "source_type",
@@ -34525,6 +37117,7 @@
             "title": "As Of"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "items",
@@ -34582,6 +37175,7 @@
             "title": "Is Confirmed"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "id",
@@ -34631,6 +37225,7 @@
             "title": "Timezone"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "mode",
@@ -34765,6 +37360,7 @@
             "title": "Tags"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "account_id",
@@ -34804,6 +37400,7 @@
             "title": "Candidate Source"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "query",
@@ -34851,6 +37448,7 @@
             "$ref": "#/components/schemas/LedgerReadPeriod"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "items",
@@ -34915,6 +37513,7 @@
             "title": "Subscriptions"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "group_id",
@@ -34942,6 +37541,7 @@
             "title": "Count"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "frequency",
@@ -35026,6 +37626,7 @@
             "title": "Active"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "frequency",
@@ -35077,6 +37678,17 @@
             "type": "string",
             "title": "Name"
           },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
           "amount": {
             "type": "number",
             "title": "Amount"
@@ -35084,9 +37696,50 @@
           "currency": {
             "type": "string",
             "title": "Currency"
+          },
+          "frequency": {
+            "type": "string",
+            "title": "Frequency"
+          },
+          "next_due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Date"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
           }
         },
-        "additionalProperties": true,
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "account_id",
@@ -35095,7 +37748,11 @@
           "id",
           "name",
           "amount",
-          "currency"
+          "currency",
+          "frequency",
+          "tags",
+          "auto_post",
+          "active"
         ],
         "title": "LedgerSubscriptionReadItem"
       },
@@ -35178,6 +37835,7 @@
             "$ref": "#/components/schemas/LedgerSubscriptionObligationDetail"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "account_id",
@@ -35232,6 +37890,7 @@
             "title": "Frequency Currency Totals"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "subscriptions",
@@ -35261,6 +37920,7 @@
             "title": "Count"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "source_type",
@@ -35351,6 +38011,7 @@
             "title": "Summary"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "availability",
@@ -37896,7 +40557,7 @@
               }
             ],
             "title": "Tag",
-            "description": "Optional business tag filter (matches stored transaction tags / aliases); omit for all activity."
+            "description": "Optional exact canonical business tag filter; omit for all activity."
           },
           "overview_anchor_date": {
             "anyOf": [
@@ -38692,99 +41353,6 @@
         ],
         "title": "RebalancingTarget"
       },
-      "ReconcileOpeningRequest": {
-        "properties": {
-          "owner_user_id": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Owner User Id"
-          },
-          "ledger_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Ledger Id"
-          },
-          "targets": {
-            "items": {
-              "$ref": "#/components/schemas/ReconcileOpeningTarget"
-            },
-            "type": "array",
-            "maxItems": 500,
-            "minItems": 1,
-            "title": "Targets"
-          }
-        },
-        "type": "object",
-        "required": [
-          "owner_user_id",
-          "ledger_id",
-          "targets"
-        ],
-        "title": "ReconcileOpeningRequest",
-        "description": "Tenant-scoped request for changing account opening balances."
-      },
-      "ReconcileOpeningResponse": {
-        "properties": {
-          "updated": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Updated"
-          },
-          "errors": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Errors"
-          }
-        },
-        "type": "object",
-        "required": [
-          "updated",
-          "errors"
-        ],
-        "title": "ReconcileOpeningResponse",
-        "description": "Response for opening-balance reconciliation."
-      },
-      "ReconcileOpeningTarget": {
-        "properties": {
-          "account_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Account Id"
-          },
-          "amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-              }
-            ],
-            "title": "Amount"
-          },
-          "currency": {
-            "type": "string",
-            "maxLength": 3,
-            "minLength": 3,
-            "title": "Currency"
-          }
-        },
-        "type": "object",
-        "required": [
-          "account_id",
-          "amount",
-          "currency"
-        ],
-        "title": "ReconcileOpeningTarget",
-        "description": "One explicit account target for opening-balance reconciliation."
-      },
       "ReconciledStatementRow": {
         "properties": {
           "id": {
@@ -39501,6 +42069,7 @@
             "type": "string",
             "enum": [
               "run_completed",
+              "run_interrupted",
               "run_failed"
             ],
             "title": "Terminal Event"
@@ -40511,6 +43080,50 @@
         ],
         "title": "SubscriptionAppStoreLookupResponse"
       },
+      "SubscriptionAutoPostFailure": {
+        "properties": {
+          "subscription_id": {
+            "type": "string",
+            "title": "Subscription Id"
+          },
+          "occurrence_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "contract_invalid",
+              "account_unavailable",
+              "posting_failed"
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subscription_id",
+          "name",
+          "code",
+          "message"
+        ],
+        "title": "SubscriptionAutoPostFailure"
+      },
       "SubscriptionAutoPostItem": {
         "properties": {
           "subscription_id": {
@@ -40572,6 +43185,16 @@
             "type": "string",
             "title": "As Of"
           },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "partial",
+              "unavailable"
+            ],
+            "title": "Status",
+            "default": "available"
+          },
           "posted_count": {
             "type": "integer",
             "title": "Posted Count"
@@ -40582,6 +43205,18 @@
             },
             "type": "array",
             "title": "Posted"
+          },
+          "failure_count": {
+            "type": "integer",
+            "title": "Failure Count",
+            "default": 0
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionAutoPostFailure"
+            },
+            "type": "array",
+            "title": "Failures"
           }
         },
         "type": "object",
@@ -40628,8 +43263,16 @@
             "title": "Source Url"
           },
           "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
             "title": "Amount"
           },
           "currency": {
@@ -40774,8 +43417,19 @@
             "title": "Source Url"
           },
           "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Amount"
           },
           "currency": {
@@ -42105,7 +44759,7 @@
               }
             ],
             "title": "Currency",
-            "description": "Compatibility settlement currency for same-currency writes"
+            "description": "Account currency for a same-currency write"
           },
           "entry_kind": {
             "anyOf": [
@@ -42985,14 +45639,7 @@
             "title": "Id"
           },
           "journal_entry_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Journal Entry Id"
           },
           "type": {
@@ -43018,14 +45665,7 @@
             "description": "Ledger reporting currency used for amount_base."
           },
           "entry_kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Entry Kind"
           },
           "subscription_id": {
@@ -43331,11 +45971,13 @@
         "type": "object",
         "required": [
           "id",
+          "journal_entry_id",
           "type",
           "amount",
           "currency",
           "amount_base",
           "reporting_currency",
+          "entry_kind",
           "description",
           "date",
           "source_account",

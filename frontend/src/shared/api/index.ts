@@ -128,6 +128,7 @@ export type {
   RetrievalEvent,
   RetrievalItem,
   RunCompletedEvent,
+  RunInterruptedEvent,
   RunError,
   RunFailedEvent,
   RunOutput,

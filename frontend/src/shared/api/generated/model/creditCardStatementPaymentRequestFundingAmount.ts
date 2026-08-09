@@ -9,4 +9,4 @@
 /**
  * Amount debited from the funding account in its own currency
  */
-export type CreditCardStatementPaymentRequestFundingAmount = number | null
+export type CreditCardStatementPaymentRequestFundingAmount = number | string | null

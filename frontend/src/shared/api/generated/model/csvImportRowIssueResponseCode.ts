@@ -23,6 +23,7 @@ export type CsvImportRowIssueResponseCode =
   | 'semantic_confirmation_required'
   | 'missing_category'
   | 'category_type_mismatch'
+  | 'source_parent_category_requires_leaf'
   | 'unapproved_counter_account'
   | 'same_transfer_account'
   | 'withdrawal_account_unresolved'

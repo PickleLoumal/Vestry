@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { BudgetPlanSaveRequestScope } from './budgetPlanSaveRequestScope'
+import type { BudgetPlanSaveRequestTotalAmount } from './budgetPlanSaveRequestTotalAmount'
 import type { BudgetPlanCategoryAllocation } from './budgetPlanCategoryAllocation'
 import type { BudgetPlanTagAllocation } from './budgetPlanTagAllocation'
 
@@ -16,8 +17,7 @@ export interface BudgetPlanSaveRequest {
   scope: BudgetPlanSaveRequestScope
   /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
   month: string
-  /** */
-  total_amount: number
+  total_amount: BudgetPlanSaveRequestTotalAmount
   /**
    * @minLength 3
    * @maxLength 3

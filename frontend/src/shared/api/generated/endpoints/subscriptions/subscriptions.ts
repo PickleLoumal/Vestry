@@ -46,29 +46,6 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary List Subscriptions
  */
-export type listSubscriptionsSubscriptionsGetResponse200 = {
-  data: SubscriptionListResponse
-  status: 200
-}
-
-export type listSubscriptionsSubscriptionsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listSubscriptionsSubscriptionsGetResponseSuccess =
-  listSubscriptionsSubscriptionsGetResponse200 & {
-    headers: Headers
-  }
-export type listSubscriptionsSubscriptionsGetResponseError =
-  listSubscriptionsSubscriptionsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listSubscriptionsSubscriptionsGetResponse =
-  | listSubscriptionsSubscriptionsGetResponseSuccess
-  | listSubscriptionsSubscriptionsGetResponseError
-
 export const getListSubscriptionsSubscriptionsGetUrl = (
   params: ListSubscriptionsSubscriptionsGetParams
 ) => {
@@ -88,14 +65,11 @@ export const getListSubscriptionsSubscriptionsGetUrl = (
 export const listSubscriptionsSubscriptionsGet = async (
   params: ListSubscriptionsSubscriptionsGetParams,
   options?: RequestInit
-): Promise<listSubscriptionsSubscriptionsGetResponse> => {
-  return customFetch<listSubscriptionsSubscriptionsGetResponse>(
-    getListSubscriptionsSubscriptionsGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<SubscriptionListResponse> => {
+  return customFetch<SubscriptionListResponse>(getListSubscriptionsSubscriptionsGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getListSubscriptionsSubscriptionsGetQueryKey = (
@@ -119,9 +93,9 @@ export const getListSubscriptionsSubscriptionsGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getListSubscriptionsSubscriptionsGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>> = ({
-    signal,
-  }) => listSubscriptionsSubscriptionsGet(params, signal)
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>
+  > = () => listSubscriptionsSubscriptionsGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
@@ -217,29 +191,6 @@ export function useListSubscriptionsSubscriptionsGet<
 /**
  * @summary Create Subscription
  */
-export type createSubscriptionSubscriptionsPostResponse200 = {
-  data: SubscriptionResponse
-  status: 200
-}
-
-export type createSubscriptionSubscriptionsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type createSubscriptionSubscriptionsPostResponseSuccess =
-  createSubscriptionSubscriptionsPostResponse200 & {
-    headers: Headers
-  }
-export type createSubscriptionSubscriptionsPostResponseError =
-  createSubscriptionSubscriptionsPostResponse422 & {
-    headers: Headers
-  }
-
-export type createSubscriptionSubscriptionsPostResponse =
-  | createSubscriptionSubscriptionsPostResponseSuccess
-  | createSubscriptionSubscriptionsPostResponseError
-
 export const getCreateSubscriptionSubscriptionsPostUrl = () => {
   return `/subscriptions`
 }
@@ -247,16 +198,13 @@ export const getCreateSubscriptionSubscriptionsPostUrl = () => {
 export const createSubscriptionSubscriptionsPost = async (
   subscriptionCreateRequest: SubscriptionCreateRequest,
   options?: RequestInit
-): Promise<createSubscriptionSubscriptionsPostResponse> => {
-  return customFetch<createSubscriptionSubscriptionsPostResponse>(
-    getCreateSubscriptionSubscriptionsPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(subscriptionCreateRequest),
-    }
-  )
+): Promise<SubscriptionResponse> => {
+  return customFetch<SubscriptionResponse>(getCreateSubscriptionSubscriptionsPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(subscriptionCreateRequest),
+  })
 }
 
 export const getCreateSubscriptionSubscriptionsPostMutationOptions = <
@@ -329,29 +277,6 @@ export const useCreateSubscriptionSubscriptionsPost = <
 /**
  * @summary List Subscription Occurrences
  */
-export type listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse200 = {
-  data: SubscriptionOccurrenceListResponse
-  status: 200
-}
-
-export type listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponseSuccess =
-  listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse200 & {
-    headers: Headers
-  }
-export type listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponseError =
-  listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse422 & {
-    headers: Headers
-  }
-
-export type listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse =
-  | listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponseSuccess
-  | listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponseError
-
 export const getListSubscriptionOccurrencesSubscriptionsOccurrencesGetUrl = (
   params: ListSubscriptionOccurrencesSubscriptionsOccurrencesGetParams
 ) => {
@@ -373,8 +298,8 @@ export const getListSubscriptionOccurrencesSubscriptionsOccurrencesGetUrl = (
 export const listSubscriptionOccurrencesSubscriptionsOccurrencesGet = async (
   params: ListSubscriptionOccurrencesSubscriptionsOccurrencesGetParams,
   options?: RequestInit
-): Promise<listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse> => {
-  return customFetch<listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse>(
+): Promise<SubscriptionOccurrenceListResponse> => {
+  return customFetch<SubscriptionOccurrenceListResponse>(
     getListSubscriptionOccurrencesSubscriptionsOccurrencesGetUrl(params),
     {
       ...options,
@@ -412,7 +337,7 @@ export const getListSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryOptio
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>
-  > = ({ signal }) => listSubscriptionOccurrencesSubscriptionsOccurrencesGet(params, signal)
+  > = () => listSubscriptionOccurrencesSubscriptionsOccurrencesGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listSubscriptionOccurrencesSubscriptionsOccurrencesGet>>,
@@ -527,29 +452,6 @@ export function useListSubscriptionOccurrencesSubscriptionsOccurrencesGet<
 /**
  * @summary Read Subscriptions Summary
  */
-export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponse200 = {
-  data: LedgerSubscriptionsReadResponse
-  status: 200
-}
-
-export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponseSuccess =
-  readSubscriptionsSummarySubscriptionsReadSummaryGetResponse200 & {
-    headers: Headers
-  }
-export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponseError =
-  readSubscriptionsSummarySubscriptionsReadSummaryGetResponse422 & {
-    headers: Headers
-  }
-
-export type readSubscriptionsSummarySubscriptionsReadSummaryGetResponse =
-  | readSubscriptionsSummarySubscriptionsReadSummaryGetResponseSuccess
-  | readSubscriptionsSummarySubscriptionsReadSummaryGetResponseError
-
 export const getReadSubscriptionsSummarySubscriptionsReadSummaryGetUrl = (
   params: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams
 ) => {
@@ -571,8 +473,8 @@ export const getReadSubscriptionsSummarySubscriptionsReadSummaryGetUrl = (
 export const readSubscriptionsSummarySubscriptionsReadSummaryGet = async (
   params: ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
   options?: RequestInit
-): Promise<readSubscriptionsSummarySubscriptionsReadSummaryGetResponse> => {
-  return customFetch<readSubscriptionsSummarySubscriptionsReadSummaryGetResponse>(
+): Promise<LedgerSubscriptionsReadResponse> => {
+  return customFetch<LedgerSubscriptionsReadResponse>(
     getReadSubscriptionsSummarySubscriptionsReadSummaryGetUrl(params),
     {
       ...options,
@@ -609,7 +511,7 @@ export const getReadSubscriptionsSummarySubscriptionsReadSummaryGetQueryOptions 
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>
-  > = ({ signal }) => readSubscriptionsSummarySubscriptionsReadSummaryGet(params, signal)
+  > = () => readSubscriptionsSummarySubscriptionsReadSummaryGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readSubscriptionsSummarySubscriptionsReadSummaryGet>>,
@@ -724,29 +626,6 @@ export function useReadSubscriptionsSummarySubscriptionsReadSummaryGet<
 /**
  * @summary Lookup Subscription App Store Url
  */
-export type lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse200 = {
-  data: SubscriptionAppStoreLookupResponse
-  status: 200
-}
-
-export type lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponseSuccess =
-  lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse200 & {
-    headers: Headers
-  }
-export type lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponseError =
-  lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse422 & {
-    headers: Headers
-  }
-
-export type lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse =
-  | lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponseSuccess
-  | lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponseError
-
 export const getLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetUrl = (
   params: LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams
 ) => {
@@ -768,8 +647,8 @@ export const getLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetUrl =
 export const lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet = async (
   params: LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams,
   options?: RequestInit
-): Promise<lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse> => {
-  return customFetch<lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetResponse>(
+): Promise<SubscriptionAppStoreLookupResponse> => {
+  return customFetch<SubscriptionAppStoreLookupResponse>(
     getLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetUrl(params),
     {
       ...options,
@@ -807,7 +686,7 @@ export const getLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetQuery
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>
-  > = ({ signal }) => lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet(params, signal)
+  > = () => lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof lookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet>>,
@@ -923,29 +802,6 @@ export function useLookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGet<
 /**
  * @summary Update Subscription
  */
-export type updateSubscriptionSubscriptionsSubscriptionIdPatchResponse200 = {
-  data: SubscriptionResponse
-  status: 200
-}
-
-export type updateSubscriptionSubscriptionsSubscriptionIdPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateSubscriptionSubscriptionsSubscriptionIdPatchResponseSuccess =
-  updateSubscriptionSubscriptionsSubscriptionIdPatchResponse200 & {
-    headers: Headers
-  }
-export type updateSubscriptionSubscriptionsSubscriptionIdPatchResponseError =
-  updateSubscriptionSubscriptionsSubscriptionIdPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateSubscriptionSubscriptionsSubscriptionIdPatchResponse =
-  | updateSubscriptionSubscriptionsSubscriptionIdPatchResponseSuccess
-  | updateSubscriptionSubscriptionsSubscriptionIdPatchResponseError
-
 export const getUpdateSubscriptionSubscriptionsSubscriptionIdPatchUrl = (
   subscriptionId: string
 ) => {
@@ -956,8 +812,8 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatch = async (
   subscriptionId: string,
   subscriptionUpdateRequest: SubscriptionUpdateRequest,
   options?: RequestInit
-): Promise<updateSubscriptionSubscriptionsSubscriptionIdPatchResponse> => {
-  return customFetch<updateSubscriptionSubscriptionsSubscriptionIdPatchResponse>(
+): Promise<SubscriptionResponse> => {
+  return customFetch<SubscriptionResponse>(
     getUpdateSubscriptionSubscriptionsSubscriptionIdPatchUrl(subscriptionId),
     {
       ...options,
@@ -1040,29 +896,6 @@ export const useUpdateSubscriptionSubscriptionsSubscriptionIdPatch = <
 /**
  * @summary Delete Subscription
  */
-export type deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse200 = {
-  data: SubscriptionDeleteResponse
-  status: 200
-}
-
-export type deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponseSuccess =
-  deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse200 & {
-    headers: Headers
-  }
-export type deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponseError =
-  deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse =
-  | deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponseSuccess
-  | deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponseError
-
 export const getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteUrl = (
   subscriptionId: string,
   params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams
@@ -1086,8 +919,8 @@ export const deleteSubscriptionSubscriptionsSubscriptionIdDelete = async (
   subscriptionId: string,
   params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams,
   options?: RequestInit
-): Promise<deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse> => {
-  return customFetch<deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse>(
+): Promise<SubscriptionDeleteResponse> => {
+  return customFetch<SubscriptionDeleteResponse>(
     getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteUrl(subscriptionId, params),
     {
       ...options,
@@ -1167,29 +1000,6 @@ export const useDeleteSubscriptionSubscriptionsSubscriptionIdDelete = <
 /**
  * @summary Pause Subscription
  */
-export type pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse200 = {
-  data: SubscriptionResponse
-  status: 200
-}
-
-export type pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponseSuccess =
-  pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse200 & {
-    headers: Headers
-  }
-export type pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponseError =
-  pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse422 & {
-    headers: Headers
-  }
-
-export type pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse =
-  | pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponseSuccess
-  | pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponseError
-
 export const getPauseSubscriptionSubscriptionsSubscriptionIdPausePostUrl = (
   subscriptionId: string
 ) => {
@@ -1200,8 +1010,8 @@ export const pauseSubscriptionSubscriptionsSubscriptionIdPausePost = async (
   subscriptionId: string,
   subscriptionPauseRequest: SubscriptionPauseRequest,
   options?: RequestInit
-): Promise<pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse> => {
-  return customFetch<pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse>(
+): Promise<SubscriptionResponse> => {
+  return customFetch<SubscriptionResponse>(
     getPauseSubscriptionSubscriptionsSubscriptionIdPausePostUrl(subscriptionId),
     {
       ...options,
@@ -1284,29 +1094,6 @@ export const usePauseSubscriptionSubscriptionsSubscriptionIdPausePost = <
 /**
  * @summary Resume Subscription
  */
-export type resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse200 = {
-  data: SubscriptionResponse
-  status: 200
-}
-
-export type resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponseSuccess =
-  resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse200 & {
-    headers: Headers
-  }
-export type resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponseError =
-  resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse422 & {
-    headers: Headers
-  }
-
-export type resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse =
-  | resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponseSuccess
-  | resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponseError
-
 export const getResumeSubscriptionSubscriptionsSubscriptionIdResumePostUrl = (
   subscriptionId: string
 ) => {
@@ -1317,8 +1104,8 @@ export const resumeSubscriptionSubscriptionsSubscriptionIdResumePost = async (
   subscriptionId: string,
   subscriptionPauseRequest: SubscriptionPauseRequest,
   options?: RequestInit
-): Promise<resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse> => {
-  return customFetch<resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse>(
+): Promise<SubscriptionResponse> => {
+  return customFetch<SubscriptionResponse>(
     getResumeSubscriptionSubscriptionsSubscriptionIdResumePostUrl(subscriptionId),
     {
       ...options,
@@ -1402,29 +1189,6 @@ export const useResumeSubscriptionSubscriptionsSubscriptionIdResumePost = <
 /**
  * @summary Run Subscription Auto Post
  */
-export type runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse200 = {
-  data: SubscriptionAutoPostResponse
-  status: 200
-}
-
-export type runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponseSuccess =
-  runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse200 & {
-    headers: Headers
-  }
-export type runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponseError =
-  runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse422 & {
-    headers: Headers
-  }
-
-export type runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse =
-  | runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponseSuccess
-  | runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponseError
-
 export const getRunSubscriptionAutoPostSubscriptionsAutoPostRunPostUrl = () => {
   return `/subscriptions/auto-post/run`
 }
@@ -1432,8 +1196,8 @@ export const getRunSubscriptionAutoPostSubscriptionsAutoPostRunPostUrl = () => {
 export const runSubscriptionAutoPostSubscriptionsAutoPostRunPost = async (
   subscriptionAutoPostRunRequest: SubscriptionAutoPostRunRequest,
   options?: RequestInit
-): Promise<runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse> => {
-  return customFetch<runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse>(
+): Promise<SubscriptionAutoPostResponse> => {
+  return customFetch<SubscriptionAutoPostResponse>(
     getRunSubscriptionAutoPostSubscriptionsAutoPostRunPostUrl(),
     {
       ...options,

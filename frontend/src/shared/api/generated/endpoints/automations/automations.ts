@@ -44,29 +44,6 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary Compile Automation Trigger
  */
-export type compileAutomationTriggerAutomationsTriggersCompilePostResponse200 = {
-  data: TriggerCompileResponse
-  status: 200
-}
-
-export type compileAutomationTriggerAutomationsTriggersCompilePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type compileAutomationTriggerAutomationsTriggersCompilePostResponseSuccess =
-  compileAutomationTriggerAutomationsTriggersCompilePostResponse200 & {
-    headers: Headers
-  }
-export type compileAutomationTriggerAutomationsTriggersCompilePostResponseError =
-  compileAutomationTriggerAutomationsTriggersCompilePostResponse422 & {
-    headers: Headers
-  }
-
-export type compileAutomationTriggerAutomationsTriggersCompilePostResponse =
-  | compileAutomationTriggerAutomationsTriggersCompilePostResponseSuccess
-  | compileAutomationTriggerAutomationsTriggersCompilePostResponseError
-
 export const getCompileAutomationTriggerAutomationsTriggersCompilePostUrl = () => {
   return `/automations/triggers/compile`
 }
@@ -74,8 +51,8 @@ export const getCompileAutomationTriggerAutomationsTriggersCompilePostUrl = () =
 export const compileAutomationTriggerAutomationsTriggersCompilePost = async (
   triggerCompileRequest: TriggerCompileRequest,
   options?: RequestInit
-): Promise<compileAutomationTriggerAutomationsTriggersCompilePostResponse> => {
-  return customFetch<compileAutomationTriggerAutomationsTriggersCompilePostResponse>(
+): Promise<TriggerCompileResponse> => {
+  return customFetch<TriggerCompileResponse>(
     getCompileAutomationTriggerAutomationsTriggersCompilePostUrl(),
     {
       ...options,
@@ -159,29 +136,6 @@ export const useCompileAutomationTriggerAutomationsTriggersCompilePost = <
 /**
  * @summary Create Automation
  */
-export type createAutomationAutomationsPostResponse201 = {
-  data: AutomationResponse
-  status: 201
-}
-
-export type createAutomationAutomationsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type createAutomationAutomationsPostResponseSuccess =
-  createAutomationAutomationsPostResponse201 & {
-    headers: Headers
-  }
-export type createAutomationAutomationsPostResponseError =
-  createAutomationAutomationsPostResponse422 & {
-    headers: Headers
-  }
-
-export type createAutomationAutomationsPostResponse =
-  | createAutomationAutomationsPostResponseSuccess
-  | createAutomationAutomationsPostResponseError
-
 export const getCreateAutomationAutomationsPostUrl = () => {
   return `/automations`
 }
@@ -189,16 +143,13 @@ export const getCreateAutomationAutomationsPostUrl = () => {
 export const createAutomationAutomationsPost = async (
   automationCreateRequest: AutomationCreateRequest,
   options?: RequestInit
-): Promise<createAutomationAutomationsPostResponse> => {
-  return customFetch<createAutomationAutomationsPostResponse>(
-    getCreateAutomationAutomationsPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(automationCreateRequest),
-    }
-  )
+): Promise<AutomationResponse> => {
+  return customFetch<AutomationResponse>(getCreateAutomationAutomationsPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(automationCreateRequest),
+  })
 }
 
 export const getCreateAutomationAutomationsPostMutationOptions = <
@@ -271,37 +222,14 @@ export const useCreateAutomationAutomationsPost = <
 /**
  * @summary List Automations
  */
-export type listAutomationsAutomationsGetResponse200 = {
-  data: AutomationListResponse
-  status: 200
-}
-
-export type listAutomationsAutomationsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listAutomationsAutomationsGetResponseSuccess =
-  listAutomationsAutomationsGetResponse200 & {
-    headers: Headers
-  }
-export type listAutomationsAutomationsGetResponseError =
-  listAutomationsAutomationsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listAutomationsAutomationsGetResponse =
-  | listAutomationsAutomationsGetResponseSuccess
-  | listAutomationsAutomationsGetResponseError
-
 export const getListAutomationsAutomationsGetUrl = () => {
   return `/automations`
 }
 
 export const listAutomationsAutomationsGet = async (
   options?: RequestInit
-): Promise<listAutomationsAutomationsGetResponse> => {
-  return customFetch<listAutomationsAutomationsGetResponse>(getListAutomationsAutomationsGetUrl(), {
+): Promise<AutomationListResponse> => {
+  return customFetch<AutomationListResponse>(getListAutomationsAutomationsGetUrl(), {
     ...options,
     method: 'GET',
   })
@@ -323,9 +251,8 @@ export const getListAutomationsAutomationsGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getListAutomationsAutomationsGetQueryKey()
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAutomationsAutomationsGet>>> = ({
-    signal,
-  }) => listAutomationsAutomationsGet(signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAutomationsAutomationsGet>>> = () =>
+    listAutomationsAutomationsGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAutomationsAutomationsGet>>,
@@ -418,37 +345,14 @@ export function useListAutomationsAutomationsGet<
  * Return a safe, non-executing projection of Automation domain tools.
  * @summary Get Automation Tools Catalog
  */
-export type getAutomationToolsCatalogAutomationsToolsCatalogGetResponse200 = {
-  data: AutomationToolCatalogResponse
-  status: 200
-}
-
-export type getAutomationToolsCatalogAutomationsToolsCatalogGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getAutomationToolsCatalogAutomationsToolsCatalogGetResponseSuccess =
-  getAutomationToolsCatalogAutomationsToolsCatalogGetResponse200 & {
-    headers: Headers
-  }
-export type getAutomationToolsCatalogAutomationsToolsCatalogGetResponseError =
-  getAutomationToolsCatalogAutomationsToolsCatalogGetResponse422 & {
-    headers: Headers
-  }
-
-export type getAutomationToolsCatalogAutomationsToolsCatalogGetResponse =
-  | getAutomationToolsCatalogAutomationsToolsCatalogGetResponseSuccess
-  | getAutomationToolsCatalogAutomationsToolsCatalogGetResponseError
-
 export const getGetAutomationToolsCatalogAutomationsToolsCatalogGetUrl = () => {
   return `/automations/tools/catalog`
 }
 
 export const getAutomationToolsCatalogAutomationsToolsCatalogGet = async (
   options?: RequestInit
-): Promise<getAutomationToolsCatalogAutomationsToolsCatalogGetResponse> => {
-  return customFetch<getAutomationToolsCatalogAutomationsToolsCatalogGetResponse>(
+): Promise<AutomationToolCatalogResponse> => {
+  return customFetch<AutomationToolCatalogResponse>(
     getGetAutomationToolsCatalogAutomationsToolsCatalogGetUrl(),
     {
       ...options,
@@ -480,7 +384,7 @@ export const getGetAutomationToolsCatalogAutomationsToolsCatalogGetQueryOptions 
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAutomationToolsCatalogAutomationsToolsCatalogGet>>
-  > = ({ signal }) => getAutomationToolsCatalogAutomationsToolsCatalogGet(signal)
+  > = () => getAutomationToolsCatalogAutomationsToolsCatalogGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAutomationToolsCatalogAutomationsToolsCatalogGet>>,
@@ -589,29 +493,6 @@ export function useGetAutomationToolsCatalogAutomationsToolsCatalogGet<
  * Rewrite an unsaved instruction using the selected Automation context.
  * @summary Improve Automation Instruction
  */
-export type improveAutomationInstructionAutomationsInstructionsImprovePostResponse200 = {
-  data: AutomationInstructionImproveResponse
-  status: 200
-}
-
-export type improveAutomationInstructionAutomationsInstructionsImprovePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type improveAutomationInstructionAutomationsInstructionsImprovePostResponseSuccess =
-  improveAutomationInstructionAutomationsInstructionsImprovePostResponse200 & {
-    headers: Headers
-  }
-export type improveAutomationInstructionAutomationsInstructionsImprovePostResponseError =
-  improveAutomationInstructionAutomationsInstructionsImprovePostResponse422 & {
-    headers: Headers
-  }
-
-export type improveAutomationInstructionAutomationsInstructionsImprovePostResponse =
-  | improveAutomationInstructionAutomationsInstructionsImprovePostResponseSuccess
-  | improveAutomationInstructionAutomationsInstructionsImprovePostResponseError
-
 export const getImproveAutomationInstructionAutomationsInstructionsImprovePostUrl = () => {
   return `/automations/instructions/improve`
 }
@@ -619,8 +500,8 @@ export const getImproveAutomationInstructionAutomationsInstructionsImprovePostUr
 export const improveAutomationInstructionAutomationsInstructionsImprovePost = async (
   automationInstructionImproveRequest: AutomationInstructionImproveRequest,
   options?: RequestInit
-): Promise<improveAutomationInstructionAutomationsInstructionsImprovePostResponse> => {
-  return customFetch<improveAutomationInstructionAutomationsInstructionsImprovePostResponse>(
+): Promise<AutomationInstructionImproveResponse> => {
+  return customFetch<AutomationInstructionImproveResponse>(
     getImproveAutomationInstructionAutomationsInstructionsImprovePostUrl(),
     {
       ...options,
@@ -705,29 +586,6 @@ export const useImproveAutomationInstructionAutomationsInstructionsImprovePost =
 /**
  * @summary Get Automation
  */
-export type getAutomationAutomationsAutomationIdGetResponse200 = {
-  data: AutomationResponse
-  status: 200
-}
-
-export type getAutomationAutomationsAutomationIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getAutomationAutomationsAutomationIdGetResponseSuccess =
-  getAutomationAutomationsAutomationIdGetResponse200 & {
-    headers: Headers
-  }
-export type getAutomationAutomationsAutomationIdGetResponseError =
-  getAutomationAutomationsAutomationIdGetResponse422 & {
-    headers: Headers
-  }
-
-export type getAutomationAutomationsAutomationIdGetResponse =
-  | getAutomationAutomationsAutomationIdGetResponseSuccess
-  | getAutomationAutomationsAutomationIdGetResponseError
-
 export const getGetAutomationAutomationsAutomationIdGetUrl = (automationId: string) => {
   return `/automations/${automationId}`
 }
@@ -735,8 +593,8 @@ export const getGetAutomationAutomationsAutomationIdGetUrl = (automationId: stri
 export const getAutomationAutomationsAutomationIdGet = async (
   automationId: string,
   options?: RequestInit
-): Promise<getAutomationAutomationsAutomationIdGetResponse> => {
-  return customFetch<getAutomationAutomationsAutomationIdGetResponse>(
+): Promise<AutomationResponse> => {
+  return customFetch<AutomationResponse>(
     getGetAutomationAutomationsAutomationIdGetUrl(automationId),
     {
       ...options,
@@ -771,7 +629,7 @@ export const getGetAutomationAutomationsAutomationIdGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAutomationAutomationsAutomationIdGet>>
-  > = ({ signal }) => getAutomationAutomationsAutomationIdGet(automationId, signal)
+  > = () => getAutomationAutomationsAutomationIdGet(automationId)
 
   return { queryKey, queryFn, enabled: !!automationId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAutomationAutomationsAutomationIdGet>>,
@@ -883,29 +741,6 @@ export function useGetAutomationAutomationsAutomationIdGet<
 /**
  * @summary Update Automation
  */
-export type updateAutomationAutomationsAutomationIdPatchResponse200 = {
-  data: AutomationResponse
-  status: 200
-}
-
-export type updateAutomationAutomationsAutomationIdPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateAutomationAutomationsAutomationIdPatchResponseSuccess =
-  updateAutomationAutomationsAutomationIdPatchResponse200 & {
-    headers: Headers
-  }
-export type updateAutomationAutomationsAutomationIdPatchResponseError =
-  updateAutomationAutomationsAutomationIdPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateAutomationAutomationsAutomationIdPatchResponse =
-  | updateAutomationAutomationsAutomationIdPatchResponseSuccess
-  | updateAutomationAutomationsAutomationIdPatchResponseError
-
 export const getUpdateAutomationAutomationsAutomationIdPatchUrl = (automationId: string) => {
   return `/automations/${automationId}`
 }
@@ -914,8 +749,8 @@ export const updateAutomationAutomationsAutomationIdPatch = async (
   automationId: string,
   automationUpdateRequest: AutomationUpdateRequest,
   options?: RequestInit
-): Promise<updateAutomationAutomationsAutomationIdPatchResponse> => {
-  return customFetch<updateAutomationAutomationsAutomationIdPatchResponse>(
+): Promise<AutomationResponse> => {
+  return customFetch<AutomationResponse>(
     getUpdateAutomationAutomationsAutomationIdPatchUrl(automationId),
     {
       ...options,
@@ -996,29 +831,6 @@ export const useUpdateAutomationAutomationsAutomationIdPatch = <
 /**
  * @summary Delete Automation
  */
-export type deleteAutomationAutomationsAutomationIdDeleteResponse204 = {
-  data: void
-  status: 204
-}
-
-export type deleteAutomationAutomationsAutomationIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteAutomationAutomationsAutomationIdDeleteResponseSuccess =
-  deleteAutomationAutomationsAutomationIdDeleteResponse204 & {
-    headers: Headers
-  }
-export type deleteAutomationAutomationsAutomationIdDeleteResponseError =
-  deleteAutomationAutomationsAutomationIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteAutomationAutomationsAutomationIdDeleteResponse =
-  | deleteAutomationAutomationsAutomationIdDeleteResponseSuccess
-  | deleteAutomationAutomationsAutomationIdDeleteResponseError
-
 export const getDeleteAutomationAutomationsAutomationIdDeleteUrl = (automationId: string) => {
   return `/automations/${automationId}`
 }
@@ -1026,14 +838,11 @@ export const getDeleteAutomationAutomationsAutomationIdDeleteUrl = (automationId
 export const deleteAutomationAutomationsAutomationIdDelete = async (
   automationId: string,
   options?: RequestInit
-): Promise<deleteAutomationAutomationsAutomationIdDeleteResponse> => {
-  return customFetch<deleteAutomationAutomationsAutomationIdDeleteResponse>(
-    getDeleteAutomationAutomationsAutomationIdDeleteUrl(automationId),
-    {
-      ...options,
-      method: 'DELETE',
-    }
-  )
+): Promise<void> => {
+  return customFetch<void>(getDeleteAutomationAutomationsAutomationIdDeleteUrl(automationId), {
+    ...options,
+    method: 'DELETE',
+  })
 }
 
 export const getDeleteAutomationAutomationsAutomationIdDeleteMutationOptions = <
@@ -1106,29 +915,6 @@ export const useDeleteAutomationAutomationsAutomationIdDelete = <
 /**
  * @summary Get Automation Memory
  */
-export type getAutomationMemoryAutomationsAutomationIdMemoryGetResponse200 = {
-  data: AutomationMemoryResponse
-  status: 200
-}
-
-export type getAutomationMemoryAutomationsAutomationIdMemoryGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getAutomationMemoryAutomationsAutomationIdMemoryGetResponseSuccess =
-  getAutomationMemoryAutomationsAutomationIdMemoryGetResponse200 & {
-    headers: Headers
-  }
-export type getAutomationMemoryAutomationsAutomationIdMemoryGetResponseError =
-  getAutomationMemoryAutomationsAutomationIdMemoryGetResponse422 & {
-    headers: Headers
-  }
-
-export type getAutomationMemoryAutomationsAutomationIdMemoryGetResponse =
-  | getAutomationMemoryAutomationsAutomationIdMemoryGetResponseSuccess
-  | getAutomationMemoryAutomationsAutomationIdMemoryGetResponseError
-
 export const getGetAutomationMemoryAutomationsAutomationIdMemoryGetUrl = (automationId: string) => {
   return `/automations/${automationId}/memory`
 }
@@ -1136,8 +922,8 @@ export const getGetAutomationMemoryAutomationsAutomationIdMemoryGetUrl = (automa
 export const getAutomationMemoryAutomationsAutomationIdMemoryGet = async (
   automationId: string,
   options?: RequestInit
-): Promise<getAutomationMemoryAutomationsAutomationIdMemoryGetResponse> => {
-  return customFetch<getAutomationMemoryAutomationsAutomationIdMemoryGetResponse>(
+): Promise<AutomationMemoryResponse> => {
+  return customFetch<AutomationMemoryResponse>(
     getGetAutomationMemoryAutomationsAutomationIdMemoryGetUrl(automationId),
     {
       ...options,
@@ -1175,7 +961,7 @@ export const getGetAutomationMemoryAutomationsAutomationIdMemoryGetQueryOptions 
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAutomationMemoryAutomationsAutomationIdMemoryGet>>
-  > = ({ signal }) => getAutomationMemoryAutomationsAutomationIdMemoryGet(automationId, signal)
+  > = () => getAutomationMemoryAutomationsAutomationIdMemoryGet(automationId)
 
   return { queryKey, queryFn, enabled: !!automationId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAutomationMemoryAutomationsAutomationIdMemoryGet>>,
@@ -1290,29 +1076,6 @@ export function useGetAutomationMemoryAutomationsAutomationIdMemoryGet<
 /**
  * @summary Reset Automation Memory
  */
-export type resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse200 = {
-  data: AutomationMemoryResponse
-  status: 200
-}
-
-export type resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponseSuccess =
-  resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse200 & {
-    headers: Headers
-  }
-export type resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponseError =
-  resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse422 & {
-    headers: Headers
-  }
-
-export type resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse =
-  | resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponseSuccess
-  | resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponseError
-
 export const getResetAutomationMemoryAutomationsAutomationIdMemoryResetPostUrl = (
   automationId: string
 ) => {
@@ -1322,8 +1085,8 @@ export const getResetAutomationMemoryAutomationsAutomationIdMemoryResetPostUrl =
 export const resetAutomationMemoryAutomationsAutomationIdMemoryResetPost = async (
   automationId: string,
   options?: RequestInit
-): Promise<resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse> => {
-  return customFetch<resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse>(
+): Promise<AutomationMemoryResponse> => {
+  return customFetch<AutomationMemoryResponse>(
     getResetAutomationMemoryAutomationsAutomationIdMemoryResetPostUrl(automationId),
     {
       ...options,
@@ -1404,29 +1167,6 @@ export const useResetAutomationMemoryAutomationsAutomationIdMemoryResetPost = <
 /**
  * @summary Run Automation Now
  */
-export type runAutomationNowAutomationsAutomationIdRunNowPostResponse202 = {
-  data: AutomationRunResponse
-  status: 202
-}
-
-export type runAutomationNowAutomationsAutomationIdRunNowPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type runAutomationNowAutomationsAutomationIdRunNowPostResponseSuccess =
-  runAutomationNowAutomationsAutomationIdRunNowPostResponse202 & {
-    headers: Headers
-  }
-export type runAutomationNowAutomationsAutomationIdRunNowPostResponseError =
-  runAutomationNowAutomationsAutomationIdRunNowPostResponse422 & {
-    headers: Headers
-  }
-
-export type runAutomationNowAutomationsAutomationIdRunNowPostResponse =
-  | runAutomationNowAutomationsAutomationIdRunNowPostResponseSuccess
-  | runAutomationNowAutomationsAutomationIdRunNowPostResponseError
-
 export const getRunAutomationNowAutomationsAutomationIdRunNowPostUrl = (automationId: string) => {
   return `/automations/${automationId}/run-now`
 }
@@ -1434,8 +1174,8 @@ export const getRunAutomationNowAutomationsAutomationIdRunNowPostUrl = (automati
 export const runAutomationNowAutomationsAutomationIdRunNowPost = async (
   automationId: string,
   options?: RequestInit
-): Promise<runAutomationNowAutomationsAutomationIdRunNowPostResponse> => {
-  return customFetch<runAutomationNowAutomationsAutomationIdRunNowPostResponse>(
+): Promise<AutomationRunResponse> => {
+  return customFetch<AutomationRunResponse>(
     getRunAutomationNowAutomationsAutomationIdRunNowPostUrl(automationId),
     {
       ...options,
@@ -1515,29 +1255,6 @@ export const useRunAutomationNowAutomationsAutomationIdRunNowPost = <
 /**
  * @summary Pause Automation
  */
-export type pauseAutomationAutomationsAutomationIdPausePostResponse200 = {
-  data: AutomationResponse
-  status: 200
-}
-
-export type pauseAutomationAutomationsAutomationIdPausePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type pauseAutomationAutomationsAutomationIdPausePostResponseSuccess =
-  pauseAutomationAutomationsAutomationIdPausePostResponse200 & {
-    headers: Headers
-  }
-export type pauseAutomationAutomationsAutomationIdPausePostResponseError =
-  pauseAutomationAutomationsAutomationIdPausePostResponse422 & {
-    headers: Headers
-  }
-
-export type pauseAutomationAutomationsAutomationIdPausePostResponse =
-  | pauseAutomationAutomationsAutomationIdPausePostResponseSuccess
-  | pauseAutomationAutomationsAutomationIdPausePostResponseError
-
 export const getPauseAutomationAutomationsAutomationIdPausePostUrl = (automationId: string) => {
   return `/automations/${automationId}/pause`
 }
@@ -1545,8 +1262,8 @@ export const getPauseAutomationAutomationsAutomationIdPausePostUrl = (automation
 export const pauseAutomationAutomationsAutomationIdPausePost = async (
   automationId: string,
   options?: RequestInit
-): Promise<pauseAutomationAutomationsAutomationIdPausePostResponse> => {
-  return customFetch<pauseAutomationAutomationsAutomationIdPausePostResponse>(
+): Promise<AutomationResponse> => {
+  return customFetch<AutomationResponse>(
     getPauseAutomationAutomationsAutomationIdPausePostUrl(automationId),
     {
       ...options,
@@ -1625,29 +1342,6 @@ export const usePauseAutomationAutomationsAutomationIdPausePost = <
 /**
  * @summary Resume Automation
  */
-export type resumeAutomationAutomationsAutomationIdResumePostResponse200 = {
-  data: AutomationResponse
-  status: 200
-}
-
-export type resumeAutomationAutomationsAutomationIdResumePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type resumeAutomationAutomationsAutomationIdResumePostResponseSuccess =
-  resumeAutomationAutomationsAutomationIdResumePostResponse200 & {
-    headers: Headers
-  }
-export type resumeAutomationAutomationsAutomationIdResumePostResponseError =
-  resumeAutomationAutomationsAutomationIdResumePostResponse422 & {
-    headers: Headers
-  }
-
-export type resumeAutomationAutomationsAutomationIdResumePostResponse =
-  | resumeAutomationAutomationsAutomationIdResumePostResponseSuccess
-  | resumeAutomationAutomationsAutomationIdResumePostResponseError
-
 export const getResumeAutomationAutomationsAutomationIdResumePostUrl = (automationId: string) => {
   return `/automations/${automationId}/resume`
 }
@@ -1655,8 +1349,8 @@ export const getResumeAutomationAutomationsAutomationIdResumePostUrl = (automati
 export const resumeAutomationAutomationsAutomationIdResumePost = async (
   automationId: string,
   options?: RequestInit
-): Promise<resumeAutomationAutomationsAutomationIdResumePostResponse> => {
-  return customFetch<resumeAutomationAutomationsAutomationIdResumePostResponse>(
+): Promise<AutomationResponse> => {
+  return customFetch<AutomationResponse>(
     getResumeAutomationAutomationsAutomationIdResumePostUrl(automationId),
     {
       ...options,
@@ -1736,29 +1430,6 @@ export const useResumeAutomationAutomationsAutomationIdResumePost = <
 /**
  * @summary List Automation Runs
  */
-export type listAutomationRunsAutomationsAutomationIdRunsGetResponse200 = {
-  data: AutomationRunListResponse
-  status: 200
-}
-
-export type listAutomationRunsAutomationsAutomationIdRunsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listAutomationRunsAutomationsAutomationIdRunsGetResponseSuccess =
-  listAutomationRunsAutomationsAutomationIdRunsGetResponse200 & {
-    headers: Headers
-  }
-export type listAutomationRunsAutomationsAutomationIdRunsGetResponseError =
-  listAutomationRunsAutomationsAutomationIdRunsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listAutomationRunsAutomationsAutomationIdRunsGetResponse =
-  | listAutomationRunsAutomationsAutomationIdRunsGetResponseSuccess
-  | listAutomationRunsAutomationsAutomationIdRunsGetResponseError
-
 export const getListAutomationRunsAutomationsAutomationIdRunsGetUrl = (automationId: string) => {
   return `/automations/${automationId}/runs`
 }
@@ -1766,8 +1437,8 @@ export const getListAutomationRunsAutomationsAutomationIdRunsGetUrl = (automatio
 export const listAutomationRunsAutomationsAutomationIdRunsGet = async (
   automationId: string,
   options?: RequestInit
-): Promise<listAutomationRunsAutomationsAutomationIdRunsGetResponse> => {
-  return customFetch<listAutomationRunsAutomationsAutomationIdRunsGetResponse>(
+): Promise<AutomationRunListResponse> => {
+  return customFetch<AutomationRunListResponse>(
     getListAutomationRunsAutomationsAutomationIdRunsGetUrl(automationId),
     {
       ...options,
@@ -1805,7 +1476,7 @@ export const getListAutomationRunsAutomationsAutomationIdRunsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>
-  > = ({ signal }) => listAutomationRunsAutomationsAutomationIdRunsGet(automationId, signal)
+  > = () => listAutomationRunsAutomationsAutomationIdRunsGet(automationId)
 
   return { queryKey, queryFn, enabled: !!automationId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAutomationRunsAutomationsAutomationIdRunsGet>>,
@@ -1920,29 +1591,6 @@ export function useListAutomationRunsAutomationsAutomationIdRunsGet<
 /**
  * @summary List Automation Review Runs
  */
-export type listAutomationReviewRunsAutomationRunsGetResponse200 = {
-  data: AutomationRunListResponse
-  status: 200
-}
-
-export type listAutomationReviewRunsAutomationRunsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listAutomationReviewRunsAutomationRunsGetResponseSuccess =
-  listAutomationReviewRunsAutomationRunsGetResponse200 & {
-    headers: Headers
-  }
-export type listAutomationReviewRunsAutomationRunsGetResponseError =
-  listAutomationReviewRunsAutomationRunsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listAutomationReviewRunsAutomationRunsGetResponse =
-  | listAutomationReviewRunsAutomationRunsGetResponseSuccess
-  | listAutomationReviewRunsAutomationRunsGetResponseError
-
 export const getListAutomationReviewRunsAutomationRunsGetUrl = (
   params?: ListAutomationReviewRunsAutomationRunsGetParams
 ) => {
@@ -1962,8 +1610,8 @@ export const getListAutomationReviewRunsAutomationRunsGetUrl = (
 export const listAutomationReviewRunsAutomationRunsGet = async (
   params?: ListAutomationReviewRunsAutomationRunsGetParams,
   options?: RequestInit
-): Promise<listAutomationReviewRunsAutomationRunsGetResponse> => {
-  return customFetch<listAutomationReviewRunsAutomationRunsGetResponse>(
+): Promise<AutomationRunListResponse> => {
+  return customFetch<AutomationRunListResponse>(
     getListAutomationReviewRunsAutomationRunsGetUrl(params),
     {
       ...options,
@@ -2000,7 +1648,7 @@ export const getListAutomationReviewRunsAutomationRunsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listAutomationReviewRunsAutomationRunsGet>>
-  > = ({ signal }) => listAutomationReviewRunsAutomationRunsGet(params, signal)
+  > = () => listAutomationReviewRunsAutomationRunsGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAutomationReviewRunsAutomationRunsGet>>,
@@ -2112,37 +1760,14 @@ export function useListAutomationReviewRunsAutomationRunsGet<
 /**
  * @summary Count Unread Automation Runs
  */
-export type countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse200 = {
-  data: AutomationUnreadCountResponse
-  status: 200
-}
-
-export type countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type countUnreadAutomationRunsAutomationRunsUnreadCountGetResponseSuccess =
-  countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse200 & {
-    headers: Headers
-  }
-export type countUnreadAutomationRunsAutomationRunsUnreadCountGetResponseError =
-  countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse422 & {
-    headers: Headers
-  }
-
-export type countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse =
-  | countUnreadAutomationRunsAutomationRunsUnreadCountGetResponseSuccess
-  | countUnreadAutomationRunsAutomationRunsUnreadCountGetResponseError
-
 export const getCountUnreadAutomationRunsAutomationRunsUnreadCountGetUrl = () => {
   return `/automation-runs/unread-count`
 }
 
 export const countUnreadAutomationRunsAutomationRunsUnreadCountGet = async (
   options?: RequestInit
-): Promise<countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse> => {
-  return customFetch<countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse>(
+): Promise<AutomationUnreadCountResponse> => {
+  return customFetch<AutomationUnreadCountResponse>(
     getCountUnreadAutomationRunsAutomationRunsUnreadCountGetUrl(),
     {
       ...options,
@@ -2174,7 +1799,7 @@ export const getCountUnreadAutomationRunsAutomationRunsUnreadCountGetQueryOption
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>
-  > = ({ signal }) => countUnreadAutomationRunsAutomationRunsUnreadCountGet(signal)
+  > = () => countUnreadAutomationRunsAutomationRunsUnreadCountGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof countUnreadAutomationRunsAutomationRunsUnreadCountGet>>,
@@ -2282,29 +1907,6 @@ export function useCountUnreadAutomationRunsAutomationRunsUnreadCountGet<
 /**
  * @summary Mark Automation Run Reviewed
  */
-export type markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponse200 = {
-  data: AutomationRunResponse
-  status: 200
-}
-
-export type markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseSuccess =
-  markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponse200 & {
-    headers: Headers
-  }
-export type markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseError =
-  markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponse422 & {
-    headers: Headers
-  }
-
-export type markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponse =
-  | markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseSuccess
-  | markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseError
-
 export const getMarkAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostUrl = (
   runId: string
 ) => {
@@ -2314,8 +1916,8 @@ export const getMarkAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostUrl 
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPost = async (
   runId: string,
   options?: RequestInit
-): Promise<markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponse> => {
-  return customFetch<markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponse>(
+): Promise<AutomationRunResponse> => {
+  return customFetch<AutomationRunResponse>(
     getMarkAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostUrl(runId),
     {
       ...options,

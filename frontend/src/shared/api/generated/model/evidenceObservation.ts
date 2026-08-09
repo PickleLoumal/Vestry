@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { EvidenceObservationSource } from './evidenceObservationSource'
+import type { EvidenceObservationSourceRevision } from './evidenceObservationSourceRevision'
 import type { EvidenceObservationKind } from './evidenceObservationKind'
 import type { EvidenceObservationNumericValue } from './evidenceObservationNumericValue'
 import type { EvidenceObservationLiteral } from './evidenceObservationLiteral'
@@ -39,6 +40,7 @@ import type { EvidenceObservationUnresolvedDerivation } from './evidenceObservat
  */
 export interface EvidenceObservation {
   source: EvidenceObservationSource
+  source_revision?: EvidenceObservationSourceRevision
   kind: EvidenceObservationKind
   /** @minLength 1 */
   label: string

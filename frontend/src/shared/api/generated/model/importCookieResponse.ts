@@ -8,6 +8,7 @@
 import type { ImportCookieResponsePath } from './importCookieResponsePath'
 import type { ImportCookieResponseRowsTotal } from './importCookieResponseRowsTotal'
 import type { ImportCookieResponseTransactionsCreated } from './importCookieResponseTransactionsCreated'
+import type { ImportCookieResponseTransactionsExisting } from './importCookieResponseTransactionsExisting'
 import type { ImportCookieResponseSkipped } from './importCookieResponseSkipped'
 import type { ImportCookieResponseLedgers } from './importCookieResponseLedgers'
 import type { ImportCookieResponseAccounts } from './importCookieResponseAccounts'
@@ -20,6 +21,7 @@ export interface ImportCookieResponse {
   path?: ImportCookieResponsePath
   rows_total?: ImportCookieResponseRowsTotal
   transactions_created?: ImportCookieResponseTransactionsCreated
+  transactions_existing?: ImportCookieResponseTransactionsExisting
   skipped?: ImportCookieResponseSkipped
   ledgers?: ImportCookieResponseLedgers
   accounts?: ImportCookieResponseAccounts

@@ -45,29 +45,6 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary List Curated Memory
  */
-export type listCuratedMemoryMemoryCuratedGetResponse200 = {
-  data: CuratedMemoryListResponse
-  status: 200
-}
-
-export type listCuratedMemoryMemoryCuratedGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listCuratedMemoryMemoryCuratedGetResponseSuccess =
-  listCuratedMemoryMemoryCuratedGetResponse200 & {
-    headers: Headers
-  }
-export type listCuratedMemoryMemoryCuratedGetResponseError =
-  listCuratedMemoryMemoryCuratedGetResponse422 & {
-    headers: Headers
-  }
-
-export type listCuratedMemoryMemoryCuratedGetResponse =
-  | listCuratedMemoryMemoryCuratedGetResponseSuccess
-  | listCuratedMemoryMemoryCuratedGetResponseError
-
 export const getListCuratedMemoryMemoryCuratedGetUrl = (
   params?: ListCuratedMemoryMemoryCuratedGetParams
 ) => {
@@ -87,14 +64,11 @@ export const getListCuratedMemoryMemoryCuratedGetUrl = (
 export const listCuratedMemoryMemoryCuratedGet = async (
   params?: ListCuratedMemoryMemoryCuratedGetParams,
   options?: RequestInit
-): Promise<listCuratedMemoryMemoryCuratedGetResponse> => {
-  return customFetch<listCuratedMemoryMemoryCuratedGetResponse>(
-    getListCuratedMemoryMemoryCuratedGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<CuratedMemoryListResponse> => {
+  return customFetch<CuratedMemoryListResponse>(getListCuratedMemoryMemoryCuratedGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getListCuratedMemoryMemoryCuratedGetQueryKey = (
@@ -118,9 +92,9 @@ export const getListCuratedMemoryMemoryCuratedGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getListCuratedMemoryMemoryCuratedGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>> = ({
-    signal,
-  }) => listCuratedMemoryMemoryCuratedGet(params, signal)
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>
+  > = () => listCuratedMemoryMemoryCuratedGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>,
@@ -216,29 +190,6 @@ export function useListCuratedMemoryMemoryCuratedGet<
 /**
  * @summary Create Curated Memory
  */
-export type createCuratedMemoryMemoryCuratedPostResponse200 = {
-  data: CreateCuratedResponse
-  status: 200
-}
-
-export type createCuratedMemoryMemoryCuratedPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type createCuratedMemoryMemoryCuratedPostResponseSuccess =
-  createCuratedMemoryMemoryCuratedPostResponse200 & {
-    headers: Headers
-  }
-export type createCuratedMemoryMemoryCuratedPostResponseError =
-  createCuratedMemoryMemoryCuratedPostResponse422 & {
-    headers: Headers
-  }
-
-export type createCuratedMemoryMemoryCuratedPostResponse =
-  | createCuratedMemoryMemoryCuratedPostResponseSuccess
-  | createCuratedMemoryMemoryCuratedPostResponseError
-
 export const getCreateCuratedMemoryMemoryCuratedPostUrl = () => {
   return `/memory/curated`
 }
@@ -246,16 +197,13 @@ export const getCreateCuratedMemoryMemoryCuratedPostUrl = () => {
 export const createCuratedMemoryMemoryCuratedPost = async (
   createCuratedRequest: CreateCuratedRequest,
   options?: RequestInit
-): Promise<createCuratedMemoryMemoryCuratedPostResponse> => {
-  return customFetch<createCuratedMemoryMemoryCuratedPostResponse>(
-    getCreateCuratedMemoryMemoryCuratedPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(createCuratedRequest),
-    }
-  )
+): Promise<CreateCuratedResponse> => {
+  return customFetch<CreateCuratedResponse>(getCreateCuratedMemoryMemoryCuratedPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(createCuratedRequest),
+  })
 }
 
 export const getCreateCuratedMemoryMemoryCuratedPostMutationOptions = <
@@ -328,43 +276,17 @@ export const useCreateCuratedMemoryMemoryCuratedPost = <
 /**
  * @summary Get Dream Profile
  */
-export type getDreamProfileMemoryDreamProfileGetResponse200 = {
-  data: DreamProfileResponse
-  status: 200
-}
-
-export type getDreamProfileMemoryDreamProfileGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getDreamProfileMemoryDreamProfileGetResponseSuccess =
-  getDreamProfileMemoryDreamProfileGetResponse200 & {
-    headers: Headers
-  }
-export type getDreamProfileMemoryDreamProfileGetResponseError =
-  getDreamProfileMemoryDreamProfileGetResponse422 & {
-    headers: Headers
-  }
-
-export type getDreamProfileMemoryDreamProfileGetResponse =
-  | getDreamProfileMemoryDreamProfileGetResponseSuccess
-  | getDreamProfileMemoryDreamProfileGetResponseError
-
 export const getGetDreamProfileMemoryDreamProfileGetUrl = () => {
   return `/memory/dream/profile`
 }
 
 export const getDreamProfileMemoryDreamProfileGet = async (
   options?: RequestInit
-): Promise<getDreamProfileMemoryDreamProfileGetResponse> => {
-  return customFetch<getDreamProfileMemoryDreamProfileGetResponse>(
-    getGetDreamProfileMemoryDreamProfileGetUrl(),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<DreamProfileResponse> => {
+  return customFetch<DreamProfileResponse>(getGetDreamProfileMemoryDreamProfileGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetDreamProfileMemoryDreamProfileGetQueryKey = () => {
@@ -385,7 +307,7 @@ export const getGetDreamProfileMemoryDreamProfileGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>
-  > = ({ signal }) => getDreamProfileMemoryDreamProfileGet(signal)
+  > = () => getDreamProfileMemoryDreamProfileGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getDreamProfileMemoryDreamProfileGet>>,
@@ -493,29 +415,6 @@ export function useGetDreamProfileMemoryDreamProfileGet<
 /**
  * @summary Patch Dream Profile
  */
-export type patchDreamProfileMemoryDreamProfilePatchResponse200 = {
-  data: DreamProfileResponse
-  status: 200
-}
-
-export type patchDreamProfileMemoryDreamProfilePatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type patchDreamProfileMemoryDreamProfilePatchResponseSuccess =
-  patchDreamProfileMemoryDreamProfilePatchResponse200 & {
-    headers: Headers
-  }
-export type patchDreamProfileMemoryDreamProfilePatchResponseError =
-  patchDreamProfileMemoryDreamProfilePatchResponse422 & {
-    headers: Headers
-  }
-
-export type patchDreamProfileMemoryDreamProfilePatchResponse =
-  | patchDreamProfileMemoryDreamProfilePatchResponseSuccess
-  | patchDreamProfileMemoryDreamProfilePatchResponseError
-
 export const getPatchDreamProfileMemoryDreamProfilePatchUrl = () => {
   return `/memory/dream/profile`
 }
@@ -523,16 +422,13 @@ export const getPatchDreamProfileMemoryDreamProfilePatchUrl = () => {
 export const patchDreamProfileMemoryDreamProfilePatch = async (
   dreamProfileWriteRequest: DreamProfileWriteRequest,
   options?: RequestInit
-): Promise<patchDreamProfileMemoryDreamProfilePatchResponse> => {
-  return customFetch<patchDreamProfileMemoryDreamProfilePatchResponse>(
-    getPatchDreamProfileMemoryDreamProfilePatchUrl(),
-    {
-      ...options,
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(dreamProfileWriteRequest),
-    }
-  )
+): Promise<DreamProfileResponse> => {
+  return customFetch<DreamProfileResponse>(getPatchDreamProfileMemoryDreamProfilePatchUrl(), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(dreamProfileWriteRequest),
+  })
 }
 
 export const getPatchDreamProfileMemoryDreamProfilePatchMutationOptions = <
@@ -605,37 +501,14 @@ export const usePatchDreamProfileMemoryDreamProfilePatch = <
 /**
  * @summary Get Dream Profile Status
  */
-export type getDreamProfileStatusMemoryDreamProfileStatusGetResponse200 = {
-  data: DreamProfileStatusResponse
-  status: 200
-}
-
-export type getDreamProfileStatusMemoryDreamProfileStatusGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getDreamProfileStatusMemoryDreamProfileStatusGetResponseSuccess =
-  getDreamProfileStatusMemoryDreamProfileStatusGetResponse200 & {
-    headers: Headers
-  }
-export type getDreamProfileStatusMemoryDreamProfileStatusGetResponseError =
-  getDreamProfileStatusMemoryDreamProfileStatusGetResponse422 & {
-    headers: Headers
-  }
-
-export type getDreamProfileStatusMemoryDreamProfileStatusGetResponse =
-  | getDreamProfileStatusMemoryDreamProfileStatusGetResponseSuccess
-  | getDreamProfileStatusMemoryDreamProfileStatusGetResponseError
-
 export const getGetDreamProfileStatusMemoryDreamProfileStatusGetUrl = () => {
   return `/memory/dream/profile/status`
 }
 
 export const getDreamProfileStatusMemoryDreamProfileStatusGet = async (
   options?: RequestInit
-): Promise<getDreamProfileStatusMemoryDreamProfileStatusGetResponse> => {
-  return customFetch<getDreamProfileStatusMemoryDreamProfileStatusGetResponse>(
+): Promise<DreamProfileStatusResponse> => {
+  return customFetch<DreamProfileStatusResponse>(
     getGetDreamProfileStatusMemoryDreamProfileStatusGetUrl(),
     {
       ...options,
@@ -667,7 +540,7 @@ export const getGetDreamProfileStatusMemoryDreamProfileStatusGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getDreamProfileStatusMemoryDreamProfileStatusGet>>
-  > = ({ signal }) => getDreamProfileStatusMemoryDreamProfileStatusGet(signal)
+  > = () => getDreamProfileStatusMemoryDreamProfileStatusGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getDreamProfileStatusMemoryDreamProfileStatusGet>>,
@@ -775,29 +648,6 @@ export function useGetDreamProfileStatusMemoryDreamProfileStatusGet<
 /**
  * @summary Update Dream Profile Read State
  */
-export type updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponse200 = {
-  data: DreamProfileStatusResponse
-  status: 200
-}
-
-export type updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponseSuccess =
-  updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponse200 & {
-    headers: Headers
-  }
-export type updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponseError =
-  updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponse422 & {
-    headers: Headers
-  }
-
-export type updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponse =
-  | updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponseSuccess
-  | updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponseError
-
 export const getUpdateDreamProfileReadStateMemoryDreamProfileReadStatePutUrl = () => {
   return `/memory/dream/profile/read-state`
 }
@@ -805,8 +655,8 @@ export const getUpdateDreamProfileReadStateMemoryDreamProfileReadStatePutUrl = (
 export const updateDreamProfileReadStateMemoryDreamProfileReadStatePut = async (
   dreamProfileReadStateUpdate: DreamProfileReadStateUpdate,
   options?: RequestInit
-): Promise<updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponse> => {
-  return customFetch<updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponse>(
+): Promise<DreamProfileStatusResponse> => {
+  return customFetch<DreamProfileStatusResponse>(
     getUpdateDreamProfileReadStateMemoryDreamProfileReadStatePutUrl(),
     {
       ...options,
@@ -890,29 +740,6 @@ export const useUpdateDreamProfileReadStateMemoryDreamProfileReadStatePut = <
 /**
  * @summary Compare Dream Profile
  */
-export type compareDreamProfileMemoryDreamProfileCompareGetResponse200 = {
-  data: DreamProfileComparisonResponse
-  status: 200
-}
-
-export type compareDreamProfileMemoryDreamProfileCompareGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type compareDreamProfileMemoryDreamProfileCompareGetResponseSuccess =
-  compareDreamProfileMemoryDreamProfileCompareGetResponse200 & {
-    headers: Headers
-  }
-export type compareDreamProfileMemoryDreamProfileCompareGetResponseError =
-  compareDreamProfileMemoryDreamProfileCompareGetResponse422 & {
-    headers: Headers
-  }
-
-export type compareDreamProfileMemoryDreamProfileCompareGetResponse =
-  | compareDreamProfileMemoryDreamProfileCompareGetResponseSuccess
-  | compareDreamProfileMemoryDreamProfileCompareGetResponseError
-
 export const getCompareDreamProfileMemoryDreamProfileCompareGetUrl = (
   params: CompareDreamProfileMemoryDreamProfileCompareGetParams
 ) => {
@@ -934,8 +761,8 @@ export const getCompareDreamProfileMemoryDreamProfileCompareGetUrl = (
 export const compareDreamProfileMemoryDreamProfileCompareGet = async (
   params: CompareDreamProfileMemoryDreamProfileCompareGetParams,
   options?: RequestInit
-): Promise<compareDreamProfileMemoryDreamProfileCompareGetResponse> => {
-  return customFetch<compareDreamProfileMemoryDreamProfileCompareGetResponse>(
+): Promise<DreamProfileComparisonResponse> => {
+  return customFetch<DreamProfileComparisonResponse>(
     getCompareDreamProfileMemoryDreamProfileCompareGetUrl(params),
     {
       ...options,
@@ -972,7 +799,7 @@ export const getCompareDreamProfileMemoryDreamProfileCompareGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof compareDreamProfileMemoryDreamProfileCompareGet>>
-  > = ({ signal }) => compareDreamProfileMemoryDreamProfileCompareGet(params, signal)
+  > = () => compareDreamProfileMemoryDreamProfileCompareGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof compareDreamProfileMemoryDreamProfileCompareGet>>,
@@ -1087,29 +914,6 @@ export function useCompareDreamProfileMemoryDreamProfileCompareGet<
 /**
  * @summary Get Dream Profile Evaluation
  */
-export type getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponse200 = {
-  data: DreamProfileEvaluationResponse
-  status: 200
-}
-
-export type getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponseSuccess =
-  getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponse200 & {
-    headers: Headers
-  }
-export type getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponseError =
-  getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponse422 & {
-    headers: Headers
-  }
-
-export type getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponse =
-  | getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponseSuccess
-  | getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponseError
-
 export const getGetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetUrl = (
   evaluationId: string
 ) => {
@@ -1119,8 +923,8 @@ export const getGetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluation
 export const getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGet = async (
   evaluationId: string,
   options?: RequestInit
-): Promise<getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponse> => {
-  return customFetch<getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponse>(
+): Promise<DreamProfileEvaluationResponse> => {
+  return customFetch<DreamProfileEvaluationResponse>(
     getGetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetUrl(evaluationId),
     {
       ...options,
@@ -1165,8 +969,7 @@ export const getGetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluation
       Awaited<
         ReturnType<typeof getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGet>
       >
-    > = ({ signal }) =>
-      getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGet(evaluationId, signal)
+    > = () => getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGet(evaluationId)
 
     return { queryKey, queryFn, enabled: !!evaluationId, ...queryOptions } as UseQueryOptions<
       Awaited<
@@ -1312,29 +1115,6 @@ export function useGetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluat
 /**
  * @summary Edit Curated Memory
  */
-export type editCuratedMemoryMemoryCuratedMemoryIdPatchResponse200 = {
-  data: EditCuratedResponse
-  status: 200
-}
-
-export type editCuratedMemoryMemoryCuratedMemoryIdPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type editCuratedMemoryMemoryCuratedMemoryIdPatchResponseSuccess =
-  editCuratedMemoryMemoryCuratedMemoryIdPatchResponse200 & {
-    headers: Headers
-  }
-export type editCuratedMemoryMemoryCuratedMemoryIdPatchResponseError =
-  editCuratedMemoryMemoryCuratedMemoryIdPatchResponse422 & {
-    headers: Headers
-  }
-
-export type editCuratedMemoryMemoryCuratedMemoryIdPatchResponse =
-  | editCuratedMemoryMemoryCuratedMemoryIdPatchResponseSuccess
-  | editCuratedMemoryMemoryCuratedMemoryIdPatchResponseError
-
 export const getEditCuratedMemoryMemoryCuratedMemoryIdPatchUrl = (memoryId: string) => {
   return `/memory/curated/${memoryId}`
 }
@@ -1343,8 +1123,8 @@ export const editCuratedMemoryMemoryCuratedMemoryIdPatch = async (
   memoryId: string,
   editCuratedRequest: EditCuratedRequest,
   options?: RequestInit
-): Promise<editCuratedMemoryMemoryCuratedMemoryIdPatchResponse> => {
-  return customFetch<editCuratedMemoryMemoryCuratedMemoryIdPatchResponse>(
+): Promise<EditCuratedResponse> => {
+  return customFetch<EditCuratedResponse>(
     getEditCuratedMemoryMemoryCuratedMemoryIdPatchUrl(memoryId),
     {
       ...options,
@@ -1425,29 +1205,6 @@ export const useEditCuratedMemoryMemoryCuratedMemoryIdPatch = <
 /**
  * @summary Delete Curated Memory
  */
-export type deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse200 = {
-  data: DeleteCuratedMemoryMemoryCuratedMemoryIdDelete200
-  status: 200
-}
-
-export type deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponseSuccess =
-  deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse200 & {
-    headers: Headers
-  }
-export type deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponseError =
-  deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse =
-  | deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponseSuccess
-  | deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponseError
-
 export const getDeleteCuratedMemoryMemoryCuratedMemoryIdDeleteUrl = (
   memoryId: string,
   params?: DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams
@@ -1471,8 +1228,8 @@ export const deleteCuratedMemoryMemoryCuratedMemoryIdDelete = async (
   memoryId: string,
   params?: DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams,
   options?: RequestInit
-): Promise<deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse> => {
-  return customFetch<deleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse>(
+): Promise<DeleteCuratedMemoryMemoryCuratedMemoryIdDelete200> => {
+  return customFetch<DeleteCuratedMemoryMemoryCuratedMemoryIdDelete200>(
     getDeleteCuratedMemoryMemoryCuratedMemoryIdDeleteUrl(memoryId, params),
     {
       ...options,

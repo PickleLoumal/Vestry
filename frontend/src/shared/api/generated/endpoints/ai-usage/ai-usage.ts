@@ -25,27 +25,6 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary Get Ai Usage
  */
-export type getAiUsageAiUsageGetResponse200 = {
-  data: AiUsageResponse
-  status: 200
-}
-
-export type getAiUsageAiUsageGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getAiUsageAiUsageGetResponseSuccess = getAiUsageAiUsageGetResponse200 & {
-  headers: Headers
-}
-export type getAiUsageAiUsageGetResponseError = getAiUsageAiUsageGetResponse422 & {
-  headers: Headers
-}
-
-export type getAiUsageAiUsageGetResponse =
-  | getAiUsageAiUsageGetResponseSuccess
-  | getAiUsageAiUsageGetResponseError
-
 export const getGetAiUsageAiUsageGetUrl = (params?: GetAiUsageAiUsageGetParams) => {
   const normalizedParams = new URLSearchParams()
 
@@ -63,8 +42,8 @@ export const getGetAiUsageAiUsageGetUrl = (params?: GetAiUsageAiUsageGetParams) 
 export const getAiUsageAiUsageGet = async (
   params?: GetAiUsageAiUsageGetParams,
   options?: RequestInit
-): Promise<getAiUsageAiUsageGetResponse> => {
-  return customFetch<getAiUsageAiUsageGetResponse>(getGetAiUsageAiUsageGetUrl(params), {
+): Promise<AiUsageResponse> => {
+  return customFetch<AiUsageResponse>(getGetAiUsageAiUsageGetUrl(params), {
     ...options,
     method: 'GET',
   })
@@ -89,8 +68,8 @@ export const getGetAiUsageAiUsageGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getGetAiUsageAiUsageGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getAiUsageAiUsageGet>>> = ({ signal }) =>
-    getAiUsageAiUsageGet(params, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getAiUsageAiUsageGet>>> = () =>
+    getAiUsageAiUsageGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAiUsageAiUsageGet>>,

@@ -5,10 +5,15 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { SubscriptionAutoPostResponseStatus } from './subscriptionAutoPostResponseStatus'
 import type { SubscriptionAutoPostItem } from './subscriptionAutoPostItem'
+import type { SubscriptionAutoPostFailure } from './subscriptionAutoPostFailure'
 
 export interface SubscriptionAutoPostResponse {
   as_of: string
+  status?: SubscriptionAutoPostResponseStatus
   posted_count: number
   posted: SubscriptionAutoPostItem[]
+  failure_count?: number
+  failures?: SubscriptionAutoPostFailure[]
 }

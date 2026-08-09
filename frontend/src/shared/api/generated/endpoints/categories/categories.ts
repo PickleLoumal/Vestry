@@ -42,35 +42,14 @@ Returns:
     List of categories for dropdown selection.
  * @summary List Categories
  */
-export type listCategoriesCategoriesGetResponse200 = {
-  data: CategoryListResponse
-  status: 200
-}
-
-export type listCategoriesCategoriesGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listCategoriesCategoriesGetResponseSuccess = listCategoriesCategoriesGetResponse200 & {
-  headers: Headers
-}
-export type listCategoriesCategoriesGetResponseError = listCategoriesCategoriesGetResponse422 & {
-  headers: Headers
-}
-
-export type listCategoriesCategoriesGetResponse =
-  | listCategoriesCategoriesGetResponseSuccess
-  | listCategoriesCategoriesGetResponseError
-
 export const getListCategoriesCategoriesGetUrl = () => {
   return `/categories`
 }
 
 export const listCategoriesCategoriesGet = async (
   options?: RequestInit
-): Promise<listCategoriesCategoriesGetResponse> => {
-  return customFetch<listCategoriesCategoriesGetResponse>(getListCategoriesCategoriesGetUrl(), {
+): Promise<CategoryListResponse> => {
+  return customFetch<CategoryListResponse>(getListCategoriesCategoriesGetUrl(), {
     ...options,
     method: 'GET',
   })
@@ -92,9 +71,8 @@ export const getListCategoriesCategoriesGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getListCategoriesCategoriesGetQueryKey()
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listCategoriesCategoriesGet>>> = ({
-    signal,
-  }) => listCategoriesCategoriesGet(signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listCategoriesCategoriesGet>>> = () =>
+    listCategoriesCategoriesGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listCategoriesCategoriesGet>>,
@@ -187,28 +165,6 @@ export function useListCategoriesCategoriesGet<
  * Create a category or subcategory.
  * @summary Create Category
  */
-export type createCategoryCategoriesPostResponse200 = {
-  data: CategoryResponse
-  status: 200
-}
-
-export type createCategoryCategoriesPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type createCategoryCategoriesPostResponseSuccess =
-  createCategoryCategoriesPostResponse200 & {
-    headers: Headers
-  }
-export type createCategoryCategoriesPostResponseError = createCategoryCategoriesPostResponse422 & {
-  headers: Headers
-}
-
-export type createCategoryCategoriesPostResponse =
-  | createCategoryCategoriesPostResponseSuccess
-  | createCategoryCategoriesPostResponseError
-
 export const getCreateCategoryCategoriesPostUrl = () => {
   return `/categories`
 }
@@ -216,8 +172,8 @@ export const getCreateCategoryCategoriesPostUrl = () => {
 export const createCategoryCategoriesPost = async (
   categoryCreateRequest: CategoryCreateRequest,
   options?: RequestInit
-): Promise<createCategoryCategoriesPostResponse> => {
-  return customFetch<createCategoryCategoriesPostResponse>(getCreateCategoryCategoriesPostUrl(), {
+): Promise<CategoryResponse> => {
+  return customFetch<CategoryResponse>(getCreateCategoryCategoriesPostUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
@@ -293,29 +249,6 @@ export const useCreateCategoryCategoriesPost = <TError = HTTPValidationError, TC
  * Batch reorder / reparent categories (max depth 1, same type only).
  * @summary Reorder Categories
  */
-export type reorderCategoriesCategoriesReorderPatchResponse200 = {
-  data: CategoryListResponse
-  status: 200
-}
-
-export type reorderCategoriesCategoriesReorderPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type reorderCategoriesCategoriesReorderPatchResponseSuccess =
-  reorderCategoriesCategoriesReorderPatchResponse200 & {
-    headers: Headers
-  }
-export type reorderCategoriesCategoriesReorderPatchResponseError =
-  reorderCategoriesCategoriesReorderPatchResponse422 & {
-    headers: Headers
-  }
-
-export type reorderCategoriesCategoriesReorderPatchResponse =
-  | reorderCategoriesCategoriesReorderPatchResponseSuccess
-  | reorderCategoriesCategoriesReorderPatchResponseError
-
 export const getReorderCategoriesCategoriesReorderPatchUrl = () => {
   return `/categories/reorder`
 }
@@ -323,16 +256,13 @@ export const getReorderCategoriesCategoriesReorderPatchUrl = () => {
 export const reorderCategoriesCategoriesReorderPatch = async (
   categoryReorderRequest: CategoryReorderRequest,
   options?: RequestInit
-): Promise<reorderCategoriesCategoriesReorderPatchResponse> => {
-  return customFetch<reorderCategoriesCategoriesReorderPatchResponse>(
-    getReorderCategoriesCategoriesReorderPatchUrl(),
-    {
-      ...options,
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(categoryReorderRequest),
-    }
-  )
+): Promise<CategoryListResponse> => {
+  return customFetch<CategoryListResponse>(getReorderCategoriesCategoriesReorderPatchUrl(), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(categoryReorderRequest),
+  })
 }
 
 export const getReorderCategoriesCategoriesReorderPatchMutationOptions = <
@@ -406,29 +336,6 @@ export const useReorderCategoriesCategoriesReorderPatch = <
  * Delete a category selection only when the full operation is valid.
  * @summary Bulk Delete Categories
  */
-export type bulkDeleteCategoriesCategoriesBulkDeletePostResponse200 = {
-  data: CategoryBulkDeleteResponse
-  status: 200
-}
-
-export type bulkDeleteCategoriesCategoriesBulkDeletePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type bulkDeleteCategoriesCategoriesBulkDeletePostResponseSuccess =
-  bulkDeleteCategoriesCategoriesBulkDeletePostResponse200 & {
-    headers: Headers
-  }
-export type bulkDeleteCategoriesCategoriesBulkDeletePostResponseError =
-  bulkDeleteCategoriesCategoriesBulkDeletePostResponse422 & {
-    headers: Headers
-  }
-
-export type bulkDeleteCategoriesCategoriesBulkDeletePostResponse =
-  | bulkDeleteCategoriesCategoriesBulkDeletePostResponseSuccess
-  | bulkDeleteCategoriesCategoriesBulkDeletePostResponseError
-
 export const getBulkDeleteCategoriesCategoriesBulkDeletePostUrl = () => {
   return `/categories/bulk-delete`
 }
@@ -436,8 +343,8 @@ export const getBulkDeleteCategoriesCategoriesBulkDeletePostUrl = () => {
 export const bulkDeleteCategoriesCategoriesBulkDeletePost = async (
   categoryBulkDeleteRequest: CategoryBulkDeleteRequest,
   options?: RequestInit
-): Promise<bulkDeleteCategoriesCategoriesBulkDeletePostResponse> => {
-  return customFetch<bulkDeleteCategoriesCategoriesBulkDeletePostResponse>(
+): Promise<CategoryBulkDeleteResponse> => {
+  return customFetch<CategoryBulkDeleteResponse>(
     getBulkDeleteCategoriesCategoriesBulkDeletePostUrl(),
     {
       ...options,
@@ -519,29 +426,6 @@ export const useBulkDeleteCategoriesCategoriesBulkDeletePost = <
  * Get one category by ID.
  * @summary Get Category
  */
-export type getCategoryCategoriesCategoryIdGetResponse200 = {
-  data: CategoryResponse
-  status: 200
-}
-
-export type getCategoryCategoriesCategoryIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getCategoryCategoriesCategoryIdGetResponseSuccess =
-  getCategoryCategoriesCategoryIdGetResponse200 & {
-    headers: Headers
-  }
-export type getCategoryCategoriesCategoryIdGetResponseError =
-  getCategoryCategoriesCategoryIdGetResponse422 & {
-    headers: Headers
-  }
-
-export type getCategoryCategoriesCategoryIdGetResponse =
-  | getCategoryCategoriesCategoryIdGetResponseSuccess
-  | getCategoryCategoriesCategoryIdGetResponseError
-
 export const getGetCategoryCategoriesCategoryIdGetUrl = (categoryId: string) => {
   return `/categories/${categoryId}`
 }
@@ -549,14 +433,11 @@ export const getGetCategoryCategoriesCategoryIdGetUrl = (categoryId: string) => 
 export const getCategoryCategoriesCategoryIdGet = async (
   categoryId: string,
   options?: RequestInit
-): Promise<getCategoryCategoriesCategoryIdGetResponse> => {
-  return customFetch<getCategoryCategoriesCategoryIdGetResponse>(
-    getGetCategoryCategoriesCategoryIdGetUrl(categoryId),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<CategoryResponse> => {
+  return customFetch<CategoryResponse>(getGetCategoryCategoriesCategoryIdGetUrl(categoryId), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetCategoryCategoriesCategoryIdGetQueryKey = (categoryId?: string) => {
@@ -579,9 +460,9 @@ export const getGetCategoryCategoriesCategoryIdGetQueryOptions = <
   const queryKey =
     queryOptions?.queryKey ?? getGetCategoryCategoriesCategoryIdGetQueryKey(categoryId)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>> = ({
-    signal,
-  }) => getCategoryCategoriesCategoryIdGet(categoryId, signal)
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>
+  > = () => getCategoryCategoriesCategoryIdGet(categoryId)
 
   return { queryKey, queryFn, enabled: !!categoryId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>,
@@ -678,29 +559,6 @@ export function useGetCategoryCategoriesCategoryIdGet<
  * Update a category, including parent relationship.
  * @summary Update Category
  */
-export type updateCategoryCategoriesCategoryIdPatchResponse200 = {
-  data: CategoryResponse
-  status: 200
-}
-
-export type updateCategoryCategoriesCategoryIdPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateCategoryCategoriesCategoryIdPatchResponseSuccess =
-  updateCategoryCategoriesCategoryIdPatchResponse200 & {
-    headers: Headers
-  }
-export type updateCategoryCategoriesCategoryIdPatchResponseError =
-  updateCategoryCategoriesCategoryIdPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateCategoryCategoriesCategoryIdPatchResponse =
-  | updateCategoryCategoriesCategoryIdPatchResponseSuccess
-  | updateCategoryCategoriesCategoryIdPatchResponseError
-
 export const getUpdateCategoryCategoriesCategoryIdPatchUrl = (categoryId: string) => {
   return `/categories/${categoryId}`
 }
@@ -709,16 +567,13 @@ export const updateCategoryCategoriesCategoryIdPatch = async (
   categoryId: string,
   categoryUpdateRequest: CategoryUpdateRequest,
   options?: RequestInit
-): Promise<updateCategoryCategoriesCategoryIdPatchResponse> => {
-  return customFetch<updateCategoryCategoriesCategoryIdPatchResponse>(
-    getUpdateCategoryCategoriesCategoryIdPatchUrl(categoryId),
-    {
-      ...options,
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(categoryUpdateRequest),
-    }
-  )
+): Promise<CategoryResponse> => {
+  return customFetch<CategoryResponse>(getUpdateCategoryCategoriesCategoryIdPatchUrl(categoryId), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(categoryUpdateRequest),
+  })
 }
 
 export const getUpdateCategoryCategoriesCategoryIdPatchMutationOptions = <
@@ -792,29 +647,6 @@ export const useUpdateCategoryCategoriesCategoryIdPatch = <
  * Delete a category.
  * @summary Delete Category
  */
-export type deleteCategoryCategoriesCategoryIdDeleteResponse200 = {
-  data: CategoryDeleteResponse
-  status: 200
-}
-
-export type deleteCategoryCategoriesCategoryIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteCategoryCategoriesCategoryIdDeleteResponseSuccess =
-  deleteCategoryCategoriesCategoryIdDeleteResponse200 & {
-    headers: Headers
-  }
-export type deleteCategoryCategoriesCategoryIdDeleteResponseError =
-  deleteCategoryCategoriesCategoryIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteCategoryCategoriesCategoryIdDeleteResponse =
-  | deleteCategoryCategoriesCategoryIdDeleteResponseSuccess
-  | deleteCategoryCategoriesCategoryIdDeleteResponseError
-
 export const getDeleteCategoryCategoriesCategoryIdDeleteUrl = (categoryId: string) => {
   return `/categories/${categoryId}`
 }
@@ -822,8 +654,8 @@ export const getDeleteCategoryCategoriesCategoryIdDeleteUrl = (categoryId: strin
 export const deleteCategoryCategoriesCategoryIdDelete = async (
   categoryId: string,
   options?: RequestInit
-): Promise<deleteCategoryCategoriesCategoryIdDeleteResponse> => {
-  return customFetch<deleteCategoryCategoriesCategoryIdDeleteResponse>(
+): Promise<CategoryDeleteResponse> => {
+  return customFetch<CategoryDeleteResponse>(
     getDeleteCategoryCategoriesCategoryIdDeleteUrl(categoryId),
     {
       ...options,

@@ -32,29 +32,6 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary Get Run Attribution Evaluation
  */
-export type getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetResponse200 = {
-  data: AttributionEvaluationRecord
-  status: 200
-}
-
-export type getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetResponseSuccess =
-  getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetResponse200 & {
-    headers: Headers
-  }
-export type getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetResponseError =
-  getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetResponse422 & {
-    headers: Headers
-  }
-
-export type getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetResponse =
-  | getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetResponseSuccess
-  | getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetResponseError
-
 export const getGetRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetUrl = (
   runId: string
 ) => {
@@ -64,8 +41,8 @@ export const getGetRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunId
 export const getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGet = async (
   runId: string,
   options?: RequestInit
-): Promise<getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetResponse> => {
-  return customFetch<getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetResponse>(
+): Promise<AttributionEvaluationRecord> => {
+  return customFetch<AttributionEvaluationRecord>(
     getGetRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGetUrl(runId),
     {
       ...options,
@@ -107,8 +84,7 @@ export const getGetRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunId
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGet>>
-  > = ({ signal }) =>
-    getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGet(runId, signal)
+  > = () => getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGet(runId)
 
   return { queryKey, queryFn, enabled: !!runId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGet>>,
@@ -250,29 +226,6 @@ export function useGetRunAttributionEvaluationAgentsAttributionEvaluationsRunsRu
 /**
  * @summary List Attribution Evaluations
  */
-export type listAttributionEvaluationsAgentsAttributionEvaluationsGetResponse200 = {
-  data: AttributionEvaluationPage
-  status: 200
-}
-
-export type listAttributionEvaluationsAgentsAttributionEvaluationsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listAttributionEvaluationsAgentsAttributionEvaluationsGetResponseSuccess =
-  listAttributionEvaluationsAgentsAttributionEvaluationsGetResponse200 & {
-    headers: Headers
-  }
-export type listAttributionEvaluationsAgentsAttributionEvaluationsGetResponseError =
-  listAttributionEvaluationsAgentsAttributionEvaluationsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listAttributionEvaluationsAgentsAttributionEvaluationsGetResponse =
-  | listAttributionEvaluationsAgentsAttributionEvaluationsGetResponseSuccess
-  | listAttributionEvaluationsAgentsAttributionEvaluationsGetResponseError
-
 export const getListAttributionEvaluationsAgentsAttributionEvaluationsGetUrl = (
   params?: ListAttributionEvaluationsAgentsAttributionEvaluationsGetParams
 ) => {
@@ -294,8 +247,8 @@ export const getListAttributionEvaluationsAgentsAttributionEvaluationsGetUrl = (
 export const listAttributionEvaluationsAgentsAttributionEvaluationsGet = async (
   params?: ListAttributionEvaluationsAgentsAttributionEvaluationsGetParams,
   options?: RequestInit
-): Promise<listAttributionEvaluationsAgentsAttributionEvaluationsGetResponse> => {
-  return customFetch<listAttributionEvaluationsAgentsAttributionEvaluationsGetResponse>(
+): Promise<AttributionEvaluationPage> => {
+  return customFetch<AttributionEvaluationPage>(
     getListAttributionEvaluationsAgentsAttributionEvaluationsGetUrl(params),
     {
       ...options,
@@ -333,7 +286,7 @@ export const getListAttributionEvaluationsAgentsAttributionEvaluationsGetQueryOp
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listAttributionEvaluationsAgentsAttributionEvaluationsGet>>
-  > = ({ signal }) => listAttributionEvaluationsAgentsAttributionEvaluationsGet(params, signal)
+  > = () => listAttributionEvaluationsAgentsAttributionEvaluationsGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAttributionEvaluationsAgentsAttributionEvaluationsGet>>,
@@ -449,29 +402,6 @@ export function useListAttributionEvaluationsAgentsAttributionEvaluationsGet<
 /**
  * @summary Get Attribution Evaluation Metrics
  */
-export type getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponse200 = {
-  data: AttributionEvaluationAggregate
-  status: 200
-}
-
-export type getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponseSuccess =
-  getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponse200 & {
-    headers: Headers
-  }
-export type getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponseError =
-  getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponse422 & {
-    headers: Headers
-  }
-
-export type getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponse =
-  | getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponseSuccess
-  | getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponseError
-
 export const getGetAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetUrl = (
   params?: GetAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetParams
 ) => {
@@ -493,8 +423,8 @@ export const getGetAttributionEvaluationMetricsAgentsAttributionEvaluationsMetri
 export const getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGet = async (
   params?: GetAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetParams,
   options?: RequestInit
-): Promise<getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponse> => {
-  return customFetch<getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponse>(
+): Promise<AttributionEvaluationAggregate> => {
+  return customFetch<AttributionEvaluationAggregate>(
     getGetAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetUrl(params),
     {
       ...options,
@@ -539,8 +469,7 @@ export const getGetAttributionEvaluationMetricsAgentsAttributionEvaluationsMetri
       Awaited<
         ReturnType<typeof getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGet>
       >
-    > = ({ signal }) =>
-      getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGet(params, signal)
+    > = () => getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGet(params)
 
     return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
       Awaited<

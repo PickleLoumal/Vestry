@@ -34,27 +34,6 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary User Login
  */
-export type userLoginAuthLoginPostResponse200 = {
-  data: UserMeResponse
-  status: 200
-}
-
-export type userLoginAuthLoginPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type userLoginAuthLoginPostResponseSuccess = userLoginAuthLoginPostResponse200 & {
-  headers: Headers
-}
-export type userLoginAuthLoginPostResponseError = userLoginAuthLoginPostResponse422 & {
-  headers: Headers
-}
-
-export type userLoginAuthLoginPostResponse =
-  | userLoginAuthLoginPostResponseSuccess
-  | userLoginAuthLoginPostResponseError
-
 export const getUserLoginAuthLoginPostUrl = () => {
   return `/auth/login`
 }
@@ -62,8 +41,8 @@ export const getUserLoginAuthLoginPostUrl = () => {
 export const userLoginAuthLoginPost = async (
   userLoginRequest: UserLoginRequest,
   options?: RequestInit
-): Promise<userLoginAuthLoginPostResponse> => {
-  return customFetch<userLoginAuthLoginPostResponse>(getUserLoginAuthLoginPostUrl(), {
+): Promise<UserMeResponse> => {
+  return customFetch<UserMeResponse>(getUserLoginAuthLoginPostUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
@@ -138,25 +117,12 @@ export const useUserLoginAuthLoginPost = <TError = HTTPValidationError, TContext
 /**
  * @summary User Logout
  */
-export type userLogoutAuthLogoutPostResponse204 = {
-  data: void
-  status: 204
-}
-
-export type userLogoutAuthLogoutPostResponseSuccess = userLogoutAuthLogoutPostResponse204 & {
-  headers: Headers
-}
-
-export type userLogoutAuthLogoutPostResponse = userLogoutAuthLogoutPostResponseSuccess
-
 export const getUserLogoutAuthLogoutPostUrl = () => {
   return `/auth/logout`
 }
 
-export const userLogoutAuthLogoutPost = async (
-  options?: RequestInit
-): Promise<userLogoutAuthLogoutPostResponse> => {
-  return customFetch<userLogoutAuthLogoutPostResponse>(getUserLogoutAuthLogoutPostUrl(), {
+export const userLogoutAuthLogoutPost = async (options?: RequestInit): Promise<void> => {
+  return customFetch<void>(getUserLogoutAuthLogoutPostUrl(), {
     ...options,
     method: 'POST',
   })
@@ -228,43 +194,17 @@ export const useUserLogoutAuthLogoutPost = <TError = unknown, TContext = unknown
  * Exchange the renderer's Supabase identity for one local desktop session.
  * @summary Sync User Session
  */
-export type syncUserSessionAuthSessionPostResponse200 = {
-  data: UserMeResponse
-  status: 200
-}
-
-export type syncUserSessionAuthSessionPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type syncUserSessionAuthSessionPostResponseSuccess =
-  syncUserSessionAuthSessionPostResponse200 & {
-    headers: Headers
-  }
-export type syncUserSessionAuthSessionPostResponseError =
-  syncUserSessionAuthSessionPostResponse422 & {
-    headers: Headers
-  }
-
-export type syncUserSessionAuthSessionPostResponse =
-  | syncUserSessionAuthSessionPostResponseSuccess
-  | syncUserSessionAuthSessionPostResponseError
-
 export const getSyncUserSessionAuthSessionPostUrl = () => {
   return `/auth/session`
 }
 
 export const syncUserSessionAuthSessionPost = async (
   options?: RequestInit
-): Promise<syncUserSessionAuthSessionPostResponse> => {
-  return customFetch<syncUserSessionAuthSessionPostResponse>(
-    getSyncUserSessionAuthSessionPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-    }
-  )
+): Promise<UserMeResponse> => {
+  return customFetch<UserMeResponse>(getSyncUserSessionAuthSessionPostUrl(), {
+    ...options,
+    method: 'POST',
+  })
 }
 
 export const getSyncUserSessionAuthSessionPostMutationOptions = <
@@ -333,31 +273,12 @@ export const useSyncUserSessionAuthSessionPost = <TError = HTTPValidationError, 
  * Read the current identity without mutating the local session cookie.
  * @summary User Me
  */
-export type userMeAuthMeGetResponse200 = {
-  data: UserMeResponse
-  status: 200
-}
-
-export type userMeAuthMeGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type userMeAuthMeGetResponseSuccess = userMeAuthMeGetResponse200 & {
-  headers: Headers
-}
-export type userMeAuthMeGetResponseError = userMeAuthMeGetResponse422 & {
-  headers: Headers
-}
-
-export type userMeAuthMeGetResponse = userMeAuthMeGetResponseSuccess | userMeAuthMeGetResponseError
-
 export const getUserMeAuthMeGetUrl = () => {
   return `/auth/me`
 }
 
-export const userMeAuthMeGet = async (options?: RequestInit): Promise<userMeAuthMeGetResponse> => {
-  return customFetch<userMeAuthMeGetResponse>(getUserMeAuthMeGetUrl(), {
+export const userMeAuthMeGet = async (options?: RequestInit): Promise<UserMeResponse> => {
+  return customFetch<UserMeResponse>(getUserMeAuthMeGetUrl(), {
     ...options,
     method: 'GET',
   })
@@ -377,8 +298,8 @@ export const getUserMeAuthMeGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getUserMeAuthMeGetQueryKey()
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof userMeAuthMeGet>>> = ({ signal }) =>
-    userMeAuthMeGet(signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof userMeAuthMeGet>>> = () =>
+    userMeAuthMeGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof userMeAuthMeGet>>,
@@ -460,27 +381,6 @@ export function useUserMeAuthMeGet<
 /**
  * @summary Update User Me
  */
-export type updateUserMeAuthMePatchResponse200 = {
-  data: UserMeResponse
-  status: 200
-}
-
-export type updateUserMeAuthMePatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateUserMeAuthMePatchResponseSuccess = updateUserMeAuthMePatchResponse200 & {
-  headers: Headers
-}
-export type updateUserMeAuthMePatchResponseError = updateUserMeAuthMePatchResponse422 & {
-  headers: Headers
-}
-
-export type updateUserMeAuthMePatchResponse =
-  | updateUserMeAuthMePatchResponseSuccess
-  | updateUserMeAuthMePatchResponseError
-
 export const getUpdateUserMeAuthMePatchUrl = () => {
   return `/auth/me`
 }
@@ -488,8 +388,8 @@ export const getUpdateUserMeAuthMePatchUrl = () => {
 export const updateUserMeAuthMePatch = async (
   userProfileUpdateRequest: UserProfileUpdateRequest,
   options?: RequestInit
-): Promise<updateUserMeAuthMePatchResponse> => {
-  return customFetch<updateUserMeAuthMePatchResponse>(getUpdateUserMeAuthMePatchUrl(), {
+): Promise<UserMeResponse> => {
+  return customFetch<UserMeResponse>(getUpdateUserMeAuthMePatchUrl(), {
     ...options,
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
@@ -564,29 +464,6 @@ export const useUpdateUserMeAuthMePatch = <TError = HTTPValidationError, TContex
 /**
  * @summary Upload User Avatar
  */
-export type uploadUserAvatarAuthMeAvatarPostResponse200 = {
-  data: UserMeResponse
-  status: 200
-}
-
-export type uploadUserAvatarAuthMeAvatarPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type uploadUserAvatarAuthMeAvatarPostResponseSuccess =
-  uploadUserAvatarAuthMeAvatarPostResponse200 & {
-    headers: Headers
-  }
-export type uploadUserAvatarAuthMeAvatarPostResponseError =
-  uploadUserAvatarAuthMeAvatarPostResponse422 & {
-    headers: Headers
-  }
-
-export type uploadUserAvatarAuthMeAvatarPostResponse =
-  | uploadUserAvatarAuthMeAvatarPostResponseSuccess
-  | uploadUserAvatarAuthMeAvatarPostResponseError
-
 export const getUploadUserAvatarAuthMeAvatarPostUrl = () => {
   return `/auth/me/avatar`
 }
@@ -594,18 +471,15 @@ export const getUploadUserAvatarAuthMeAvatarPostUrl = () => {
 export const uploadUserAvatarAuthMeAvatarPost = async (
   bodyUploadUserAvatarAuthMeAvatarPost: BodyUploadUserAvatarAuthMeAvatarPost,
   options?: RequestInit
-): Promise<uploadUserAvatarAuthMeAvatarPostResponse> => {
+): Promise<UserMeResponse> => {
   const formData = new FormData()
   formData.append(`file`, bodyUploadUserAvatarAuthMeAvatarPost.file)
 
-  return customFetch<uploadUserAvatarAuthMeAvatarPostResponse>(
-    getUploadUserAvatarAuthMeAvatarPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      body: formData,
-    }
-  )
+  return customFetch<UserMeResponse>(getUploadUserAvatarAuthMeAvatarPostUrl(), {
+    ...options,
+    method: 'POST',
+    body: formData,
+  })
 }
 
 export const getUploadUserAvatarAuthMeAvatarPostMutationOptions = <

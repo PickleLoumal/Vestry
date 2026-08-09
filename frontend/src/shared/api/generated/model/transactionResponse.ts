@@ -5,8 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { TransactionResponseJournalEntryId } from './transactionResponseJournalEntryId'
-import type { TransactionResponseEntryKind } from './transactionResponseEntryKind'
 import type { TransactionResponseSubscriptionId } from './transactionResponseSubscriptionId'
 import type { TransactionResponseSubscriptionName } from './transactionResponseSubscriptionName'
 import type { TransactionResponseSubscriptionSourceUrl } from './transactionResponseSubscriptionSourceUrl'
@@ -37,7 +35,7 @@ import type { TransactionResponseCategoryIconKey } from './transactionResponseCa
  */
 export interface TransactionResponse {
   id: string
-  journal_entry_id?: TransactionResponseJournalEntryId
+  journal_entry_id: string
   type: string
   amount: number
   currency: string
@@ -45,7 +43,7 @@ export interface TransactionResponse {
   amount_base: number
   /** Ledger reporting currency used for amount_base. */
   reporting_currency: string
-  entry_kind?: TransactionResponseEntryKind
+  entry_kind: string
   /** Source subscription id when this row is a posted subscription charge. */
   subscription_id?: TransactionResponseSubscriptionId
   subscription_name?: TransactionResponseSubscriptionName

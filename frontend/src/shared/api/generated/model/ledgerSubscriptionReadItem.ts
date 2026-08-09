@@ -7,6 +7,9 @@
  */
 import type { LedgerSubscriptionReadItemCardNetwork } from './ledgerSubscriptionReadItemCardNetwork'
 import type { LedgerSubscriptionReadItemCardLast4 } from './ledgerSubscriptionReadItemCardLast4'
+import type { LedgerSubscriptionReadItemSourceUrl } from './ledgerSubscriptionReadItemSourceUrl'
+import type { LedgerSubscriptionReadItemNextDueDate } from './ledgerSubscriptionReadItemNextDueDate'
+import type { LedgerSubscriptionReadItemCategoryId } from './ledgerSubscriptionReadItemCategoryId'
 
 export interface LedgerSubscriptionReadItem {
   account_id: string
@@ -15,7 +18,13 @@ export interface LedgerSubscriptionReadItem {
   card_last4?: LedgerSubscriptionReadItemCardLast4
   id: string
   name: string
+  source_url?: LedgerSubscriptionReadItemSourceUrl
   amount: number
   currency: string
-  [key: string]: unknown
+  frequency: string
+  next_due_date?: LedgerSubscriptionReadItemNextDueDate
+  category_id?: LedgerSubscriptionReadItemCategoryId
+  tags: string[]
+  auto_post: boolean
+  active: boolean
 }

@@ -39,29 +39,6 @@ import { customFetch } from '../../../fetcher'
  * Return stock KPIs at an explicit date boundary for period-aware dashboards.
  * @summary Quant Position
  */
-export type quantPositionQuantPositionGetResponse200 = {
-  data: QuantPositionResponse
-  status: 200
-}
-
-export type quantPositionQuantPositionGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type quantPositionQuantPositionGetResponseSuccess =
-  quantPositionQuantPositionGetResponse200 & {
-    headers: Headers
-  }
-export type quantPositionQuantPositionGetResponseError =
-  quantPositionQuantPositionGetResponse422 & {
-    headers: Headers
-  }
-
-export type quantPositionQuantPositionGetResponse =
-  | quantPositionQuantPositionGetResponseSuccess
-  | quantPositionQuantPositionGetResponseError
-
 export const getQuantPositionQuantPositionGetUrl = (
   params: QuantPositionQuantPositionGetParams
 ) => {
@@ -81,14 +58,11 @@ export const getQuantPositionQuantPositionGetUrl = (
 export const quantPositionQuantPositionGet = async (
   params: QuantPositionQuantPositionGetParams,
   options?: RequestInit
-): Promise<quantPositionQuantPositionGetResponse> => {
-  return customFetch<quantPositionQuantPositionGetResponse>(
-    getQuantPositionQuantPositionGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<QuantPositionResponse> => {
+  return customFetch<QuantPositionResponse>(getQuantPositionQuantPositionGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getQuantPositionQuantPositionGetQueryKey = (
@@ -112,9 +86,8 @@ export const getQuantPositionQuantPositionGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getQuantPositionQuantPositionGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof quantPositionQuantPositionGet>>> = ({
-    signal,
-  }) => quantPositionQuantPositionGet(params, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof quantPositionQuantPositionGet>>> = () =>
+    quantPositionQuantPositionGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof quantPositionQuantPositionGet>>,
@@ -211,29 +184,6 @@ export function useQuantPositionQuantPositionGet<
  * Return the canonical position, flow, and comparison read for Overview.
  * @summary Quant Overview Period
  */
-export type quantOverviewPeriodQuantOverviewPeriodGetResponse200 = {
-  data: QuantOverviewPeriodResponse
-  status: 200
-}
-
-export type quantOverviewPeriodQuantOverviewPeriodGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type quantOverviewPeriodQuantOverviewPeriodGetResponseSuccess =
-  quantOverviewPeriodQuantOverviewPeriodGetResponse200 & {
-    headers: Headers
-  }
-export type quantOverviewPeriodQuantOverviewPeriodGetResponseError =
-  quantOverviewPeriodQuantOverviewPeriodGetResponse422 & {
-    headers: Headers
-  }
-
-export type quantOverviewPeriodQuantOverviewPeriodGetResponse =
-  | quantOverviewPeriodQuantOverviewPeriodGetResponseSuccess
-  | quantOverviewPeriodQuantOverviewPeriodGetResponseError
-
 export const getQuantOverviewPeriodQuantOverviewPeriodGetUrl = (
   params: QuantOverviewPeriodQuantOverviewPeriodGetParams
 ) => {
@@ -255,8 +205,8 @@ export const getQuantOverviewPeriodQuantOverviewPeriodGetUrl = (
 export const quantOverviewPeriodQuantOverviewPeriodGet = async (
   params: QuantOverviewPeriodQuantOverviewPeriodGetParams,
   options?: RequestInit
-): Promise<quantOverviewPeriodQuantOverviewPeriodGetResponse> => {
-  return customFetch<quantOverviewPeriodQuantOverviewPeriodGetResponse>(
+): Promise<QuantOverviewPeriodResponse> => {
+  return customFetch<QuantOverviewPeriodResponse>(
     getQuantOverviewPeriodQuantOverviewPeriodGetUrl(params),
     {
       ...options,
@@ -293,7 +243,7 @@ export const getQuantOverviewPeriodQuantOverviewPeriodGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>
-  > = ({ signal }) => quantOverviewPeriodQuantOverviewPeriodGet(params, signal)
+  > = () => quantOverviewPeriodQuantOverviewPeriodGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof quantOverviewPeriodQuantOverviewPeriodGet>>,
@@ -420,29 +370,6 @@ Note:
     but not used - SQL fast path doesn't require pagination.
  * @summary Quant Deepscan
  */
-export type quantDeepscanQuantDeepscanPostResponse200 = {
-  data: QuantReport
-  status: 200
-}
-
-export type quantDeepscanQuantDeepscanPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type quantDeepscanQuantDeepscanPostResponseSuccess =
-  quantDeepscanQuantDeepscanPostResponse200 & {
-    headers: Headers
-  }
-export type quantDeepscanQuantDeepscanPostResponseError =
-  quantDeepscanQuantDeepscanPostResponse422 & {
-    headers: Headers
-  }
-
-export type quantDeepscanQuantDeepscanPostResponse =
-  | quantDeepscanQuantDeepscanPostResponseSuccess
-  | quantDeepscanQuantDeepscanPostResponseError
-
 export const getQuantDeepscanQuantDeepscanPostUrl = () => {
   return `/quant/deepscan`
 }
@@ -450,16 +377,13 @@ export const getQuantDeepscanQuantDeepscanPostUrl = () => {
 export const quantDeepscanQuantDeepscanPost = async (
   quantDeepScanRequest: QuantDeepScanRequest,
   options?: RequestInit
-): Promise<quantDeepscanQuantDeepscanPostResponse> => {
-  return customFetch<quantDeepscanQuantDeepscanPostResponse>(
-    getQuantDeepscanQuantDeepscanPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(quantDeepScanRequest),
-    }
-  )
+): Promise<QuantReport> => {
+  return customFetch<QuantReport>(getQuantDeepscanQuantDeepscanPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(quantDeepScanRequest),
+  })
 }
 
 export const getQuantDeepscanQuantDeepscanPostMutationOptions = <
@@ -534,29 +458,6 @@ rollups), plus aligned ``cash_series`` and ``net_series`` for the summary
 rows. Powers the Mercury-style ledger matrix on the Accounts page.
  * @summary Quant Category Matrix
  */
-export type quantCategoryMatrixQuantCategoryMatrixGetResponse200 = {
-  data: CategoryMatrixResponse
-  status: 200
-}
-
-export type quantCategoryMatrixQuantCategoryMatrixGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type quantCategoryMatrixQuantCategoryMatrixGetResponseSuccess =
-  quantCategoryMatrixQuantCategoryMatrixGetResponse200 & {
-    headers: Headers
-  }
-export type quantCategoryMatrixQuantCategoryMatrixGetResponseError =
-  quantCategoryMatrixQuantCategoryMatrixGetResponse422 & {
-    headers: Headers
-  }
-
-export type quantCategoryMatrixQuantCategoryMatrixGetResponse =
-  | quantCategoryMatrixQuantCategoryMatrixGetResponseSuccess
-  | quantCategoryMatrixQuantCategoryMatrixGetResponseError
-
 export const getQuantCategoryMatrixQuantCategoryMatrixGetUrl = (
   params?: QuantCategoryMatrixQuantCategoryMatrixGetParams
 ) => {
@@ -578,8 +479,8 @@ export const getQuantCategoryMatrixQuantCategoryMatrixGetUrl = (
 export const quantCategoryMatrixQuantCategoryMatrixGet = async (
   params?: QuantCategoryMatrixQuantCategoryMatrixGetParams,
   options?: RequestInit
-): Promise<quantCategoryMatrixQuantCategoryMatrixGetResponse> => {
-  return customFetch<quantCategoryMatrixQuantCategoryMatrixGetResponse>(
+): Promise<CategoryMatrixResponse> => {
+  return customFetch<CategoryMatrixResponse>(
     getQuantCategoryMatrixQuantCategoryMatrixGetUrl(params),
     {
       ...options,
@@ -616,7 +517,7 @@ export const getQuantCategoryMatrixQuantCategoryMatrixGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>
-  > = ({ signal }) => quantCategoryMatrixQuantCategoryMatrixGet(params, signal)
+  > = () => quantCategoryMatrixQuantCategoryMatrixGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof quantCategoryMatrixQuantCategoryMatrixGet>>,

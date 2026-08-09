@@ -28,37 +28,14 @@ import { customFetch } from '../../../fetcher'
 Weather fetched from Open-Meteo (free, no API key). Cached for 5 min.
  * @summary Get Environment
  */
-export type getEnvironmentContextEnvironmentGetResponse200 = {
-  data: GetEnvironmentContextEnvironmentGet200
-  status: 200
-}
-
-export type getEnvironmentContextEnvironmentGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getEnvironmentContextEnvironmentGetResponseSuccess =
-  getEnvironmentContextEnvironmentGetResponse200 & {
-    headers: Headers
-  }
-export type getEnvironmentContextEnvironmentGetResponseError =
-  getEnvironmentContextEnvironmentGetResponse422 & {
-    headers: Headers
-  }
-
-export type getEnvironmentContextEnvironmentGetResponse =
-  | getEnvironmentContextEnvironmentGetResponseSuccess
-  | getEnvironmentContextEnvironmentGetResponseError
-
 export const getGetEnvironmentContextEnvironmentGetUrl = () => {
   return `/context/environment`
 }
 
 export const getEnvironmentContextEnvironmentGet = async (
   options?: RequestInit
-): Promise<getEnvironmentContextEnvironmentGetResponse> => {
-  return customFetch<getEnvironmentContextEnvironmentGetResponse>(
+): Promise<GetEnvironmentContextEnvironmentGet200> => {
+  return customFetch<GetEnvironmentContextEnvironmentGet200>(
     getGetEnvironmentContextEnvironmentGetUrl(),
     {
       ...options,
@@ -83,9 +60,9 @@ export const getGetEnvironmentContextEnvironmentGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getGetEnvironmentContextEnvironmentGetQueryKey()
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>> = ({
-    signal,
-  }) => getEnvironmentContextEnvironmentGet(signal)
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>
+  > = () => getEnvironmentContextEnvironmentGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getEnvironmentContextEnvironmentGet>>,

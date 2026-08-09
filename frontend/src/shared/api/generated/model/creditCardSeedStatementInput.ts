@@ -5,12 +5,12 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CreditCardSeedStatementInputStatementBalance } from './creditCardSeedStatementInputStatementBalance'
+import type { CreditCardSeedStatementInputMinimumDue } from './creditCardSeedStatementInputMinimumDue'
 
 export interface CreditCardSeedStatementInput {
-  /** @minimum 0 */
-  statement_balance: number
+  statement_balance: CreditCardSeedStatementInputStatementBalance
   closing_date: string
   due_date: string
-  /** @minimum 0 */
-  minimum_due: number
+  minimum_due: CreditCardSeedStatementInputMinimumDue
 }

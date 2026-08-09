@@ -5,12 +5,12 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { BudgetPlanCategoryAllocationAmount } from './budgetPlanCategoryAllocationAmount'
 
 /**
  * Editable allocation for one root expense category.
  */
 export interface BudgetPlanCategoryAllocation {
   category_id: string
-  /** @minimum 0 */
-  amount: number
+  amount: BudgetPlanCategoryAllocationAmount
 }

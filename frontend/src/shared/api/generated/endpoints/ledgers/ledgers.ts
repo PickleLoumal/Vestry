@@ -29,8 +29,6 @@ import type {
   GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet200,
   GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetParams,
   HTTPValidationError,
-  LedgerCreateRequest,
-  LedgerDeleteResponse,
   LedgerListResponse,
   LedgerPaymentOccurrencesReadResponse,
   LedgerResponse,
@@ -45,35 +43,12 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary List Ledgers
  */
-export type listLedgersLedgersGetResponse200 = {
-  data: LedgerListResponse
-  status: 200
-}
-
-export type listLedgersLedgersGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listLedgersLedgersGetResponseSuccess = listLedgersLedgersGetResponse200 & {
-  headers: Headers
-}
-export type listLedgersLedgersGetResponseError = listLedgersLedgersGetResponse422 & {
-  headers: Headers
-}
-
-export type listLedgersLedgersGetResponse =
-  | listLedgersLedgersGetResponseSuccess
-  | listLedgersLedgersGetResponseError
-
 export const getListLedgersLedgersGetUrl = () => {
   return `/ledgers`
 }
 
-export const listLedgersLedgersGet = async (
-  options?: RequestInit
-): Promise<listLedgersLedgersGetResponse> => {
-  return customFetch<listLedgersLedgersGetResponse>(getListLedgersLedgersGetUrl(), {
+export const listLedgersLedgersGet = async (options?: RequestInit): Promise<LedgerListResponse> => {
+  return customFetch<LedgerListResponse>(getListLedgersLedgersGetUrl(), {
     ...options,
     method: 'GET',
   })
@@ -93,8 +68,8 @@ export const getListLedgersLedgersGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getListLedgersLedgersGetQueryKey()
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listLedgersLedgersGet>>> = ({ signal }) =>
-    listLedgersLedgersGet(signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listLedgersLedgersGet>>> = () =>
+    listLedgersLedgersGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listLedgersLedgersGet>>,
@@ -184,135 +159,8 @@ export function useListLedgersLedgersGet<
 }
 
 /**
- * @summary Create Ledger
- */
-export type createLedgerLedgersPostResponse200 = {
-  data: LedgerResponse
-  status: 200
-}
-
-export type createLedgerLedgersPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type createLedgerLedgersPostResponseSuccess = createLedgerLedgersPostResponse200 & {
-  headers: Headers
-}
-export type createLedgerLedgersPostResponseError = createLedgerLedgersPostResponse422 & {
-  headers: Headers
-}
-
-export type createLedgerLedgersPostResponse =
-  | createLedgerLedgersPostResponseSuccess
-  | createLedgerLedgersPostResponseError
-
-export const getCreateLedgerLedgersPostUrl = () => {
-  return `/ledgers`
-}
-
-export const createLedgerLedgersPost = async (
-  ledgerCreateRequest: LedgerCreateRequest,
-  options?: RequestInit
-): Promise<createLedgerLedgersPostResponse> => {
-  return customFetch<createLedgerLedgersPostResponse>(getCreateLedgerLedgersPostUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(ledgerCreateRequest),
-  })
-}
-
-export const getCreateLedgerLedgersPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof createLedgerLedgersPost>>,
-    TError,
-    { data: LedgerCreateRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof createLedgerLedgersPost>>,
-  TError,
-  { data: LedgerCreateRequest },
-  TContext
-> => {
-  const mutationKey = ['createLedgerLedgersPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof createLedgerLedgersPost>>,
-    { data: LedgerCreateRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return createLedgerLedgersPost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type CreateLedgerLedgersPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof createLedgerLedgersPost>>
->
-export type CreateLedgerLedgersPostMutationBody = LedgerCreateRequest
-export type CreateLedgerLedgersPostMutationError = HTTPValidationError
-
-/**
- * @summary Create Ledger
- */
-export const useCreateLedgerLedgersPost = <TError = HTTPValidationError, TContext = unknown>(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof createLedgerLedgersPost>>,
-      TError,
-      { data: LedgerCreateRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof createLedgerLedgersPost>>,
-  TError,
-  { data: LedgerCreateRequest },
-  TContext
-> => {
-  const mutationOptions = getCreateLedgerLedgersPostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
  * @summary Read Upcoming Payments
  */
-export type readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse200 = {
-  data: LedgerUpcomingPaymentsReadResponse
-  status: 200
-}
-
-export type readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseSuccess =
-  readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse200 & {
-    headers: Headers
-  }
-export type readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseError =
-  readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse422 & {
-    headers: Headers
-  }
-
-export type readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse =
-  | readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseSuccess
-  | readUpcomingPaymentsLedgersUpcomingPaymentsGetResponseError
-
 export const getReadUpcomingPaymentsLedgersUpcomingPaymentsGetUrl = (
   params?: ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams
 ) => {
@@ -334,8 +182,8 @@ export const getReadUpcomingPaymentsLedgersUpcomingPaymentsGetUrl = (
 export const readUpcomingPaymentsLedgersUpcomingPaymentsGet = async (
   params?: ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams,
   options?: RequestInit
-): Promise<readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse> => {
-  return customFetch<readUpcomingPaymentsLedgersUpcomingPaymentsGetResponse>(
+): Promise<LedgerUpcomingPaymentsReadResponse> => {
+  return customFetch<LedgerUpcomingPaymentsReadResponse>(
     getReadUpcomingPaymentsLedgersUpcomingPaymentsGetUrl(params),
     {
       ...options,
@@ -372,7 +220,7 @@ export const getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>
-  > = ({ signal }) => readUpcomingPaymentsLedgersUpcomingPaymentsGet(params, signal)
+  > = () => readUpcomingPaymentsLedgersUpcomingPaymentsGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readUpcomingPaymentsLedgersUpcomingPaymentsGet>>,
@@ -487,29 +335,6 @@ export function useReadUpcomingPaymentsLedgersUpcomingPaymentsGet<
 /**
  * @summary Read Payment Occurrences
  */
-export type readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse200 = {
-  data: LedgerPaymentOccurrencesReadResponse
-  status: 200
-}
-
-export type readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type readPaymentOccurrencesLedgersPaymentOccurrencesGetResponseSuccess =
-  readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse200 & {
-    headers: Headers
-  }
-export type readPaymentOccurrencesLedgersPaymentOccurrencesGetResponseError =
-  readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse422 & {
-    headers: Headers
-  }
-
-export type readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse =
-  | readPaymentOccurrencesLedgersPaymentOccurrencesGetResponseSuccess
-  | readPaymentOccurrencesLedgersPaymentOccurrencesGetResponseError
-
 export const getReadPaymentOccurrencesLedgersPaymentOccurrencesGetUrl = (
   params?: ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams
 ) => {
@@ -531,8 +356,8 @@ export const getReadPaymentOccurrencesLedgersPaymentOccurrencesGetUrl = (
 export const readPaymentOccurrencesLedgersPaymentOccurrencesGet = async (
   params?: ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams,
   options?: RequestInit
-): Promise<readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse> => {
-  return customFetch<readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse>(
+): Promise<LedgerPaymentOccurrencesReadResponse> => {
+  return customFetch<LedgerPaymentOccurrencesReadResponse>(
     getReadPaymentOccurrencesLedgersPaymentOccurrencesGetUrl(params),
     {
       ...options,
@@ -569,7 +394,7 @@ export const getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryOptions =
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>
-  > = ({ signal }) => readPaymentOccurrencesLedgersPaymentOccurrencesGet(params, signal)
+  > = () => readPaymentOccurrencesLedgersPaymentOccurrencesGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readPaymentOccurrencesLedgersPaymentOccurrencesGet>>,
@@ -684,27 +509,6 @@ export function useReadPaymentOccurrencesLedgersPaymentOccurrencesGet<
 /**
  * @summary Get Ledger
  */
-export type getLedgerLedgersLedgerIdGetResponse200 = {
-  data: LedgerResponse
-  status: 200
-}
-
-export type getLedgerLedgersLedgerIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getLedgerLedgersLedgerIdGetResponseSuccess = getLedgerLedgersLedgerIdGetResponse200 & {
-  headers: Headers
-}
-export type getLedgerLedgersLedgerIdGetResponseError = getLedgerLedgersLedgerIdGetResponse422 & {
-  headers: Headers
-}
-
-export type getLedgerLedgersLedgerIdGetResponse =
-  | getLedgerLedgersLedgerIdGetResponseSuccess
-  | getLedgerLedgersLedgerIdGetResponseError
-
 export const getGetLedgerLedgersLedgerIdGetUrl = (ledgerId: string) => {
   return `/ledgers/${ledgerId}`
 }
@@ -712,14 +516,11 @@ export const getGetLedgerLedgersLedgerIdGetUrl = (ledgerId: string) => {
 export const getLedgerLedgersLedgerIdGet = async (
   ledgerId: string,
   options?: RequestInit
-): Promise<getLedgerLedgersLedgerIdGetResponse> => {
-  return customFetch<getLedgerLedgersLedgerIdGetResponse>(
-    getGetLedgerLedgersLedgerIdGetUrl(ledgerId),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<LedgerResponse> => {
+  return customFetch<LedgerResponse>(getGetLedgerLedgersLedgerIdGetUrl(ledgerId), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetLedgerLedgersLedgerIdGetQueryKey = (ledgerId?: string) => {
@@ -741,9 +542,8 @@ export const getGetLedgerLedgersLedgerIdGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getGetLedgerLedgersLedgerIdGetQueryKey(ledgerId)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getLedgerLedgersLedgerIdGet>>> = ({
-    signal,
-  }) => getLedgerLedgersLedgerIdGet(ledgerId, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getLedgerLedgersLedgerIdGet>>> = () =>
+    getLedgerLedgersLedgerIdGet(ledgerId)
 
   return { queryKey, queryFn, enabled: !!ledgerId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getLedgerLedgersLedgerIdGet>>,
@@ -839,29 +639,6 @@ export function useGetLedgerLedgersLedgerIdGet<
 /**
  * @summary Update Ledger
  */
-export type updateLedgerLedgersLedgerIdPatchResponse200 = {
-  data: LedgerResponse
-  status: 200
-}
-
-export type updateLedgerLedgersLedgerIdPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateLedgerLedgersLedgerIdPatchResponseSuccess =
-  updateLedgerLedgersLedgerIdPatchResponse200 & {
-    headers: Headers
-  }
-export type updateLedgerLedgersLedgerIdPatchResponseError =
-  updateLedgerLedgersLedgerIdPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateLedgerLedgersLedgerIdPatchResponse =
-  | updateLedgerLedgersLedgerIdPatchResponseSuccess
-  | updateLedgerLedgersLedgerIdPatchResponseError
-
 export const getUpdateLedgerLedgersLedgerIdPatchUrl = (ledgerId: string) => {
   return `/ledgers/${ledgerId}`
 }
@@ -870,16 +647,13 @@ export const updateLedgerLedgersLedgerIdPatch = async (
   ledgerId: string,
   ledgerUpdateRequest: LedgerUpdateRequest,
   options?: RequestInit
-): Promise<updateLedgerLedgersLedgerIdPatchResponse> => {
-  return customFetch<updateLedgerLedgersLedgerIdPatchResponse>(
-    getUpdateLedgerLedgersLedgerIdPatchUrl(ledgerId),
-    {
-      ...options,
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(ledgerUpdateRequest),
-    }
-  )
+): Promise<LedgerResponse> => {
+  return customFetch<LedgerResponse>(getUpdateLedgerLedgersLedgerIdPatchUrl(ledgerId), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(ledgerUpdateRequest),
+  })
 }
 
 export const getUpdateLedgerLedgersLedgerIdPatchMutationOptions = <
@@ -950,141 +724,8 @@ export const useUpdateLedgerLedgersLedgerIdPatch = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * @summary Delete Ledger
- */
-export type deleteLedgerLedgersLedgerIdDeleteResponse200 = {
-  data: LedgerDeleteResponse
-  status: 200
-}
-
-export type deleteLedgerLedgersLedgerIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteLedgerLedgersLedgerIdDeleteResponseSuccess =
-  deleteLedgerLedgersLedgerIdDeleteResponse200 & {
-    headers: Headers
-  }
-export type deleteLedgerLedgersLedgerIdDeleteResponseError =
-  deleteLedgerLedgersLedgerIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteLedgerLedgersLedgerIdDeleteResponse =
-  | deleteLedgerLedgersLedgerIdDeleteResponseSuccess
-  | deleteLedgerLedgersLedgerIdDeleteResponseError
-
-export const getDeleteLedgerLedgersLedgerIdDeleteUrl = (ledgerId: string) => {
-  return `/ledgers/${ledgerId}`
-}
-
-export const deleteLedgerLedgersLedgerIdDelete = async (
-  ledgerId: string,
-  options?: RequestInit
-): Promise<deleteLedgerLedgersLedgerIdDeleteResponse> => {
-  return customFetch<deleteLedgerLedgersLedgerIdDeleteResponse>(
-    getDeleteLedgerLedgersLedgerIdDeleteUrl(ledgerId),
-    {
-      ...options,
-      method: 'DELETE',
-    }
-  )
-}
-
-export const getDeleteLedgerLedgersLedgerIdDeleteMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof deleteLedgerLedgersLedgerIdDelete>>,
-    TError,
-    { ledgerId: string },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof deleteLedgerLedgersLedgerIdDelete>>,
-  TError,
-  { ledgerId: string },
-  TContext
-> => {
-  const mutationKey = ['deleteLedgerLedgersLedgerIdDelete']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof deleteLedgerLedgersLedgerIdDelete>>,
-    { ledgerId: string }
-  > = (props) => {
-    const { ledgerId } = props ?? {}
-
-    return deleteLedgerLedgersLedgerIdDelete(ledgerId)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type DeleteLedgerLedgersLedgerIdDeleteMutationResult = NonNullable<
-  Awaited<ReturnType<typeof deleteLedgerLedgersLedgerIdDelete>>
->
-
-export type DeleteLedgerLedgersLedgerIdDeleteMutationError = HTTPValidationError
-
-/**
- * @summary Delete Ledger
- */
-export const useDeleteLedgerLedgersLedgerIdDelete = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof deleteLedgerLedgersLedgerIdDelete>>,
-      TError,
-      { ledgerId: string },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof deleteLedgerLedgersLedgerIdDelete>>,
-  TError,
-  { ledgerId: string },
-  TContext
-> => {
-  const mutationOptions = getDeleteLedgerLedgersLedgerIdDeleteMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
  * @summary Get Ledger Net Worth
  */
-export type getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse200 = {
-  data: GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet200
-  status: 200
-}
-
-export type getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponseSuccess =
-  getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse200 & {
-    headers: Headers
-  }
-export type getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponseError =
-  getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse422 & {
-    headers: Headers
-  }
-
-export type getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse =
-  | getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponseSuccess
-  | getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponseError
-
 export const getGetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetUrl = (
   ledgerId: string,
   params?: GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetParams
@@ -1108,8 +749,8 @@ export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet = async (
   ledgerId: string,
   params?: GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetParams,
   options?: RequestInit
-): Promise<getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse> => {
-  return customFetch<getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse>(
+): Promise<GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet200> => {
+  return customFetch<GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet200>(
     getGetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetUrl(ledgerId, params),
     {
       ...options,
@@ -1149,7 +790,7 @@ export const getGetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetQueryOptions
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet>>
-  > = ({ signal }) => getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet(ledgerId, params, signal)
+  > = () => getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet(ledgerId, params)
 
   return { queryKey, queryFn, enabled: !!ledgerId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet>>,
@@ -1269,29 +910,6 @@ export function useGetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet<
 /**
  * @summary Get Ledger Cashflow
  */
-export type getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse200 = {
-  data: GetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet200
-  status: 200
-}
-
-export type getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponseSuccess =
-  getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse200 & {
-    headers: Headers
-  }
-export type getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponseError =
-  getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse422 & {
-    headers: Headers
-  }
-
-export type getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse =
-  | getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponseSuccess
-  | getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponseError
-
 export const getGetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetUrl = (
   ledgerId: string,
   params?: GetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetParams
@@ -1315,8 +933,8 @@ export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet = async (
   ledgerId: string,
   params?: GetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetParams,
   options?: RequestInit
-): Promise<getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse> => {
-  return customFetch<getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse>(
+): Promise<GetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet200> => {
+  return customFetch<GetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet200>(
     getGetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetUrl(ledgerId, params),
     {
       ...options,
@@ -1356,7 +974,7 @@ export const getGetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetQueryOptions
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet>>
-  > = ({ signal }) => getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet(ledgerId, params, signal)
+  > = () => getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet(ledgerId, params)
 
   return { queryKey, queryFn, enabled: !!ledgerId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet>>,
@@ -1476,29 +1094,6 @@ export function useGetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGet<
 /**
  * @summary Get Ledger Category Breakdown
  */
-export type getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponse200 = {
-  data: GetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGet200
-  status: 200
-}
-
-export type getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponseSuccess =
-  getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponse200 & {
-    headers: Headers
-  }
-export type getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponseError =
-  getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponse422 & {
-    headers: Headers
-  }
-
-export type getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponse =
-  | getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponseSuccess
-  | getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponseError
-
 export const getGetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetUrl = (
   ledgerId: string,
   params?: GetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetParams
@@ -1522,8 +1117,8 @@ export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdown
   ledgerId: string,
   params?: GetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetParams,
   options?: RequestInit
-): Promise<getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponse> => {
-  return customFetch<getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetResponse>(
+): Promise<GetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGet200> => {
+  return customFetch<GetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGet200>(
     getGetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetUrl(ledgerId, params),
     {
       ...options,
@@ -1575,12 +1170,8 @@ export const getGetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakd
       Awaited<
         ReturnType<typeof getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGet>
       >
-    > = ({ signal }) =>
-      getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGet(
-        ledgerId,
-        params,
-        signal
-      )
+    > = () =>
+      getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGet(ledgerId, params)
 
     return { queryKey, queryFn, enabled: !!ledgerId, ...queryOptions } as UseQueryOptions<
       Awaited<
