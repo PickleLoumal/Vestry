@@ -1,467 +1,407 @@
-import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
-import { getActiveProfileTimezone } from '@/shared/profileTimezone'
+import { formatGoalDecimalValue, normalizeGoalDecimal } from '../../../goals/goalDecimal'
 import type { ProposalItemView } from '../../proposals/types'
-import { asRecord, formatCellValue, humanizeKey } from '../shared/formatters'
+import { asRecord, humanizeKey } from '../shared/formatters'
 
-export type GoalMetricView = {
-  metricId: string
-  operator: string
-  targetValue: number | null
-  unit: string | null
-  label: string | null
-  enabled: boolean | null
-  /** Ledger value at proposal-creation time (deterministic snapshot); null when not captured. */
-  currentValue: number | null
-  /** Evaluator progress toward target, 0–1; drives the comparison bar. */
-  progressRatio: number | null
-  /** Whether the current value already clears the target threshold. */
-  passed: boolean | null
-}
-
-export type GoalMetaRow = {
+export type GoalFactorProposalView = {
   key: string
   label: string
-  value: string
+  unit: string | null
+  enabled: boolean
+  role: string
+  effect: string
+  direction: 'at_least' | 'at_most'
+  healthyBoundary: string | null
+  criticalBoundary: string | null
+  currentValue: string | null
+  health: string
+  window: string
 }
 
-export type GoalTargetDateMeta = {
-  absolute: string
-  relative: string | null
-  overdue: boolean
+export type GoalFundingPlanProposalView = {
+  currency: string
+  targetAmount: string | null
 }
 
-export type GoalSavingsInitialContributionView = {
-  sourceAccountId: string | null
-  sourceAccountDisplay: string | null
-  sourceCurrency: string | null
-  destinationAccountDisplay: string | null
-  destinationCurrency: string | null
-  amount: number | null
-  settledAmount: number | null
-  executedFxRate: number | null
-  fxFeeAmount: number | null
-  fxFeeCurrency: string | null
-}
-
-export type GoalSavingsView = {
-  fundingMode: string
-  existingAccountId: string | null
-  fundingAccountDisplay: string | null
-  currency: string | null
-  targetAmount: number | null
-  initialContribution: GoalSavingsInitialContributionView | null
-}
-
-export type GoalFundsView = {
-  direction: 'contribute' | 'release'
-  goalId: string | null
-  goalDisplay: string | null
-  sourceAccountId: string | null
-  sourceAccountDisplay: string | null
-  destinationAccountId: string | null
-  destinationAccountDisplay: string | null
-  amount: number | null
-  settledAmount: number | null
-  sourceCurrency: string | null
-  destinationCurrency: string | null
-  executedFxRate: number | null
-  fxFeeAmount: number | null
-  fxFeeCurrency: string | null
-}
-
-export type GoalCardModel = {
-  isUpdate: boolean
-  goalId: string | null
+export type GoalFundsProposalView = {
+  direction: 'contribution' | 'release'
   title: string
-  status: string | null
-  priority: string | null
-  scopeText: string | null
-  primaryMetric: GoalMetricView | null
-  guardrails: GoalMetricView[]
-  savings: GoalSavingsView | null
-  funds: GoalFundsView | null
-  targetDate: GoalTargetDateMeta | null
-  metadataRows: GoalMetaRow[]
-  /** Field keys actually present in this proposal — drives the "what changed" framing for updates. */
-  presentKeys: Set<string>
+  definitionRevisionId: string | null
+  lifecycleState: string | null
+  bindingRevision: number | null
+  fundingAccountId: string | null
+  fundingAmount: string | null
+  sourceId: string | null
+  source: string
+  destinationId: string | null
+  destination: string
+  amount: string | null
+  sourceCurrency: string | null
+  settledAmount: string | null
+  destinationCurrency: string | null
+  executedRate: string | null
+  feeAmount: string | null
+  feeCurrency: string | null
+  sourceAvailableBalance: string | null
+  isCrossCurrency: boolean
+  quoteDate: string | null
+  systemFxRate: string | null
+  systemSettledAmount: string | null
+  rateSource: string | null
+  settlementSource: string | null
+  requiresSettlementConfirmation: boolean
 }
 
-const GOAL_OPERATOR_SYMBOL: Record<string, string> = { gte: '\u2265', lte: '\u2264', eq: '=' }
-const INITIAL_CONTRIBUTION_KEY = 'initial_contribution'
+export type GoalArchiveReturnLegView = {
+  sourceId: string
+  originalAccountId: string | null
+  originalAccountName: string
+  destinationAccountId: string | null
+  destinationAccountName: string | null
+  sourceAmount: string | null
+  sourceCurrency: string | null
+  destinationCurrency: string | null
+  systemFxRate: string | null
+  estimatedSettledAmount: string | null
+  settledAmount: string | null
+  executedRate: string | null
+  settlementSource: string | null
+  isCrossCurrency: boolean
+  requiresSettlementConfirmation: boolean
+  requiresReplacement: boolean
+}
 
-export const goalOperatorSymbol = (operator: string | undefined): string =>
-  GOAL_OPERATOR_SYMBOL[
-    String(operator ?? 'gte')
-      .trim()
-      .toLowerCase()
-  ] ?? '\u2265'
+export type GoalCardModel =
+  | {
+      mode: 'definition'
+      action: 'create' | 'revise'
+      title: string
+      goalId: string | null
+      purpose: string | null
+      importance: string | null
+      effectiveFrom: string | null
+      factors: GoalFactorProposalView[]
+      fundingPlan: GoalFundingPlanProposalView | null
+      previewHealth: string | null
+      previewCompleteness: string | null
+    }
+  | {
+      mode: 'lifecycle'
+      title: string
+      goalId: string | null
+      lifecycleState: string | null
+      fromState: string | null
+      reason: string | null
+    }
+  | {
+      mode: 'binding'
+      action: 'bind' | 'rebind' | 'unbind'
+      title: string
+      goalId: string | null
+      fundingMode: string | null
+      planCurrency: string | null
+      selectedAccountId: string | null
+      selectedAccountName: string | null
+      selectedAccountCurrency: string | null
+      currentBindingRevision: number | null
+      currentFundingAmount: string | null
+      expectedDefinitionRevisionId: string | null
+      expectedLifecycleState: string | null
+      expectedFundingBindingRevision: number | null
+      canExecute: boolean
+      blockers: string[]
+      reason: string | null
+    }
+  | {
+      mode: 'funds'
+      title: string
+      goalId: string | null
+      funds: GoalFundsProposalView
+    }
+  | {
+      mode: 'archive'
+      title: string
+      goalId: string | null
+      definitionRevisionId: string | null
+      lifecycleState: string | null
+      bindingRevision: number | null
+      fundingAccountId: string | null
+      fundingMode: string | null
+      currentAmount: string | null
+      currency: string | null
+      quoteDate: string | null
+      canArchive: boolean
+      blockers: string[]
+      returnLegs: GoalArchiveReturnLegView[]
+    }
+  | {
+      mode: 'unsupported'
+      title: string
+      actionType: string
+    }
 
-const readNumber = (value: unknown): number | null => {
-  if (typeof value === 'number' && Number.isFinite(value)) return value
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value.replace(/,/g, '').trim())
-    return Number.isFinite(parsed) ? parsed : null
-  }
+const text = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() ? value.trim() : null
+
+const number = (value: unknown): number | null => {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+const decimal = (value: unknown): string | null =>
+  typeof value === 'string' && normalizeGoalDecimal(value) !== null ? value : null
+
+const factorSignature = (rule: Record<string, unknown>): string => {
+  const scope = asRecord(rule.scope)
+  const window = asRecord(rule.window)
+  return [
+    text(rule.metric_key) ?? '',
+    JSON.stringify(scope),
+    text(window.kind) ?? '',
+    number(window.months) ?? '',
+  ].join(':')
+}
+
+const factorAssessmentsByRuleId = (details: Record<string, unknown>) => {
+  const snapshot = asRecord(details.metric_snapshot)
+  const assessments = Array.isArray(snapshot.factors) ? snapshot.factors : []
+  return new Map(
+    assessments.flatMap((entry) => {
+      const record = asRecord(entry)
+      const ruleId = text(record.factor_rule_id)
+      return ruleId ? ([[ruleId, record]] as const) : []
+    })
+  )
+}
+
+const parseFactors = (details: Record<string, unknown>): GoalFactorProposalView[] => {
+  const assessments = factorAssessmentsByRuleId(details)
+  const factors = Array.isArray(details.factors) ? details.factors : []
+  return factors.map((entry) => {
+    const rule = asRecord(entry)
+    const proposalRuleId = text(rule.proposal_factor_rule_id)
+    const assessment = proposalRuleId ? (assessments.get(proposalRuleId) ?? {}) : {}
+    const observation = asRecord(assessment.observation)
+    const window = asRecord(rule.window)
+    const kind = text(window.kind) ?? 'current_position'
+    const trailingMonths = number(window.months)
+    const metricKey = text(rule.metric_key) ?? 'Unnamed factor'
+    return {
+      key: proposalRuleId ?? text(rule.identity_key) ?? factorSignature(rule),
+      label: text(rule.label) ?? text(assessment.label) ?? humanizeKey(metricKey),
+      unit: text(rule.unit) ?? text(observation.unit),
+      enabled: rule.enabled === true,
+      role: text(rule.presentation_role) ?? '—',
+      effect: text(rule.health_effect) ?? '—',
+      direction: text(rule.direction) === 'at_most' ? 'at_most' : 'at_least',
+      healthyBoundary: decimal(rule.healthy_boundary),
+      criticalBoundary: decimal(rule.critical_boundary),
+      currentValue: decimal(observation.canonical_value),
+      health: text(assessment.health) ?? 'unknown',
+      window:
+        kind === 'trailing_months' && trailingMonths !== null
+          ? `${trailingMonths} trailing months`
+          : humanizeKey(kind),
+    }
+  })
+}
+
+const parseFundingPlan = (value: unknown): GoalFundingPlanProposalView | null => {
+  const plan = asRecord(value)
+  const currency = text(plan.currency)
+  if (!currency) return null
+  return { currency, targetAmount: decimal(plan.target_amount) }
+}
+
+const bindingAction = (actionType: string): 'bind' | 'rebind' | 'unbind' | null => {
+  if (actionType === 'bind_goal_funding') return 'bind'
+  if (actionType === 'rebind_goal_funding') return 'rebind'
+  if (actionType === 'unbind_goal_funding') return 'unbind'
   return null
 }
 
-const readString = (value: unknown): string | null =>
-  typeof value === 'string' && value.trim() !== '' ? value.trim() : null
-
-const parseSavingsInitialContribution = (
-  value: unknown
-): GoalSavingsInitialContributionView | null => {
-  const record = asRecord(value)
-  if (Object.keys(record).length === 0) return null
-  return {
-    sourceAccountId: readString(record.source_account_id),
-    sourceAccountDisplay: readString(record.source_account_display),
-    sourceCurrency: readString(record.source_currency),
-    destinationAccountDisplay: readString(record.destination_account_display),
-    destinationCurrency: readString(record.destination_currency),
-    amount: readNumber(record.amount),
-    settledAmount: readNumber(record.settled_amount),
-    executedFxRate: readNumber(record.executed_fx_rate),
-    fxFeeAmount: readNumber(record.fx_fee_amount),
-    fxFeeCurrency: readString(record.fx_fee_currency),
-  }
-}
-
-const parseGoalSavings = (value: unknown): GoalSavingsView | null => {
-  const record = asRecord(value)
-  if (Object.keys(record).length === 0) return null
-  const existingAccountId = readString(record.existing_account_id)
-  return {
-    fundingMode: readString(record.funding_mode) ?? (existingAccountId ? 'existing' : ''),
-    existingAccountId,
-    fundingAccountDisplay: readString(
-      record.funding_account_display ?? record.existing_account_display
-    ),
-    currency: readString(record.currency ?? record.funding_account_currency),
-    targetAmount: readNumber(record.target_amount),
-    initialContribution: parseSavingsInitialContribution(record.initial_contribution),
-  }
-}
-
-const parseGoalFunds = (
+const parseFunds = (
   item: ProposalItemView,
-  payload: Record<string, unknown>
-): GoalFundsView | null => {
-  const direction =
+  details: Record<string, unknown>
+): GoalFundsProposalView | null => {
+  const expectedDirection =
     item.action_type === 'contribute_goal_funds'
-      ? 'contribute'
+      ? 'contribution'
       : item.action_type === 'release_goal_funds'
         ? 'release'
         : null
-  if (!direction) return null
-
-  const details = asRecord(item.current_revision.details)
-  const source = { ...payload, ...details }
+  const direction = text(details.direction)
+  if (!expectedDirection || direction !== expectedDirection) return null
   return {
-    direction,
-    goalId: readString(source.goal_id),
-    goalDisplay: readString(source.goal_display),
-    sourceAccountId: readString(source.source_account_id),
-    sourceAccountDisplay: readString(source.source_account_display),
-    destinationAccountId: readString(source.destination_account_id),
-    destinationAccountDisplay: readString(source.destination_account_display),
-    amount: readNumber(source.amount),
-    settledAmount: readNumber(source.settled_amount),
-    sourceCurrency: readString(source.source_currency ?? source.currency),
-    destinationCurrency: readString(source.destination_currency ?? source.settled_currency),
-    executedFxRate: readNumber(source.executed_fx_rate),
-    fxFeeAmount: readNumber(source.fx_fee_amount),
-    fxFeeCurrency: readString(source.fx_fee_currency),
+    direction: expectedDirection,
+    title: text(details.goal_title) ?? item.current_revision.summary,
+    definitionRevisionId: text(details.definition_revision_id),
+    lifecycleState: text(details.lifecycle_state),
+    bindingRevision: number(details.binding_revision),
+    fundingAccountId: text(details.funding_account_id),
+    fundingAmount: decimal(details.funding_amount),
+    sourceId: text(details.source_account_id),
+    source: text(details.source_account_name) ?? 'Source account',
+    destinationId: text(details.destination_account_id),
+    destination: text(details.destination_account_name) ?? 'Destination account',
+    amount: decimal(details.source_amount),
+    sourceCurrency: text(details.source_currency),
+    settledAmount: decimal(details.settled_amount),
+    destinationCurrency: text(details.destination_currency),
+    executedRate: decimal(details.executed_fx_rate),
+    feeAmount: decimal(details.fx_fee_amount),
+    feeCurrency: text(details.fx_fee_currency),
+    sourceAvailableBalance: decimal(details.source_available_balance),
+    isCrossCurrency: details.is_cross_currency === true,
+    quoteDate: text(details.quote_date),
+    systemFxRate: decimal(details.system_fx_rate),
+    systemSettledAmount: decimal(details.estimated_settled_amount),
+    rateSource: text(details.rate_source),
+    settlementSource: text(details.settlement_source),
+    requiresSettlementConfirmation: details.requires_settlement_confirmation === true,
   }
 }
 
-export const parseGoalMetric = (value: unknown): GoalMetricView | null => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
-  const metricId = readString(record.metric_id)
-  const targetValue = readNumber(record.target_value)
-  if (metricId === null && targetValue === null) return null
-  return {
-    metricId: metricId ?? '',
-    operator: readString(record.operator) ?? 'gte',
-    targetValue,
-    unit: readString(record.unit),
-    label: readString(record.label),
-    enabled: typeof record.enabled === 'boolean' ? record.enabled : null,
-    currentValue: null,
-    progressRatio: null,
-    passed: null,
-  }
-}
-
-type MetricSnapshotEntry = {
-  currentValue: number | null
-  progressRatio: number | null
-  passed: boolean | null
-}
-
-const parseSnapshotEntry = (value: unknown): MetricSnapshotEntry | null => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
-  return {
-    currentValue: readNumber(record.current_value),
-    progressRatio: readNumber(record.progress_ratio),
-    passed: typeof record.passed === 'boolean' ? record.passed : null,
-  }
-}
-
-/** Index guardrail snapshots by metric_id (the evaluator skips disabled rows, so align by id, not order). */
-const buildSnapshotMap = (value: unknown): Map<string, MetricSnapshotEntry> => {
-  const map = new Map<string, MetricSnapshotEntry>()
-  if (!Array.isArray(value)) return map
-  for (const entry of value) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
-    const id = readString((entry as Record<string, unknown>).metric_id)
-    const parsed = parseSnapshotEntry(entry)
-    if (id && parsed) map.set(id, parsed)
-  }
-  return map
-}
-
-const applySnapshot = (
-  metric: GoalMetricView | null,
-  snapshot: MetricSnapshotEntry | null | undefined
-): GoalMetricView | null => {
-  if (!metric || !snapshot) return metric
-  return {
-    ...metric,
-    currentValue: snapshot.currentValue,
-    progressRatio: snapshot.progressRatio,
-    passed: snapshot.passed,
-  }
-}
-
-export const parseGoalGuardrails = (value: unknown): GoalMetricView[] =>
-  Array.isArray(value)
-    ? value
-        .map((entry) => parseGoalMetric(entry))
-        .filter((metric): metric is GoalMetricView => metric !== null)
-    : []
-
-export const formatGoalTargetValue = (value: number | null): string => {
-  if (value === null) return '\u2014'
-  return value.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })
-}
-
-export const goalMetricName = (metric: GoalMetricView): string => {
-  if (metric.label) return metric.label
-  if (!metric.metricId) return 'Metric'
-  // No `label` from the proposal → humanize the full id so the user never sees a raw
-  // technical key like `survival_runway.months`.
-  return humanizeKey(metric.metricId.replace(/\./g, '_'))
-}
-
-const PERCENT_PATTERN = /(rate|ratio|pct|percent|utilization)/i
-
-/** Whether a metric reads as a 0–100 percentage (drives the restrained comparison bar). */
-export const isPercentMetric = (metric: GoalMetricView): boolean => {
-  const unit = (metric.unit ?? '').trim().toLowerCase()
-  if (unit === '%' || unit === 'percent' || unit === 'pct' || unit === 'percentage') return true
-  if (unit) return false
-  return PERCENT_PATTERN.test(metric.metricId)
-}
-
-/** Display unit shown after the target number (percent metrics collapse to `%`). */
-export const goalMetricUnitLabel = (metric: GoalMetricView): string | null => {
-  if (isPercentMetric(metric)) return '%'
-  return metric.unit
-}
-
-export const goalMetricCurrencyUnit = (metric: GoalMetricView): string | null => {
-  const unit = metric.unit?.trim().toUpperCase() ?? ''
-  return /^[A-Z]{3}$/.test(unit) ? unit : null
-}
-
-/** Target fill (0–100) for the percentage comparison bar; null for non-percent metrics. */
-export const goalMetricFillPercent = (metric: GoalMetricView): number | null => {
-  if (!isPercentMetric(metric) || metric.targetValue === null) return null
-  return Math.max(0, Math.min(100, metric.targetValue))
-}
-
-/**
- * Progress toward target as 0–100 for the comparison bar.
- * Prefers the captured snapshot (current ÷ target); falls back to the percent-metric
- * target fill when no snapshot was captured, so the bar never regresses.
- */
-export const goalMetricProgressPercent = (metric: GoalMetricView): number | null => {
-  if (metric.progressRatio !== null) {
-    return Math.max(0, Math.min(100, metric.progressRatio * 100))
-  }
-  return goalMetricFillPercent(metric)
-}
-
-const goalMetricValueWithUnit = (metric: GoalMetricView, value: number): string => {
-  const formatted = formatGoalTargetValue(value)
-  const unit = goalMetricUnitLabel(metric)
-  if (!unit) return formatted
-  return unit === '%' ? `${formatted}%` : `${formatted} ${unit}`
-}
-
-/** "Now" annotation — the current ledger value formatted with its unit; null when not captured. */
-export const goalMetricCurrentText = (metric: GoalMetricView): string | null => {
-  if (metric.currentValue === null) return null
-  return goalMetricValueWithUnit(metric, metric.currentValue)
-}
-
-/**
- * Distance to target as a short caption (e.g. "6% to go", "2 months over").
- * null when the target is already met or there is no captured value.
- */
-export const goalMetricGapText = (metric: GoalMetricView): string | null => {
-  if (metric.currentValue === null || metric.targetValue === null) return null
-  if (metric.passed === true) return null
-  const operator = (metric.operator || 'gte').toLowerCase()
-  if (operator === 'lte') {
-    const over = metric.currentValue - metric.targetValue
-    return over > 0 ? `${goalMetricValueWithUnit(metric, over)} over` : null
-  }
-  if (operator === 'eq') {
-    const diff = metric.currentValue - metric.targetValue
-    return diff === 0 ? null : `${goalMetricValueWithUnit(metric, Math.abs(diff))} off`
-  }
-  const gap = metric.targetValue - metric.currentValue
-  return gap > 0 ? `${goalMetricValueWithUnit(metric, gap)} to go` : null
-}
-
-export const goalMetricTargetText = (metric: GoalMetricView): string => {
-  const op = goalOperatorSymbol(metric.operator)
-  const value = formatGoalTargetValue(metric.targetValue)
-  const unit = goalMetricUnitLabel(metric)
-  if (!unit) return `${op} ${value}`
-  return unit === '%' ? `${op} ${value}%` : `${op} ${value} ${unit}`
-}
-
-const GOAL_SCOPE_LABEL: Record<string, string> = {
-  ledger: 'Entire ledger',
-  account: 'Account',
-  category: 'Category',
-  tag: 'Tag',
-}
-
-export const goalScopeText = (
-  scopeType: string | null,
-  scopeRefId: string | null,
-  scopeValue: string | null
-): string | null => {
-  if (!scopeType) return null
-  const base = GOAL_SCOPE_LABEL[scopeType] ?? humanizeKey(scopeType)
-  if (scopeType === 'ledger') return base
-  const detail = scopeValue ?? scopeRefId
-  return detail ? `${base} \u00b7 ${detail}` : base
-}
-
-const goalRelativeDateLabel = (target: Date): string | null => {
-  const startOfToday = dateFromLocalDateKey(getLocalDateKey(new Date(), getActiveProfileTimezone()))
-  const days = Math.round((target.getTime() - startOfToday.getTime()) / 86_400_000)
-  if (days === 0) return 'today'
-  const abs = Math.abs(days)
-  const span =
-    abs < 14
-      ? `${abs} days`
-      : abs < 60
-        ? `${Math.round(abs / 7)} weeks`
-        : abs < 365
-          ? `${Math.round(abs / 30)} months`
-          : `${Math.round((abs / 365) * 10) / 10} years`
-  return days > 0 ? `in ${span}` : `${span} ago`
-}
-
-const buildGoalTargetDateMeta = (value: string | null): GoalTargetDateMeta | null => {
-  if (!value) return null
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) {
-    return { absolute: value, relative: null, overdue: false }
-  }
-  const timezone = getActiveProfileTimezone()
-  const startOfToday = dateFromLocalDateKey(getLocalDateKey(new Date(), timezone))
-  return {
-    absolute: parsed.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: timezone }),
-    relative: goalRelativeDateLabel(parsed),
-    overdue: parsed.getTime() < startOfToday.getTime(),
-  }
+const parseArchiveReturnLegs = (details: Record<string, unknown>): GoalArchiveReturnLegView[] => {
+  const returnLegs = Array.isArray(details.return_legs) ? details.return_legs : []
+  return returnLegs.map((value) => {
+    const leg = asRecord(value)
+    return {
+      sourceId: text(leg.source_id) ?? 'Unknown source',
+      originalAccountId: text(leg.original_account_id),
+      originalAccountName: text(leg.original_account_name) ?? 'Original account',
+      destinationAccountId: text(leg.destination_account_id),
+      destinationAccountName: text(leg.destination_account_name),
+      sourceAmount: decimal(leg.source_amount),
+      sourceCurrency: text(leg.source_currency),
+      destinationCurrency: text(leg.destination_currency),
+      systemFxRate: decimal(leg.system_fx_rate),
+      estimatedSettledAmount: decimal(leg.estimated_settled_amount),
+      settledAmount: decimal(leg.settled_amount),
+      executedRate: decimal(leg.executed_fx_rate),
+      settlementSource: text(leg.settlement_source),
+      isCrossCurrency: leg.is_cross_currency === true,
+      requiresSettlementConfirmation: leg.requires_settlement_confirmation === true,
+      requiresReplacement: leg.requires_replacement === true,
+    }
+  })
 }
 
 export const buildGoalCardModel = (item: ProposalItemView): GoalCardModel => {
   const payload = asRecord(item.current_revision.payload)
-  const revisionDetails = asRecord(item.current_revision.details)
-  const isUpdate = item.action_type === 'update_goal'
-  const source = isUpdate ? asRecord(payload.patch) : payload
-  const presentKeys = new Set(Object.keys(source))
+  const details = asRecord(item.current_revision.details)
 
-  // Current-value snapshot captured by the backend at proposal-creation time.
-  const snapshot = asRecord(revisionDetails.metric_snapshot)
-  const primarySnapshot = parseSnapshotEntry(snapshot.primary_metric)
-  const guardrailSnapshots = buildSnapshotMap(snapshot.guardrails)
+  if (item.action_type === 'create_goal' || item.action_type === 'revise_goal_definition') {
+    const definition = asRecord(payload.definition)
+    const snapshot = asRecord(details.metric_snapshot)
+    return {
+      mode: 'definition',
+      action: item.action_type === 'create_goal' ? 'create' : 'revise',
+      title: text(definition.title) ?? item.current_revision.summary,
+      goalId: text(payload.goal_id),
+      purpose: text(definition.purpose),
+      importance: text(definition.importance),
+      effectiveFrom: text(definition.effective_from),
+      factors: parseFactors(details),
+      fundingPlan: parseFundingPlan(definition.funding_plan),
+      previewHealth: text(snapshot.health),
+      previewCompleteness: text(snapshot.completeness),
+    }
+  }
 
-  const status = readString(source.status)
-  const priority = readString(source.priority)
-  const scopeType = readString(source.scope_type)
-  const scopeRefId = readString(source.scope_ref_id)
-  const scopeValue = readString(source.scope_value)
-  const metadata = asRecord(source.metadata)
-  const savingsPayload = asRecord(source.savings)
-  const savingsDetails = asRecord(revisionDetails.savings)
-  const initialContributionPayload = asRecord(savingsPayload.initial_contribution)
-  const initialContributionDetails = asRecord(savingsDetails.initial_contribution)
-  const savings = parseGoalSavings(
-    Object.keys(savingsPayload).length > 0 || Object.keys(savingsDetails).length > 0
-      ? {
-          ...savingsPayload,
-          ...savingsDetails,
-          [INITIAL_CONTRIBUTION_KEY]:
-            Object.keys(initialContributionPayload).length > 0 ||
-            Object.keys(initialContributionDetails).length > 0
-              ? { ...initialContributionPayload, ...initialContributionDetails }
-              : null,
-        }
-      : null
-  )
-  const funds = parseGoalFunds(item, payload)
+  if (item.action_type === 'transition_goal_lifecycle') {
+    return {
+      mode: 'lifecycle',
+      title: text(details.title) ?? item.current_revision.summary,
+      goalId: text(payload.goal_id),
+      lifecycleState: text(payload.to_state),
+      fromState: text(details.from_state),
+      reason: text(payload.reason),
+    }
+  }
 
-  const metadataRows: GoalMetaRow[] = Object.entries(metadata)
-    .map(([key, value]) => ({
-      key,
-      label: humanizeKey(key),
-      value: formatCellValue(key, value),
-    }))
-    .filter((row) => row.value !== '\u2014')
+  const action = bindingAction(item.action_type)
+  if (action) {
+    const expectedState = asRecord(details.expected_state)
+    const detailAction = text(details.action)
+    if (detailAction !== action) {
+      return {
+        mode: 'unsupported',
+        title: item.current_revision.summary,
+        actionType: item.action_type,
+      }
+    }
+    const blockers = Array.isArray(details.blockers)
+      ? details.blockers.flatMap((value) => {
+          const blocker = text(value)
+          return blocker ? [blocker] : []
+        })
+      : []
+    return {
+      mode: 'binding',
+      action,
+      title: text(details.goal_title) ?? item.current_revision.summary,
+      goalId: text(details.goal_id),
+      fundingMode: text(details.funding_mode),
+      planCurrency: text(details.plan_currency),
+      selectedAccountId: text(details.selected_account_id),
+      selectedAccountName: text(details.selected_account_name),
+      selectedAccountCurrency: text(details.selected_account_currency),
+      currentBindingRevision: number(details.current_binding_revision),
+      currentFundingAmount: decimal(details.current_funding_amount),
+      expectedDefinitionRevisionId: text(expectedState.definition_revision_id),
+      expectedLifecycleState: text(expectedState.lifecycle_state),
+      expectedFundingBindingRevision: number(expectedState.funding_binding_revision),
+      canExecute: details.can_execute === true,
+      blockers,
+      reason: text(details.reason),
+    }
+  }
+
+  const funds = parseFunds(item, details)
+  if (funds) {
+    return {
+      mode: 'funds',
+      title: funds.title,
+      goalId: text(details.goal_id),
+      funds,
+    }
+  }
+
+  if (item.action_type === 'archive_goal') {
+    const blockers = Array.isArray(details.blockers)
+      ? details.blockers.flatMap((value) => {
+          const blocker = text(value)
+          return blocker ? [blocker] : []
+        })
+      : []
+    return {
+      mode: 'archive',
+      title: text(details.goal_title) ?? item.current_revision.summary,
+      goalId: text(details.goal_id),
+      definitionRevisionId: text(details.definition_revision_id),
+      lifecycleState: text(details.lifecycle_state),
+      bindingRevision: number(details.binding_revision),
+      fundingAccountId: text(details.funding_account_id),
+      fundingMode: text(details.funding_mode),
+      currentAmount: decimal(details.current_amount),
+      currency: text(details.currency),
+      quoteDate: text(details.quote_date),
+      canArchive: details.can_archive === true,
+      blockers,
+      returnLegs: parseArchiveReturnLegs(details),
+    }
+  }
 
   return {
-    isUpdate,
-    goalId: readString(payload.goal_id) ?? funds?.goalId ?? null,
-    title:
-      readString(source.title) ??
-      readString(revisionDetails.title) ??
-      (item.current_revision.summary || (isUpdate ? 'Goal update' : 'Goal')),
-    status,
-    priority,
-    scopeText: goalScopeText(scopeType, scopeRefId, scopeValue),
-    primaryMetric: applySnapshot(parseGoalMetric(source.primary_metric), primarySnapshot),
-    guardrails: parseGoalGuardrails(source.guardrails).map(
-      (metric) => applySnapshot(metric, guardrailSnapshots.get(metric.metricId)) as GoalMetricView
-    ),
-    savings,
-    funds,
-    targetDate: buildGoalTargetDateMeta(readString(source.target_date)),
-    metadataRows,
-    presentKeys,
+    mode: 'unsupported',
+    title: item.current_revision.summary,
+    actionType: item.action_type,
   }
 }
 
-const GOAL_STATUS_TONE: Record<string, string> = {
-  active: 'border-transparent bg-zinc-900 text-white',
-  draft: 'border-amber-200 bg-amber-50 text-amber-800',
-  paused: 'border-zinc-200 bg-zinc-100 text-zinc-600',
-  completed: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-  archived: 'border-zinc-200 bg-white text-zinc-400',
+export const goalLabel = (value: string | null): string => (value ? humanizeKey(value) : '—')
+
+export const formatGoalValue = (value: string | null, unit: string | null): string => {
+  return formatGoalDecimalValue(value, unit) ?? 'Unavailable'
 }
-
-export const goalStatusTone = (status: string | null): string =>
-  (status && GOAL_STATUS_TONE[status]) ?? 'border-zinc-200 bg-zinc-50 text-zinc-600'
-
-export const goalLabel = (value: string | null): string => (value ? humanizeKey(value) : '')

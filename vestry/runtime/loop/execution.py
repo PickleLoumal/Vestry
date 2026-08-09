@@ -72,8 +72,6 @@ from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tool_search import tool_search_result_payload
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
-    AnswerPreviewDeltaEvent,
-    AnswerPreviewRetractEvent,
     ArtifactPayload,
     AssistantMessageDeltaEvent,
     AssistantMessageEvent,
@@ -82,6 +80,8 @@ from vestry.runtime import (
     ReasoningDeltaEvent,
     ReasoningWindowCompletedEvent,
     ReasoningWindowStartedEvent,
+    RunError,
+    StreamErrorEvent,
     TokenUsage,
     ToolCallEvent,
     ToolExecutionGroup,
@@ -91,6 +91,7 @@ from vestry.runtime import (
     WorkActivityEvent,
     WorkUpdateEvent,
 )
+from vestry.runtime.chat_turn_control import ChatTurnControl
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
     DurableIntentLeaseLost,
@@ -112,7 +113,7 @@ from vestry.runtime.loop.compaction import (
 )
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.context_assembly import (
-    ChatRunEventsTranscriptStore,
+    CanonicalChatTranscriptStore,
     ContextAssembler,
     MessageTranscriptStore,
     TranscriptStore,
@@ -133,15 +134,13 @@ from vestry.runtime.loop.model_loop import (
     RuntimeReasoningWindowCompleted,
     RuntimeReasoningWindowStarted,
     RuntimeSource,
+    RuntimeStreamError,
     RuntimeTextDelta,
     RuntimeToolEnd,
     RuntimeToolPermissionRequest,
     RuntimeToolPermissionResolved,
     RuntimeToolStart,
     RuntimeWorkUpdate,
-)
-from vestry.runtime.loop.model_loop import (
-    RuntimeAnswerDraftRetract as LoopAnswerDraftRetract,
 )
 from vestry.runtime.loop.model_loop import (
     RuntimeReasoningDelta as LoopReasoningDelta,
@@ -532,49 +531,22 @@ def _retrieval_state_from_context(
 
 async def _build_transcript_store(
     *,
-    memory_service: MemoryService | None,
+    turn_control: ChatTurnControl | None,
     session_id: str | None,
     user_id: str | None,
     exclude_run_id: str | None,
 ) -> TranscriptStore:
-    """Resolve the ContextAssembler transcript source for a non-resume turn.
-
-    ``chat_run_events`` is the single transcript truth. If it is unavailable,
-    the agent receives an empty transcript instead of a second history source.
-    """
-    if memory_service is not None and session_id:
-        try:
-            active_chain_reader = getattr(
-                memory_service,
-                "get_active_chain_interaction_ids",
-                None,
-            )
-            if not callable(active_chain_reader):
-                return ChatRunEventsTranscriptStore()
-            active_chain_run_ids = await active_chain_reader(
-                session_id,
-                user_id=user_id,
-            )
-            # A missing active tip cannot prove which branch is canonical. Do
-            # not let an unfiltered session replay leak sibling turns into the
-            # model context; a later turn with an active tip will rehydrate the
-            # durable branch normally.
-            if active_chain_run_ids is None:
-                return ChatRunEventsTranscriptStore()
-            return await ChatRunEventsTranscriptStore.from_event_store(
-                ChatRunEventStore(memory=memory_service),
-                session_id,
-                user_id=user_id,
-                run_ids=tuple(sorted(active_chain_run_ids)),
-                exclude_run_id=exclude_run_id,
-            )
-        except Exception as exc:  # pragma: no cover - defensive fallback
-            logger.warning(
-                "chat_run_events_transcript_unavailable",
-                session_id=session_id,
-                error=str(exc),
-            )
-    return ChatRunEventsTranscriptStore()
+    """Resolve model context from the thread-owned canonical record sequence."""
+    if turn_control is not None and session_id:
+        if not user_id:
+            raise ValueError("canonical transcript requires an authenticated user_id")
+        return await CanonicalChatTranscriptStore.from_turn_control(
+            turn_control,
+            session_id,
+            user_id=user_id,
+            exclude_run_id=exclude_run_id,
+        )
+    return CanonicalChatTranscriptStore()
 
 
 def _retrieved_profile_quantity_evidence(
@@ -654,6 +626,7 @@ class AgentTurnExecutor:
         bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
         active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
         memory_service: MemoryService | None = None,
+        chat_turn_control: ChatTurnControl | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
         reporting_currency_provider: ReportingCurrencyProvider | None = None,
@@ -666,6 +639,7 @@ class AgentTurnExecutor:
         self._bookkeeping_schema_provider = bookkeeping_schema_provider
         self._active_goal_provider = active_goal_provider
         self._memory_service = memory_service
+        self._chat_turn_control = chat_turn_control
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
         self._reporting_currency_provider = (
@@ -718,7 +692,7 @@ class AgentTurnExecutor:
 
         async def _transcript() -> TranscriptStore | None:
             return await _build_transcript_store(
-                memory_service=self._memory_service,
+                turn_control=self._chat_turn_control,
                 session_id=turn_context.session_id,
                 user_id=turn_context.user_id or turn_context.actor,
                 exclude_run_id=context.request.run_id,
@@ -1193,7 +1167,11 @@ class AgentTurnExecutor:
                     if initial_evidence_catalog
                     else []
                 ),
-                {"role": "user", "content": context.request.query},
+                *(
+                    [{"role": "user", "content": context.request.query}]
+                    if context.request.query
+                    else []
+                ),
             ]
         else:
             # Non-resume path: ContextAssembler owns loop_input assembly. It
@@ -1206,7 +1184,7 @@ class AgentTurnExecutor:
             # query is not echoed into history. The same store was already
             # fetched above for cross-turn evidence import.
             if session_transcript_store is None:
-                transcript_store: TranscriptStore = ChatRunEventsTranscriptStore()
+                transcript_store: TranscriptStore = CanonicalChatTranscriptStore()
             else:
                 transcript_store = session_transcript_store
                 transcript_store = await self._compact_transcript_if_needed(
@@ -1236,6 +1214,7 @@ class AgentTurnExecutor:
             "max_output_tokens": self._max_output_tokens,
             "parallel_tool_calls": self._parallel_tool_calls,
             "opening_route": opening_route,
+            "pending_input_source": context.pending_input_source,
         }
         if (
             context.provider.name is ProviderName.GLM
@@ -1409,54 +1388,6 @@ class AgentTurnExecutor:
         answer_visibility: Literal["user", "transient"] = "user"
         commentary_raw_chunks: dict[str, list[str]] = {}
         commentary_output_indices: dict[str, int] = {}
-        preview_text = ""
-        authoring_resolver: EvidenceAuthoringResolver | None = None
-        authoring_evidence_count = -1
-        authoring_call_metadata: frozenset[tuple[str, str]] = frozenset()
-
-        def _publish_preview(raw_markdown: str) -> None:
-            nonlocal authoring_evidence_count, authoring_resolver
-            nonlocal authoring_call_metadata, preview_text
-            current_call_metadata = frozenset(
-                (call.call_id, call.tool_name) for call in tool_calls
-            )
-            if (
-                authoring_resolver is None
-                or authoring_evidence_count != attribution_run.evidence_count
-                or authoring_call_metadata != current_call_metadata
-            ):
-                authoring_resolver = EvidenceAuthoringResolver.from_snapshot(
-                    attribution_run.freeze(),
-                    internal_tool_names=(
-                        tool_name for _, tool_name in current_call_metadata
-                    ),
-                    internal_call_ids=(
-                        call_id for call_id, _ in current_call_metadata
-                    ),
-                )
-                authoring_evidence_count = attribution_run.evidence_count
-                authoring_call_metadata = current_call_metadata
-            projected = authoring_resolver.render_preview(raw_markdown)
-            common = 0
-            common_limit = min(len(preview_text), len(projected))
-            while common < common_limit and preview_text[common] == projected[common]:
-                common += 1
-            retract_chars = len(preview_text) - common
-            if retract_chars:
-                context.emitter.emit(
-                    AnswerPreviewRetractEvent,
-                    node=phase_node,
-                    chars=retract_chars,
-                )
-            delta = projected[common:]
-            if delta:
-                context.emitter.emit(
-                    AnswerPreviewDeltaEvent,
-                    node=phase_node,
-                    delta=delta,
-                )
-            preview_text = projected
-
         analysis_started_at = time.perf_counter()
         publish_work_activity("starting_analysis", "started")
         analysis_started_completed = False
@@ -1495,18 +1426,6 @@ class AgentTurnExecutor:
                     elif event.visibility == "user":
                         answer_visibility = "user"
                     draft_chunks.append(event.text)
-                    _publish_preview("".join(draft_chunks))
-                    continue
-
-                if isinstance(event, LoopAnswerDraftRetract):
-                    retract_chars = max(0, event.chars)
-                    if retract_chars:
-                        draft_text = "".join(draft_chunks)
-                        draft_chunks.clear()
-                        remaining = draft_text[: len(draft_text) - retract_chars]
-                        if remaining:
-                            draft_chunks.append(remaining)
-                        _publish_preview(remaining)
                     continue
 
                 if isinstance(event, RuntimeAssistantMessageStart):
@@ -1597,6 +1516,24 @@ class AgentTurnExecutor:
                         reasoning_tokens=event.reasoning_tokens,
                         finish_reason=event.finish_reason,
                         status=event.status,
+                    )
+                    continue
+
+                if isinstance(event, RuntimeStreamError):
+                    context.emitter.emit(
+                        StreamErrorEvent,
+                        node=phase_node,
+                        error=RunError(
+                            code="PROVIDER_STREAM_ERROR",
+                            message=event.message,
+                            retryable=True,
+                            details={
+                                "attempt": event.attempt,
+                                "retryAfterMs": event.retry_after_ms,
+                            },
+                        ),
+                        attempt=event.attempt,
+                        retry_after_ms=event.retry_after_ms,
                     )
                     continue
 
@@ -2033,7 +1970,8 @@ class AgentTurnExecutor:
                 {"role": "system", "content": evidence_catalog},
             )
         history_start = 2 if evidence_catalog else 1
-        compactable_history = provider_input[history_start:-1]
+        history_end = -1 if context.request.query else len(provider_input)
+        compactable_history = provider_input[history_start:history_end]
         fixed_provider_input = [
             {"role": "system", "content": system_prompt},
             *(
@@ -2041,7 +1979,11 @@ class AgentTurnExecutor:
                 if evidence_catalog
                 else []
             ),
-            {"role": "user", "content": context.request.query},
+            *(
+                [{"role": "user", "content": context.request.query}]
+                if context.request.query
+                else []
+            ),
         ]
         fixed_prefill_tokens = estimate_provider_input_budget(
             fixed_provider_input
@@ -2781,6 +2723,7 @@ def build_loop_services(
     bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
     active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
     memory_service: MemoryService | None = None,
+    chat_turn_control: ChatTurnControl | None = None,
     guardian_agent: Any,
     tool_permission_store: InMemoryToolPermissionStore | None = None,
     tool_result_store: FileToolResultStore | None = None,
@@ -2795,6 +2738,7 @@ def build_loop_services(
             bookkeeping_schema_provider=bookkeeping_schema_provider,
             active_goal_provider=active_goal_provider,
             memory_service=memory_service,
+            chat_turn_control=chat_turn_control,
             tool_permission_store=tool_permission_store,
             tool_result_store=tool_result_store,
             reporting_currency_provider=reporting_currency_provider,

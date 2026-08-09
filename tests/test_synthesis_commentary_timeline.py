@@ -86,7 +86,7 @@ async def test_agent_turn_ignores_legacy_revision_state_and_runs_one_normal_loop
             tools=[
                 {
                     "type": "function",
-                    "name": "ledger_recent_spending_read",
+                    "name": "ledger_transactions_query",
                     "description": "Read recent spending.",
                     "parameters": {"type": "object", "properties": {}},
                 }
@@ -101,7 +101,7 @@ async def test_agent_turn_ignores_legacy_revision_state_and_runs_one_normal_loop
     assert captured_run_kwargs["tools"] == [
         {
             "type": "function",
-            "name": "ledger_recent_spending_read",
+            "name": "ledger_transactions_query",
             "description": "Read recent spending.",
             "parameters": {"type": "object", "properties": {}},
         }

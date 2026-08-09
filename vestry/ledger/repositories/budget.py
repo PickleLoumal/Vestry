@@ -12,7 +12,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
-from sqlalchemy import delete, or_, select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 
 from vestry.application.services.journal import (
@@ -27,60 +27,52 @@ from vestry.ledger.budget_pace import (
     BudgetPaceCalculator,
 )
 from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
+from vestry.ledger.currencies import (
+    currency_quantum,
+    normalize_currency_code,
+    validate_currency_amount_precision,
+)
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     BudgetModel,
     CategoryModel,
     LedgerModel,
-    TransactionModel,
 )
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.tag_query import (
+    CANONICAL_LEDGER_TAGS,
     extract_business_tag_from_stored,
-    long_business_tag_label,
-    short_business_tag_label,
 )
 
 TAG_BUDGET_PRIORITY = ("Fixed Expenses", "Daily Expenses", "Unexpected Expenses")
-TAG_BUDGET_LONG_LABELS = {
-    "Fixed Expenses": "Fixed Expenses",
-    "Daily Expenses": "Daily Expenses",
-    "Unexpected Expenses": "Unexpected Expenses",
-    "固定": "Fixed Expenses",
-    "日常": "Daily Expenses",
-    "意外": "Unexpected Expenses",
-    "固定支出": "Fixed Expenses",
-    "日常开支": "Daily Expenses",
-    "意外支出": "Unexpected Expenses",
-}
 PLAN_DEFAULT_BUDGET_TAGS = ("Fixed Expenses", "Daily Expenses", "Unexpected Expenses")
-# TODO: Replace hardcoded budget tag aliases with database-driven budgetable tags.
-TAG_BUDGET_ALIASES: dict[str, tuple[str, ...]] = {
-    "Fixed Expenses": ("Fixed Expenses", "fixed", "Fixed", "固定", "固定支出"),
-    "Daily Expenses": ("Daily Expenses", "daily", "Daily", "日常", "日常开支"),
-    "Unexpected Expenses": (
-        "Unexpected Expenses",
-        "exceptional",
-        "Exceptional",
-        "unexpected",
-        "Unexpected",
-        "意外",
-        "意外支出",
-    ),
-}
-TAG_BUDGET_ALIAS_LOOKUP = {
-    alias: budget_tag
-    for budget_tag, aliases in TAG_BUDGET_ALIASES.items()
-    for alias in aliases
-}
 
 
 class LedgerBudgetRepository(LedgerRepositoryBase):
     """Basic budget CRUD for week/month/year budgeting."""
 
     NO_EFFECTIVE_PLAN_REVISION = "no-effective-budget-plan"
+
+    @classmethod
+    def _validated_write_amount(
+        cls,
+        value: Decimal | int | str | None,
+        *,
+        currency: str,
+        field: str,
+    ) -> Decimal:
+        """Return exact ISO money and reject binary-float write inputs."""
+        if value is None:
+            raise ValueError(f"{field} is required")
+        if isinstance(value, bool | float):
+            raise ValueError(f"{field} must use an exact decimal value")
+        try:
+            amount = cls._to_decimal(value)
+            return validate_currency_amount_precision(amount, currency)
+        except (ArithmeticError, TypeError, ValueError) as exc:
+            raise ValueError(f"{field}: {exc}") from exc
 
     def _get_fx_service(self) -> LedgerFxService:
         return LedgerFxService(self._ledger_id)
@@ -324,7 +316,12 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         normalized_scope = scope.strip().lower()
         if normalized_scope not in {"this_month", "from_month"}:
             raise ValueError("scope must be 'this_month' or 'from_month'")
-        total = self._to_decimal(total_amount)
+        normalized_currency = normalize_currency_code(currency)
+        total = self._validated_write_amount(
+            total_amount,
+            currency=normalized_currency,
+            field="total_amount",
+        )
         if total <= 0:
             raise ValueError("total_amount must be positive")
         normalized_allocations = allocations or []
@@ -336,8 +333,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             ledger = await session.get(LedgerModel, ledger_id)
             if ledger is None:
                 raise ValueError("Ledger not found")
-            base_currency = ledger.reporting_currency.upper()
-            normalized_currency = currency.upper()
+            base_currency = normalize_currency_code(ledger.reporting_currency)
             if normalized_currency != base_currency:
                 raise ValueError("currency must equal the ledger reporting currency")
 
@@ -409,7 +405,11 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     raise ValueError("allocation category_id is required")
                 if category_id not in allowed_category_ids:
                     raise ValueError("allocations may only target expense categories")
-                amount = self._to_decimal(allocation.get("amount"))
+                amount = self._validated_write_amount(
+                    allocation.get("amount"),
+                    currency=base_currency,
+                    field="allocations.amount",
+                )
                 if amount < 0:
                     raise ValueError("allocation amounts must be non-negative")
                 allocation_by_category[category_id] = amount
@@ -419,7 +419,11 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 tag = self._normalize_plan_tag(allocation.get("tag"))
                 if not tag:
                     raise ValueError("tag allocation tag is required")
-                amount = self._to_decimal(allocation.get("amount"))
+                amount = self._validated_write_amount(
+                    allocation.get("amount"),
+                    currency=base_currency,
+                    field="tag_allocations.amount",
+                )
                 if amount < 0:
                     raise ValueError("tag allocation amounts must be non-negative")
                 allocation_by_tag[tag] = amount
@@ -589,7 +593,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 self._ledger_id,
                 owner_user_id=self._owner_user_id,
             )
-            flow_rows = await analytics_repo._flow_rows(
+            flow_rows = await analytics_repo.load_posted_flow_rows(
                 session=session,
                 ledger_id=ledger_id,
                 base_currency=base_currency,
@@ -597,11 +601,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 end_bound=end_date,
                 tx_type="expense",
                 respect_budget_exclusion=True,
-            )
-            flow_rows = await self._attach_tags_to_flow_rows(
-                session=session,
-                ledger_id=ledger_id,
-                flow_rows=flow_rows,
             )
 
             monthly_by_root = {
@@ -1041,6 +1040,15 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     "spent": float(spent),
                     "remaining": float(category_remaining),
                     "utilization_pct": float(round(category_utilization, 2)),
+                    "overspend_amount": float(
+                        round(max(spent - allocated, Decimal("0")), 2)
+                    ),
+                    "overspend_pct": float(
+                        round(
+                            max(category_utilization - Decimal("100"), Decimal("0")),
+                            2,
+                        )
+                    ),
                     "allocation_pct": float(round(allocation_pct, 2)),
                     **self._budget_amount_pacing(
                         total_amount=allocated,
@@ -1076,6 +1084,12 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     "spent": float(spent),
                     "remaining": float(tag_remaining),
                     "utilization_pct": float(round(tag_utilization, 2)),
+                    "overspend_amount": float(
+                        round(max(spent - allocated, Decimal("0")), 2)
+                    ),
+                    "overspend_pct": float(
+                        round(max(tag_utilization - Decimal("100"), Decimal("0")), 2)
+                    ),
                     "allocation_pct": float(round(allocation_pct, 2)),
                     **self._budget_amount_pacing(
                         total_amount=allocated,
@@ -1348,7 +1362,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             self._ledger_id,
             owner_user_id=self._owner_user_id,
         )
-        flow_rows = await analytics_repo._flow_rows(
+        flow_rows = await analytics_repo.load_posted_flow_rows(
             session=session,
             ledger_id=ledger_id,
             base_currency=base_currency,
@@ -1356,11 +1370,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             end_bound=history_end,
             tx_type="expense",
             respect_budget_exclusion=True,
-        )
-        flow_rows = await self._attach_tags_to_flow_rows(
-            session=session,
-            ledger_id=ledger_id,
-            flow_rows=flow_rows,
         )
 
         month_buckets: dict[str, dict[str, Any]] = {}
@@ -1480,7 +1489,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             self._ledger_id,
             owner_user_id=self._owner_user_id,
         )
-        return await analytics_repo._flow_rows(
+        return await analytics_repo.load_posted_flow_rows(
             session=session,
             ledger_id=ledger_id,
             base_currency=currency,
@@ -1555,8 +1564,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         raw = str(tag or "").strip()
         if not raw:
             return ""
-        canonical = long_business_tag_label(raw)
-        return TAG_BUDGET_LONG_LABELS.get(canonical, canonical)
+        if raw not in CANONICAL_LEDGER_TAGS:
+            raise ValueError("Budget tags must use an exact canonical label")
+        return raw
 
     def _ordered_plan_tags(self, tags: list[str]) -> list[str]:
         unique = {
@@ -1566,7 +1576,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         }
         return sorted(
             unique,
-            key=lambda tag: self._tag_priority_rank(short_business_tag_label(tag)),
+            key=self._tag_priority_rank,
         )
 
     async def _plan_spending_by_tag(
@@ -1590,7 +1600,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             self._ledger_id,
             owner_user_id=self._owner_user_id,
         )
-        flow_rows = await analytics_repo._flow_rows(
+        flow_rows = await analytics_repo.load_posted_flow_rows(
             session=session,
             ledger_id=ledger_id,
             base_currency=ledger.reporting_currency.upper(),
@@ -1599,14 +1609,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             tx_type="expense",
             respect_budget_exclusion=True,
         )
-        flow_rows = await self._attach_tags_to_flow_rows(
-            session=session,
-            ledger_id=ledger_id,
-            flow_rows=flow_rows,
-        )
 
         configured_lookup = {
-            short_business_tag_label(tag): self._normalize_plan_tag(tag)
+            tag: self._normalize_plan_tag(tag)
             for tag in configured_tags
             if self._normalize_plan_tag(tag)
         }
@@ -1615,8 +1620,10 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             business_tag = extract_business_tag_from_stored(flow.get("tags") or [])
             if not business_tag:
                 continue
-            short = short_business_tag_label(business_tag)
-            label = configured_lookup.get(short, self._normalize_plan_tag(business_tag))
+            label = configured_lookup.get(
+                business_tag,
+                self._normalize_plan_tag(business_tag),
+            )
             if not label:
                 continue
             amount = Decimal(str(flow["amount_base"]))
@@ -1680,19 +1687,19 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             raise ValueError(
                 "month period_value must be a valid YYYY-MM value"
             ) from exc
-        normalized_amount = self._to_decimal(amount)
+        normalized_currency = normalize_currency_code(currency)
+        normalized_amount = self._validated_write_amount(
+            amount,
+            currency=normalized_currency,
+            field="amount",
+        )
         if normalized_amount <= 0:
             raise ValueError("amount must be positive")
-        normalized_explicit_comparison = (
-            self._to_decimal(comparison_amount_base)
-            if comparison_amount_base is not None
+        normalized_comparison_currency_input = (
+            normalize_currency_code(comparison_currency)
+            if comparison_currency is not None
             else None
         )
-        if (
-            normalized_explicit_comparison is not None
-            and normalized_explicit_comparison <= 0
-        ):
-            raise ValueError("comparison_amount_base must be positive")
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -1728,15 +1735,30 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 if not category.is_budgetable:
                     raise ValueError("Category is not budgetable")
             fx_service = self._get_fx_service()
-            normalized_currency = currency.upper()
-            normalized_base_currency = ledger.reporting_currency.upper()
+            normalized_base_currency = normalize_currency_code(
+                ledger.reporting_currency
+            )
             normalized_comparison_currency = (
-                comparison_currency or normalized_base_currency
-            ).upper()
+                normalized_comparison_currency_input or normalized_base_currency
+            )
             if normalized_comparison_currency != normalized_base_currency:
                 raise ValueError(
                     "comparison_currency must equal the ledger reporting currency"
                 )
+            normalized_explicit_comparison = (
+                self._validated_write_amount(
+                    comparison_amount_base,
+                    currency=normalized_comparison_currency,
+                    field="comparison_amount_base",
+                )
+                if comparison_amount_base is not None
+                else None
+            )
+            if (
+                normalized_explicit_comparison is not None
+                and normalized_explicit_comparison <= 0
+            ):
+                raise ValueError("comparison_amount_base must be positive")
             if comparison_amount_base is None:
                 computed_comparison_amount = normalized_amount
                 if normalized_currency != normalized_comparison_currency:
@@ -1747,9 +1769,17 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                         as_of=ledger_business_date(),
                         session=session,
                         ledger_id=ledger_id,
+                        precision=str(
+                            currency_quantum(normalized_comparison_currency)
+                        ),
                     )
             else:
                 computed_comparison_amount = normalized_explicit_comparison
+            computed_comparison_amount = self._validated_write_amount(
+                computed_comparison_amount,
+                currency=normalized_comparison_currency,
+                field="comparison_amount_base",
+            )
 
             snapshot = build_budget_comparison_snapshot(
                 original_money=Money(
@@ -1971,7 +2001,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     "total_utilization_pct": 0.0,
                 }
 
-            flow_rows = await analytics_repo._flow_rows(
+            flow_rows = await analytics_repo.load_posted_flow_rows(
                 session=session,
                 ledger_id=ledger_id,
                 base_currency=base_currency,
@@ -1979,11 +2009,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 end_bound=end_date,
                 tx_type="expense",
                 respect_budget_exclusion=True,
-            )
-            flow_rows = await self._attach_tags_to_flow_rows(
-                session=session,
-                ledger_id=ledger_id,
-                flow_rows=flow_rows,
             )
 
             if normalized_family == "tag":
@@ -2047,9 +2072,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             total_spent_base += amount_v
             raw_tags = flow.get("tags") or []
             business_tag = extract_business_tag_from_stored(raw_tags)
-            canonical_tag = (
-                short_business_tag_label(business_tag) if business_tag else None
-            )
+            canonical_tag = business_tag
             matched_tag = self._select_budget_tag(
                 [canonical_tag] if canonical_tag else [],
                 ordered_tag_budget_values,
@@ -2069,10 +2092,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 continue
             budget_amount = float(budget["amount"])
             tag_key = budget["scope_value"] or ""
-            canonical = short_business_tag_label(tag_key)
             spent = spent_by_tag.get(tag_key, 0.0)
-            if spent == 0.0 and canonical != tag_key:
-                spent = spent_by_tag.get(canonical, 0.0)
             remaining = budget_amount - spent
             utilization_pct = (
                 (spent / budget_amount * 100) if budget_amount > 0 else 0.0
@@ -2327,7 +2347,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         budgets: list[dict[str, Any]],
         flow_rows: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        """Backward-compatible combined tag + category + total handling."""
+        """Apply the canonical all-scope tag, category, and total policy."""
         configured_tag_budget_values = [
             budget["scope_value"]
             for budget in budgets
@@ -2825,7 +2845,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         return (2, payload["created_at"], payload["scope_ref_id"] or "")
 
     def _tag_priority_rank(self, tag: str | None) -> tuple[int, str]:
-        canonical_tag = TAG_BUDGET_ALIAS_LOOKUP.get(tag or "", tag or "")
+        canonical_tag = tag or ""
         if canonical_tag in TAG_BUDGET_PRIORITY:
             return (TAG_BUDGET_PRIORITY.index(canonical_tag), canonical_tag)
         return (len(TAG_BUDGET_PRIORITY), tag or "")
@@ -2841,74 +2861,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
     ) -> str | None:
         transaction_tag_set = set(transaction_tags)
         for tag in configured_budget_tags:
-            canonical_tag = TAG_BUDGET_ALIAS_LOOKUP.get(tag, tag)
-            aliases = TAG_BUDGET_ALIASES.get(canonical_tag, (canonical_tag,))
-            if any(alias in transaction_tag_set for alias in aliases):
+            if tag in transaction_tag_set:
                 return tag
         return None
-
-    async def _attach_tags_to_flow_rows(
-        self,
-        *,
-        session,
-        ledger_id,
-        flow_rows: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        if not flow_rows:
-            return []
-        if all(
-            "tags" in flow_row and flow_row["tags"] is not None
-            for flow_row in flow_rows
-        ):
-            return flow_rows
-
-        flow_ids = [
-            self._coerce_uuid(flow_row.get("id"))
-            for flow_row in flow_rows
-            if flow_row.get("id") is not None
-        ]
-        flow_ids = [flow_id for flow_id in flow_ids if flow_id is not None]
-        if not flow_ids:
-            return [
-                {**flow_row, "tags": list(flow_row.get("tags") or [])}
-                for flow_row in flow_rows
-            ]
-
-        tag_rows = (
-            await session.execute(
-                select(
-                    TransactionModel.id,
-                    TransactionModel.journal_entry_id,
-                    TransactionModel.tags,
-                ).where(
-                    TransactionModel.ledger_id == ledger_id,
-                    or_(
-                        TransactionModel.id.in_(flow_ids),
-                        TransactionModel.journal_entry_id.in_(flow_ids),
-                    ),
-                )
-            )
-        ).all()
-        transaction_tags: dict[str, list[str]] = {}
-        journal_tags: dict[str, list[str]] = {}
-        for row in tag_rows:
-            transaction_id = self._uuid_str(row.id)
-            if transaction_id is not None:
-                transaction_tags[transaction_id] = list(row.tags or [])
-            journal_entry_id = self._uuid_str(row.journal_entry_id)
-            if journal_entry_id is not None:
-                journal_tags[journal_entry_id] = list(row.tags or [])
-
-        enriched_rows: list[dict[str, Any]] = []
-        for flow_row in flow_rows:
-            row_payload = dict(flow_row)
-            row_id = self._stringify_scope_ref(row_payload.get("id"))
-            if row_payload.get("tags") is None:
-                row_payload["tags"] = list(
-                    transaction_tags.get(row_id) or journal_tags.get(row_id) or []
-                )
-            enriched_rows.append(row_payload)
-        return enriched_rows
 
     def _budget_scope_label(
         self,

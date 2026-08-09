@@ -1,9 +1,74 @@
 import '@testing-library/jest-dom/vitest'
 import { setActiveProfileTimezone } from '@/shared/profileTimezone'
 import { cleanup } from '@testing-library/react'
-import { afterEach, vi } from 'vitest'
+import { IDBFactory } from 'fake-indexeddb'
+import { afterEach, beforeEach, vi } from 'vitest'
 
 setActiveProfileTimezone('Asia/Hong_Kong')
+
+class TestBroadcastChannel {
+  private static readonly channels = new Map<string, Set<TestBroadcastChannel>>()
+  onmessage: ((event: MessageEvent) => void) | null = null
+
+  constructor(private readonly name: string) {
+    const channels = TestBroadcastChannel.channels.get(name) ?? new Set()
+    channels.add(this)
+    TestBroadcastChannel.channels.set(name, channels)
+  }
+
+  postMessage(data: unknown): void {
+    for (const channel of TestBroadcastChannel.channels.get(this.name) ?? []) {
+      if (channel !== this) channel.onmessage?.({ data } as MessageEvent)
+    }
+  }
+
+  close(): void {
+    TestBroadcastChannel.channels.get(this.name)?.delete(this)
+  }
+
+  static reset(): void {
+    TestBroadcastChannel.channels.clear()
+  }
+}
+
+class TestLockManager {
+  private tails = new Map<string, Promise<void>>()
+
+  request<T>(
+    name: string,
+    optionsOrCallback: LockOptions | ((lock: Lock | null) => Promise<T> | T),
+    maybeCallback?: (lock: Lock | null) => Promise<T> | T
+  ): Promise<T> {
+    const callback = typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback
+    if (!callback) return Promise.reject(new TypeError('Missing lock callback'))
+    const options = typeof optionsOrCallback === 'function' ? {} : optionsOrCallback
+    if (options.ifAvailable && this.tails.has(name)) return Promise.resolve(callback(null))
+    const previous = this.tails.get(name) ?? Promise.resolve()
+    const lock = { name, mode: options.mode ?? 'exclusive' } as Lock
+    const result = previous.then(
+      () => callback(lock),
+      () => callback(lock)
+    )
+    const tail = result.then(
+      () => undefined,
+      () => undefined
+    )
+    this.tails.set(name, tail)
+    return result.finally(() => {
+      if (this.tails.get(name) === tail) this.tails.delete(name)
+    })
+  }
+}
+
+beforeEach(() => {
+  TestBroadcastChannel.reset()
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('BroadcastChannel', TestBroadcastChannel)
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: new TestLockManager(),
+  })
+})
 
 afterEach(() => {
   cleanup()

@@ -22,6 +22,20 @@ For a verifiable answer, ask a bounded question such as:
 
 > Review dining expenses this week. Show the total, the matching transactions, and any unusually large item.
 
+## Compare merchant spending
+
+For merchant-level analysis, Vestry normalizes merchant identity on the server and aggregates the complete eligible expense frontier before ranking it. Results remain separated by currency unless an explicit reporting conversion applies.
+
+This supports questions about top merchants, repeated small charges, and recurring merchant series without asking the browser or model to group an arbitrary visible page of transactions. The result includes a typed query scope, stable pagination, canonical Evidence, and separate ranking signals for total spend and repeated-small-charge reduction opportunities.
+
+Bound the read by date, account, category, and currency when those distinctions matter. Each merchant result can retain total spend, transaction count, average, minimum and maximum amount, first and last date, and the ranked underlying transaction records. Small-charge analysis uses a threshold for each currency rather than comparing unrelated nominal amounts.
+
+Pagination remains attached to the exact query and ranking snapshot. If the underlying merchant frontier changed, restart the scoped read instead of applying an old cursor to a new ranking.
+
+Merchant normalization improves grouping; it is not permission to merge or rewrite transactions. Inspect the underlying records when similarly named businesses may represent different counterparties.
+
+Meaningful merchant numbers remain part of identity, while long processor or reference numbers can be removed when they would split one recurring series. This helps repeated charges stay together without collapsing distinct numbered merchants by default.
+
 ## Prepare a transaction
 
 Ask Vestry Intelligence to prepare a transaction when:

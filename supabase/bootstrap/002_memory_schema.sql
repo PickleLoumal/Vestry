@@ -44,9 +44,6 @@ create table if not exists rag_conversations (
     id text primary key,
     user_id text,
     session_id text not null,
-    parent_interaction_id text,
-    branch_id text,
-    branch_origin_id text,
     query text not null,
     response_summary text not null,
     tools_used text[] default '{}',
@@ -57,7 +54,6 @@ create table if not exists rag_conversations (
     reasoning_text text,
     interaction_kind text,
     interaction_metadata jsonb,
-    approvals jsonb,
     tool_permissions jsonb,
     document jsonb,
     attribution jsonb,
@@ -87,8 +83,6 @@ create table if not exists rag_session_meta (
     session_id text primary key,
     user_id text,
     title text not null,
-    active_branch_id text,
-    active_tip_interaction_id text,
     title_status text,
     title_source text,
     title_error text,
@@ -140,6 +134,7 @@ create table if not exists rag_intent_checkpoints (
     version bigint not null default 1 check (version > 0),
     lease_id uuid,
     lease_expires_at timestamptz,
+    cancel_requested_at timestamptz,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     primary key (user_id, session_id, run_id)
@@ -528,8 +523,121 @@ create table if not exists chat_run_events (
     user_id text
 );
 
+create table if not exists chat_turns (
+    user_id text not null,
+    session_id text not null,
+    turn_id text not null,
+    ordinal bigint not null check (ordinal >= 0),
+    kind text not null
+        check (kind in ('regular', 'automation')),
+    status text not null
+        check (status in ('inProgress', 'completed', 'interrupted', 'failed')),
+    client_user_message_id text,
+    error jsonb,
+    interrupt_requested_at timestamptz,
+    started_at timestamptz not null default now(),
+    completed_at timestamptz,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    primary key (user_id, session_id, turn_id),
+    check ((status = 'failed') = (error is not null)),
+    check ((status = 'inProgress') = (completed_at is null))
+);
+
+create table if not exists chat_turn_inputs (
+    user_id text not null,
+    session_id text not null,
+    turn_id text not null,
+    ordinal bigint not null check (ordinal >= 0),
+    client_user_message_id text,
+    input jsonb not null check (jsonb_typeof(input) = 'array'),
+    state text not null check (state in ('pending', 'committed', 'cancelled')),
+    accepted_at timestamptz not null default now(),
+    committed_at timestamptz,
+    primary key (user_id, session_id, turn_id, ordinal),
+    foreign key (user_id, session_id, turn_id)
+        references chat_turns (user_id, session_id, turn_id)
+        on delete cascade,
+    check ((state = 'committed') = (committed_at is not null))
+);
+
+create table if not exists chat_session_turn_state (
+    user_id text not null,
+    session_id text not null,
+    active_turn_id text,
+    interrupt_requested_at timestamptz,
+    updated_at timestamptz not null default now(),
+    primary key (user_id, session_id),
+    foreign key (user_id, session_id, active_turn_id)
+        references chat_turns (user_id, session_id, turn_id)
+);
+
+create table if not exists chat_thread_forks (
+    user_id text not null,
+    thread_id text not null,
+    forked_from_id text not null,
+    last_turn_id text,
+    before_turn_id text,
+    created_at timestamptz not null default now(),
+    primary key (user_id, thread_id),
+    check (last_turn_id is null or before_turn_id is null)
+);
+
+create table if not exists chat_thread_metadata (
+    user_id text not null,
+    thread_id text not null,
+    metadata jsonb not null check (jsonb_typeof(metadata) = 'object'),
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    primary key (user_id, thread_id)
+);
+
+create table if not exists chat_protocol_records (
+    user_id text not null,
+    thread_id text not null,
+    turn_id text not null,
+    sequence bigint not null check (sequence >= 1),
+    source_key text not null check (source_key <> ''),
+    source_sequence bigint not null check (source_sequence >= 0),
+    record_kind text not null check (record_kind in (
+        'turn_started', 'turn_completed',
+        'item_started', 'item_delta', 'item_completed',
+        'error', 'sidecar', 'context_marker'
+    )),
+    payload jsonb not null check (jsonb_typeof(payload) = 'object'),
+    context_only boolean not null default false,
+    created_at timestamptz not null default now(),
+    primary key (user_id, thread_id, sequence),
+    unique (user_id, thread_id, source_key, source_sequence),
+    foreign key (user_id, thread_id, turn_id)
+        references chat_turns (user_id, session_id, turn_id)
+        on delete cascade,
+    check ((record_kind = 'context_marker') = context_only)
+);
+
+create table if not exists chat_protocol_thread_state (
+    user_id text not null,
+    thread_id text not null,
+    next_sequence bigint not null check (next_sequence >= 1),
+    updated_at timestamptz not null default now(),
+    primary key (user_id, thread_id)
+);
+
 create unique index if not exists idx_session_meta_owner_session_unique
 on rag_session_meta (user_id, session_id);
+
+create table if not exists chat_session_read_state (
+    user_id text not null,
+    session_id text not null,
+    last_read_global_seq bigint not null default 0
+        check (last_read_global_seq >= 0),
+    updated_at timestamptz not null default now(),
+    primary key (user_id, session_id),
+    constraint chat_session_read_state_owner_session_fkey
+        foreign key (user_id, session_id)
+        references rag_session_meta (user_id, session_id)
+        on delete cascade
+);
 
 -- Post-terminal accounting freezes the complete background-work manifest
 -- before clients poll for quiescence. Projections are monotonic and the event
@@ -539,7 +647,7 @@ create table if not exists rag_run_accounting_barriers (
     run_id text not null,
     session_id text not null,
     terminal_event text not null
-        check (terminal_event in ('run_completed', 'run_failed')),
+        check (terminal_event in ('run_completed', 'run_interrupted', 'run_failed')),
     terminal_global_seq bigint not null,
     expected_job_count integer not null check (expected_job_count >= 0),
     manifest_fingerprint text not null
@@ -642,7 +750,6 @@ create table if not exists rag_memory_short (
     reasoning_text text,
     interaction_kind text,
     interaction_metadata jsonb,
-    approvals jsonb,
     tool_permissions jsonb,
     document jsonb,
     attribution jsonb,
@@ -735,40 +842,25 @@ create index if not exists idx_dream_profile_revisions_user_created on rag_dream
 create index if not exists idx_interaction_feedback_session on rag_interaction_feedback (session_id);
 create index if not exists idx_interaction_feedback_user_session on rag_interaction_feedback (user_id, session_id);
 create unique index if not exists idx_chat_run_events_run_kind_seq on chat_run_events (run_id, item_kind, seq);
--- Repair the one unambiguous pre-CAS corruption shape: a legacy actor could
--- append TURN_ABORTED after the loop's canonical terminal was already durable.
-delete from chat_run_events as redundant
-using chat_run_events as canonical
-where redundant.run_id = canonical.run_id
-  and redundant.item_kind = 'emitted_event'
-  and canonical.item_kind = 'emitted_event'
-  and redundant.global_seq > canonical.global_seq
-  and redundant.event->>'event' = 'run_failed'
-  and redundant.event->'error'->>'code' = 'TURN_ABORTED'
-  and canonical.event->>'event' in ('run_completed', 'run_failed');
--- Legacy permission resumes re-entered the loop after the durable tool result
--- and emitted another start for the same run.  Only that structurally exact
--- continuation marker is redundant; unknown duplicate-start shapes still fail.
-delete from chat_run_events as redundant
-using chat_run_events as canonical,
-      chat_run_events as permission_result
-where redundant.run_id = canonical.run_id
-  and permission_result.run_id = redundant.run_id
-  and redundant.item_kind = 'emitted_event'
-  and canonical.item_kind = 'emitted_event'
-  and permission_result.item_kind = 'emitted_event'
-  and redundant.global_seq > canonical.global_seq
-  and redundant.event->>'event' = 'run_started'
-  and canonical.event->>'event' = 'run_started'
-  and permission_result.seq = redundant.seq - 1
-  and permission_result.event->>'event' = 'tool_result';
+create unique index if not exists idx_chat_turns_one_active_thread
+    on chat_turns (user_id, session_id)
+    where status = 'inProgress';
+create index if not exists idx_chat_turns_thread_started
+    on chat_turns (user_id, session_id, ordinal);
+create unique index if not exists idx_chat_turns_thread_ordinal
+    on chat_turns (user_id, session_id, ordinal);
+create index if not exists idx_chat_turn_inputs_pending
+    on chat_turn_inputs (user_id, session_id, turn_id, ordinal)
+    where state = 'pending';
+create index if not exists idx_chat_protocol_records_turn_sequence
+    on chat_protocol_records (user_id, thread_id, turn_id, sequence);
 do $$
 begin
     if exists (
         select 1
         from chat_run_events
         where item_kind = 'emitted_event'
-          and event->>'event' in ('run_completed', 'run_failed')
+          and event->>'event' in ('run_completed', 'run_interrupted', 'run_failed')
         group by run_id
         having count(*) > 1
     ) then
@@ -789,7 +881,7 @@ $$;
 create unique index if not exists idx_chat_run_events_one_terminal
     on chat_run_events (run_id)
     where item_kind = 'emitted_event'
-      and event->>'event' in ('run_completed', 'run_failed');
+      and event->>'event' in ('run_completed', 'run_interrupted', 'run_failed');
 create unique index if not exists idx_chat_run_events_one_start
     on chat_run_events (run_id)
     where item_kind = 'emitted_event'
@@ -1024,6 +1116,14 @@ begin
         'rag_dream_profile_read_cursors',
         'rag_interaction_feedback',
         'chat_run_events',
+        'chat_turns',
+        'chat_turn_inputs',
+        'chat_session_turn_state',
+        'chat_thread_forks',
+        'chat_thread_metadata',
+        'chat_protocol_records',
+        'chat_protocol_thread_state',
+        'chat_session_read_state',
         'rag_run_accounting_barriers',
         'rag_run_accounting_jobs',
         'rag_run_accounting_events',
@@ -1172,6 +1272,38 @@ for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 
 create policy chat_run_events_owner_all on chat_run_events
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy chat_turns_owner_all on chat_turns
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy chat_turn_inputs_owner_all on chat_turn_inputs
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy chat_session_turn_state_owner_all on chat_session_turn_state
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy chat_thread_forks_owner_all on chat_thread_forks
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy chat_thread_metadata_owner_all on chat_thread_metadata
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy chat_protocol_records_owner_all on chat_protocol_records
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy chat_protocol_thread_state_owner_all on chat_protocol_thread_state
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy chat_session_read_state_owner_all on chat_session_read_state
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 

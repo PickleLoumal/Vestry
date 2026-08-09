@@ -70,8 +70,8 @@ from vestry.ledger.repositories.transaction import (
 )
 from vestry.ledger.services.credit_card_statements import compute_due_date
 from vestry.ledger.tag_query import (
-    long_business_tag_label,
     normalize_tags_for_api,
+    normalize_transaction_tags_for_write,
 )
 from vestry.ledger.transaction_query import LedgerTransactionQueryRequest
 
@@ -858,16 +858,12 @@ class LedgerReadService:
 
     @staticmethod
     def _normalized_transaction_tags(values: list[str] | None) -> list[str]:
-        normalized: list[str] = []
-        seen: set[str] = set()
-        for value in LedgerReadService._normalized_values(values):
-            canonical = long_business_tag_label(value)
-            key = canonical.casefold()
-            if key in seen:
-                continue
-            seen.add(key)
-            normalized.append(canonical)
-        return sorted(normalized, key=str.casefold)
+        return sorted(
+            normalize_transaction_tags_for_write(
+                LedgerReadService._normalized_values(values)
+            ),
+            key=str.casefold,
+        )
 
     @classmethod
     def _transaction_payload(
@@ -949,8 +945,8 @@ class LedgerReadService:
         for account in accounts:
             payload = self._json_safe_account(account)
             repayment = self._repayment_summary(
-                payload,
-                pending_by_account.get(str(payload.get("id") or "")),
+                account,
+                pending_by_account.get(str(account.get("id") or "")),
             )
             if repayment is not None:
                 payload["repayment_summary"] = repayment
@@ -979,21 +975,16 @@ class LedgerReadService:
             for account in await self._all_accounts()
         }
         rows = [
-            {
-                **row,
-                **self._account_identity(
-                    account_by_id.get(str(row.get("account_id") or "")),
-                    account_id=str(row.get("account_id") or ""),
-                    account_name=str(row.get("account_name") or ""),
-                ),
-            }
+            self._subscription_read_payload(
+                row,
+                account=account_by_id.get(str(row.get("account_id") or "")),
+            )
             for row in rows
         ]
         totals: dict[tuple[str, str], Decimal] = defaultdict(lambda: Decimal("0"))
         counts: dict[tuple[str, str], int] = defaultdict(int)
         for row in rows:
-            schedule = row.get("schedule") or {}
-            frequency = str(schedule.get("frequency") or "").strip().lower()
+            frequency = str(row.get("frequency") or "").strip().lower()
             currency = str(row.get("currency") or "").strip().upper()
             amount = row.get("amount")
             if not frequency or not currency or amount is None:
@@ -1459,14 +1450,57 @@ class LedgerReadService:
 
     @staticmethod
     def _json_safe_account(account: dict[str, Any]) -> dict[str, Any]:
-        payload = dict(account)
-        payload["card_network"] = str(payload.get("card_network") or "generic")
-        payload["card_last4"] = str(payload.get("card_last4") or "").strip() or None
+        payload = {
+            "id": str(account.get("id") or ""),
+            "name": str(account.get("name") or ""),
+            "type": str(account.get("type") or ""),
+            "currency_code": str(account.get("currency_code") or "").upper(),
+            "current_balance": float(account.get("current_balance") or 0),
+            "opening_balance_as_of": account.get("opening_balance_as_of"),
+            "account_role": account.get("account_role"),
+            "include_net_worth": bool(account.get("include_net_worth", True)),
+            "card_network": str(account.get("card_network") or "generic"),
+            "card_last4": str(account.get("card_last4") or "").strip() or None,
+            "last_activity_date": account.get("last_activity_date"),
+        }
         for field_name in ("opening_balance_as_of", "last_activity_date"):
             field_value = payload.get(field_name)
             if isinstance(field_value, date):
                 payload[field_name] = field_value.isoformat()
         return payload
+
+    def _subscription_read_payload(
+        self,
+        row: Mapping[str, Any],
+        *,
+        account: Mapping[str, Any] | None,
+    ) -> dict[str, Any]:
+        currency = self._required_currency(row.get("currency"), source="subscription")
+        schedule = row.get("schedule")
+        schedule = schedule if isinstance(schedule, Mapping) else {}
+        return {
+            "id": str(row.get("id") or ""),
+            "name": str(row.get("name") or ""),
+            "source_url": str(row.get("source_url") or "").strip() or None,
+            "amount": self._normalize_amount(row.get("amount"), currency),
+            "currency": currency,
+            "frequency": str(schedule.get("frequency") or "").strip().lower(),
+            "next_due_date": (
+                str(row.get("next_due_date")) if row.get("next_due_date") else None
+            ),
+            "category_id": (
+                str(row.get("category_id")) if row.get("category_id") else None
+            ),
+            "account_id": str(row.get("account_id") or ""),
+            "tags": normalize_tags_for_api(row.get("tags")),
+            "auto_post": bool(row.get("auto_post", False)),
+            "active": bool(row.get("active", True)),
+            **self._account_identity(
+                account,
+                account_id=str(row.get("account_id") or ""),
+                account_name=str(row.get("account_name") or ""),
+            ),
+        }
 
     @staticmethod
     def _account_identity(
@@ -1710,9 +1744,22 @@ class LedgerReadService:
             else {}
         )
         forecast = {
-            "account_id": str(account.get("id") or ""),
-            "statement_amount": credit_card.get("next_statement_amount"),
-            "new_charges": credit_card.get("next_statement_new_charges"),
+            "statement_amount": (
+                self._normalize_amount(
+                    credit_card.get("next_statement_amount"),
+                    account.get("currency_code"),
+                )
+                if credit_card.get("next_statement_amount") is not None
+                else None
+            ),
+            "new_charges": (
+                self._normalize_amount(
+                    credit_card.get("next_statement_new_charges"),
+                    account.get("currency_code"),
+                )
+                if credit_card.get("next_statement_new_charges") is not None
+                else None
+            ),
             "cycle_start": credit_card.get("next_statement_cycle_start"),
             "cycle_end": credit_card.get("next_statement_cycle_end"),
             "due_date": self._forecast_due_date(credit_card),
@@ -1789,13 +1836,8 @@ class LedgerReadService:
                     row.get("effective_paid_amount"), currency
                 ),
                 "status": str(row.get("reminder_state") or "upcoming"),
-                "source": row.get("source"),
+                "source": str(row.get("source") or "credit_card_statement"),
                 "is_confirmed": bool(row.get("is_confirmed")),
-                "cycle_state": row.get("cycle_state"),
-                "obligation_state": row.get("obligation_state"),
-                "payment_attribution_basis": row.get("payment_attribution_basis"),
-                "reminder_reason": row.get("reminder_reason"),
-                "recommendation_allowed": True,
             }
             pending[account_id] = payload
         return pending
@@ -1854,9 +1896,7 @@ class LedgerReadService:
                     continue
                 reason = LedgerReadService._subscription_duplicate_reason(left, right)
                 if reason:
-                    match = dict(right)
-                    match["duplicate_reason"] = reason
-                    matches.append(match)
+                    matches.append(dict(right))
             if len(matches) > 1:
                 used.update(str(row.get("id") or "") for row in matches)
                 groups.append(
@@ -1879,8 +1919,8 @@ class LedgerReadService:
         ):
             return None
         if (
-            str((left.get("schedule") or {}).get("frequency") or "").lower()
-            != str((right.get("schedule") or {}).get("frequency") or "").lower()
+            str(left.get("frequency") or "").lower()
+            != str(right.get("frequency") or "").lower()
         ):
             return None
         left_amount = Decimal(str(left.get("amount") or 0))

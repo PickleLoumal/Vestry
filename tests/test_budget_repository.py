@@ -142,6 +142,8 @@ def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
                     "spent": 100.0,
                     "remaining": 2900.0,
                     "utilization_pct": 3.33,
+                    "overspend_amount": 0.0,
+                    "overspend_pct": 0.0,
                     "allocation_pct": 100.0,
                     "period_daily_budget_amount": 300.0,
                     "daily_budget_amount": 322.22,
@@ -357,7 +359,7 @@ async def test_budget_history_reads_lightweight_points_in_one_session(
         AsyncMock(side_effect=AssertionError("history must not build pace history")),
     )
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(
             return_value=[
                 {
@@ -562,17 +564,17 @@ async def test_budget_pace_history_builds_daily_fixed_and_variable_series(
             {
                 "transaction_date": date(2025, 11, 4),
                 "amount_base": 100.0,
-                "tags": ["固定支出"],
+                "tags": ["Fixed Expenses"],
             },
             {
                 "transaction_date": date(2025, 12, 8),
                 "amount_base": 150.0,
-                "tags": ["日常开支"],
+                "tags": ["Daily Expenses"],
             },
         ]
     )
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         flow_rows_mock,
     )
 
@@ -603,7 +605,7 @@ async def test_plan_spending_caps_current_month_at_as_of_date(
 ) -> None:
     flow_rows_mock = AsyncMock(return_value=[])
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         flow_rows_mock,
     )
 
@@ -865,7 +867,7 @@ async def test_budget_vs_spending_respects_budget_exclusion_flag(monkeypatch) ->
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         flow_rows_mock,
     )
 
@@ -1464,7 +1466,7 @@ async def test_budget_vs_spending_allocates_multi_tag_transaction_once_by_priori
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(
             return_value=[
                 {
@@ -1489,7 +1491,7 @@ async def test_budget_vs_spending_allocates_multi_tag_transaction_once_by_priori
 
 
 @pytest.mark.asyncio
-async def test_budget_vs_spending_matches_budget_aliases_to_real_transaction_tags(
+async def test_budget_vs_spending_matches_exact_canonical_transaction_tags(
     monkeypatch,
 ) -> None:
     ledger_id = uuid4()
@@ -1523,7 +1525,7 @@ async def test_budget_vs_spending_matches_budget_aliases_to_real_transaction_tag
                         period_type="month",
                         period_value="2026-03",
                         scope_type="tag",
-                        scope_value="固定",
+                        scope_value="Fixed Expenses",
                         amount=Decimal("100"),
                         currency="HKD",
                         budget_amount_original=Decimal("100"),
@@ -1539,7 +1541,7 @@ async def test_budget_vs_spending_matches_budget_aliases_to_real_transaction_tag
                         period_type="month",
                         period_value="2026-03",
                         scope_type="tag",
-                        scope_value="日常",
+                        scope_value="Daily Expenses",
                         amount=Decimal("100"),
                         currency="HKD",
                         budget_amount_original=Decimal("100"),
@@ -1563,14 +1565,14 @@ async def test_budget_vs_spending_matches_budget_aliases_to_real_transaction_tag
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(
             return_value=[
                 {
                     "id": str(uuid4()),
                     "amount_base": 60.0,
                     "category_id": None,
-                    "tags": ["日常开支", "固定支出"],
+                    "tags": ["Fixed Expenses"],
                     "type": "expense",
                 }
             ]
@@ -1582,8 +1584,8 @@ async def test_budget_vs_spending_matches_budget_aliases_to_real_transaction_tag
     )
     items_by_scope = {item["scope_value"]: item for item in result["items"]}
 
-    assert items_by_scope["固定"]["spent"] == 60.0
-    assert items_by_scope["日常"]["spent"] == 0.0
+    assert items_by_scope["Fixed Expenses"]["spent"] == 60.0
+    assert items_by_scope["Daily Expenses"]["spent"] == 0.0
     assert result["total_spent"] == 60.0
 
 
@@ -1660,7 +1662,7 @@ async def test_budget_vs_spending_derives_week_budget_from_overlapping_months(
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(return_value=[]),
     )
 
@@ -1730,7 +1732,7 @@ async def test_budget_vs_spending_surfaces_unmatched_tag_spend_as_unbudgeted(
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(
             return_value=[
                 {
@@ -1773,7 +1775,7 @@ async def test_tag_budget_comparison_totals_include_untagged_spend() -> None:
                 "id": budget_id,
                 "category_id": None,
                 "scope_type": "tag",
-                "scope_value": "固定支出",
+                "scope_value": "Fixed Expenses",
                 "scope_ref_id": None,
                 "amount": 100.0,
                 "currency": "HKD",
@@ -1782,7 +1784,7 @@ async def test_tag_budget_comparison_totals_include_untagged_spend() -> None:
         flow_rows=[
             {
                 "amount_base": 20.0,
-                "tags": ["固定支出"],
+                "tags": ["Fixed Expenses"],
             },
             {
                 "amount_base": 30.0,
@@ -1793,7 +1795,7 @@ async def test_tag_budget_comparison_totals_include_untagged_spend() -> None:
 
     items_by_name = {item["category_name"]: item for item in result["items"]}
 
-    assert items_by_name["固定支出"]["spent"] == 20.0
+    assert items_by_name["Fixed Expenses"]["spent"] == 20.0
     assert items_by_name["Unbudgeted"]["spent"] == 30.0
     assert result["total_budget"] == 100.0
     assert result["total_spent"] == 50.0
@@ -1874,7 +1876,7 @@ async def test_budget_vs_spending_derives_year_budget_from_monthly_budgets(
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(return_value=[]),
     )
 
@@ -1943,7 +1945,7 @@ async def test_budget_vs_spending_derives_quarter_from_template_month(
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(return_value=[]),
     )
 
@@ -2015,7 +2017,7 @@ async def test_budget_vs_spending_derives_year_from_template_month(
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(return_value=[]),
     )
 
@@ -2086,7 +2088,7 @@ async def test_budget_vs_spending_derives_day_budget_from_month_budget(
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(return_value=[]),
     )
 
@@ -2178,7 +2180,7 @@ async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scope
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(
-        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
         AsyncMock(
             return_value=[
                 {

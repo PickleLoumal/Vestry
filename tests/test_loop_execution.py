@@ -371,43 +371,41 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
 
 
 @pytest.mark.asyncio
-async def test_transcript_replay_is_scoped_to_the_active_branch(
+async def test_transcript_replay_reads_the_thread_owned_canonical_sequence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.runtime.loop import execution
 
     captured: dict[str, Any] = {}
 
-    class _Memory:
-        async def get_active_chain_interaction_ids(
-            self,
-            session_id: str,
-            *,
-            user_id: str | None = None,
-        ) -> set[str]:
-            captured["active_chain"] = (session_id, user_id)
-            return {"run-b", "run-a"}
+    class _TurnControl:
+        pass
 
     class _Transcript:
         def __init__(self, **_: Any) -> None:
             pass
 
         @classmethod
-        async def from_event_store(cls, *_: Any, **kwargs: Any) -> _Transcript:
+        async def from_turn_control(cls, *args: Any, **kwargs: Any) -> _Transcript:
+            captured["transcript_args"] = args
             captured["transcript"] = kwargs
             return cls()
 
-    monkeypatch.setattr(execution, "ChatRunEventsTranscriptStore", _Transcript)
+    monkeypatch.setattr(execution, "CanonicalChatTranscriptStore", _Transcript)
+    turn_control = _TurnControl()
 
     await execution._build_transcript_store(
-        memory_service=_Memory(),  # type: ignore[arg-type]
+        turn_control=turn_control,  # type: ignore[arg-type]
         session_id="session-1",
         user_id="user-1",
         exclude_run_id="run-current",
     )
 
-    assert captured["active_chain"] == ("session-1", "user-1")
-    assert captured["transcript"]["run_ids"] == ("run-a", "run-b")
+    assert captured["transcript_args"] == (
+        turn_control,
+        "session-1",
+    )
+    assert captured["transcript"]["user_id"] == "user-1"
     assert captured["transcript"]["exclude_run_id"] == "run-current"
 
 

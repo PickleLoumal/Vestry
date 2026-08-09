@@ -1,51 +1,40 @@
 import { useCallback, useState } from 'react'
 import { CHANGELOG_DATA, type ChangeGroup, type ChangeType } from './data'
 
-// ============================================
-// Type Labels (ALFIE-style)
-// ============================================
-const TYPE_LABELS: Record<ChangeType, string> = {
-  Highlights: 'Highlights',
-  Added: 'Added',
-  Changed: 'Changed',
-  Fixed: 'Fixed',
-  Security: 'Security',
-}
-
-const TAG_COLORS: Record<string, string> = {
-  Quant: '#8b5cf6', // Purple
-  MCP: '#ec4899', // Pink
-  Frontend: '#3b82f6', // Blue
-  Architecture: '#f59e0b', // Amber
-  Strategist: '#10b981', // Emerald
-  Core: '#64748b', // Slate
-  Orchestrator: '#6366f1', // Indigo
-  RAG: '#14b8a6', // Teal
-  'Chat UI': '#f97316', // Orange
-  Memory: '#a855f7', // Purple
-  Streaming: '#06b6d4', // Cyan
-  Scout: '#84cc16', // Lime
-  Observability: '#78716c', // Stone
-  SDUI: '#d946ef', // Fuchsia
-  Widgets: '#e879f9', // Pink
-  Intent: '#2dd4bf', // Teal
-  LangGraph: '#4ade80', // Green
-  LLM: '#fbbf24', // Yellow
-  Prompts: '#a78bfa', // Violet
-  SQL: '#38bdf8', // Sky
-  Foundation: '#9ca3af', // Gray
-  Savings: '#22c55e', // Green
-  Firefly: '#fb923c', // Orange
-  Transactions: '#60a5fa', // Blue
-  API: '#c084fc', // Purple
-  'Wealth Sidebar': '#facc15', // Yellow
-}
+const TAG_COLORS = new Map<string, string>([
+  ['Quant', '#8b5cf6'],
+  ['MCP', '#ec4899'],
+  ['Frontend', '#3b82f6'],
+  ['Architecture', '#f59e0b'],
+  ['Strategist', '#10b981'],
+  ['Core', '#64748b'],
+  ['Orchestrator', '#6366f1'],
+  ['RAG', '#14b8a6'],
+  ['Chat UI', '#f97316'],
+  ['Memory', '#a855f7'],
+  ['Streaming', '#06b6d4'],
+  ['Scout', '#84cc16'],
+  ['Observability', '#78716c'],
+  ['SDUI', '#d946ef'],
+  ['Widgets', '#e879f9'],
+  ['Intent', '#2dd4bf'],
+  ['LangGraph', '#4ade80'],
+  ['LLM', '#fbbf24'],
+  ['Prompts', '#a78bfa'],
+  ['SQL', '#38bdf8'],
+  ['Foundation', '#9ca3af'],
+  ['Savings', '#22c55e'],
+  ['Firefly', '#fb923c'],
+  ['Transactions', '#60a5fa'],
+  ['API', '#c084fc'],
+  ['Wealth Sidebar', '#facc15'],
+])
 
 // ============================================
 // Tag Component with colored dot
 // ============================================
 function FeatureTag({ tag }: { tag: string }) {
-  const color = TAG_COLORS[tag] || '#94a3b8'
+  const color = TAG_COLORS.get(tag) ?? '#94a3b8'
   return (
     <span className="feature-tag">
       <span className="feature-tag-dot" style={{ backgroundColor: color }} />
@@ -80,11 +69,18 @@ function Accordion({ group, defaultExpanded = false }: AccordionProps) {
         type="button"
       >
         <span className="accordion-title">
-          {TYPE_LABELS[group.type]}
+          {group.type}
           <span className="accordion-count">({group.items.length})</span>
         </span>
         <span className={`accordion-icon ${isExpanded ? 'expanded' : ''}`}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+            focusable="false"
+          >
             <path
               d="M4 6L8 10L12 6"
               stroke="currentColor"
@@ -101,8 +97,8 @@ function Accordion({ group, defaultExpanded = false }: AccordionProps) {
         aria-hidden={!isExpanded}
       >
         <ul className="change-list">
-          {group.items.map((item, idx) => (
-            <li key={idx} className="change-item">
+          {group.items.map((item) => (
+            <li key={item.title} className="change-item">
               <h4 className="change-title">{item.title}</h4>
               <p className="change-description">{item.description}</p>
             </li>
@@ -163,7 +159,7 @@ function Release({ entry }: ReleaseProps) {
         <div className="changes-container">
           {sortedGroups.map((group, idx) => (
             <Accordion
-              key={idx}
+              key={group.type}
               group={group}
               defaultExpanded={group.type === 'Highlights' || idx === 0}
             />
@@ -222,7 +218,11 @@ export const ChangelogPage = () => {
           padding: 24px;
           padding-top: 100px;
           min-height: 100vh;
-          font-family: 'Inter Variable', 'Inter', 'PingFang HK', 'PingFang TC', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK TC', 'Noto Sans CJK SC', 'Noto Sans TC', 'Noto Sans SC', 'Microsoft JhengHei', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+          font-family: var(--font-family-sans);
+          font-size: var(--vestry-type-normal-size);
+          font-weight: var(--vestry-type-normal-weight);
+          line-height: var(--vestry-type-normal-line-height);
+          letter-spacing: 0;
           color: #18181b;
         }
 
@@ -235,9 +235,10 @@ export const ChangelogPage = () => {
         }
 
         .changelog-title {
-          font-size: 72px;
-          font-weight: 400;
-          letter-spacing: -0.05em;
+          font-size: var(--vestry-type-display-size);
+          font-weight: var(--vestry-type-display-weight);
+          line-height: var(--vestry-type-display-line-height);
+          letter-spacing: var(--vestry-type-display-tracking);
           color: #18181b;
         }
 
@@ -250,12 +251,10 @@ export const ChangelogPage = () => {
           gap: 96px;
           padding-bottom: 64px;
           margin-bottom: 64px;
-          border-bottom: 1px solid #e8e6e1;
         }
 
         .release:last-child {
           margin-bottom: 0;
-          border-bottom: none;
         }
 
         /* ============================================
@@ -274,14 +273,19 @@ export const ChangelogPage = () => {
         }
 
         .release-date {
-          font-size: 14px;
+          font-size: var(--vestry-type-small-size);
+          font-weight: var(--vestry-type-small-weight);
+          line-height: var(--vestry-type-small-line-height);
+          letter-spacing: 0;
           color: #a1a1aa;
         }
 
         .release-version {
-          font-family: 'SF Mono', 'Fira Code', monospace;
-          font-size: 14px;
-          font-weight: 500;
+          font-family: var(--font-family-mono);
+          font-size: var(--vestry-type-small-size);
+          font-weight: var(--vestry-type-small-weight);
+          line-height: var(--vestry-type-small-line-height);
+          letter-spacing: 0;
           color: #18181b;
         }
 
@@ -297,7 +301,10 @@ export const ChangelogPage = () => {
           display: flex;
           align-items: center;
           gap: 6px;
-          font-size: 11px;
+          font-size: var(--vestry-type-xs-size);
+          font-weight: var(--vestry-type-xs-weight);
+          line-height: var(--vestry-type-xs-line-height);
+          letter-spacing: 0;
           color: #71717a;
         }
 
@@ -324,9 +331,10 @@ export const ChangelogPage = () => {
         }
 
         .release-title {
-          font-size: 48px;
-          font-weight: 400;
-          letter-spacing: -0.05em;
+          font-size: var(--vestry-type-display-size);
+          font-weight: var(--vestry-type-display-weight);
+          line-height: var(--vestry-type-display-line-height);
+          letter-spacing: var(--vestry-type-display-tracking);
           color: #18181b;
           margin: 0;
         }
@@ -335,8 +343,10 @@ export const ChangelogPage = () => {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          font-size: 14px;
-          font-weight: 500;
+          font-size: var(--vestry-type-small-size);
+          font-weight: var(--vestry-type-small-weight);
+          line-height: var(--vestry-type-small-line-height);
+          letter-spacing: 0;
           color: #18181b;
           text-decoration: none;
           padding: 6px 14px;
@@ -352,7 +362,7 @@ export const ChangelogPage = () => {
         }
 
         .release-link-arrow {
-          font-family: monospace;
+          font-family: var(--font-family-mono);
           transition: transform 0.2s;
         }
 
@@ -361,8 +371,10 @@ export const ChangelogPage = () => {
         }
 
         .release-description {
-          font-size: 20px;
-          line-height: 1.7;
+          font-size: var(--vestry-type-normal-size);
+          font-weight: var(--vestry-type-normal-weight);
+          line-height: var(--vestry-type-normal-line-height);
+          letter-spacing: 0;
           color: #71717a;
           margin-bottom: 32px;
           max-width: 640px;
@@ -397,14 +409,19 @@ export const ChangelogPage = () => {
         }
 
         .accordion-title {
-          font-size: 17px;
-          font-weight: 500;
+          font-size: var(--vestry-type-normal-size);
+          font-weight: var(--vestry-type-normal-weight);
+          line-height: var(--vestry-type-normal-line-height);
+          letter-spacing: var(--vestry-type-title-tracking);
           color: #18181b;
         }
 
         .accordion-count {
           color: #a1a1aa;
-          font-weight: 400;
+          font-size: var(--vestry-type-small-size);
+          font-weight: var(--vestry-type-small-weight);
+          line-height: var(--vestry-type-small-line-height);
+          letter-spacing: 0;
           margin-left: 6px;
         }
 
@@ -455,15 +472,19 @@ export const ChangelogPage = () => {
         }
 
         .change-title {
-          font-size: 17px;
-          font-weight: 600;
+          font-size: var(--vestry-type-normal-size);
+          font-weight: var(--vestry-type-normal-weight);
+          line-height: var(--vestry-type-normal-line-height);
+          letter-spacing: var(--vestry-type-title-tracking);
           color: #18181b;
           margin: 0;
         }
 
         .change-description {
-          font-size: 17px;
-          line-height: 1.7;
+          font-size: var(--vestry-type-normal-size);
+          font-weight: var(--vestry-type-normal-weight);
+          line-height: var(--vestry-type-normal-line-height);
+          letter-spacing: 0;
           color: #71717a;
           margin: 0;
         }
@@ -479,7 +500,10 @@ export const ChangelogPage = () => {
           padding-top: 48px;
           border-top: 1px solid #e8e6e1;
           color: #999999;
-          font-size: 14px;
+          font-size: var(--vestry-type-small-size);
+          font-weight: var(--vestry-type-small-weight);
+          line-height: var(--vestry-type-small-line-height);
+          letter-spacing: 0;
         }
 
         .changelog-footer-content {
@@ -498,10 +522,6 @@ export const ChangelogPage = () => {
           .changelog-header {
             margin-top: 32px;
             margin-bottom: 48px;
-          }
-
-          .changelog-title {
-            font-size: 36px;
           }
 
           .release {
@@ -527,14 +547,6 @@ export const ChangelogPage = () => {
             flex-wrap: wrap;
             align-items: center;
             margin-top: 0;
-          }
-
-          .release-title {
-            font-size: 24px;
-          }
-
-          .release-description {
-            font-size: 16px;
           }
 
           .changelog-footer {

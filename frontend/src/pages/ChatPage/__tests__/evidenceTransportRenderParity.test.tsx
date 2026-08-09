@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest'
 
 import { AttributedAnswerRenderer } from '@/components/widgets/AttributedAnswerRenderer'
 import { type AttributedAnswer, parseAttributedAnswer } from '@/shared/api/attribution'
-import { RuntimeStreamEventSchema } from '@/shared/api/sse'
+import { RuntimeStreamEventSchema } from '@/shared/api/streaming'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import type { CanonicalChatNotification, ChatTurnWire } from '@/shared/api/ws'
 import { ChatTranscriptStore } from '../chatTranscriptStore'
 import type { ChatMessage } from '../types'
 
@@ -265,18 +266,32 @@ const richNumericAnswer = (): AttributedAnswer =>
 const wireEvent = (raw: Record<string, unknown>): RuntimeStreamEvent =>
   RuntimeStreamEventSchema.parse(JSON.parse(JSON.stringify(raw)))
 
-const canonicalEnvelopes = (answer: AttributedAnswer): RuntimeEnvelope[] => [
+const turn = (status: ChatTurnWire['status']): ChatTurnWire => ({
+  id: RUN_ID,
+  items: [],
+  itemsView: 'full',
+  error: null,
+  status,
+  startedAt: 1,
+  completedAt: status === 'inProgress' ? null : 2,
+  durationMs: status === 'inProgress' ? null : 1,
+})
+
+const canonicalFrames = (
+  answer: AttributedAnswer
+): Array<CanonicalChatNotification | RuntimeEnvelope> => [
+  { type: 'turn/started', threadId: SESSION_ID, turn: turn('inProgress') },
   {
-    globalSeq: 1,
-    event: wireEvent({
-      event: 'run_started',
-      run_id: RUN_ID,
-      sequence: 0,
-      node: 'session',
-      input: 'Compare the verified balance with the planning estimate.',
-      thread_id: SESSION_ID,
-      metadata: {},
-    }),
+    type: 'item/started',
+    threadId: SESSION_ID,
+    turnId: RUN_ID,
+    startedAtMs: 1,
+    item: {
+      type: 'userMessage',
+      id: 'user-stage8',
+      clientId: null,
+      content: [{ type: 'text', text: 'Compare the verified balance with the planning estimate.' }],
+    },
   },
   {
     globalSeq: 2,
@@ -288,22 +303,7 @@ const canonicalEnvelopes = (answer: AttributedAnswer): RuntimeEnvelope[] => [
       ...answer,
     }),
   },
-  {
-    globalSeq: 3,
-    event: wireEvent({
-      event: 'run_completed',
-      run_id: RUN_ID,
-      sequence: 2,
-      node: 'finalize',
-      output: {
-        ...answer,
-        artifacts: [],
-        usage: null,
-        duration_ms: 1,
-        provider_model: 'stage8-fixture',
-      },
-    }),
-  },
+  { type: 'turn/completed', threadId: SESSION_ID, turn: turn('completed') },
 ]
 
 const strategistMessage = (store: ChatTranscriptStore): ChatMessage => {
@@ -360,25 +360,25 @@ const renderMetrics = (message: ChatMessage) => {
 describe('rich evidence transport and render parity', () => {
   it('keeps bound and explicit unbound numbers visible through live and history paths', () => {
     const answer = richNumericAnswer()
-    const envelopes = canonicalEnvelopes(answer)
+    const frames = canonicalFrames(answer)
 
     const liveStore = new ChatTranscriptStore()
     liveStore.startLocalTurn(SESSION_ID, {
       requestId: 'request-stage8-live',
       query: 'Compare the verified balance with the planning estimate.',
     })
-    for (const envelope of envelopes) {
-      liveStore.ingestEnvelope(SESSION_ID, envelope)
+    for (const frame of frames) {
+      if ('globalSeq' in frame) liveStore.ingestSidecarEnvelope(SESSION_ID, frame)
+      else liveStore.ingestCanonical(SESSION_ID, frame)
     }
 
     const historyStore = new ChatTranscriptStore()
     historyStore.beginReplay(SESSION_ID)
-    for (const envelope of envelopes) {
-      historyStore.ingestEnvelope(SESSION_ID, envelope)
+    for (const frame of frames) {
+      if ('globalSeq' in frame) historyStore.ingestSidecarEnvelope(SESSION_ID, frame)
+      else historyStore.ingestCanonical(SESSION_ID, frame)
     }
-    expect(historyStore.completeReplay(SESSION_ID, 0, 'events')).toEqual({
-      needsLegacyHistory: false,
-    })
+    historyStore.completeReplay(SESSION_ID, 0)
 
     const live = strategistMessage(liveStore)
     const hydrated = strategistMessage(historyStore)

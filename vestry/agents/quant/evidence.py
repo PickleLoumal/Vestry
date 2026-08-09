@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Literal
 
 from vestry.agents.quant.evidence_contract import (
     materialize_quant_observations as _materialize_observations,
 )
-from vestry.attribution.scope import canonical_scope_payload
+from vestry.attribution.contracts import CanonicalLiteral, LiteralSemanticKey
+from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
 )
@@ -1968,55 +1969,982 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
 
 
 def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
-    """Bind goal targets and savings progress to stable goal identities."""
+    """Bind Goal facts to producer identities and executable health formulas."""
 
     rows: list[dict[str, Any]] = []
-    goals = payload.get("goals")
-    if not isinstance(goals, list):
-        return []
-    for index, goal in enumerate(goals):
-        if not isinstance(goal, dict):
+
+    def display(value: Decimal, unit_name: str, currency: str | None) -> str:
+        return (
+            _display_currency_amount(value, currency)
+            if currency
+            else f"{value} {unit_name}".strip()
+        )
+
+    def append_state_literal(
+        *,
+        label: str,
+        lexical_value: Any,
+        datatype: Literal[
+            "string", "date", "boolean", "identifier"
+        ] = "string",
+        field_id: str,
+        locator: str,
+        source_revision: str | None,
+        entity_id: str,
+        period_id: str | None,
+        metadata: dict[str, Any],
+        captured_at: Any = None,
+        query_timestamp: Any = None,
+    ) -> None:
+        if datatype == "boolean":
+            if not isinstance(lexical_value, bool):
+                return
+            value = "true" if lexical_value else "false"
+        else:
+            value = str(lexical_value or "").strip()
+        if not value:
+            return
+        rows.append(
+            {
+                "source": "ledger",
+                "source_revision": source_revision,
+                "kind": "context",
+                "label": label,
+                "display_value": value,
+                "literal": CanonicalLiteral(
+                    lexical_value=value,
+                    datatype=datatype,
+                    semantic_key=LiteralSemanticKey(
+                        field_id=field_id,
+                        entity_id=entity_id,
+                        period_id=period_id,
+                    ),
+                ),
+                "locator": locator,
+                "scope": "user_financial",
+                "entity_scope": entity_id,
+                "temporal_scope": period_id,
+                "measure": field_id,
+                "metric_id": field_id,
+                "entity_id": entity_id,
+                "period_id": period_id,
+                "captured_at": captured_at,
+                "query_timestamp": query_timestamp,
+                "metadata": metadata,
+            }
+        )
+
+    def observation_metadata(
+        *,
+        goal_id: str,
+        definition_revision_id: str,
+        factor: dict[str, Any],
+        assessment: dict[str, Any],
+        observation: dict[str, Any],
+    ) -> dict[str, Any]:
+        factor_rule_id = assessment.get("factor_rule_id") or factor.get("id")
+        period_end = observation.get("window_end")
+        evaluation_record_key = (
+            f"goal:{goal_id}:factor:{factor_rule_id}:period:{period_end}"
+        )
+        return {
+            "goal_id": goal_id,
+            "definition_revision_id": definition_revision_id,
+            "factor_rule_id": factor_rule_id,
+            "metric_id": factor.get("metric_key"),
+            "enabled": factor.get("enabled", True),
+            "direction": factor.get("direction"),
+            "health": assessment.get("health"),
+            "availability": observation.get("availability"),
+            "unavailable_reason": observation.get("unavailable_reason"),
+            "unavailable_details": observation.get("unavailable_details"),
+            "source_kind": observation.get("source_kind"),
+            "source_record_key": evaluation_record_key,
+            "producer_source_record_key": observation.get("source_record_key"),
+            "producer_locator": observation.get("source_locator"),
+            "scope_payload": observation.get("scope_payload"),
+            "scope_fingerprint": observation.get("scope_fingerprint"),
+            "evaluator_version": observation.get("evaluator_version"),
+            "period_state": observation.get("period_state"),
+            "value_kind": observation.get("value_kind"),
+            "special_state": observation.get("special_state"),
+            "measure": observation.get("measure"),
+            "aggregation": observation.get("aggregation"),
+            "producer_operation": (
+                (observation.get("derivation") or {}).get("operation")
+                if isinstance(observation.get("derivation"), dict)
+                else None
+            ),
+            "calculated_at": observation.get("calculated_at"),
+            "captured_at": observation.get("captured_at"),
+        }
+
+    def append_factor_rows(
+        *,
+        goal_id: str,
+        title: str,
+        definition_revision_id: str,
+        factor: dict[str, Any],
+        factor_locator: str,
+        assessment: dict[str, Any] | None,
+        assessment_locator: str | None,
+        temporal_scope: Any,
+        captured_at: Any = None,
+        query_timestamp: Any = None,
+    ) -> None:
+        unit_name = str(factor.get("unit") or "scalar")
+        currency = unit_name.upper() if len(unit_name) == 3 else None
+        entity_scope = f"goal:{goal_id}"
+        observation = (
+            assessment.get("observation") if isinstance(assessment, dict) else None
+        )
+        observation = observation if isinstance(observation, dict) else None
+        metadata = (
+            observation_metadata(
+                goal_id=goal_id,
+                definition_revision_id=definition_revision_id,
+                factor=factor,
+                assessment=assessment or {},
+                observation=observation,
+            )
+            if observation is not None
+            else {
+                "goal_id": goal_id,
+                "definition_revision_id": definition_revision_id,
+                "factor_rule_id": factor.get("id"),
+                "metric_id": factor.get("metric_key"),
+                "enabled": factor.get("enabled", True),
+                "direction": factor.get("direction"),
+            }
+        )
+        boundary_source_revision = definition_revision_id
+        for field, label in (
+            ("healthy_boundary", "healthy boundary"),
+            ("critical_boundary", "critical boundary"),
+        ):
+            value = _coerce_decimal(factor.get(field))
+            if value is None:
+                continue
+            rows.append(
+                {
+                    "source": "ledger",
+                    "source_revision": boundary_source_revision,
+                    "kind": "metric",
+                    "label": f"{title} {factor.get('label')} {label}",
+                    "numeric_value": value,
+                    "display_value": display(value, unit_name, currency),
+                    "unit": "currency" if currency else unit_name,
+                    "currency": currency,
+                    "locator": f"{factor_locator}.{field}",
+                    "scope": "user_financial",
+                    "entity_scope": entity_scope,
+                    "temporal_scope": temporal_scope,
+                    "measure": str(
+                        (observation or {}).get("measure")
+                        or factor.get("metric_key")
+                        or ""
+                    )
+                    or None,
+                    "metric_id": f"{factor.get('metric_key')}_{field}",
+                    "entity_id": goal_id,
+                    "metadata": {
+                        **metadata,
+                        "source_record_key": factor.get("id"),
+                        "boundary_kind": field,
+                    },
+                }
+            )
+
+        if observation is None or assessment_locator is None:
+            return
+        period_id = (
+            f"{observation.get('window_start')}/{observation.get('window_end')}"
+        )
+        literal_entity_id = (
+            f"goal:{goal_id}:factor:{metadata.get('factor_rule_id')}"
+        )
+        actual_locator = f"{assessment_locator}.observation.canonical_value"
+        healthy_locator = f"{factor_locator}.healthy_boundary"
+        critical_locator = f"{factor_locator}.critical_boundary"
+        evaluator_version = str(observation.get("evaluator_version") or "").strip()
+        evaluation_source_revision = (
+            "goal-factor-evaluation@1:"
+            + scope_fingerprint(
+                {
+                    "producer_source_revision": observation.get("source_revision"),
+                    "definition_revision_id": definition_revision_id,
+                    "factor_rule_id": metadata.get("factor_rule_id"),
+                    "evaluator_version": evaluator_version,
+                }
+            )
+        )
+        append_state_literal(
+            label=f"{title} {factor.get('label')} health",
+            lexical_value=(assessment or {}).get("health"),
+            field_id="goal_factor_health",
+            locator=f"{assessment_locator}.health",
+            source_revision=evaluation_source_revision,
+            entity_id=literal_entity_id,
+            period_id=period_id,
+            captured_at=observation.get("captured_at") or captured_at,
+            query_timestamp=query_timestamp,
+            metadata={
+                **metadata,
+                "state_evaluator_version": evaluator_version,
+                "state_input_locators": [
+                    actual_locator,
+                    healthy_locator,
+                    critical_locator,
+                    f"{assessment_locator}.observation.availability",
+                    f"{assessment_locator}.observation.special_state",
+                ],
+            },
+        )
+        availability = str(observation.get("availability") or "")
+        if availability in {"available", "partial", "unavailable"}:
+            rows.append(
+                {
+                    "source": "ledger",
+                    "source_revision": observation.get("source_revision"),
+                    "kind": "context",
+                    "label": f"{title} {factor.get('label')} availability",
+                    "display_value": availability,
+                    "literal": CanonicalLiteral(
+                        lexical_value=availability,
+                        datatype="string",
+                        semantic_key=LiteralSemanticKey(
+                            field_id="goal_factor_availability",
+                            entity_id=literal_entity_id,
+                            period_id=period_id,
+                        ),
+                    ),
+                    "locator": f"{assessment_locator}.observation.availability",
+                    "scope": "user_financial",
+                    "entity_scope": entity_scope,
+                    "temporal_scope": observation.get("window_end") or temporal_scope,
+                    "measure": str(observation.get("measure") or "") or None,
+                    "metric_id": f"{factor.get('metric_key')}_availability",
+                    "entity_id": goal_id,
+                    "period_id": period_id,
+                    "aggregation": str(observation.get("aggregation") or "") or None,
+                    "captured_at": observation.get("captured_at") or captured_at,
+                    "query_timestamp": query_timestamp,
+                    "metadata": metadata,
+                }
+            )
+        unavailable_reason = str(observation.get("unavailable_reason") or "").strip()
+        if unavailable_reason:
+            rows.append(
+                {
+                    "source": "ledger",
+                    "source_revision": observation.get("source_revision"),
+                    "kind": "context",
+                    "label": f"{title} {factor.get('label')} unavailable reason",
+                    "display_value": unavailable_reason,
+                    "literal": CanonicalLiteral(
+                        lexical_value=unavailable_reason,
+                        datatype="string",
+                        semantic_key=LiteralSemanticKey(
+                            field_id="goal_factor_unavailable_reason",
+                            entity_id=literal_entity_id,
+                            period_id=period_id,
+                        ),
+                    ),
+                    "locator": (
+                        f"{assessment_locator}.observation.unavailable_reason"
+                    ),
+                    "scope": "user_financial",
+                    "entity_scope": entity_scope,
+                    "temporal_scope": observation.get("window_end") or temporal_scope,
+                    "measure": str(observation.get("measure") or "") or None,
+                    "metric_id": f"{factor.get('metric_key')}_unavailable_reason",
+                    "entity_id": goal_id,
+                    "period_id": period_id,
+                    "aggregation": str(observation.get("aggregation") or "") or None,
+                    "captured_at": observation.get("captured_at") or captured_at,
+                    "query_timestamp": query_timestamp,
+                    "metadata": metadata,
+                }
+            )
+        actual = _coerce_decimal(observation.get("canonical_value"))
+        if actual is None and observation.get("special_state") == "not_depleting":
+            rows.append(
+                {
+                    "source": "ledger",
+                    "source_revision": observation.get("source_revision"),
+                    "kind": "context",
+                    "label": f"{title} {factor.get('label')} special state",
+                    "display_value": "not_depleting",
+                    "literal": CanonicalLiteral(
+                        lexical_value="not_depleting",
+                        datatype="string",
+                        semantic_key=LiteralSemanticKey(
+                            field_id="goal_factor_special_state",
+                            entity_id=f"goal:{goal_id}:factor:{factor.get('id')}",
+                            period_id=period_id,
+                        ),
+                    ),
+                    "locator": f"{assessment_locator}.observation.special_state",
+                    "scope": "user_financial",
+                    "entity_scope": entity_scope,
+                    "temporal_scope": observation.get("window_end") or temporal_scope,
+                    "measure": str(observation.get("measure") or "") or None,
+                    "metric_id": f"{factor.get('metric_key')}_special_state",
+                    "entity_id": goal_id,
+                    "period_id": period_id,
+                    "aggregation": str(observation.get("aggregation") or "") or None,
+                    "captured_at": observation.get("captured_at") or captured_at,
+                    "query_timestamp": query_timestamp,
+                    "metadata": metadata,
+                }
+            )
+            return
+        if actual is None:
+            return
+        value_kind = str(observation.get("value_kind") or "")
+        actual_label = {
+            "current_period_run_rate": "Current-period run-rate",
+            "closed_period_actual": "Closed-period actual",
+            "as_of_position": "As-of position",
+        }[value_kind]
+        producer_derivation = observation.get("derivation")
+        executable_derivation: dict[str, Any] | None = None
+        if isinstance(producer_derivation, dict):
+            raw_inputs = producer_derivation.get("inputs")
+            expression = str(producer_derivation.get("expression") or "").strip()
+            input_items = (
+                [
+                    (str(name), value)
+                    for name, value in raw_inputs.items()
+                    if _coerce_decimal(value) is not None
+                ]
+                if isinstance(raw_inputs, dict)
+                else []
+            )
+            if expression and input_items:
+                positional_expression = expression
+                for input_index, (input_name, raw_input) in sorted(
+                    enumerate(input_items),
+                    key=lambda item: len(item[1][0]),
+                    reverse=True,
+                ):
+                    positional_expression = re.sub(
+                        rf"\b{re.escape(input_name)}\b",
+                        f"x{input_index}",
+                        positional_expression,
+                    )
+                    input_value = _coerce_decimal(raw_input)
+                    if input_value is None:
+                        continue
+                    input_locator = (
+                        f"{assessment_locator}.observation.derivation.inputs."
+                        f"{input_name}"
+                    )
+                    input_currency = str(
+                        (payload.get("query_scope") or {}).get(
+                            "reporting_currency"
+                        )
+                        or ""
+                    ).upper()
+                    is_month_count = input_name == "month_count"
+                    rows.append(
+                        {
+                            "source": "ledger",
+                            "source_revision": observation.get("source_revision"),
+                            "kind": "observation",
+                            "label": (
+                                f"{title} {factor.get('label')} "
+                                f"derivation input: {input_name}"
+                            ),
+                            "numeric_value": input_value,
+                            "display_value": (
+                                f"{input_value} count"
+                                if is_month_count or len(input_currency) != 3
+                                else _display_currency_amount(
+                                    input_value,
+                                    input_currency,
+                                )
+                            ),
+                            "unit": (
+                                "count"
+                                if is_month_count or len(input_currency) != 3
+                                else "currency"
+                            ),
+                            "currency": (
+                                None
+                                if is_month_count or len(input_currency) != 3
+                                else input_currency
+                            ),
+                            "locator": input_locator,
+                            "scope": "user_financial",
+                            "entity_scope": entity_scope,
+                            "temporal_scope": (
+                                observation.get("window_end") or temporal_scope
+                            ),
+                            "measure": f"goal_factor_input_{input_name}",
+                            "metric_id": f"{factor.get('metric_key')}_{input_name}",
+                            "entity_id": goal_id,
+                            "period_id": (
+                                f"{observation.get('window_start')}/"
+                                f"{observation.get('window_end')}"
+                            ),
+                            "aggregation": "producer_input",
+                            "captured_at": (
+                                observation.get("captured_at") or captured_at
+                            ),
+                            "query_timestamp": query_timestamp,
+                            "metadata": {
+                                **metadata,
+                                "derivation_input_name": input_name,
+                            },
+                        }
+                    )
+                unresolved_names = {
+                    name
+                    for name in re.findall(
+                        r"\b[A-Za-z_][A-Za-z0-9_]*\b",
+                        positional_expression,
+                    )
+                    if not re.fullmatch(r"x\d+", name)
+                }
+                if not unresolved_names:
+                    executable_derivation = {
+                        "expression": positional_expression,
+                        "evaluator_version": "decimal-expression-v1",
+                        "inputs": tuple(
+                            {
+                                "locator": (
+                                    f"{assessment_locator}.observation.derivation."
+                                    f"inputs.{input_name}"
+                                )
+                            }
+                            for input_name, _value in input_items
+                        ),
+                    }
+
+        rows.append(
+            {
+                "source": "calc" if executable_derivation else "ledger",
+                "source_revision": observation.get("source_revision"),
+                "kind": "derived" if executable_derivation else "observation",
+                "label": f"{title} {factor.get('label')} {actual_label}",
+                "numeric_value": actual,
+                "display_value": display(actual, unit_name, currency),
+                "unit": "currency" if currency else unit_name,
+                "currency": currency,
+                "locator": actual_locator,
+                "scope": "user_financial",
+                "entity_scope": entity_scope,
+                "temporal_scope": observation.get("window_end") or temporal_scope,
+                "measure": str(observation.get("measure") or "") or None,
+                "metric_id": str(factor.get("metric_key") or "") or None,
+                "entity_id": goal_id,
+                "period_id": (
+                    f"{observation.get('window_start')}/{observation.get('window_end')}"
+                ),
+                "aggregation": str(observation.get("aggregation") or "") or None,
+                "captured_at": observation.get("captured_at") or captured_at,
+                "query_timestamp": query_timestamp,
+                "metadata": metadata,
+                "derivation": executable_derivation,
+            }
+        )
+
+        direction = str(factor.get("direction") or "")
+        gap = _coerce_decimal(assessment.get("signed_gap"))
+        if gap is not None and evaluator_version:
+            gap_expression = "x0 - x1" if direction == "at_least" else "x1 - x0"
+            gap_locator = f"{assessment_locator}.signed_gap"
+            rows.append(
+                {
+                    "source": "calc",
+                    "source_revision": evaluation_source_revision,
+                    "kind": "derived",
+                    "label": f"{title} {factor.get('label')} signed healthy gap",
+                    "numeric_value": gap,
+                    "display_value": display(gap, unit_name, currency),
+                    "unit": "currency" if currency else unit_name,
+                    "currency": currency,
+                    "locator": gap_locator,
+                    "scope": "derived",
+                    "entity_scope": entity_scope,
+                    "temporal_scope": observation.get("window_end") or temporal_scope,
+                    "measure": f"{factor.get('metric_key')}_signed_gap",
+                    "metric_id": f"{factor.get('metric_key')}_signed_gap",
+                    "entity_id": goal_id,
+                    "metadata": {
+                        **metadata,
+                        "producer_source_revision": observation.get(
+                            "source_revision"
+                        ),
+                    },
+                    "derivation": {
+                        "expression": gap_expression,
+                        "evaluator_version": "decimal-expression-v1",
+                        "inputs": (
+                            {"locator": actual_locator},
+                            {"locator": healthy_locator},
+                        ),
+                    },
+                }
+            )
+
+        normalized_margin = _coerce_decimal(assessment.get("normalized_margin"))
+        if normalized_margin is not None and evaluator_version:
+            margin_expression = (
+                "(x0 - x1) / (x1 - x2)"
+                if direction == "at_least"
+                else "(x1 - x0) / (x2 - x1)"
+            )
+            rows.append(
+                {
+                    "source": "calc",
+                    "source_revision": evaluation_source_revision,
+                    "kind": "derived",
+                    "label": f"{title} {factor.get('label')} normalized margin",
+                    "numeric_value": normalized_margin,
+                    "display_value": f"{normalized_margin} ratio",
+                    "unit": "ratio",
+                    "locator": f"{assessment_locator}.normalized_margin",
+                    "scope": "derived",
+                    "entity_scope": entity_scope,
+                    "temporal_scope": observation.get("window_end") or temporal_scope,
+                    "measure": f"{factor.get('metric_key')}_normalized_margin",
+                    "metric_id": f"{factor.get('metric_key')}_normalized_margin",
+                    "entity_id": goal_id,
+                    "metadata": {
+                        **metadata,
+                        "producer_source_revision": observation.get(
+                            "source_revision"
+                        ),
+                    },
+                    "derivation": {
+                        "expression": margin_expression,
+                        "evaluator_version": "decimal-expression-v1",
+                        "inputs": (
+                            {"locator": actual_locator},
+                            {"locator": healthy_locator},
+                            {"locator": critical_locator},
+                        ),
+                    },
+                }
+            )
+
+    def append_assessment_state_rows(
+        *,
+        goal_id: str,
+        title: str,
+        definition_revision_id: str,
+        assessment: dict[str, Any],
+        assessment_locator: str,
+        temporal_scope: Any,
+        source_revision: str | None = None,
+        captured_at: Any = None,
+        query_timestamp: Any = None,
+    ) -> str:
+        raw_health_inputs = assessment.get("health_inputs")
+        if not isinstance(raw_health_inputs, list):
+            raise ValueError("Goal assessment evidence requires health_inputs")
+        health_inputs = [
+            item for item in raw_health_inputs if isinstance(item, dict)
+        ]
+        period_id = str(temporal_scope or "").strip() or None
+        entity_id = f"goal:{goal_id}:assessment"
+        state_input_locators: list[str] = []
+        ordered_input_identity: list[dict[str, Any]] = []
+        input_fields: tuple[
+            tuple[
+                str,
+                str,
+                str,
+                Literal["string", "date", "boolean", "identifier"],
+            ],
+            ...,
+        ] = (
+            (
+                "factor_rule_id",
+                "goal_health_input_factor_rule",
+                "factor rule",
+                "identifier",
+            ),
+            (
+                "metric_key",
+                "goal_health_input_metric",
+                "metric",
+                "identifier",
+            ),
+            ("health", "goal_health_input_health", "health", "string"),
+            (
+                "health_effect",
+                "goal_health_input_effect",
+                "health effect",
+                "string",
+            ),
+            (
+                "availability",
+                "goal_health_input_availability",
+                "availability",
+                "string",
+            ),
+            (
+                "is_partial",
+                "goal_health_input_is_partial",
+                "partial-period flag",
+                "boolean",
+            ),
+            (
+                "source_record_key",
+                "goal_health_input_source_record",
+                "source record",
+                "identifier",
+            ),
+            (
+                "source_revision",
+                "goal_health_input_source_revision",
+                "source revision",
+                "identifier",
+            ),
+        )
+        for input_index, health_input in enumerate(health_inputs):
+            factor_rule_id = str(health_input.get("factor_rule_id") or "").strip()
+            input_entity_id = (
+                f"goal:{goal_id}:assessment-input:{factor_rule_id}"
+            )
+            input_revision = (
+                "goal-health-input@1:"
+                + scope_fingerprint(
+                    {
+                        "goal_id": goal_id,
+                        "definition_revision_id": definition_revision_id,
+                        "assessment_scope_fingerprint": assessment.get(
+                            "scope_fingerprint"
+                        ),
+                        "input_index": input_index,
+                        "health_input": health_input,
+                    }
+                )
+            )
+            input_metadata = {
+                "goal_id": goal_id,
+                "definition_revision_id": definition_revision_id,
+                "factor_rule_id": factor_rule_id,
+                "metric_key": health_input.get("metric_key"),
+                "health_input_index": input_index,
+                "source_record_key": (
+                    f"goal:{goal_id}:factor:{factor_rule_id}:period:{period_id}"
+                ),
+                "producer_source_record_key": health_input.get(
+                    "source_record_key"
+                ),
+                "producer_source_revision": health_input.get("source_revision"),
+                "scope_payload": assessment.get("scope_payload"),
+                "scope_fingerprint": assessment.get("scope_fingerprint"),
+                "evaluator_version": assessment.get("evaluator_version"),
+            }
+            input_locators: list[str] = []
+            for field, field_id, field_label, datatype in input_fields:
+                locator = (
+                    f"{assessment_locator}.health_inputs.{input_index}.{field}"
+                )
+                input_locators.append(locator)
+                append_state_literal(
+                    label=f"{title} aggregate input {field_label}",
+                    lexical_value=health_input.get(field),
+                    datatype=datatype,
+                    field_id=field_id,
+                    locator=locator,
+                    source_revision=input_revision,
+                    entity_id=input_entity_id,
+                    period_id=period_id,
+                    metadata=input_metadata,
+                    captured_at=captured_at,
+                    query_timestamp=query_timestamp,
+                )
+            state_input_locators.extend(input_locators)
+            ordered_input_identity.append(
+                {
+                    "input_index": input_index,
+                    **health_input,
+                    "input_locators": input_locators,
+                }
+            )
+        state_revision = (
+            "goal-assessment-state@2:"
+            + scope_fingerprint(
+                {
+                    "goal_id": goal_id,
+                    "definition_revision_id": definition_revision_id,
+                    "producer_source_revision": source_revision,
+                    "evaluator_version": assessment.get("evaluator_version"),
+                    "scope_fingerprint": assessment.get("scope_fingerprint"),
+                    "health_inputs": health_inputs,
+                    "health": assessment.get("health"),
+                    "completeness": assessment.get("completeness"),
+                    "availability": assessment.get("availability"),
+                    "weakest_factor_rule_id": assessment.get(
+                        "weakest_factor_rule_id"
+                    ),
+                }
+            )
+        )
+        metadata = {
+            "goal_id": goal_id,
+            "definition_revision_id": definition_revision_id,
+            "source_record_key": f"goal:{goal_id}:assessment:period:{period_id}",
+            "producer_source_revision": source_revision,
+            "scope_payload": assessment.get("scope_payload"),
+            "scope_fingerprint": assessment.get("scope_fingerprint"),
+            "evaluator_version": assessment.get("evaluator_version"),
+            "state_input_locators": state_input_locators,
+            "ordered_health_inputs": ordered_input_identity,
+        }
+        for field, field_id, label in (
+            ("health", "goal_health", "health"),
+            ("completeness", "goal_assessment_completeness", "completeness"),
+            ("availability", "goal_assessment_availability", "availability"),
+            (
+                "weakest_factor_rule_id",
+                "goal_weakest_factor_rule",
+                "weakest factor rule",
+            ),
+        ):
+            append_state_literal(
+                label=f"{title} {label}",
+                lexical_value=assessment.get(field),
+                field_id=field_id,
+                locator=f"{assessment_locator}.{field}",
+                source_revision=state_revision,
+                entity_id=entity_id,
+                period_id=period_id,
+                metadata=metadata,
+                captured_at=captured_at,
+                query_timestamp=query_timestamp,
+            )
+        return state_revision
+
+    series = payload.get("series")
+    if isinstance(series, list):
+        for series_index, series_item in enumerate(series):
+            if not isinstance(series_item, dict):
+                continue
+            goal_id = str(series_item.get("goal_id") or "").strip()
+            title = str(series_item.get("title") or "Goal").strip()
+            last_point: dict[str, Any] | None = None
+            last_state_revision: str | None = None
+            for point_index, point in enumerate(series_item.get("points") or []):
+                if not isinstance(point, dict):
+                    continue
+                point_locator = f"series.{series_index}.points.{point_index}"
+                assessments = {
+                    str(item.get("factor_rule_id")): (assessment_index, item)
+                    for assessment_index, item in enumerate(point.get("factors") or [])
+                    if isinstance(item, dict)
+                }
+                revision_id = str(point.get("definition_revision_id") or "")
+                append_state_literal(
+                    label=f"{title} definition effective date",
+                    lexical_value=point.get("definition_effective_from"),
+                    datatype="date",
+                    field_id="goal_definition_effective_from",
+                    locator=f"{point_locator}.definition_effective_from",
+                    source_revision=revision_id,
+                    entity_id=f"goal:{goal_id}:definition:{revision_id}",
+                    period_id=str(point.get("period_end") or "") or None,
+                    metadata={
+                        "goal_id": goal_id,
+                        "definition_revision_id": revision_id,
+                        "source_record_key": revision_id,
+                    },
+                    captured_at=point.get("captured_at"),
+                )
+                for factor_index, factor in enumerate(
+                    point.get("factor_rules") or []
+                ):
+                    if not isinstance(factor, dict):
+                        continue
+                    assessment_match = assessments.get(str(factor.get("id") or ""))
+                    append_factor_rows(
+                        goal_id=goal_id,
+                        title=title,
+                        definition_revision_id=revision_id,
+                        factor=factor,
+                        factor_locator=(
+                            f"series.{series_index}.points.{point_index}."
+                            f"factor_rules.{factor_index}"
+                        ),
+                        assessment=(
+                            assessment_match[1] if assessment_match else None
+                        ),
+                        assessment_locator=(
+                            f"series.{series_index}.points.{point_index}."
+                            f"factors.{assessment_match[0]}"
+                            if assessment_match
+                            else None
+                        ),
+                        temporal_scope=point.get("period_end"),
+                        captured_at=point.get("captured_at"),
+                    )
+                last_state_revision = append_assessment_state_rows(
+                    goal_id=goal_id,
+                    title=title,
+                    definition_revision_id=revision_id,
+                    assessment=point,
+                    assessment_locator=point_locator,
+                    temporal_scope=point.get("period_end"),
+                    source_revision=str(point.get("source_revision") or "") or None,
+                    captured_at=point.get("captured_at"),
+                )
+                last_point = point
+            if last_point is not None and last_state_revision is not None:
+                summary_metadata = {
+                    "goal_id": goal_id,
+                    "definition_revision_id": last_point.get(
+                        "definition_revision_id"
+                    ),
+                    "producer_source_revision": last_point.get(
+                        "source_revision"
+                    ),
+                    "source_record_key": (
+                        f"goal:{goal_id}:assessment-current:period:"
+                        f"{last_point.get('period_end')}"
+                    ),
+                    "state_input_locators": [
+                        f"series.{series_index}.points."
+                        f"{len(series_item.get('points') or []) - 1}.health",
+                        f"series.{series_index}.points."
+                        f"{len(series_item.get('points') or []) - 1}."
+                        "weakest_factor_rule_id",
+                    ],
+                }
+                for field, field_id, label in (
+                    (
+                        "current_or_last_health",
+                        "goal_current_or_last_health",
+                        "current or last health",
+                    ),
+                    (
+                        "weakest_factor_rule_id",
+                        "goal_current_weakest_factor_rule",
+                        "current weakest factor rule",
+                    ),
+                ):
+                    append_state_literal(
+                        label=f"{title} {label}",
+                        lexical_value=series_item.get(field),
+                        field_id=field_id,
+                        locator=f"series.{series_index}.{field}",
+                        source_revision=last_state_revision,
+                        entity_id=f"goal:{goal_id}:assessment-current",
+                        period_id=str(last_point.get("period_end") or "") or None,
+                        metadata=summary_metadata,
+                        captured_at=last_point.get("captured_at"),
+                    )
+        return _materialize_observations(rows)
+
+    raw_goals = payload.get("goals")
+    if isinstance(raw_goals, list):
+        goals = [(goal, f"goals.{index}") for index, goal in enumerate(raw_goals)]
+    else:
+        goal = payload.get("goal")
+        goals = [(goal, "goal")] if isinstance(goal, dict) else []
+    for raw_goal, goal_locator in goals:
+        if not isinstance(raw_goal, dict):
             continue
-        goal_id = str(goal.get("id") or "").strip()
-        goal_locator = goal_id or str(index)
-        title = str(goal.get("title") or "Goal").strip()
-        detail = goal.get("primary_metric_detail")
-        if isinstance(detail, dict):
-            target = _coerce_decimal(detail.get("target_value"))
-            unit_name = str(detail.get("unit") or "scalar").strip()
-            currency = unit_name.upper() if len(unit_name) == 3 else None
-            if target is not None:
+        goal_id = str(raw_goal.get("id") or "").strip()
+        definition = raw_goal.get("definition")
+        if not isinstance(definition, dict):
+            continue
+        title = str(definition.get("title") or "Goal").strip()
+        revision_id = str(definition.get("id") or "")
+        assessment = raw_goal.get("assessment")
+        assessment_rows = (
+            assessment.get("factors")
+            if isinstance(assessment, dict)
+            and isinstance(assessment.get("factors"), list)
+            else []
+        )
+        assessed = {
+            str(item.get("factor_rule_id")): (index, item)
+            for index, item in enumerate(assessment_rows)
+            if isinstance(item, dict)
+        }
+        for factor_index, factor in enumerate(definition.get("factors") or []):
+            if not isinstance(factor, dict):
+                continue
+            assessment_match = assessed.get(str(factor.get("id") or ""))
+            append_factor_rows(
+                goal_id=goal_id,
+                title=title,
+                definition_revision_id=revision_id,
+                factor=factor,
+                factor_locator=(
+                    f"{goal_locator}.definition.factors.{factor_index}"
+                ),
+                assessment=(assessment_match[1] if assessment_match else None),
+                assessment_locator=(
+                    f"{goal_locator}.assessment.factors.{assessment_match[0]}"
+                    if assessment_match
+                    else None
+                ),
+                temporal_scope=definition.get("effective_from"),
+                query_timestamp=(
+                    assessment.get("assessed_at")
+                    if isinstance(assessment, dict)
+                    else None
+                ),
+            )
+
+        if isinstance(assessment, dict):
+            append_assessment_state_rows(
+                goal_id=goal_id,
+                title=title,
+                definition_revision_id=revision_id,
+                assessment=assessment,
+                assessment_locator=f"{goal_locator}.assessment",
+                temporal_scope=assessment.get("data_as_of"),
+                captured_at=assessment.get("assessed_at"),
+                query_timestamp=assessment.get("assessed_at"),
+            )
+
+        funding_plan = definition.get("funding_plan")
+        if isinstance(funding_plan, dict):
+            target = _coerce_decimal(funding_plan.get("target_amount"))
+            plan_currency = str(funding_plan.get("currency") or "").strip().upper()
+            if target is not None and len(plan_currency) == 3:
                 rows.append(
                     {
                         "source": "ledger",
+                        "source_revision": revision_id,
                         "kind": "metric",
-                        "label": f"{title} target",
+                        "label": f"{title} funding target",
                         "numeric_value": target,
-                        "display_value": (
-                            _display_currency_amount(target, currency)
-                            if currency
-                            else f"{target} {unit_name}".strip()
+                        "display_value": _display_currency_amount(
+                            target,
+                            plan_currency,
                         ),
-                        "unit": "currency" if currency else unit_name or "scalar",
-                        "currency": currency,
+                        "unit": "currency",
+                        "currency": plan_currency,
                         "locator": (
-                            f"goals.{goal_locator}.primary_metric_detail.target_value"
+                            f"{goal_locator}.definition.funding_plan.target_amount"
                         ),
                         "scope": "user_financial",
-                        "entity_scope": f"goal:{goal_id}" if goal_id else title,
-                        "temporal_scope": goal.get("target_date"),
+                        "entity_scope": f"goal:{goal_id}",
+                        "temporal_scope": definition.get("effective_from"),
+                        "measure": "goal_funding_target_amount",
+                        "metric_id": "goal_funding_target_amount",
+                        "entity_id": goal_id,
                         "metadata": {
                             "goal_id": goal_id,
-                            "source_record_key": goal_id or None,
-                            "metric_id": detail.get("metric_id"),
-                            "operator": detail.get("operator"),
+                            "definition_revision_id": revision_id,
+                            "source_record_key": revision_id,
                         },
                     }
                 )
-        savings = goal.get("savings")
-        if not isinstance(savings, dict):
+
+        funding = raw_goal.get("funding")
+        if not isinstance(funding, dict):
             continue
-        account = savings.get("funding_account")
+        account = funding.get("funding_account")
         currency = (
             str(account.get("currency_code") or "").strip().upper()
             if isinstance(account, dict)
@@ -2024,50 +2952,84 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         )
         if len(currency) != 3:
             continue
-        for field, label in (
-            ("target_amount", "target"),
-            ("current_amount", "saved"),
+        funding_source_revision = str(funding.get("source_revision") or "").strip()
+        funding_record_key = str(funding.get("source_record_key") or "").strip()
+        funding_as_of = str(funding.get("as_of") or "").strip()
+        funding_evaluator = str(funding.get("evaluator_version") or "").strip()
+        funding_scope = funding.get("scope_payload")
+        funding_scope = funding_scope if isinstance(funding_scope, dict) else None
+        funding_scope_fingerprint = str(
+            funding.get("scope_fingerprint") or ""
+        ).strip()
+        funding_metadata = {
+            "goal_id": goal_id,
+            "definition_revision_id": revision_id,
+            "binding_revision": funding.get("binding_revision"),
+            "source_record_key": funding_record_key,
+            "scope_payload": funding_scope,
+            "scope_fingerprint": funding_scope_fingerprint,
+            "evaluator_version": funding_evaluator,
+            "availability": funding.get("availability"),
+        }
+        current = _coerce_decimal(funding.get("current_amount"))
+        if current is not None:
+            rows.append(
+                {
+                    "source": "ledger",
+                    "source_revision": funding_source_revision or None,
+                    "kind": "metric",
+                    "label": f"{title} saved",
+                    "numeric_value": current,
+                    "display_value": _display_currency_amount(current, currency),
+                    "unit": "currency",
+                    "currency": currency,
+                    "locator": f"{goal_locator}.funding.current_amount",
+                    "scope": "user_financial",
+                    "entity_scope": f"goal:{goal_id}",
+                    "temporal_scope": funding_as_of or None,
+                    "measure": "goal_funding_current_amount",
+                    "metric_id": "goal_funding_current_amount",
+                    "entity_id": goal_id,
+                    "period_id": funding_as_of or None,
+                    "captured_at": funding.get("captured_at"),
+                    "metadata": funding_metadata,
+                }
+            )
+
+        literal_entity_id = f"goal:{goal_id}:funding"
+        for field, field_id, label in (
+            ("status", "goal_funding_status", "funding status"),
+            ("availability", "goal_funding_availability", "funding availability"),
         ):
-            value = _coerce_decimal(savings.get(field))
-            if value is None:
+            lexical_value = str(funding.get(field) or "").strip()
+            if not lexical_value:
                 continue
             rows.append(
                 {
                     "source": "ledger",
-                    "kind": "metric",
+                    "source_revision": funding_source_revision or None,
+                    "kind": "context",
                     "label": f"{title} {label}",
-                    "numeric_value": value,
-                    "display_value": _display_currency_amount(value, currency),
-                    "unit": "currency",
-                    "currency": currency,
-                    "locator": f"goals.{goal_locator}.savings.{field}",
+                    "display_value": lexical_value,
+                    "literal": CanonicalLiteral(
+                        lexical_value=lexical_value,
+                        datatype="string",
+                        semantic_key=LiteralSemanticKey(
+                            field_id=field_id,
+                            entity_id=literal_entity_id,
+                            period_id=funding_as_of or None,
+                        ),
+                    ),
+                    "locator": f"{goal_locator}.funding.{field}",
                     "scope": "user_financial",
-                    "entity_scope": f"goal:{goal_id}" if goal_id else title,
-                    "temporal_scope": goal.get("target_date"),
-                    "metadata": {
-                        "goal_id": goal_id,
-                        "source_record_key": goal_id or None,
-                    },
-                }
-            )
-        percentage = _coerce_decimal(savings.get("percentage"))
-        if percentage is not None:
-            rows.append(
-                {
-                    "source": "calc",
-                    "kind": "ratio",
-                    "label": f"{title} funded",
-                    "numeric_value": percentage,
-                    "display_value": _display_percent(percentage),
-                    "unit": "percent",
-                    "locator": f"goals.{goal_locator}.savings.percentage",
-                    "scope": "user_financial",
-                    "entity_scope": f"goal:{goal_id}" if goal_id else title,
-                    "temporal_scope": goal.get("target_date"),
-                    "metadata": {
-                        "goal_id": goal_id,
-                        "source_record_key": goal_id or None,
-                    },
+                    "entity_scope": f"goal:{goal_id}",
+                    "temporal_scope": funding_as_of or None,
+                    "measure": field_id,
+                    "metric_id": field_id,
+                    "entity_id": goal_id,
+                    "period_id": funding_as_of or None,
+                    "captured_at": funding.get("captured_at"),
+                    "metadata": funding_metadata,
                 }
             )
     return _materialize_observations(rows)

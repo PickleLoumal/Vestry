@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from vestry.ledger.models import JournalEntryModel, SubscriptionModel, TransactionModel
+from vestry.ledger.models import CurrentTransactionModel, SubscriptionModel
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 
 
@@ -143,11 +143,11 @@ def test_build_conditions_ors_multiple_tags_with_date_and_category_filters():
 
     rendered = [str(condition) for condition in conditions]
     assert len(conditions) == 5
-    assert any("transactions.date >=" in condition for condition in rendered)
-    assert any("transactions.date <=" in condition for condition in rendered)
-    assert any("transactions.category_id IN" in condition for condition in rendered)
+    assert any("current_transactions.date >=" in condition for condition in rendered)
+    assert any("current_transactions.date <=" in condition for condition in rendered)
+    assert any("current_transactions.category_id IN" in condition for condition in rendered)
     tag_condition = rendered[-1]
-    assert "transactions.tags" in tag_condition
+    assert "current_transactions.tags" in tag_condition
     assert " OR " in tag_condition
 
 
@@ -169,7 +169,7 @@ def test_build_conditions_negates_selected_tags_and_category_subtrees():
     assert "category_id IS NULL" in category_condition
     assert "NOT IN" in category_condition
     assert "NOT" in tag_condition
-    assert "transactions.tags" in tag_condition
+    assert "current_transactions.tags" in tag_condition
 
 
 @pytest.mark.asyncio
@@ -180,7 +180,7 @@ async def test_map_one_exposes_subscription_source_icon_metadata():
     account_id = uuid4()
     journal_id = uuid4()
     subscription_id = uuid4()
-    row = TransactionModel(
+    row = CurrentTransactionModel(
         id=transaction_id,
         ledger_id=ledger_id,
         account_id=account_id,
@@ -192,16 +192,11 @@ async def test_map_one_exposes_subscription_source_icon_metadata():
         description="Claude",
         tags=[],
         external_ref=f"subscription:{subscription_id}:2026-06-20",
-    )
-    journal = JournalEntryModel(
-        id=journal_id,
-        ledger_id=ledger_id,
         entry_kind="subscription_charge",
-        occurred_at=date(2026, 6, 20),
-        description="Claude",
         source_type="subscription",
         source_id=str(subscription_id),
-        external_ref=f"subscription:{subscription_id}:2026-06-20",
+        exclude_from_budget=False,
+        exclude_from_ei=False,
     )
     subscription = SubscriptionModel(
         id=subscription_id,
@@ -217,7 +212,6 @@ async def test_map_one_exposes_subscription_source_icon_metadata():
     )
     session = _SourceSession(
         {
-            (JournalEntryModel, journal_id): journal,
             (SubscriptionModel, subscription_id): subscription,
         }
     )
@@ -230,60 +224,3 @@ async def test_map_one_exposes_subscription_source_icon_metadata():
     assert mapped.subscription_source_url == subscription.source_url
     assert mapped.subscription_icon_key == "claude"
     assert mapped.subscription_icon_url == "https://cdn.example.test/claude.png"
-
-
-@pytest.mark.asyncio
-async def test_map_one_hydrates_legacy_subscription_source_from_external_ref():
-    repo = LedgerTransactionRepository()
-    ledger_id = uuid4()
-    transaction_id = uuid4()
-    account_id = uuid4()
-    journal_id = uuid4()
-    subscription_id = uuid4()
-    row = TransactionModel(
-        id=transaction_id,
-        ledger_id=ledger_id,
-        account_id=account_id,
-        journal_entry_id=journal_id,
-        amount=Decimal("88.00"),
-        currency="HKD",
-        type="expense",
-        date=date(2026, 6, 2),
-        description="Golf Lab",
-        tags=[],
-        external_ref=f"subscription:{subscription_id}:2026-06-02",
-    )
-    journal = JournalEntryModel(
-        id=journal_id,
-        ledger_id=ledger_id,
-        entry_kind="subscription_charge",
-        occurred_at=date(2026, 6, 2),
-        description="Golf Lab",
-        source_type="transaction",
-        source_id=str(transaction_id),
-        external_ref=f"subscription:{subscription_id}:2026-06-02",
-    )
-    subscription = SubscriptionModel(
-        id=subscription_id,
-        ledger_id=ledger_id,
-        name="Golf Lab",
-        source_url="https://apps.apple.com/cn/app/golf-lab/id6745569530?l=en-GB",
-        icon_source=None,
-        icon_key=None,
-        icon_url=None,
-        amount=Decimal("98.00"),
-        currency="HKD",
-        account_id=account_id,
-    )
-    session = _SourceSession(
-        {
-            (JournalEntryModel, journal_id): journal,
-            (SubscriptionModel, subscription_id): subscription,
-        }
-    )
-
-    mapped = await repo._map_one(session, row)
-
-    assert mapped.subscription_id == str(subscription_id)
-    assert mapped.subscription_name == "Golf Lab"
-    assert mapped.subscription_source_url == subscription.source_url

@@ -41,7 +41,6 @@ _SUMMARY_TEXT: dict[str, str] = {
     "quant_analyze_drawdown": "Historical drawdown analysis completed.",
     "quant_get_accounts": "Expense category names were retrieved from the ledger.",
     "quant_account_snapshot": "The selected account snapshot was retrieved.",
-    "quant_get_goals": "Financial goals and their current progress were retrieved.",
     "quant_eval_formula": "Requested financial formulas were evaluated.",
 }
 
@@ -265,22 +264,27 @@ async def _contractualize_quant_result(
         "summary_text": summary_text,
         "claim_constraints": _CLAIM_CONSTRAINTS.get(tool_name, []),
     }
+    if tool_name in {
+        "quant_get_balance",
+        "quant_get_expenses",
+        "quant_get_income",
+        "quant_get_cashflow",
+        "quant_get_budget_diagnostics",
+    }:
+        # These reads have dedicated typed domain payloads. The generic light
+        # report duplicated the same values and inflated the model frontier.
+        enriched.pop("report", None)
     return validate_quant_tool_result(tool_name, enriched)
-
-
-async def quant_deep_scan_impl(**kwargs: Any) -> Any:
-    """Compatibility seam that keeps the implementation import lazy."""
-
-    return await _quant_tools().quant_deep_scan_impl(**kwargs)
 
 
 def build_quant_handlers(quant_agent) -> dict[str, Any]:
     async def quant_deep_scan(arguments: dict[str, Any]) -> dict[str, Any]:
-        if "cashflow_months" in arguments and "cash_flow_months" not in arguments:
-            arguments["cash_flow_months"] = arguments.pop("cashflow_months")
         if "cash_flow_months" in arguments:
             arguments["cash_flow_months"] = int(arguments["cash_flow_months"])
-        result = await quant_deep_scan_impl(agent=quant_agent, **arguments)
+        result = await _quant_tools().quant_deep_scan_impl(
+            agent=quant_agent,
+            **arguments,
+        )
         result = await _contractualize_quant_result(
             tool_name="quant_deep_scan",
             arguments=arguments,
@@ -429,20 +433,6 @@ def build_quant_handlers(quant_agent) -> dict[str, Any]:
             ),
         )
 
-    async def quant_get_goals(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await _quant_tools().quant_get_goals_impl(
-            agent=quant_agent, **arguments
-        )
-        return _attach_evidence(
-            "quant_get_goals",
-            await _contractualize_quant_result(
-                tool_name="quant_get_goals",
-                arguments=arguments,
-                result=result,
-                quant_agent=quant_agent,
-            ),
-        )
-
     async def quant_eval_formula(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await _quant_tools().quant_eval_formula_impl(
             agent=quant_agent, **arguments
@@ -468,6 +458,5 @@ def build_quant_handlers(quant_agent) -> dict[str, Any]:
         "quant_analyze_drawdown": quant_analyze_drawdown,
         "quant_get_accounts": quant_get_accounts,
         "quant_account_snapshot": quant_account_snapshot,
-        "quant_get_goals": quant_get_goals,
         "quant_eval_formula": quant_eval_formula,
     }

@@ -19,6 +19,8 @@ import type {
   CsvImportRowsAssignmentUpdate,
   CsvImportRowsResponse,
   CsvImportSession,
+  CsvReviewResolutionBatchAcceptRequest,
+  CsvReviewResolutionBatchAcceptResponse,
   CsvReviewResolutionItemAcceptRequest,
   CsvReviewResolutionItemAcceptResponse,
   CsvReviewResolutionResultEvent,
@@ -131,6 +133,16 @@ export function acceptCsvReviewResolutionItem(
 ): Promise<CsvReviewResolutionItemAcceptResponse> {
   return customFetch<CsvReviewResolutionItemAcceptResponse>(
     `/imports/${encodeURIComponent(id)}/review-resolution-items/${encodeURIComponent(itemId)}/accept`,
+    { method: 'POST', body }
+  )
+}
+
+export function acceptCsvReviewResolutionItems(
+  id: string,
+  body: CsvReviewResolutionBatchAcceptRequest
+): Promise<CsvReviewResolutionBatchAcceptResponse> {
+  return customFetch<CsvReviewResolutionBatchAcceptResponse>(
+    `/imports/${encodeURIComponent(id)}/review-resolution-items/accept-batch`,
     { method: 'POST', body }
   )
 }

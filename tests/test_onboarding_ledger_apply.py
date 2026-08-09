@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -22,18 +23,25 @@ PROFILE_PAYLOAD = {
     },
     "goals": [
         {
-            "title": "Emergency fund",
-            "status": "active",
-            "priority": "critical",
-            "template_id": "runway_cash_reserve",
-            "scope_type": "ledger",
-            "primary_metric": {
-                "metric_id": "survival_runway.months",
-                "operator": "gte",
-                "target_value": 6,
+            "idempotency_key": "onboarding-goal:goal-1",
+            "definition": {
+                "title": "Emergency fund",
+                "purpose": "Maintain liquid coverage.",
+                "importance": "standard",
+                "effective_from": "2026-08-07",
+                "factors": [
+                    {
+                        "metric_key": "liquidity_coverage_months",
+                        "scope": {"type": "ledger"},
+                        "window": {"kind": "trailing_months", "months": 3},
+                        "presentation_role": "primary",
+                        "health_effect": "required",
+                        "direction": "at_least",
+                        "healthy_boundary": "6",
+                        "critical_boundary": "4",
+                    }
+                ],
             },
-            "guardrails": [],
-            "metadata": {"onboarding_draft_id": "goal-1"},
         }
     ],
 }
@@ -44,26 +52,67 @@ class _GoalRepository:
         self.fail_on_create = 1 if fail_create else None
         self.create_calls = 0
         self.rows: list[dict] = []
-        self.updates: list[tuple[str, dict]] = []
+        self.transitions: list[tuple[str, str, str | None]] = []
+        self.receipts: dict[str, dict] = {}
 
-    async def list(self, *, active_only: bool = False):
-        _ = active_only
+    async def list(self, *, lifecycle_states=None):
+        _ = lifecycle_states
         return list(self.rows)
 
     async def create(self, payload):
         self.create_calls += 1
+        key = payload["idempotency_key"]
+        if key in self.receipts:
+            replay = deepcopy(self.receipts[key])
+            replay["_command_receipt"]["replayed"] = True
+            return replay
         if self.create_calls == self.fail_on_create:
             raise RuntimeError("goal store failed")
-        row = {**payload, "id": f"goal-entity-{self.create_calls}"}
+        row = {
+            "id": f"goal-entity-{self.create_calls}",
+            "lifecycle_state": "draft",
+            "definition": {
+                "id": f"goal-definition-{self.create_calls}",
+                **payload["definition"],
+            },
+            "funding": None,
+        }
         self.rows.append(row)
-        return row
+        result = {
+            **deepcopy(row),
+            "_command_receipt": {"replayed": False},
+        }
+        self.receipts[key] = deepcopy(result)
+        return result
 
-    async def update(self, goal_id, patch):
-        self.updates.append((goal_id, patch))
+    async def transition_lifecycle(
+        self,
+        goal_id,
+        *,
+        to_state,
+        reason=None,
+        idempotency_key,
+        expected_state,
+    ):
+        if idempotency_key in self.receipts:
+            replay = deepcopy(self.receipts[idempotency_key])
+            replay["_command_receipt"]["replayed"] = True
+            return replay
+        self.transitions.append((goal_id, to_state, reason))
         for row in self.rows:
             if row["id"] == goal_id:
-                row.update(patch)
-                return row
+                assert expected_state == {
+                    "definition_revision_id": row["definition"]["id"],
+                    "lifecycle_state": row["lifecycle_state"],
+                    "funding_binding_revision": None,
+                }
+                row["lifecycle_state"] = to_state
+                result = {
+                    **deepcopy(row),
+                    "_command_receipt": {"replayed": False},
+                }
+                self.receipts[idempotency_key] = deepcopy(result)
+                return result
         return None
 
 
@@ -82,6 +131,10 @@ async def test_profile_confirmation_works_without_curated_memory() -> None:
     )
 
     assert created == ["goal-entity-1"]
+    assert goals.rows[0]["lifecycle_state"] == "active"
+    assert goals.transitions == [
+        ("goal-entity-1", "active", "Onboarding Goal confirmed")
+    ]
 
 
 async def test_profile_goal_failure_compensates_new_curated_memory() -> None:
@@ -117,12 +170,7 @@ async def test_profile_goal_failure_compensates_new_curated_memory() -> None:
             idempotency_key="onboarding:owner-1:profile_goals:1",
         )
 
-    assert curated.deleted == [
-        {
-            "user_id": "owner-1",
-            "memory_id": "00000000-0000-0000-0000-000000000001",
-        }
-    ]
+    assert curated.deleted == []
 
 
 async def test_profile_confirmation_degrades_when_curated_projection_is_down() -> None:
@@ -147,7 +195,7 @@ async def test_profile_confirmation_degrades_when_curated_projection_is_down() -
     assert created == ["goal-entity-1"]
 
 
-async def test_profile_retry_restores_goal_archived_by_saga_compensation() -> None:
+async def test_profile_retry_resumes_exact_goal_commands_without_recreation() -> None:
     goals = _GoalRepository()
     goals.fail_on_create = 2
     payload = {
@@ -156,8 +204,11 @@ async def test_profile_retry_restores_goal_archived_by_saga_compensation() -> No
             PROFILE_PAYLOAD["goals"][0],
             {
                 **PROFILE_PAYLOAD["goals"][0],
-                "title": "Home deposit",
-                "metadata": {"onboarding_draft_id": "goal-2"},
+                "idempotency_key": "onboarding-goal:goal-2",
+                "definition": {
+                    **PROFILE_PAYLOAD["goals"][0]["definition"],
+                    "title": "Home deposit",
+                },
             },
         ],
     }
@@ -174,7 +225,7 @@ async def test_profile_retry_restores_goal_archived_by_saga_compensation() -> No
             idempotency_key="onboarding:owner-1:profile_goals:1",
         )
 
-    assert goals.rows[0]["status"] == "archived"
+    assert goals.rows[0]["lifecycle_state"] == "active"
     goals.fail_on_create = None
     created = await applier.apply(
         owner_user_id="owner-1",
@@ -183,8 +234,9 @@ async def test_profile_retry_restores_goal_archived_by_saga_compensation() -> No
         idempotency_key="onboarding:owner-1:profile_goals:1",
     )
 
-    assert goals.rows[0]["status"] == "active"
-    assert created == ["goal-entity-1", "goal-entity-3"]
+    assert goals.rows[0]["lifecycle_state"] == "active"
+    assert len(goals.rows) == 2
+    assert created == ["goal-entity-1", "goal-entity-4"]
 
 
 def test_existing_account_must_match_every_confirmed_field() -> None:

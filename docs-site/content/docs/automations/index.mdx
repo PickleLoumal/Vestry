@@ -28,6 +28,15 @@ Automations are well suited to:
 
 Use Vestry Intelligence directly when the question is exploratory, the scope is still changing, or you want to work interactively before deciding whether the task should repeat.
 
+## Starter experts for a new workspace
+
+New users receive two stable starter Automations after profile initialization:
+
+- **Dream profile consolidation** — runs daily to merge duplicate context and update the long-term Dream profile only when existing evidence supports a change;
+- **CFO 每周财务监控** — runs weekly to summarize spending, budget pace, large transactions, assets, liabilities, and near-term actions in Chinese.
+
+Provisioning is idempotent: Vestry derives a stable Automation identity for each user and safely retries an interrupted first-time setup without creating duplicates. Existing users are not retroactively overwritten. Review each starter's timezone, model, enabled tools, skills, and instructions before relying on its first scheduled run.
+
 ## Start with a successful task
 
 The most reliable way to create an automation is to solve the task once with Vestry Intelligence first.

@@ -28,16 +28,16 @@ from vestry.application.services.recurring_journal import (
     build_installment_charge_payload,
     build_installment_fee_payload,
 )
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import currency_quantum
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
     CategoryModel,
+    CurrentTransactionModel,
     InstallmentModel,
     InstallmentPaymentRequestModel,
-    TransactionModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
@@ -52,8 +52,8 @@ logger = logging.getLogger(__name__)
 class LedgerInstallmentRepository(LedgerRepositoryBase):
     """CRUD operations for installment schedules."""
 
-    def _get_write_service(self) -> TransactionWriteService:
-        return TransactionWriteService(
+    def _get_transaction_module(self) -> LedgerTransactionModule:
+        return LedgerTransactionModule(
             self._ledger_id,
             owner_user_id=self._owner_user_id,
         )
@@ -267,7 +267,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     contra_account_id=self._uuid_str(contra_account.id) or "",
                     posted_date=row.start_date,
                 )
-                adjustment_result = await self._get_write_service().create_transaction(
+                adjustment_result = await self._get_transaction_module().create(
                     adjustment_payload,
                     session=session,
                     ledger_id=ledger_id,
@@ -286,7 +286,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     account=account,
                     payment_number=1,
                     posted_on=first_payment_date,
-                    write_service=self._get_write_service(),
+                    transaction_module=self._get_transaction_module(),
                     fx_service=self._get_fx_service(),
                 )
                 first_payment_transaction_id = result["transaction"]["id"]
@@ -439,7 +439,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 raise ValueError(
                     "expected_payment_number does not match the next unpaid installment"
                 )
-            write_service = self._get_write_service()
+            transaction_module = self._get_transaction_module()
             fx_service = self._get_fx_service()
             account = await session.get(AccountModel, row.account_id)
             if account is None or account.ledger_id != ledger_id:
@@ -451,7 +451,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 account=account,
                 payment_number=next_payment_number,
                 posted_on=posted_on,
-                write_service=write_service,
+                transaction_module=transaction_module,
                 fx_service=fx_service,
             )
             session.add(
@@ -503,7 +503,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            write_service = self._get_write_service()
+            transaction_module = self._get_transaction_module()
             fx_service = self._get_fx_service()
             due_rows = (
                 (
@@ -573,7 +573,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                                 account=account,
                                 payment_number=next_payment_number,
                                 posted_on=posted_on,
-                                write_service=write_service,
+                                transaction_module=transaction_module,
                                 fx_service=fx_service,
                             )
                             session.add(
@@ -674,7 +674,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         account: AccountModel,
         payment_number: int,
         posted_on: date,
-        write_service: TransactionWriteService,
+        transaction_module: LedgerTransactionModule,
         fx_service: LedgerFxService,
     ):
         allocation = resolve_installment_payment(
@@ -733,7 +733,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             exclude_from_budget=row.exclude_from_budget,
             exclude_from_ei=row.exclude_from_ei,
         )
-        result = await write_service.create_transaction(
+        result = await transaction_module.create(
             payload,
             session=session,
             ledger_id=ledger_id,
@@ -753,7 +753,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 executed_fx_rate=executed_fx_rate,
                 fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
             )
-            await write_service.create_transaction(
+            await transaction_module.create(
                 fee_payload,
                 session=session,
                 ledger_id=ledger_id,
@@ -815,7 +815,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         transaction_uuid = self._coerce_uuid(source_transaction_id)
         if transaction_uuid is None:
             return None
-        transaction = await session.get(TransactionModel, transaction_uuid)
+        transaction = await session.get(CurrentTransactionModel, transaction_uuid)
         if transaction is None or transaction.ledger_id != ledger_id:
             raise ValueError("Source transaction not found in ledger")
         if transaction.account_id != account_id:

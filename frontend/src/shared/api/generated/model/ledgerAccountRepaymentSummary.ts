@@ -7,6 +7,7 @@
  */
 import type { LedgerAccountRepaymentSummaryCardNetwork } from './ledgerAccountRepaymentSummaryCardNetwork'
 import type { LedgerAccountRepaymentSummaryCardLast4 } from './ledgerAccountRepaymentSummaryCardLast4'
+import type { LedgerAccountRepaymentSummaryStatementId } from './ledgerAccountRepaymentSummaryStatementId'
 import type { LedgerAccountRepaymentSummaryDueDate } from './ledgerAccountRepaymentSummaryDueDate'
 import type { LedgerAccountRepaymentSummaryAmountDue } from './ledgerAccountRepaymentSummaryAmountDue'
 import type { LedgerAccountRepaymentSummaryMinimumPaymentDue } from './ledgerAccountRepaymentSummaryMinimumPaymentDue'
@@ -17,6 +18,7 @@ export interface LedgerAccountRepaymentSummary {
   account_name: string
   card_network: LedgerAccountRepaymentSummaryCardNetwork
   card_last4?: LedgerAccountRepaymentSummaryCardLast4
+  statement_id?: LedgerAccountRepaymentSummaryStatementId
   currency: string
   due_date?: LedgerAccountRepaymentSummaryDueDate
   amount_due?: LedgerAccountRepaymentSummaryAmountDue

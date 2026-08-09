@@ -6,8 +6,7 @@ Request/Response models for all API endpoints. All schemas use
 
 Schema Categories:
     agents:
-        Chat request/response models for SDUI endpoints.
-        - `ChatStreamRequest`: Main request schema
+        Agent response models for SDUI endpoints.
         - `ChatStreamResponseV3`: Structured multi-format output
         - `IntentInfo`, `ExecutionMetadata`: Metadata schemas
 
@@ -39,8 +38,6 @@ from vestry.presentation.schemas.accounts import (
     AccountUpdateResponse,
 )
 from vestry.presentation.schemas.agents import (
-    ChatMention,
-    ChatStreamRequest,
     ChatStreamResponseV3,
     ExecutionMetadata,
     IntentInfo,
@@ -62,16 +59,14 @@ from vestry.presentation.schemas.budgets import (
 from vestry.presentation.schemas.contracts import ResponseType
 from vestry.presentation.schemas.goals import (
     GoalCreateRequest,
-    GoalGuardrail,
-    GoalListResponse,
-    GoalMetricOperator,
-    GoalMetricTarget,
+    GoalDefinitionRevisionRequest,
+    GoalFactorCatalogResponse,
+    GoalHealthSeriesResponse,
+    GoalLifecycleState,
+    GoalLifecycleTransitionRequest,
     GoalMutationResponse,
-    GoalPriority,
+    GoalPortfolioResponse,
     GoalResponse,
-    GoalScopeType,
-    GoalStatus,
-    GoalUpdateRequest,
 )
 from vestry.presentation.schemas.installments import (
     InstallmentAutoPostItem,
@@ -86,8 +81,6 @@ from vestry.presentation.schemas.installments import (
     InstallmentUpdateRequest,
 )
 from vestry.presentation.schemas.ledgers import (
-    LedgerCreateRequest,
-    LedgerDeleteResponse,
     LedgerListResponse,
     LedgerResponse,
     LedgerUpdateRequest,
@@ -112,6 +105,7 @@ from vestry.presentation.schemas.quant import (
     SurvivalRunway,
 )
 from vestry.presentation.schemas.subscriptions import (
+    SubscriptionAutoPostFailure,
     SubscriptionAutoPostItem,
     SubscriptionAutoPostResponse,
     SubscriptionAutoPostRunRequest,
@@ -175,8 +169,6 @@ __all__ = [
     "CategoriesListResponse",
     "CategoryResponse",
     # Agents
-    "ChatMention",
-    "ChatStreamRequest",
     "ChatStreamResponseV3",
     "DuplicateReviewGroup",
     "ExecutionMetadata",
@@ -184,16 +176,14 @@ __all__ = [
     "FinancialStructure",
     # Goals
     "GoalCreateRequest",
-    "GoalGuardrail",
-    "GoalListResponse",
-    "GoalMetricOperator",
-    "GoalMetricTarget",
+    "GoalDefinitionRevisionRequest",
+    "GoalFactorCatalogResponse",
+    "GoalHealthSeriesResponse",
+    "GoalLifecycleState",
+    "GoalLifecycleTransitionRequest",
     "GoalMutationResponse",
-    "GoalPriority",
+    "GoalPortfolioResponse",
     "GoalResponse",
-    "GoalScopeType",
-    "GoalStatus",
-    "GoalUpdateRequest",
     # Installments
     "InstallmentAutoPostItem",
     "InstallmentAutoPostResponse",
@@ -207,8 +197,6 @@ __all__ = [
     "InstallmentUpdateRequest",
     "IntentInfo",
     # Ledgers
-    "LedgerCreateRequest",
-    "LedgerDeleteResponse",
     "LedgerListResponse",
     "LedgerResponse",
     "LedgerUpdateRequest",
@@ -224,6 +212,7 @@ __all__ = [
     "ResponseType",
     "ShockCase",
     # Subscriptions
+    "SubscriptionAutoPostFailure",
     "SubscriptionAutoPostItem",
     "SubscriptionAutoPostResponse",
     "SubscriptionAutoPostRunRequest",

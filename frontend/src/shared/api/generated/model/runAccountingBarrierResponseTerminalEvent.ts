@@ -12,5 +12,6 @@ export type RunAccountingBarrierResponseTerminalEvent =
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const RunAccountingBarrierResponseTerminalEvent = {
   run_completed: 'run_completed',
+  run_interrupted: 'run_interrupted',
   run_failed: 'run_failed',
 } as const

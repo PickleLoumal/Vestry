@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { COMMAND_PRIORITY_CRITICAL } from 'lexical'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -125,7 +126,7 @@ describe('ChatInput', () => {
     expect(ACCOUNT_MENTION_KEY_COMMAND_PRIORITY).toBe(COMMAND_PRIORITY_CRITICAL)
   })
 
-  it('shows only send while streaming when composer has text (no separate stop button)', () => {
+  it('queues active-turn input without conflating it with Stop', () => {
     const onStopGeneration = vi.fn()
     const props = renderChatInput({
       input: 'next question',
@@ -137,10 +138,121 @@ describe('ChatInput', () => {
       .parentElement?.querySelector('[contenteditable]')
     expect(textbox).toHaveAttribute('contenteditable', 'true')
     expect(screen.queryByLabelText('Stop generation')).toBeNull()
-    fireEvent.click(screen.getByLabelText('Send message (stops current reply)'))
+    fireEvent.click(screen.getByLabelText('Queue message'))
     expect(props.handleSend).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText('Stop generation')).toBeInTheDocument()
     expect(onStopGeneration).not.toHaveBeenCalled()
+  })
+
+  it('renders multiple queued inputs with exact per-item actions', async () => {
+    const user = userEvent.setup()
+    const onSteerQueuedTurn = vi.fn()
+    const onDeleteQueuedTurn = vi.fn()
+    const onEditQueuedTurn = vi.fn()
+    const onOpenQueuedTurnInSideChat = vi.fn()
+    const onQueueingPreferenceChange = vi.fn()
+    renderChatInput({
+      input: '',
+      isProcessing: true,
+      onStopGeneration: vi.fn(),
+      turnQueue: {
+        activeTurnId: 'turn-1',
+        startPending: false,
+        pendingSteers: 0,
+        queuedMessages: 2,
+        interruptPending: false,
+        queueingPreference: 'queue',
+        pausedReason: null,
+        supported: true,
+        unsupportedReason: null,
+        items: [
+          {
+            delivery: 'queued',
+            pausedReason: null,
+            submission: {
+              clientUserMessageId: 'queued-1',
+              query: 'UI details',
+              mentions: [],
+              model: 'grok-4.3-latest',
+              effort: 'high',
+            },
+          },
+          {
+            delivery: 'queued',
+            pausedReason: null,
+            submission: {
+              clientUserMessageId: 'queued-2',
+              query: 'Multiple queue support',
+              mentions: [],
+              model: 'grok-4.3-latest',
+              effort: 'high',
+            },
+          },
+        ],
+      },
+      onSteerQueuedTurn,
+      onDeleteQueuedTurn,
+      onEditQueuedTurn,
+      onOpenQueuedTurnInSideChat,
+      onQueueingPreferenceChange,
+    })
+
+    expect(screen.getAllByTestId('queued-chat-input')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Steer “Multiple queue support”' }))
+    expect(onSteerQueuedTurn).toHaveBeenCalledWith('queued-2')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete “UI details”' }))
+    expect(onDeleteQueuedTurn).toHaveBeenCalledWith('queued-1')
+
+    await user.click(screen.getByRole('button', { name: 'More options for “UI details”' }))
+    await user.click(await screen.findByRole('button', { name: 'Edit message' }))
+    expect(onEditQueuedTurn).toHaveBeenCalledWith('queued-1')
+
+    await user.click(
+      screen.getByRole('button', { name: 'More options for “Multiple queue support”' })
+    )
+    await user.click(await screen.findByRole('button', { name: 'Open in side chat' }))
+    expect(onOpenQueuedTurnInSideChat).toHaveBeenCalledWith('queued-2')
+  })
+
+  it('renders interrupted Resume and failed Retry without cancelled copy', () => {
+    const onResumeQueuedTurns = vi.fn()
+    const onRetryQueuedTurn = vi.fn()
+    renderChatInput({
+      input: '',
+      isProcessing: false,
+      turnQueue: {
+        activeTurnId: null,
+        startPending: false,
+        pendingSteers: 0,
+        queuedMessages: 1,
+        interruptPending: false,
+        queueingPreference: 'queue',
+        pausedReason: 'interrupted',
+        supported: true,
+        unsupportedReason: null,
+        items: [
+          {
+            delivery: 'queued',
+            pausedReason: 'sendFailed',
+            submission: {
+              clientUserMessageId: 'failed-1',
+              query: 'Keep this exact message',
+              mentions: [],
+              model: 'grok-4.3-latest',
+              effort: 'high',
+            },
+          },
+        ],
+      },
+      onResumeQueuedTurns,
+      onRetryQueuedTurn,
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    expect(onResumeQueuedTurns).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry “Keep this exact message”' }))
+    expect(onRetryQueuedTurn).toHaveBeenCalledWith('failed-1')
+    expect(screen.queryByText(/cancelled/i)).toBeNull()
   })
 
   it('shows only stop while streaming when composer is empty', () => {
@@ -151,7 +263,7 @@ describe('ChatInput', () => {
       onStopGeneration,
     })
     expect(screen.getByLabelText('Stop generation')).toBeTruthy()
-    expect(screen.queryByLabelText('Send message (stops current reply)')).toBeNull()
+    expect(screen.queryByLabelText('Steer active turn')).toBeNull()
     expect(screen.queryByLabelText('Send message')).toBeNull()
     fireEvent.click(screen.getByLabelText('Stop generation'))
     expect(onStopGeneration).toHaveBeenCalledTimes(1)

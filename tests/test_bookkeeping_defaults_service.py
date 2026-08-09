@@ -8,7 +8,23 @@ from types import SimpleNamespace
 
 import pytest
 
+from vestry.application.services.bookkeeping_defaults_contract import (
+    validate_bookkeeping_defaults_result,
+)
 from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+
+
+@pytest.fixture(autouse=True)
+def _canonical_ledger_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def resolved_ledger_id(_self: object) -> str:
+        return "11111111-1111-1111-1111-111111111111"
+
+    monkeypatch.setattr(
+        LedgerTransactionRepository,
+        "resolved_ledger_id",
+        resolved_ledger_id,
+    )
 
 
 def _tx(
@@ -31,6 +47,8 @@ def _tx(
         transaction_type=transaction_type,
         date=date(2026, 3, 1),
         description=description,
+        journal_entry_id=f"journal-{tid}",
+        entry_kind=transaction_type.value,
         source_account_id=source_id,
         source_account=source_name,
         category_id=category_id,
@@ -95,7 +113,12 @@ async def test_suggest_prefers_hsbc_for_mcdonalds_and_amount(
         query="\u8bb0\u8d26:\u665a\u991358\u9ea6\u5f53\u52b3",
         amount=58,
         transaction_type="expense",
+        as_of=date(2026, 3, 31),
     )
+    validate_bookkeeping_defaults_result(out)
+    assert set(out["matched_transaction_ids"]) >= {
+        item["transaction_id"] for item in out["recent_matches"]
+    }
     assert out["top_account"] is not None
     assert out["top_account"]["id"] == hsbc_id
     assert out["top_account"]["name"] == "汇丰One(3197)"
@@ -152,6 +175,7 @@ async def test_suggest_falls_back_to_amount_for_generic_meal_wording(
         query="午餐106.9",
         amount=106.9,
         transaction_type="expense",
+        as_of=date(2026, 3, 31),
     )
     assert out["top_account"] is not None
     assert out["top_account"]["id"] == hsbc_id
@@ -191,6 +215,7 @@ async def test_suggested_tags_exclude_backend_workflow_markers(
         query="Linear subscription",
         amount=Decimal("80"),
         transaction_type="expense",
+        as_of=date(2026, 3, 31),
     )
 
     assert result["suggested_tags"] == ["Fixed Expenses"]
@@ -252,6 +277,7 @@ async def test_suggest_matches_short_chinese_lifestyle_description_without_same_
         query="午餐",
         amount=Decimal("150.40"),
         transaction_type="expense",
+        as_of=date(2026, 3, 31),
     )
 
     assert out["match_basis"] == "text_similarity"
@@ -297,6 +323,7 @@ async def test_suggest_amount_only_boost_does_not_block_text_match(
         query="早餐麦当劳",
         amount=Decimal("999.00"),
         transaction_type="expense",
+        as_of=date(2026, 3, 31),
     )
 
     assert out["match_basis"] == "text_similarity"
@@ -347,6 +374,7 @@ async def test_suggest_keeps_overall_low_when_account_evidence_is_split(
         query="午餐",
         amount=Decimal("150.40"),
         transaction_type="expense",
+        as_of=date(2026, 3, 31),
     )
 
     assert out["top_category"]["id"] == dining_id
@@ -389,6 +417,7 @@ async def test_suggest_applies_new_matcher_to_income_rows(
         query="四月工资",
         amount=Decimal("50000.00"),
         transaction_type="income",
+        as_of=date(2026, 3, 31),
     )
 
     assert out["match_basis"] == "text_similarity"
@@ -444,6 +473,7 @@ async def test_suggest_downgrades_amount_only_fallback_when_keywords_do_not_matc
         query="代写定金200",
         amount=200,
         transaction_type="expense",
+        as_of=date(2026, 3, 31),
     )
     assert out["top_account"] is not None
     assert out["top_account"]["id"] == hsbc_id
@@ -471,7 +501,10 @@ async def test_suggest_empty_when_no_keyword_signal(
 
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
 
-    out = await BookkeepingDefaultsService().suggest(query="   ")
+    out = await BookkeepingDefaultsService().suggest(
+        query="   ",
+        as_of=date(2026, 3, 31),
+    )
     assert out["confidence"] == "none"
     assert out["match_count"] == 0
 
@@ -520,7 +553,12 @@ async def test_bookkeeping_suggest_defaults_tool_handler(
     )
 
     out = await registry.custom_tool_handlers["bookkeeping_suggest_defaults"](
-        {"query": "\u8bb0\u8d26:x", "amount": 10.0, "type": "expense"},
+        {
+            "query": "\u8bb0\u8d26:x",
+            "amount": 10.0,
+            "type": "expense",
+            "as_of": "2026-03-31",
+        },
     )
     assert out["summary"] == "Ledger habit: test."
     assert out["confidence"] == "high"

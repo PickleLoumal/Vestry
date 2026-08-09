@@ -38,6 +38,12 @@ def _patch_list_amounts_base(monkeypatch) -> None:
         _convert,
     )
 
+    class _LedgerContext:
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
+
+    monkeypatch.setattr(transactions, "_get_ledger_repo", lambda: _LedgerContext())
+
 
 def _sample_transaction(*, tag: str = "日常开支") -> Transaction:
     return Transaction(
@@ -47,6 +53,8 @@ def _sample_transaction(*, tag: str = "日常开支") -> Transaction:
         transaction_type=TransactionType.EXPENSE,
         date=date(2026, 2, 13),
         description="早餐",
+        journal_entry_id="journal-tx-1",
+        entry_kind="expense",
         category="餐饮",
         source_account="汇丰One(3197)",
         tags=[tag],
@@ -70,7 +78,7 @@ def test_transactions_list_passes_tag_filter_to_page_repo(monkeypatch):
         ):
             _ = category_id, include_descendants, category_operator
             self.calls.append(("page", page, limit, tag, tag_operator))
-            return [_sample_transaction(tag=(tag or ["日常开支"])[0])], 1
+            return [_sample_transaction(tag=(tag or ["Daily Expenses"])[0])], 1
 
         async def get_by_date_range(self, *_args, **_kwargs):
             raise AssertionError("date-range path should not be used in this test")
@@ -84,12 +92,12 @@ def test_transactions_list_passes_tag_filter_to_page_repo(monkeypatch):
     client = TestClient(_transactions_app())
 
     response = client.get(
-        "/transactions/list?page=1&limit=10&tag=%E6%97%A5%E5%B8%B8%E5%BC%80%E6%94%AF",
+        "/transactions/list?page=1&limit=10&tag=Daily%20Expenses",
         headers={"Authorization": "Bearer dev-token"},
     )
 
     assert response.status_code == 200
-    assert repo.calls == [("page", 1, 10, ["日常开支"], "any")]
+    assert repo.calls == [("page", 1, 10, ["Daily Expenses"], "any")]
     body = response.json()
     assert body["transactions"][0]["tags"] == ["Daily Expenses"]
 
@@ -124,7 +132,7 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
                     category_operator,
                 )
             )
-            return [_sample_transaction(tag=(tag or ["固定支出"])[0])]
+            return [_sample_transaction(tag=(tag or ["Fixed Expenses"])[0])]
 
         async def get_reporting_currency(self) -> str:
             return "HKD"
@@ -136,7 +144,7 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
 
     response = client.get(
         "/transactions/list?start_date=2026-02-01&end_date=2026-02-28"
-        "&tag=%E5%9B%BA%E5%AE%9A%E6%94%AF%E5%87%BA&tag=Daily%20Expenses"
+        "&tag=Fixed%20Expenses&tag=Daily%20Expenses"
         "&tag=all&category_id=cat-food&category_id=cat-travel"
         "&tag_operator=not&category_operator=not",
         headers={"Authorization": "Bearer dev-token"},
@@ -148,7 +156,7 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
             "range",
             date(2026, 2, 1),
             date(2026, 2, 28),
-            ["固定支出", "Daily Expenses"],
+            ["Fixed Expenses", "Daily Expenses"],
             ["cat-food", "cat-travel"],
             True,
             "not",
@@ -188,6 +196,7 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
             "expense": 388.5,
             "balance": -388.5,
             "entries": 3,
+            "currency": "HKD",
         }
 
     monkeypatch.setattr(LedgerAnalyticsRepository, "get_transaction_summary", _summary)
@@ -340,6 +349,7 @@ def test_transactions_category_breakdown_endpoint_returns_tag_scoped_items(monke
                 "category_id": None,
                 "category_name": None,
                 "category_path": None,
+                "category_icon_key": None,
                 "amount": 152.3,
                 "entries": 3,
             },
@@ -348,6 +358,7 @@ def test_transactions_category_breakdown_endpoint_returns_tag_scoped_items(monke
                 "category_id": None,
                 "category_name": None,
                 "category_path": None,
+                "category_icon_key": None,
                 "amount": 48.0,
                 "entries": 1,
             },

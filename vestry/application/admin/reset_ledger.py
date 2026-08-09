@@ -13,19 +13,16 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import select
 
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.config import settings
 from vestry.ledger.db import initialize_ledger_engine, session_scope
+from vestry.ledger.maintenance import purge_ledger_contents
 from vestry.ledger.models import (
     AccountModel,
-    Base,
     CategoryModel,
-    CreditCardProfileModel,
-    CreditCardStatementModel,
-    CreditCardStatementPaymentModel,
     LedgerModel,
-    TransactionModel,
 )
 
 # Target balances from Cookie screenshot (2026-02-13)
@@ -224,7 +221,9 @@ def _match_transfers(
                         "source": out_row["account"],
                         "destination": dest,
                         "memo": out_row["memo"],
-                        "ledger_tag": out_row["ledger_tag"] or DEFAULT_SOURCE_LEDGER_TAG,
+                        "ledger_tag": (
+                            out_row["ledger_tag"] or DEFAULT_SOURCE_LEDGER_TAG
+                        ),
                         "type": "transfer",
                     }
                 )
@@ -273,54 +272,6 @@ def _compute_net(
         nets[tx["destination"]] += tx["amount"]
 
     return dict(nets)
-
-
-async def _delete_ledger_contents(
-    session,
-    *,
-    ledger_id: uuid.UUID,
-) -> dict[str, int]:
-    """Delete one ledger's contents without deleting the ledger or another tenant."""
-    counts: dict[str, int] = {}
-    account_ids = select(AccountModel.id).where(
-        AccountModel.ledger_id == ledger_id
-    )
-    statement_ids = select(CreditCardStatementModel.id).where(
-        CreditCardStatementModel.ledger_id == ledger_id
-    )
-    indirect_children = (
-        (
-            CreditCardStatementPaymentModel.__table__,
-            CreditCardStatementPaymentModel.statement_id.in_(statement_ids),
-        ),
-        (
-            CreditCardProfileModel.__table__,
-            CreditCardProfileModel.account_id.in_(account_ids),
-        ),
-    )
-    for table, predicate in indirect_children:
-        result = await session.execute(delete(table).where(predicate))
-        counts[table.name] = int(result.rowcount or 0)
-
-    await session.execute(
-        update(AccountModel)
-        .where(AccountModel.ledger_id == ledger_id)
-        .values(linked_account_id=None)
-    )
-    await session.execute(
-        update(CategoryModel)
-        .where(CategoryModel.ledger_id == ledger_id)
-        .values(parent_id=None)
-    )
-
-    for table in reversed(Base.metadata.sorted_tables):
-        if "ledger_id" not in table.c:
-            continue
-        result = await session.execute(
-            delete(table).where(table.c.ledger_id == ledger_id)
-        )
-        counts[table.name] = int(result.rowcount or 0)
-    return counts
 
 
 def _month_stats(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -406,9 +357,11 @@ async def reset_from_cookie_csv(
         if not apply:
             return dry_run_summary
 
-        deleted_counts = await _delete_ledger_contents(
+        deleted_counts = await purge_ledger_contents(
             session,
             ledger_id=ledger_uuid,
+            owner_user_id=owner,
+            prepare_for_rebuild=True,
         )
 
         account_map: dict[str, uuid.UUID] = {}
@@ -442,7 +395,12 @@ async def reset_from_cookie_csv(
         inserted = 0
         skipped = 0
 
-        for tx in normal_txs:
+        transaction_module = LedgerTransactionModule(
+            ledger_id=str(ledger_uuid),
+            owner_user_id=owner,
+        )
+
+        for index, tx in enumerate(normal_txs):
             acc_id = account_map.get(tx["account"])
             if not acc_id:
                 skipped += 1
@@ -450,40 +408,51 @@ async def reset_from_cookie_csv(
             tx_type = _category_type_for_flow(tx["flow"])
             cat_id = category_map.get((tx["category"], tx_type))
 
-            txm = TransactionModel(
+            await transaction_module.create(
+                {
+                    "source_account_id": str(acc_id),
+                    "category_id": str(cat_id) if cat_id is not None else None,
+                    "amount": tx["amount"],
+                    "currency": tx["currency"],
+                    "type": tx_type,
+                    "date": tx["date"],
+                    "description": tx["memo"] or tx["category"],
+                    "tags": _transaction_tags(tx["ledger_tag"]),
+                    "source_type": "cookie_reset",
+                    "source_id": "2026",
+                    "source_event_id": f"normal:{index}",
+                    "idempotency_key": f"cookie-reset:normal:{index}",
+                },
+                session=session,
                 ledger_id=ledger_uuid,
-                account_id=acc_id,
-                counter_account_id=None,
-                category_id=cat_id,
-                amount=tx["amount"],
-                currency=tx["currency"],
-                type=tx_type,
-                date=tx["date"],
-                description=tx["memo"] or tx["category"],
-                tags=_transaction_tags(tx["ledger_tag"]),
             )
-            session.add(txm)
             inserted += 1
 
-        for tx in transfer_txs:
+        for index, tx in enumerate(transfer_txs):
             src_id = account_map.get(tx["source"])
             dst_id = account_map.get(tx["destination"])
-            if not src_id:
+            if not src_id or not dst_id:
                 skipped += 1
                 continue
 
-            txm = TransactionModel(
+            await transaction_module.create(
+                {
+                    "source_account_id": str(src_id),
+                    "destination_account_id": str(dst_id),
+                    "amount": tx["amount"],
+                    "currency": tx["currency"],
+                    "type": "transfer",
+                    "date": tx["date"],
+                    "description": tx["memo"] or "转账",
+                    "tags": _transaction_tags(tx["ledger_tag"]),
+                    "source_type": "cookie_reset",
+                    "source_id": "2026",
+                    "source_event_id": f"transfer:{index}",
+                    "idempotency_key": f"cookie-reset:transfer:{index}",
+                },
+                session=session,
                 ledger_id=ledger_uuid,
-                account_id=src_id,
-                counter_account_id=dst_id,
-                amount=tx["amount"],
-                currency=tx["currency"],
-                type="transfer",
-                date=tx["date"],
-                description=tx["memo"] or "转账",
-                tags=_transaction_tags(tx["ledger_tag"]),
             )
-            session.add(txm)
             inserted += 1
 
         await session.flush()

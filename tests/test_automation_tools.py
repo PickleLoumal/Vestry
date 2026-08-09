@@ -199,7 +199,7 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
 
 
 @pytest.mark.asyncio
-async def test_chat_create_canonicalizes_retired_capability_aliases() -> None:
+async def test_chat_create_preserves_canonical_capability_name() -> None:
     automation_id = UUID("00000000-0000-0000-0000-000000000655")
     now = datetime(2026, 7, 10, tzinfo=timezone.utc)
     created = Automation(
@@ -226,9 +226,7 @@ async def test_chat_create_canonicalizes_retired_capability_aliases() -> None:
         name="ledger_transactions_query",
         input_schema={"type": "object"},
         handler=AsyncMock(),
-        semantics=ToolSemanticsSpec(
-            aliases=("ledger_recent_spending_read",),
-        ),
+        semantics=ToolSemanticsSpec(),
         display=ToolDisplaySpec(capability_kind="read"),
     )
     _query, manage, _memory = make_automation_tool_defs(
@@ -259,7 +257,7 @@ async def test_chat_create_canonicalizes_retired_capability_aliases() -> None:
                         "timezone": "Asia/Hong_Kong",
                     }
                 ),
-                "enabled_tool_names": ["ledger_recent_spending_read"],
+                "enabled_tool_names": ["ledger_transactions_query"],
             }
         )
 

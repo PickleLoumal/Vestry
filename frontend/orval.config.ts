@@ -38,6 +38,17 @@ export default defineConfig({
 
       // Use custom fetch wrapper for auth and baseUrl
       override: {
+        fetch: {
+          // customFetch throws for non-2xx responses and returns the decoded body.
+          // Generate that real transport contract instead of an unreachable
+          // status/header response union that forces consumers to hand-roll clients.
+          includeHttpResponseReturnType: false,
+          forceSuccessResponse: false,
+          // FastAPI list query parameters use form+explode semantics. Emitting
+          // repeated keys keeps goal_ids, factor_keys, and lifecycle_states
+          // round-trippable instead of collapsing them into one comma string.
+          explode: true,
+        },
         mutator: {
           path: './src/shared/api/fetcher.ts',
           name: 'customFetch',
@@ -49,7 +60,10 @@ export default defineConfig({
           useMutation: true,
           useInfinite: false,
           useSuspenseQuery: false,
-          signal: true, // Support AbortController
+          // Orval's fetch client currently passes the signal into the RequestInit
+          // slot without attaching it. Do not advertise cancellation that the
+          // generated transport cannot perform.
+          signal: false,
         },
 
         // Operation-specific overrides

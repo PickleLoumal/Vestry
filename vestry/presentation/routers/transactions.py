@@ -16,11 +16,12 @@ from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.transaction_defaults_suggestion import (
     TransactionDefaultsSuggestionService,
 )
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.domain.entities import Transaction
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
+from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.tag_query import (
     CANONICAL_LEDGER_TAGS,
@@ -72,9 +73,14 @@ def _get_repo() -> LedgerTransactionRepository:
     return LedgerTransactionRepository()
 
 
-def _get_write_service() -> TransactionWriteService:
-    """Get journal-backed write service."""
-    return TransactionWriteService()
+def _get_transaction_module() -> LedgerTransactionModule:
+    """Get the sole transaction write Module."""
+    return LedgerTransactionModule()
+
+
+def _get_ledger_repo() -> LedgerRepository:
+    """Get the owner-scoped canonical Ledger context Interface."""
+    return LedgerRepository()
 
 
 def _get_defaults_service() -> TransactionDefaultsSuggestionService:
@@ -96,19 +102,9 @@ def _normalize_filter_values(values: list[str] | None) -> list[str] | None:
 
 
 def _normalize_tag(tag: str | None) -> str | None:
-    """Normalize legacy single-value tag filters used by other endpoints."""
+    """Normalize a single-value tag filter through the canonical list policy."""
     normalized = _normalize_filter_values([tag] if tag is not None else None)
     return normalized[0] if normalized else None
-
-
-def _map_request_type(tx_type: str) -> str:
-    """Map frontend type to internal transaction type."""
-    mapping = {
-        "expense": "withdrawal",
-        "income": "deposit",
-        "transfer": "transfer",
-    }
-    return mapping.get(tx_type, "withdrawal")
 
 
 _TRANSACTION_MUTATION_CONFLICT_MARKERS = (
@@ -351,7 +347,7 @@ async def list_transactions(
         amounts_base = await analytics.convert_projection_amounts_to_base(
             [(tx.amount, tx.currency, tx.date) for tx in transactions]
         )
-        reporting_currency = await repo.get_reporting_currency()
+        reporting_currency = await _get_ledger_repo().get_reporting_currency()
 
         return TransactionListResponse(
             transactions=[
@@ -540,7 +536,7 @@ async def get_transaction(transaction_id: str) -> TransactionResponse:
         return _transaction_response(
             transaction,
             amount_base=amount_base,
-            reporting_currency=await repo.get_reporting_currency(),
+            reporting_currency=await _get_ledger_repo().get_reporting_currency(),
         )
     except HTTPException:
         raise
@@ -569,9 +565,9 @@ async def create_transaction(
         Created transaction with success status.
     """
     try:
-        service = _get_write_service()
+        service = _get_transaction_module()
         payload = request.model_dump(by_alias=True, exclude_none=True)
-        result = await service.create_transaction(payload)
+        result = await service.create(payload)
         return TransactionCreateResponse.model_validate(result, strict=False)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -595,9 +591,9 @@ async def update_transaction(
         Updated transaction with success status.
     """
     try:
-        service = _get_write_service()
+        service = _get_transaction_module()
         payload = request.model_dump(by_alias=True, exclude_unset=True)
-        result = await service.update_transaction(transaction_id, payload)
+        result = await service.revise(transaction_id, payload)
         if result.get("success"):
             result["message"] = "Transaction updated successfully"
         return TransactionCreateResponse.model_validate(result, strict=False)
@@ -621,8 +617,8 @@ async def delete_transaction(
         Deletion status.
     """
     try:
-        service = _get_write_service()
-        success = await service.delete_transaction(transaction_id)
+        service = _get_transaction_module()
+        success = await service.void(transaction_id)
 
         return TransactionDeleteResponse(
             success=success,
@@ -662,8 +658,7 @@ async def get_accounts_for_type(
     """
     try:
         repo = _get_repo()
-        mapped_type = _map_request_type(transaction_type)
-        result = await repo.get_accounts_for_type(mapped_type)
+        result = await repo.get_accounts_for_type(transaction_type)
 
         return AccountsForTypeResponse(
             source_accounts=[

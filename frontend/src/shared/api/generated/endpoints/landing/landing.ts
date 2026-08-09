@@ -21,29 +21,6 @@ import { customFetch } from '../../../fetcher'
  * Capture a waitlist email. Idempotent on the normalized address.
  * @summary Create Access Request
  */
-export type createAccessRequestLandingAccessRequestsPostResponse200 = {
-  data: AccessRequestResponse
-  status: 200
-}
-
-export type createAccessRequestLandingAccessRequestsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type createAccessRequestLandingAccessRequestsPostResponseSuccess =
-  createAccessRequestLandingAccessRequestsPostResponse200 & {
-    headers: Headers
-  }
-export type createAccessRequestLandingAccessRequestsPostResponseError =
-  createAccessRequestLandingAccessRequestsPostResponse422 & {
-    headers: Headers
-  }
-
-export type createAccessRequestLandingAccessRequestsPostResponse =
-  | createAccessRequestLandingAccessRequestsPostResponseSuccess
-  | createAccessRequestLandingAccessRequestsPostResponseError
-
 export const getCreateAccessRequestLandingAccessRequestsPostUrl = () => {
   return `/landing/access-requests`
 }
@@ -51,16 +28,13 @@ export const getCreateAccessRequestLandingAccessRequestsPostUrl = () => {
 export const createAccessRequestLandingAccessRequestsPost = async (
   accessRequestCreate: AccessRequestCreate,
   options?: RequestInit
-): Promise<createAccessRequestLandingAccessRequestsPostResponse> => {
-  return customFetch<createAccessRequestLandingAccessRequestsPostResponse>(
-    getCreateAccessRequestLandingAccessRequestsPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(accessRequestCreate),
-    }
-  )
+): Promise<AccessRequestResponse> => {
+  return customFetch<AccessRequestResponse>(getCreateAccessRequestLandingAccessRequestsPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(accessRequestCreate),
+  })
 }
 
 export const getCreateAccessRequestLandingAccessRequestsPostMutationOptions = <

@@ -97,8 +97,8 @@ def _native_assistant_message_phase(value: Any) -> AssistantMessagePhase | None:
 
 
 def _assistant_message_phase(value: Any) -> AssistantMessagePhase:
-    """Normalize phase at the provider boundary without downstream guessing."""
-    return _native_assistant_message_phase(value) or "final_answer"
+    """Preserve the optional provider phase without semantic inference."""
+    return _native_assistant_message_phase(value)
 
 
 def _event_output_index(value: Any) -> int | None:
@@ -536,9 +536,6 @@ class XAIResponsesClient:
                                     ),
                                 )
                                 usage_recorded = True
-                            fallback_phase: AssistantMessagePhase = (
-                                "commentary" if function_calls else "final_answer"
-                            )
                             for buffered_event in buffered_turn_events:
                                 if isinstance(
                                     buffered_event,
@@ -550,11 +547,8 @@ class XAIResponsesClient:
                                         buffered_event.item_id,
                                         {},
                                     )
-                                    phase = (
-                                        _native_assistant_message_phase(
-                                            stored.get("phase")
-                                        )
-                                        or fallback_phase
+                                    phase = _native_assistant_message_phase(
+                                        stored.get("phase")
                                     )
                                     yield replace(buffered_event, phase=phase)
                                 else:

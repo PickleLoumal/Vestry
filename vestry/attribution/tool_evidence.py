@@ -105,6 +105,7 @@ class EvidenceObservation(AttributionModel):
     """Strict tool-engine observation before run-scoped evidence materialization."""
 
     source: Literal["quant", "calc", "scout", "ledger", "web", "user"]
+    source_revision: str | None = Field(default=None, min_length=1)
     kind: Literal[
         "metric",
         "price",
@@ -338,7 +339,7 @@ def observation_to_evidence(
         display_value=display_value,
         quantity=quantity,
         literal=value.literal,
-        source_revision=source_revision,
+        source_revision=value.source_revision or source_revision,
         locator=locator,
         captured_at=str(captured_at) if captured_at not in (None, "") else None,
         confidence=float(confidence) if confidence is not None else None,

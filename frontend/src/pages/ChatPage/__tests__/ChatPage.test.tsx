@@ -6,14 +6,17 @@
  * {@link ChatStreamProvider} with a faked {@link ChatWsClient}, drive runtime
  * events through the store, and assert the rendered transcript.
  *
- * Behaviours that were asserted in the SSE era and are now intentionally gone:
+ * Removed behaviours that must not return:
  *   - abort the previous stream on a new request (server serializes turns)
  *   - abort the active run on session switch (b-no-session-switch-interrupt)
  *   - abort the active run on unmount (F2 — the actor owns the run)
  * The "no interrupt on session switch" guarantee is asserted positively below.
  */
 
+import 'fake-indexeddb/auto'
+
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import type { CanonicalChatNotification } from '@/shared/api/ws'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -22,10 +25,37 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const parseJson = <T,>(value: string): T => JSON.parse(value) as T
 
+class TestBroadcastChannel {
+  private static readonly channels = new Map<string, Set<TestBroadcastChannel>>()
+  onmessage: ((event: MessageEvent) => void) | null = null
+
+  constructor(private readonly name: string) {
+    const channels = TestBroadcastChannel.channels.get(name) ?? new Set()
+    channels.add(this)
+    TestBroadcastChannel.channels.set(name, channels)
+  }
+
+  postMessage(data: unknown): void {
+    for (const channel of TestBroadcastChannel.channels.get(this.name) ?? []) {
+      if (channel !== this) channel.onmessage?.({ data } as MessageEvent)
+    }
+  }
+
+  close(): void {
+    TestBroadcastChannel.channels.get(this.name)?.delete(this)
+  }
+
+  static reset(): void {
+    TestBroadcastChannel.channels.clear()
+  }
+}
+
 interface ChatSessionApi {
   onSessionSelect: (sessionId: string) => void
   onNewSession: () => void
 }
+
+type TestChatFrame = CanonicalChatNotification | RuntimeEnvelope
 
 // The session sidebar lives in AppLayout, not ChatPage; the page exposes its
 // session controls through `setChatSessionApi` on the outlet context. Capture
@@ -71,6 +101,14 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
 }))
 
 const wsMocks = vi.hoisted(() => {
+  class ChatWsRequestError extends Error {
+    code: string
+    constructor(code: string, message: string) {
+      super(message)
+      this.code = code
+    }
+  }
+
   class FakeChatWsClient {
     static latest: FakeChatWsClient | null = null
     handlers: Record<string, (...args: unknown[]) => void> = {}
@@ -82,20 +120,57 @@ const wsMocks = vi.hoisted(() => {
     }
     connect = vi.fn(async () => {})
     close = vi.fn()
-    send = vi.fn()
+    request = vi.fn(async (request: { method?: string }) => {
+      if (request.method === 'turn/start') {
+        return {
+          turn: {
+            id: crypto.randomUUID(),
+            items: [],
+            itemsView: 'notLoaded',
+            status: 'inProgress',
+            error: null,
+            startedAt: null,
+            completedAt: null,
+            durationMs: null,
+          },
+        }
+      }
+      if (request.method === 'thread/fork') {
+        return { thread: { id: crypto.randomUUID() } }
+      }
+      return {}
+    })
     getLastSeq = vi.fn(() => 0)
     resetSessionSeq = vi.fn()
-    emitEnvelope(envelope: RuntimeEnvelope) {
-      this.handlers.onEnvelope?.(envelope)
+    emitCanonical(notification: CanonicalChatNotification) {
+      this.handlers.onCanonicalNotification?.(notification)
+      if (notification.type === 'turn/started') this.handlers.onTurnStarted?.(notification)
+      if (notification.type === 'turn/completed') this.handlers.onTurnCompleted?.(notification)
+      if (notification.type === 'item/started') this.handlers.onItemStarted?.(notification)
+      if (notification.type === 'item/completed') this.handlers.onItemCompleted?.(notification)
     }
-    replayComplete(seq = 0, source: 'events' | 'legacy' = 'events') {
-      this.handlers.onReplayComplete?.(seq, source)
+    emitCanonicals(notifications: CanonicalChatNotification[]) {
+      for (const notification of notifications) this.emitCanonical(notification)
+    }
+    emitFrames(frames: TestChatFrame[]) {
+      for (const frame of frames) {
+        if ('globalSeq' in frame) this.emitSidecar(frame)
+        else this.emitCanonical(frame)
+      }
+    }
+    emitSidecar(envelope: RuntimeEnvelope) {
+      this.handlers.onSidecarEnvelope?.(envelope)
+    }
+    replayComplete(seq = 0) {
+      this.handlers.onReplayComplete?.(seq)
     }
   }
-  return { FakeChatWsClient }
+  return { ChatWsRequestError, FakeChatWsClient }
 })
 
 vi.mock('@/shared/api/ws', () => ({
+  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
+  ChatWsRequestError: wsMocks.ChatWsRequestError,
   // biome-ignore lint/style/useNamingConvention: mock must match exported class.
   ChatWsClient: wsMocks.FakeChatWsClient,
 }))
@@ -244,43 +319,76 @@ const StoreProbe = () => {
 
 const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: ++seq, event })
 const client = () => wsMocks.FakeChatWsClient.latest
-const sentOps = () => client()?.send.mock.calls.map((c) => c[0]) ?? []
-const opNames = () => sentOps().map((op) => (op as { op?: string }).op)
+const sentOps = () => client()?.request.mock.calls.map((c) => c[0]) ?? []
+const opNames = () => sentOps().map((op) => (op as { method?: string }).method)
 const selectSession = (id: string) => {
   act(() => {
     routerMocks.chatSessionApi.current?.onSessionSelect(id)
   })
 }
 
-const runStarted = (runId: string, input: string): RuntimeStreamEvent =>
-  parseJson(`{
-    "event": "run_started", "run_id": "${runId}", "sequence": 0,
-    "input": "${input}", "thread_id": "s", "metadata": {}
-  }`)
+const turnWire = (
+  runId: string,
+  status: 'inProgress' | 'completed' | 'failed',
+  error: Record<string, unknown> | null = null
+) => ({
+  id: runId,
+  items: [],
+  itemsView: 'notLoaded' as const,
+  error,
+  status,
+  startedAt: null,
+  completedAt: null,
+  durationMs: null,
+})
 
-const runCompleted = (runId: string, text: string): RuntimeStreamEvent => {
+const turnStarted = (runId: string, input: string): CanonicalChatNotification[] => [
+  { type: 'turn/started', threadId: 's', turn: turnWire(runId, 'inProgress') },
+  {
+    type: 'item/started',
+    threadId: 's',
+    turnId: runId,
+    startedAtMs: 0,
+    item: {
+      type: 'userMessage',
+      id: `${runId}:user`,
+      clientId: null,
+      content: [{ type: 'text', text: input }],
+    },
+  },
+]
+
+const answerCompleted = (runId: string, text: string): TestChatFrame[] => {
   const answer = attributedAnswerFixture(text, { runId, sessionId: 's' })
-  return {
-    event: 'run_completed',
-    run_id: runId,
-    sequence: 3,
-    node: null,
-    output: {
+  const item = {
+    type: 'agentMessage' as const,
+    id: `${runId}:assistant`,
+    text,
+    phase: 'final_answer' as const,
+    memoryCitation: null,
+  }
+  return [
+    { type: 'item/started', threadId: 's', turnId: runId, startedAtMs: 1, item },
+    { type: 'item/completed', threadId: 's', turnId: runId, completedAtMs: 2, item },
+    env({
+      event: 'answer_document',
+      run_id: runId,
+      sequence: 2,
+      node: null,
       document: answer.document,
       attribution: answer.attribution,
-      artifacts: [],
-      usage: null,
-      duration_ms: 1200,
-      provider_model: null,
-    },
-  }
+    }),
+    { type: 'turn/completed', threadId: 's', turn: turnWire(runId, 'completed') },
+  ]
 }
 
-const runFailed = (runId: string, message: string): RuntimeStreamEvent =>
-  parseJson(`{
-    "event": "run_failed", "run_id": "${runId}", "sequence": 3,
-    "error": { "code": "provider_error", "message": "${message}", "retryable": true }
-  }`)
+const turnFailed = (runId: string, message: string): CanonicalChatNotification[] => {
+  const error = { message, codexErrorInfo: null, additionalDetails: null }
+  return [
+    { type: 'error', threadId: 's', turnId: runId, error, willRetry: false },
+    { type: 'turn/completed', threadId: 's', turn: turnWire(runId, 'failed', error) },
+  ]
+}
 
 const askUserQuestion = (runId: string): RuntimeStreamEvent =>
   parseJson(`{
@@ -322,29 +430,27 @@ const askUserQuestionResolved = (runId: string): RuntimeStreamEvent =>
     "decision": "allow", "reason": "User answered.", "matched_rule": "user-decision"
   }`)
 
-const askUserQuestionResult = (runId: string): RuntimeStreamEvent =>
-  parseJson(`{
-    "event": "tool_result", "run_id": "${runId}", "sequence": 4,
-    "call_id": "call-question-1", "tool_name": "ask_user_question",
-    "display": {
-      "schema_version": 2, "user_facing_name": "Clarification", "group": "chat",
-      "collapse_kind": "default", "result_kind": "approval",
-      "transparent_wrapper": false, "render_grouped": false, "hidden": false,
-      "state": "success", "capability_kind": "action", "interaction_kind": "question",
-      "activity_surface": "work", "result_surface": "interaction"
-    },
-    "status": "success", "summary": "Captured answer.",
-    "output": { "answers_by_id": { "question-account": "Checking" } },
-    "artifacts": [], "duration_ms": 5
-  }`)
-
-const onboardingDraftUpdated = (runId: string): RuntimeStreamEvent =>
-  parseJson(`{
-    "event": "tool_result", "run_id": "${runId}", "sequence": 2,
-    "call_id": "call-draft-1", "tool_name": "onboarding_profile_goals_draft_update",
-    "status": "success", "summary": "Updated onboarding draft.",
-    "output": {"profile_focus": "style"}, "artifacts": []
-  }`)
+const toolCompleted = (
+  runId: string,
+  callId: string,
+  toolName: string
+): CanonicalChatNotification => ({
+  type: 'item/completed',
+  threadId: 's',
+  turnId: runId,
+  completedAtMs: 3,
+  item: {
+    type: 'dynamicToolCall',
+    id: callId,
+    namespace: null,
+    tool: toolName,
+    arguments: {},
+    status: 'completed',
+    contentItems: [{ type: 'inputText', text: 'Completed' }],
+    success: true,
+    durationMs: 5,
+  },
+})
 
 const renderChatPage = (props: React.ComponentProps<typeof ChatPage> = {}) =>
   render(
@@ -363,6 +469,23 @@ const sendMessage = (message: string) => {
 
 describe('ChatPage (event-sourced)', () => {
   beforeEach(() => {
+    TestBroadcastChannel.reset()
+    vi.stubGlobal('BroadcastChannel', TestBroadcastChannel)
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: async <T,>(
+          _name: string,
+          optionsOrCallback: LockOptions | (() => Promise<T> | T),
+          maybeCallback?: () => Promise<T> | T
+        ): Promise<T> => {
+          const callback =
+            typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback
+          if (!callback) throw new TypeError('Missing lock callback')
+          return callback()
+        },
+      },
+    })
     storage = {}
     seq = 0
     wsMocks.FakeChatWsClient.latest = null
@@ -464,7 +587,7 @@ describe('ChatPage (event-sourced)', () => {
             role: 'strategist',
             content: 'First answer',
             timestamp: '10:00:01',
-            sseComplete: true,
+            streamComplete: true,
           },
           { id: 3, role: 'user', content: 'Second question', timestamp: '10:01:00' },
         ])
@@ -496,7 +619,7 @@ describe('ChatPage (event-sourced)', () => {
             content: 'Let’s continue your profile.',
             timestamp: '10:00:00',
             isLoading: false,
-            sseComplete: true,
+            streamComplete: true,
             document: answer.document,
             attribution: answer.attribution,
           },
@@ -525,8 +648,8 @@ describe('ChatPage (event-sourced)', () => {
     expect(screen.queryByTestId('strategist-row-logo')).not.toBeInTheDocument()
     expect(screen.queryByTestId('thinking-block')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy response' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'More options' })).toBeInTheDocument()
-    expect(sentOps()).not.toContainEqual(expect.objectContaining({ op: 'user_turn' }))
+    expect(screen.queryByRole('button', { name: 'More options' })).not.toBeInTheDocument()
+    expect(sentOps()).not.toContainEqual(expect.objectContaining({ method: 'turn/start' }))
   })
 
   it('keeps guided onboarding on the answer transcript without evidence tabs', async () => {
@@ -565,11 +688,11 @@ describe('ChatPage (event-sourced)', () => {
     await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('true'))
 
     act(() => {
-      client()?.emitEnvelope(env(runStarted('run_draft', 'Add my savings account')))
+      client()?.emitCanonicals(turnStarted('run_draft', 'Add my savings account'))
     })
     await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('true'))
     act(() => {
-      client()?.emitEnvelope(env(runCompleted('run_draft', 'I added it to your draft.')))
+      client()?.emitFrames(answerCompleted('run_draft', 'I added it to your draft.'))
     })
 
     await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('false'))
@@ -589,15 +712,21 @@ describe('ChatPage (event-sourced)', () => {
     })
     sendMessage('Call me Jacky')
     act(() => {
-      client()?.emitEnvelope(env(runStarted('run_profile', 'Call me Jacky')))
-      client()?.emitEnvelope(env(onboardingDraftUpdated('run_profile')))
+      client()?.emitCanonicals(turnStarted('run_profile', 'Call me Jacky'))
+      client()?.emitCanonical(
+        toolCompleted(
+          'run_profile',
+          'call-draft-1',
+          'onboarding_profile_goals_draft_update'
+        )
+      )
     })
 
     await waitFor(() => expect(onOnboardingDraftUpdated).toHaveBeenCalledTimes(1))
     expect(screen.getByTestId('processing-state')).toHaveTextContent('true')
 
     act(() => {
-      client()?.emitEnvelope(env(runCompleted('run_profile', 'Nice to meet you, Jacky.')))
+      client()?.emitFrames(answerCompleted('run_profile', 'Nice to meet you, Jacky.'))
     })
     await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('false'))
   })
@@ -629,8 +758,8 @@ describe('ChatPage (event-sourced)', () => {
       })
     )
     act(() => {
-      client()?.emitEnvelope(env(runStarted('run_question', 'Add my current account')))
-      client()?.emitEnvelope(env(askUserQuestion('run_question')))
+      client()?.emitCanonicals(turnStarted('run_question', 'Add my current account'))
+      client()?.emitSidecar(env(askUserQuestion('run_question')))
     })
 
     await waitFor(() =>
@@ -641,13 +770,13 @@ describe('ChatPage (event-sourced)', () => {
     )
   })
 
-  it('docks a live pending question above the composer while keeping only a compact timeline event', async () => {
+  it('docks a live pending question once and adds its compact timeline event after resolution', async () => {
     const { container } = renderChatPage()
     sendMessage('Add my current account')
 
     act(() => {
-      client()?.emitEnvelope(env(runStarted('run_question_inline', 'Add my current account')))
-      client()?.emitEnvelope(env(askUserQuestion('run_question_inline')))
+      client()?.emitCanonicals(turnStarted('run_question_inline', 'Add my current account'))
+      client()?.emitSidecar(env(askUserQuestion('run_question_inline')))
     })
 
     await waitFor(() => {
@@ -656,8 +785,7 @@ describe('ChatPage (event-sourced)', () => {
       )
     })
     const timelineItem = container.querySelector('[data-run-timeline-item="ask_question"]')
-    expect(timelineItem).toHaveTextContent('Asking 1 question')
-    expect(timelineItem).not.toHaveTextContent('How should I classify this account?')
+    expect(timelineItem).toBeNull()
     const dock = screen.getByTestId('pending-question-dock')
     expect(dock).toHaveClass('mx-auto', 'max-w-[700px]')
     const composerInput = screen.getByLabelText('chat-input')
@@ -673,20 +801,32 @@ describe('ChatPage (event-sourced)', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('pending-question-dock')).not.toBeInTheDocument()
     )
-    expect(sentOps()).toContainEqual({
-      op: 'tool_permission',
-      call_id: 'call-question-1',
-      approved: true,
-      answers: { 'question-account': 'Checking' },
-    })
+    expect(sentOps()).toContainEqual(
+      expect.objectContaining({
+        method: 'vestry/toolPermission/resolve',
+        params: {
+          callId: 'call-question-1',
+          approved: true,
+          answers: { 'question-account': 'Checking' },
+        },
+      })
+    )
     expect(
       sentOps().find(
         (op) =>
-          (op as { op?: string; call_id?: string }).op === 'tool_permission' &&
-          (op as { call_id?: string }).call_id === 'call-question-1'
+          (op as { method?: string }).method === 'vestry/toolPermission/resolve' &&
+          (op as { params?: { callId?: string } }).params?.callId === 'call-question-1'
       )
-    ).not.toHaveProperty('request_id')
-    expect(container.querySelectorAll('[data-run-timeline-item="ask_question"]')).toHaveLength(1)
+    ).not.toHaveProperty('params.requestId')
+    act(() => {
+      client()?.emitSidecar(env(askUserQuestionResolved('run_question_inline')))
+      client()?.emitCanonical(
+        toolCompleted('run_question_inline', 'call-question-1', 'ask_user_question')
+      )
+    })
+    await waitFor(() =>
+      expect(container.querySelectorAll('[data-run-timeline-item="ask_question"]')).toHaveLength(1)
+    )
     expect(screen.getAllByRole('button', { name: /Asked 1 question/ })).toHaveLength(1)
   })
 
@@ -719,7 +859,7 @@ describe('ChatPage (event-sourced)', () => {
             content: '',
             timestamp: '10:00:00',
             isLoading: true,
-            sseComplete: false,
+            streamComplete: false,
             toolPermissions: [permission],
             runTimeline: [
               {
@@ -757,11 +897,12 @@ describe('ChatPage (event-sourced)', () => {
       expect(screen.queryByTestId('pending-tool-permission-dock')).not.toBeInTheDocument()
     )
     expect(await screen.findByText('Authorized')).toBeInTheDocument()
-    expect(sentOps()).toContainEqual({
-      op: 'tool_permission',
-      call_id: permission.callId,
-      approved: true,
-    })
+    expect(sentOps()).toContainEqual(
+      expect.objectContaining({
+        method: 'vestry/toolPermission/resolve',
+        params: { callId: permission.callId, approved: true },
+      })
+    )
   })
 
   it('docks a timeline-only pending question before its tool-permission effect arrives', async () => {
@@ -779,7 +920,7 @@ describe('ChatPage (event-sourced)', () => {
             content: '',
             timestamp: '10:00:00',
             isLoading: true,
-            sseComplete: false,
+            streamComplete: false,
             toolPermissions: [],
             runTimeline: [
               {
@@ -854,7 +995,7 @@ describe('ChatPage (event-sourced)', () => {
             content: '',
             timestamp: '10:00:00',
             isLoading: false,
-            sseComplete: true,
+            streamComplete: true,
             toolPermissions: [
               {
                 callId: 'call-stable-income',
@@ -898,11 +1039,13 @@ describe('ChatPage (event-sourced)', () => {
     await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
 
     act(() => {
-      client()?.emitEnvelope(env(runStarted('run_question_history', 'Add my current account')))
-      client()?.emitEnvelope(env(askUserQuestion('run_question_history')))
-      client()?.emitEnvelope(env(askUserQuestionResolved('run_question_history')))
-      client()?.emitEnvelope(env(askUserQuestionResult('run_question_history')))
-      client()?.emitEnvelope(env(runCompleted('run_question_history', 'Account classified.')))
+      client()?.emitCanonicals(turnStarted('run_question_history', 'Add my current account'))
+      client()?.emitSidecar(env(askUserQuestion('run_question_history')))
+      client()?.emitSidecar(env(askUserQuestionResolved('run_question_history')))
+      client()?.emitCanonical(
+        toolCompleted('run_question_history', 'call-question-1', 'ask_user_question')
+      )
+      client()?.emitFrames(answerCompleted('run_question_history', 'Account classified.'))
       client()?.replayComplete()
     })
 
@@ -915,7 +1058,12 @@ describe('ChatPage (event-sourced)', () => {
 
     fireEvent.click(disclosure)
 
-    expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Asked 1 question/ })).toHaveAttribute(
+        'aria-expanded',
+        'true'
+      )
+    )
     expect(screen.getByText('How should I classify this account?')).toBeVisible()
     expect(screen.getByText('Checking')).toBeVisible()
   })
@@ -951,7 +1099,7 @@ describe('ChatPage (event-sourced)', () => {
     expect(screen.getByLabelText('chat-input')).toBeInTheDocument()
   })
 
-  it('sends a user_turn op and shows the optimistic user bubble while processing', async () => {
+  it('sends turn/start and shows the optimistic user bubble while processing', async () => {
     renderChatPage()
     sendMessage('first question')
 
@@ -959,7 +1107,7 @@ describe('ChatPage (event-sourced)', () => {
       expect(screen.getAllByText('first question').length).toBeGreaterThan(0)
     })
     expect(screen.getByTestId('processing-state')).toHaveTextContent('true')
-    expect(opNames()).toContain('user_turn')
+    expect(opNames()).toContain('turn/start')
   })
 
   it('renders the committed answer once the run completes over the wire', async () => {
@@ -971,8 +1119,8 @@ describe('ChatPage (event-sourced)', () => {
     })
 
     act(() => {
-      client()?.emitEnvelope(env(runStarted('run_123', 'show me my runway')))
-      client()?.emitEnvelope(env(runCompleted('run_123', 'committed narrative')))
+      client()?.emitCanonicals(turnStarted('run_123', 'show me my runway'))
+      client()?.emitFrames(answerCompleted('run_123', 'committed narrative'))
     })
 
     await waitFor(() => {
@@ -990,8 +1138,8 @@ describe('ChatPage (event-sourced)', () => {
     sendMessage('run a fragile task')
 
     act(() => {
-      client()?.emitEnvelope(env(runStarted('run_failed_inline', 'run a fragile task')))
-      client()?.emitEnvelope(env(runFailed('run_failed_inline', 'Provider is unavailable.')))
+      client()?.emitCanonicals(turnStarted('run_failed_inline', 'run a fragile task'))
+      client()?.emitCanonicals(turnFailed('run_failed_inline', 'Provider is unavailable.'))
     })
 
     await waitFor(() => {
@@ -1013,6 +1161,6 @@ describe('ChatPage (event-sourced)', () => {
     selectSession('session-b')
 
     // b-no-session-switch-interrupt: switching the view never kills the run.
-    expect(opNames()).not.toContain('interrupt')
+    expect(opNames()).not.toContain('turn/interrupt')
   })
 })

@@ -23,6 +23,7 @@ from vestry.imports.contracts import (
     MAX_CSV_REVIEW_RESOLUTION_ROWS,
     CsvImportRowPage,
     CsvImportSession,
+    CsvReviewResolutionBatchReceipt,
     CsvReviewResolutionItem,
     CsvReviewResolutionRun,
     CsvReviewResolutionUpdate,
@@ -1271,6 +1272,92 @@ class CsvReviewResolutionItemAcceptResponse(BaseModel):
     result: CsvReviewResolutionResultResponse
 
 
+class CsvReviewResolutionBatchAcceptRequest(BaseModel):
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    version: int = Field(ge=1)
+    item_ids: list[UUID] = Field(
+        min_length=1,
+        max_length=MAX_CSV_REVIEW_RESOLUTION_ROWS,
+    )
+    idempotency_key: str = Field(min_length=8, max_length=255)
+
+    @field_validator("item_ids")
+    @classmethod
+    def _unique_item_ids(cls, value: list[UUID]) -> list[UUID]:
+        if len(value) != len(set(value)):
+            raise ValueError("item_ids must be unique")
+        return value
+
+
+class CsvReviewResolutionBatchUnitResponse(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    key: str
+    item_ids: list[UUID]
+    status: Literal[
+        "accepted",
+        "already_accepted",
+        "stale",
+        "not_actionable",
+        "requires_individual_action",
+    ]
+    result: CsvReviewResolutionResultResponse | None
+    detail: str | None
+
+
+class CsvReviewResolutionBatchReceiptResponse(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    id: UUID
+    session_id: UUID
+    idempotency_key: str
+    requested_item_ids: list[UUID]
+    before_version: int
+    after_version: int
+    units: list[CsvReviewResolutionBatchUnitResponse]
+    created_at: datetime
+
+    @classmethod
+    def from_domain(
+        cls,
+        receipt: CsvReviewResolutionBatchReceipt,
+    ) -> CsvReviewResolutionBatchReceiptResponse:
+        return cls.model_validate(
+            {
+                "id": receipt.id,
+                "session_id": receipt.session_id,
+                "idempotency_key": receipt.idempotency_key,
+                "requested_item_ids": list(receipt.requested_item_ids),
+                "before_version": receipt.before_version,
+                "after_version": receipt.after_version,
+                "units": [
+                    {
+                        "key": unit.key,
+                        "item_ids": list(unit.item_ids),
+                        "status": unit.status.value,
+                        "result": (
+                            CsvReviewResolutionResultResponse.from_domain(unit.result)
+                            if unit.result is not None
+                            else None
+                        ),
+                        "detail": unit.detail,
+                    }
+                    for unit in receipt.units
+                ],
+                "created_at": receipt.created_at,
+            },
+            strict=False,
+        )
+
+
+class CsvReviewResolutionBatchAcceptResponse(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    session: CsvImportSessionResponse
+    receipt: CsvReviewResolutionBatchReceiptResponse
+
+
 class CsvImportApproveRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
@@ -1716,8 +1803,7 @@ def _issue_detail(value: Any) -> dict[str, Any]:
         raw_code = str(value.get("code") or "").strip()
         code = (
             raw_code
-            if raw_code
-            in (CSV_REVIEW_ISSUE_CODES | CSV_RECURRING_REVIEW_SIGNAL_CODES)
+            if raw_code in (CSV_REVIEW_ISSUE_CODES | CSV_RECURRING_REVIEW_SIGNAL_CODES)
             else "unsupported_review_capability"
         )
         message = _issue_message(value)

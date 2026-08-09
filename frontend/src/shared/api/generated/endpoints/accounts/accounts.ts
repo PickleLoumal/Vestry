@@ -53,31 +53,6 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary Reconcile Account Target Balance
  */
-export type reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse200 =
-  {
-    data: TargetBalanceReconcileResponse
-    status: 200
-  }
-
-export type reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponseSuccess =
-  reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse200 & {
-    headers: Headers
-  }
-export type reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponseError =
-  reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse422 & {
-    headers: Headers
-  }
-
-export type reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse =
-  | reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponseSuccess
-  | reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponseError
-
 export const getReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostUrl =
   (accountId: string) => {
     return `/accounts/${accountId}/reconciliations/target-balance`
@@ -88,8 +63,8 @@ export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTarget
     accountId: string,
     targetBalanceReconcileRequest: TargetBalanceReconcileRequest,
     options?: RequestInit
-  ): Promise<reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse> => {
-    return customFetch<reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse>(
+  ): Promise<TargetBalanceReconcileResponse> => {
+    return customFetch<TargetBalanceReconcileResponse>(
       getReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostUrl(
         accountId
       ),
@@ -205,29 +180,6 @@ export const useReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTar
 /**
  * @summary List Account Reconciliations
  */
-export type listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse200 = {
-  data: ReconciliationRecordResponse[]
-  status: 200
-}
-
-export type listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseSuccess =
-  listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse200 & {
-    headers: Headers
-  }
-export type listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseError =
-  listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse =
-  | listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseSuccess
-  | listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseError
-
 export const getListAccountReconciliationsAccountsAccountIdReconciliationsGetUrl = (
   accountId: string
 ) => {
@@ -237,8 +189,8 @@ export const getListAccountReconciliationsAccountsAccountIdReconciliationsGetUrl
 export const listAccountReconciliationsAccountsAccountIdReconciliationsGet = async (
   accountId: string,
   options?: RequestInit
-): Promise<listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse> => {
-  return customFetch<listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse>(
+): Promise<ReconciliationRecordResponse[]> => {
+  return customFetch<ReconciliationRecordResponse[]>(
     getListAccountReconciliationsAccountsAccountIdReconciliationsGetUrl(accountId),
     {
       ...options,
@@ -276,8 +228,7 @@ export const getListAccountReconciliationsAccountsAccountIdReconciliationsGetQue
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>
-  > = ({ signal }) =>
-    listAccountReconciliationsAccountsAccountIdReconciliationsGet(accountId, signal)
+  > = () => listAccountReconciliationsAccountsAccountIdReconciliationsGet(accountId)
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
@@ -393,31 +344,6 @@ export function useListAccountReconciliationsAccountsAccountIdReconciliationsGet
 /**
  * @summary Get Account Reconciliation
  */
-export type getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse200 =
-  {
-    data: ReconciliationRecordResponse
-    status: 200
-  }
-
-export type getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponseSuccess =
-  getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse200 & {
-    headers: Headers
-  }
-export type getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponseError =
-  getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse422 & {
-    headers: Headers
-  }
-
-export type getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse =
-  | getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponseSuccess
-  | getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponseError
-
 export const getGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetUrl = (
   accountId: string,
   reconciliationId: string
@@ -429,8 +355,8 @@ export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliat
   accountId: string,
   reconciliationId: string,
   options?: RequestInit
-): Promise<getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse> => {
-  return customFetch<getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse>(
+): Promise<ReconciliationRecordResponse> => {
+  return customFetch<ReconciliationRecordResponse>(
     getGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetUrl(
       accountId,
       reconciliationId
@@ -485,11 +411,10 @@ export const getGetAccountReconciliationAccountsAccountIdReconciliationsReconcil
           typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
         >
       >
-    > = ({ signal }) =>
+    > = () =>
       getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet(
         accountId,
-        reconciliationId,
-        signal
+        reconciliationId
       )
 
     return {
@@ -665,29 +590,6 @@ export function useGetAccountReconciliationAccountsAccountIdReconciliationsRecon
  * Fetch the compact account preview used by chat mention hover cards.
  * @summary Get Account Preview
  */
-export type getAccountPreviewAccountsAccountIdPreviewGetResponse200 = {
-  data: AccountPreviewResponse
-  status: 200
-}
-
-export type getAccountPreviewAccountsAccountIdPreviewGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getAccountPreviewAccountsAccountIdPreviewGetResponseSuccess =
-  getAccountPreviewAccountsAccountIdPreviewGetResponse200 & {
-    headers: Headers
-  }
-export type getAccountPreviewAccountsAccountIdPreviewGetResponseError =
-  getAccountPreviewAccountsAccountIdPreviewGetResponse422 & {
-    headers: Headers
-  }
-
-export type getAccountPreviewAccountsAccountIdPreviewGetResponse =
-  | getAccountPreviewAccountsAccountIdPreviewGetResponseSuccess
-  | getAccountPreviewAccountsAccountIdPreviewGetResponseError
-
 export const getGetAccountPreviewAccountsAccountIdPreviewGetUrl = (accountId: string) => {
   return `/accounts/${accountId}/preview`
 }
@@ -695,8 +597,8 @@ export const getGetAccountPreviewAccountsAccountIdPreviewGetUrl = (accountId: st
 export const getAccountPreviewAccountsAccountIdPreviewGet = async (
   accountId: string,
   options?: RequestInit
-): Promise<getAccountPreviewAccountsAccountIdPreviewGetResponse> => {
-  return customFetch<getAccountPreviewAccountsAccountIdPreviewGetResponse>(
+): Promise<AccountPreviewResponse> => {
+  return customFetch<AccountPreviewResponse>(
     getGetAccountPreviewAccountsAccountIdPreviewGetUrl(accountId),
     {
       ...options,
@@ -731,7 +633,7 @@ export const getGetAccountPreviewAccountsAccountIdPreviewGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>
-  > = ({ signal }) => getAccountPreviewAccountsAccountIdPreviewGet(accountId, signal)
+  > = () => getAccountPreviewAccountsAccountIdPreviewGet(accountId)
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAccountPreviewAccountsAccountIdPreviewGet>>,
@@ -846,37 +748,14 @@ export function useGetAccountPreviewAccountsAccountIdPreviewGet<
 /**
  * @summary Read Accounts Summary
  */
-export type readAccountsSummaryAccountsReadSummaryGetResponse200 = {
-  data: LedgerAccountsReadResponse
-  status: 200
-}
-
-export type readAccountsSummaryAccountsReadSummaryGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type readAccountsSummaryAccountsReadSummaryGetResponseSuccess =
-  readAccountsSummaryAccountsReadSummaryGetResponse200 & {
-    headers: Headers
-  }
-export type readAccountsSummaryAccountsReadSummaryGetResponseError =
-  readAccountsSummaryAccountsReadSummaryGetResponse422 & {
-    headers: Headers
-  }
-
-export type readAccountsSummaryAccountsReadSummaryGetResponse =
-  | readAccountsSummaryAccountsReadSummaryGetResponseSuccess
-  | readAccountsSummaryAccountsReadSummaryGetResponseError
-
 export const getReadAccountsSummaryAccountsReadSummaryGetUrl = () => {
   return `/accounts/read-summary`
 }
 
 export const readAccountsSummaryAccountsReadSummaryGet = async (
   options?: RequestInit
-): Promise<readAccountsSummaryAccountsReadSummaryGetResponse> => {
-  return customFetch<readAccountsSummaryAccountsReadSummaryGetResponse>(
+): Promise<LedgerAccountsReadResponse> => {
+  return customFetch<LedgerAccountsReadResponse>(
     getReadAccountsSummaryAccountsReadSummaryGetUrl(),
     {
       ...options,
@@ -907,7 +786,7 @@ export const getReadAccountsSummaryAccountsReadSummaryGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>
-  > = ({ signal }) => readAccountsSummaryAccountsReadSummaryGet(signal)
+  > = () => readAccountsSummaryAccountsReadSummaryGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readAccountsSummaryAccountsReadSummaryGet>>,
@@ -1015,29 +894,6 @@ export function useReadAccountsSummaryAccountsReadSummaryGet<
 /**
  * @summary Read Credit Card Statement Preview
  */
-export type readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse200 = {
-  data: LedgerCardStatementReadResponse
-  status: 200
-}
-
-export type readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponseSuccess =
-  readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse200 & {
-    headers: Headers
-  }
-export type readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponseError =
-  readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse422 & {
-    headers: Headers
-  }
-
-export type readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse =
-  | readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponseSuccess
-  | readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponseError
-
 export const getReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetUrl = (
   params?: ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams
 ) => {
@@ -1059,8 +915,8 @@ export const getReadCreditCardStatementPreviewAccountsCreditCardsStatementPrevie
 export const readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet = async (
   params?: ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams,
   options?: RequestInit
-): Promise<readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse> => {
-  return customFetch<readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetResponse>(
+): Promise<LedgerCardStatementReadResponse> => {
+  return customFetch<LedgerCardStatementReadResponse>(
     getReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetUrl(params),
     {
       ...options,
@@ -1102,8 +958,7 @@ export const getReadCreditCardStatementPreviewAccountsCreditCardsStatementPrevie
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet>>
-  > = ({ signal }) =>
-    readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet(params, signal)
+  > = () => readCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<
@@ -1248,29 +1103,6 @@ export function useReadCreditCardStatementPreviewAccountsCreditCardsStatementPre
  * Return the same scoped payment-intake snapshot used by chat tools.
  * @summary Read Credit Card Payment Options
  */
-export type readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse200 = {
-  data: LedgerCreditCardPaymentOptionsReadResponse
-  status: 200
-}
-
-export type readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseSuccess =
-  readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse200 & {
-    headers: Headers
-  }
-export type readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseError =
-  readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse422 & {
-    headers: Headers
-  }
-
-export type readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse =
-  | readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseSuccess
-  | readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseError
-
 export const getReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetUrl = (
   params: ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams
 ) => {
@@ -1292,8 +1124,8 @@ export const getReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet
 export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet = async (
   params: ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams,
   options?: RequestInit
-): Promise<readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse> => {
-  return customFetch<readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse>(
+): Promise<LedgerCreditCardPaymentOptionsReadResponse> => {
+  return customFetch<LedgerCreditCardPaymentOptionsReadResponse>(
     getReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetUrl(params),
     {
       ...options,
@@ -1335,8 +1167,7 @@ export const getReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>>
-  > = ({ signal }) =>
-    readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet(params, signal)
+  > = () => readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGet>>,
@@ -1475,29 +1306,6 @@ export function useReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptions
 /**
  * @summary List Credit Card Statements
  */
-export type listCreditCardStatementsAccountsAccountIdStatementsGetResponse200 = {
-  data: CreditCardStatementResponse[]
-  status: 200
-}
-
-export type listCreditCardStatementsAccountsAccountIdStatementsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listCreditCardStatementsAccountsAccountIdStatementsGetResponseSuccess =
-  listCreditCardStatementsAccountsAccountIdStatementsGetResponse200 & {
-    headers: Headers
-  }
-export type listCreditCardStatementsAccountsAccountIdStatementsGetResponseError =
-  listCreditCardStatementsAccountsAccountIdStatementsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listCreditCardStatementsAccountsAccountIdStatementsGetResponse =
-  | listCreditCardStatementsAccountsAccountIdStatementsGetResponseSuccess
-  | listCreditCardStatementsAccountsAccountIdStatementsGetResponseError
-
 export const getListCreditCardStatementsAccountsAccountIdStatementsGetUrl = (accountId: string) => {
   return `/accounts/${accountId}/statements`
 }
@@ -1505,8 +1313,8 @@ export const getListCreditCardStatementsAccountsAccountIdStatementsGetUrl = (acc
 export const listCreditCardStatementsAccountsAccountIdStatementsGet = async (
   accountId: string,
   options?: RequestInit
-): Promise<listCreditCardStatementsAccountsAccountIdStatementsGetResponse> => {
-  return customFetch<listCreditCardStatementsAccountsAccountIdStatementsGetResponse>(
+): Promise<CreditCardStatementResponse[]> => {
+  return customFetch<CreditCardStatementResponse[]>(
     getListCreditCardStatementsAccountsAccountIdStatementsGetUrl(accountId),
     {
       ...options,
@@ -1544,7 +1352,7 @@ export const getListCreditCardStatementsAccountsAccountIdStatementsGetQueryOptio
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>
-  > = ({ signal }) => listCreditCardStatementsAccountsAccountIdStatementsGet(accountId, signal)
+  > = () => listCreditCardStatementsAccountsAccountIdStatementsGet(accountId)
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listCreditCardStatementsAccountsAccountIdStatementsGet>>,
@@ -1659,29 +1467,6 @@ export function useListCreditCardStatementsAccountsAccountIdStatementsGet<
 /**
  * @summary Pay Credit Card Statement
  */
-export type payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse200 = {
-  data: CreditCardStatementPaymentResponse
-  status: 200
-}
-
-export type payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseSuccess =
-  payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse200 & {
-    headers: Headers
-  }
-export type payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseError =
-  payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse422 & {
-    headers: Headers
-  }
-
-export type payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse =
-  | payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseSuccess
-  | payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseError
-
 export const getPayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostUrl = (
   accountId: string,
   statementId: string
@@ -1694,8 +1479,8 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
   statementId: string,
   creditCardStatementPaymentRequest: CreditCardStatementPaymentRequest,
   options?: RequestInit
-): Promise<payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse> => {
-  return customFetch<payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse>(
+): Promise<CreditCardStatementPaymentResponse> => {
+  return customFetch<CreditCardStatementPaymentResponse>(
     getPayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostUrl(
       accountId,
       statementId
@@ -1791,31 +1576,6 @@ export const usePayCreditCardStatementAccountsAccountIdStatementsStatementIdPayP
 /**
  * @summary Update Credit Card Statement Carry Forward
  */
-export type updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse200 =
-  {
-    data: CreditCardStatementResponse
-    status: 200
-  }
-
-export type updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSuccess =
-  updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse200 & {
-    headers: Headers
-  }
-export type updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseError =
-  updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse =
-  | updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSuccess
-  | updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseError
-
 export const getUpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchUrl =
   (accountId: string, statementId: string) => {
     return `/accounts/${accountId}/statements/${statementId}/carry-forward`
@@ -1827,8 +1587,8 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     statementId: string,
     creditCardStatementCarryForwardRequest: CreditCardStatementCarryForwardRequest,
     options?: RequestInit
-  ): Promise<updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse> => {
-    return customFetch<updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse>(
+  ): Promise<CreditCardStatementResponse> => {
+    return customFetch<CreditCardStatementResponse>(
       getUpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchUrl(
         accountId,
         statementId
@@ -1944,31 +1704,6 @@ export const useUpdateCreditCardStatementCarryForwardAccountsAccountIdStatements
 /**
  * @summary Update Credit Card Statement Manual Close
  */
-export type updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse200 =
-  {
-    data: CreditCardStatementResponse
-    status: 200
-  }
-
-export type updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSuccess =
-  updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse200 & {
-    headers: Headers
-  }
-export type updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseError =
-  updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse =
-  | updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSuccess
-  | updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseError
-
 export const getUpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchUrl =
   (accountId: string, statementId: string) => {
     return `/accounts/${accountId}/statements/${statementId}/manual-close`
@@ -1980,8 +1715,8 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     statementId: string,
     creditCardStatementManualCloseRequest: CreditCardStatementManualCloseRequest,
     options?: RequestInit
-  ): Promise<updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse> => {
-    return customFetch<updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse>(
+  ): Promise<CreditCardStatementResponse> => {
+    return customFetch<CreditCardStatementResponse>(
       getUpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchUrl(
         accountId,
         statementId
@@ -2104,29 +1839,6 @@ Returns:
     Account data.
  * @summary Get Account
  */
-export type getAccountAccountsAccountIdGetResponse200 = {
-  data: AccountResponse
-  status: 200
-}
-
-export type getAccountAccountsAccountIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getAccountAccountsAccountIdGetResponseSuccess =
-  getAccountAccountsAccountIdGetResponse200 & {
-    headers: Headers
-  }
-export type getAccountAccountsAccountIdGetResponseError =
-  getAccountAccountsAccountIdGetResponse422 & {
-    headers: Headers
-  }
-
-export type getAccountAccountsAccountIdGetResponse =
-  | getAccountAccountsAccountIdGetResponseSuccess
-  | getAccountAccountsAccountIdGetResponseError
-
 export const getGetAccountAccountsAccountIdGetUrl = (accountId: string) => {
   return `/accounts/${accountId}`
 }
@@ -2134,14 +1846,11 @@ export const getGetAccountAccountsAccountIdGetUrl = (accountId: string) => {
 export const getAccountAccountsAccountIdGet = async (
   accountId: string,
   options?: RequestInit
-): Promise<getAccountAccountsAccountIdGetResponse> => {
-  return customFetch<getAccountAccountsAccountIdGetResponse>(
-    getGetAccountAccountsAccountIdGetUrl(accountId),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<AccountResponse> => {
+  return customFetch<AccountResponse>(getGetAccountAccountsAccountIdGetUrl(accountId), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetAccountAccountsAccountIdGetQueryKey = (accountId?: string) => {
@@ -2163,9 +1872,8 @@ export const getGetAccountAccountsAccountIdGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getGetAccountAccountsAccountIdGetQueryKey(accountId)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>> = ({
-    signal,
-  }) => getAccountAccountsAccountIdGet(accountId, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>> = () =>
+    getAccountAccountsAccountIdGet(accountId)
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>,
@@ -2269,29 +1977,6 @@ Returns:
     Update result with updated account data.
  * @summary Update Account
  */
-export type updateAccountAccountsAccountIdPutResponse200 = {
-  data: AccountUpdateResponse
-  status: 200
-}
-
-export type updateAccountAccountsAccountIdPutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateAccountAccountsAccountIdPutResponseSuccess =
-  updateAccountAccountsAccountIdPutResponse200 & {
-    headers: Headers
-  }
-export type updateAccountAccountsAccountIdPutResponseError =
-  updateAccountAccountsAccountIdPutResponse422 & {
-    headers: Headers
-  }
-
-export type updateAccountAccountsAccountIdPutResponse =
-  | updateAccountAccountsAccountIdPutResponseSuccess
-  | updateAccountAccountsAccountIdPutResponseError
-
 export const getUpdateAccountAccountsAccountIdPutUrl = (accountId: string) => {
   return `/accounts/${accountId}`
 }
@@ -2300,16 +1985,13 @@ export const updateAccountAccountsAccountIdPut = async (
   accountId: string,
   accountUpdateRequest: AccountUpdateRequest,
   options?: RequestInit
-): Promise<updateAccountAccountsAccountIdPutResponse> => {
-  return customFetch<updateAccountAccountsAccountIdPutResponse>(
-    getUpdateAccountAccountsAccountIdPutUrl(accountId),
-    {
-      ...options,
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(accountUpdateRequest),
-    }
-  )
+): Promise<AccountUpdateResponse> => {
+  return customFetch<AccountUpdateResponse>(getUpdateAccountAccountsAccountIdPutUrl(accountId), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(accountUpdateRequest),
+  })
 }
 
 export const getUpdateAccountAccountsAccountIdPutMutationOptions = <
@@ -2383,29 +2065,6 @@ export const useUpdateAccountAccountsAccountIdPut = <
  * Delete an account.
  * @summary Delete Account
  */
-export type deleteAccountAccountsAccountIdDeleteResponse200 = {
-  data: AccountDeleteResponse
-  status: 200
-}
-
-export type deleteAccountAccountsAccountIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteAccountAccountsAccountIdDeleteResponseSuccess =
-  deleteAccountAccountsAccountIdDeleteResponse200 & {
-    headers: Headers
-  }
-export type deleteAccountAccountsAccountIdDeleteResponseError =
-  deleteAccountAccountsAccountIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteAccountAccountsAccountIdDeleteResponse =
-  | deleteAccountAccountsAccountIdDeleteResponseSuccess
-  | deleteAccountAccountsAccountIdDeleteResponseError
-
 export const getDeleteAccountAccountsAccountIdDeleteUrl = (accountId: string) => {
   return `/accounts/${accountId}`
 }
@@ -2413,14 +2072,11 @@ export const getDeleteAccountAccountsAccountIdDeleteUrl = (accountId: string) =>
 export const deleteAccountAccountsAccountIdDelete = async (
   accountId: string,
   options?: RequestInit
-): Promise<deleteAccountAccountsAccountIdDeleteResponse> => {
-  return customFetch<deleteAccountAccountsAccountIdDeleteResponse>(
-    getDeleteAccountAccountsAccountIdDeleteUrl(accountId),
-    {
-      ...options,
-      method: 'DELETE',
-    }
-  )
+): Promise<AccountDeleteResponse> => {
+  return customFetch<AccountDeleteResponse>(getDeleteAccountAccountsAccountIdDeleteUrl(accountId), {
+    ...options,
+    method: 'DELETE',
+  })
 }
 
 export const getDeleteAccountAccountsAccountIdDeleteMutationOptions = <
@@ -2500,27 +2156,6 @@ Returns:
     List of accounts.
  * @summary List Accounts
  */
-export type listAccountsAccountsGetResponse200 = {
-  data: ListAccountsAccountsGet200
-  status: 200
-}
-
-export type listAccountsAccountsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listAccountsAccountsGetResponseSuccess = listAccountsAccountsGetResponse200 & {
-  headers: Headers
-}
-export type listAccountsAccountsGetResponseError = listAccountsAccountsGetResponse422 & {
-  headers: Headers
-}
-
-export type listAccountsAccountsGetResponse =
-  | listAccountsAccountsGetResponseSuccess
-  | listAccountsAccountsGetResponseError
-
 export const getListAccountsAccountsGetUrl = (params?: ListAccountsAccountsGetParams) => {
   const normalizedParams = new URLSearchParams()
 
@@ -2538,8 +2173,8 @@ export const getListAccountsAccountsGetUrl = (params?: ListAccountsAccountsGetPa
 export const listAccountsAccountsGet = async (
   params?: ListAccountsAccountsGetParams,
   options?: RequestInit
-): Promise<listAccountsAccountsGetResponse> => {
-  return customFetch<listAccountsAccountsGetResponse>(getListAccountsAccountsGetUrl(params), {
+): Promise<ListAccountsAccountsGet200> => {
+  return customFetch<ListAccountsAccountsGet200>(getListAccountsAccountsGetUrl(params), {
     ...options,
     method: 'GET',
   })
@@ -2564,9 +2199,8 @@ export const getListAccountsAccountsGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getListAccountsAccountsGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAccountsAccountsGet>>> = ({
-    signal,
-  }) => listAccountsAccountsGet(params, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAccountsAccountsGet>>> = () =>
+    listAccountsAccountsGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listAccountsAccountsGet>>,
@@ -2663,27 +2297,6 @@ export function useListAccountsAccountsGet<
  * Create a ledger account.
  * @summary Create Account
  */
-export type createAccountAccountsPostResponse200 = {
-  data: AccountCreateResponse
-  status: 200
-}
-
-export type createAccountAccountsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type createAccountAccountsPostResponseSuccess = createAccountAccountsPostResponse200 & {
-  headers: Headers
-}
-export type createAccountAccountsPostResponseError = createAccountAccountsPostResponse422 & {
-  headers: Headers
-}
-
-export type createAccountAccountsPostResponse =
-  | createAccountAccountsPostResponseSuccess
-  | createAccountAccountsPostResponseError
-
 export const getCreateAccountAccountsPostUrl = () => {
   return `/accounts/`
 }
@@ -2691,8 +2304,8 @@ export const getCreateAccountAccountsPostUrl = () => {
 export const createAccountAccountsPost = async (
   accountCreateRequest: AccountCreateRequest,
   options?: RequestInit
-): Promise<createAccountAccountsPostResponse> => {
-  return customFetch<createAccountAccountsPostResponse>(getCreateAccountAccountsPostUrl(), {
+): Promise<AccountCreateResponse> => {
+  return customFetch<AccountCreateResponse>(getCreateAccountAccountsPostUrl(), {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
@@ -2768,29 +2381,6 @@ export const useCreateAccountAccountsPost = <TError = HTTPValidationError, TCont
  * Archive an account without deleting its financial history.
  * @summary Archive Account
  */
-export type archiveAccountAccountsAccountIdArchivePostResponse200 = {
-  data: AccountArchiveResponse
-  status: 200
-}
-
-export type archiveAccountAccountsAccountIdArchivePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type archiveAccountAccountsAccountIdArchivePostResponseSuccess =
-  archiveAccountAccountsAccountIdArchivePostResponse200 & {
-    headers: Headers
-  }
-export type archiveAccountAccountsAccountIdArchivePostResponseError =
-  archiveAccountAccountsAccountIdArchivePostResponse422 & {
-    headers: Headers
-  }
-
-export type archiveAccountAccountsAccountIdArchivePostResponse =
-  | archiveAccountAccountsAccountIdArchivePostResponseSuccess
-  | archiveAccountAccountsAccountIdArchivePostResponseError
-
 export const getArchiveAccountAccountsAccountIdArchivePostUrl = (accountId: string) => {
   return `/accounts/${accountId}/archive`
 }
@@ -2798,8 +2388,8 @@ export const getArchiveAccountAccountsAccountIdArchivePostUrl = (accountId: stri
 export const archiveAccountAccountsAccountIdArchivePost = async (
   accountId: string,
   options?: RequestInit
-): Promise<archiveAccountAccountsAccountIdArchivePostResponse> => {
-  return customFetch<archiveAccountAccountsAccountIdArchivePostResponse>(
+): Promise<AccountArchiveResponse> => {
+  return customFetch<AccountArchiveResponse>(
     getArchiveAccountAccountsAccountIdArchivePostUrl(accountId),
     {
       ...options,
@@ -2879,29 +2469,6 @@ export const useArchiveAccountAccountsAccountIdArchivePost = <
  * Restore a previously archived account.
  * @summary Restore Account
  */
-export type restoreAccountAccountsAccountIdRestorePostResponse200 = {
-  data: AccountArchiveResponse
-  status: 200
-}
-
-export type restoreAccountAccountsAccountIdRestorePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type restoreAccountAccountsAccountIdRestorePostResponseSuccess =
-  restoreAccountAccountsAccountIdRestorePostResponse200 & {
-    headers: Headers
-  }
-export type restoreAccountAccountsAccountIdRestorePostResponseError =
-  restoreAccountAccountsAccountIdRestorePostResponse422 & {
-    headers: Headers
-  }
-
-export type restoreAccountAccountsAccountIdRestorePostResponse =
-  | restoreAccountAccountsAccountIdRestorePostResponseSuccess
-  | restoreAccountAccountsAccountIdRestorePostResponseError
-
 export const getRestoreAccountAccountsAccountIdRestorePostUrl = (accountId: string) => {
   return `/accounts/${accountId}/restore`
 }
@@ -2909,8 +2476,8 @@ export const getRestoreAccountAccountsAccountIdRestorePostUrl = (accountId: stri
 export const restoreAccountAccountsAccountIdRestorePost = async (
   accountId: string,
   options?: RequestInit
-): Promise<restoreAccountAccountsAccountIdRestorePostResponse> => {
-  return customFetch<restoreAccountAccountsAccountIdRestorePostResponse>(
+): Promise<AccountArchiveResponse> => {
+  return customFetch<AccountArchiveResponse>(
     getRestoreAccountAccountsAccountIdRestorePostUrl(accountId),
     {
       ...options,

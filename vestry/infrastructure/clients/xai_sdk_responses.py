@@ -91,13 +91,7 @@ def _typed_assistant_turn_events(
     buffered_events: list[tuple[ResponseStreamEvent, AssistantMessagePhase | None]],
     authoritative_text: str | None = None,
 ) -> list[ResponseStreamEvent]:
-    """Apply the xAI SDK chat fallback only at this adapter boundary.
-
-    SDK chat chunks normally have no Responses assistant ``phase``. Visible
-    text in a client-tool turn is commentary; text in a tool-free turn is the
-    final answer. Native phase wins when the SDK supplies it. Reasoning chunks
-    are never accepted by this buffer and remain reasoning-only events.
-    """
+    """Preserve the xAI SDK's native optional phase on one item lifecycle."""
     native_phase = next(
         (
             phase
@@ -106,12 +100,7 @@ def _typed_assistant_turn_events(
         ),
         None,
     )
-    fallback_phase: AssistantMessagePhase = (
-        "commentary"
-        if any(isinstance(event, ResponseToolCall) for event, _ in buffered_events)
-        else "final_answer"
-    )
-    phase = native_phase or fallback_phase
+    phase = native_phase
     assistant_item_id = f"xai_sdk_message_{response_id}_0"
     assistant_output_index: int | None = None
     assistant_text_parts: list[str] = []

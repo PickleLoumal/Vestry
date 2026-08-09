@@ -4,9 +4,10 @@ Agents router.
 Handles AI agent pipeline endpoints with Dependency Injection.
 
 Chat runtime:
-- /ws: WebSocket session-actor transport (VES-168). User turns, branch
-  edit/regenerate, tool-permission resolution, and proposal approve/reject are
-  typed WS ops; legacy SSE/JSON chat endpoints were removed in the hard cut.
+- /ws: WebSocket session-actor transport (VES-168). User turns, thread forks,
+  and tool-permission resolution are typed WS requests; legacy
+  SSE/JSON chat endpoints were removed in the hard cut. Proposal-group
+  decisions use the versioned REST resources below.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import asyncio
 import json
 import time
 import uuid
-from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
@@ -104,13 +105,14 @@ from vestry.presentation.schemas.skills import (
     UserSkillPreferencesUpdate,
 )
 from vestry.presentation.schemas.ws import (
-    CLIENT_OP_ADAPTER,
-    InterruptOpModel,
-    LatencyObservationOpModel,
-    ProposalDecisionOpModel,
-    SubscribeOp,
-    ToolPermissionOpModel,
-    UserTurnOpModel,
+    CLIENT_MESSAGE_ADAPTER,
+    LatencyObservationRequestModel,
+    SubscribeRequestModel,
+    ThreadForkRequestModel,
+    ToolPermissionRequestModel,
+    TurnInterruptRequestModel,
+    TurnStartRequestModel,
+    TurnSteerRequestModel,
 )
 from vestry.presentation.websocket_auth import (
     accepted_ws_subprotocol as _accepted_ws_subprotocol,
@@ -122,7 +124,7 @@ from vestry.presentation.websocket_auth import (
     desktop_startup_token_valid,
 )
 from vestry.presentation.websocket_auth import (
-    has_legacy_bearer_subprotocol as _has_legacy_bearer_subprotocol,
+    has_bearer_subprotocol as _has_bearer_subprotocol,
 )
 from vestry.presentation.websocket_auth import (
     ws_origin_allowed as _ws_origin_allowed,
@@ -313,28 +315,25 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
 # WebSocket session actor endpoint (VES-168)
 # =============================================================================
 
-_WS_WORK_ACTIVITY_CAPABILITY = "work_activity"
-
-
 def _desktop_startup_token_valid(websocket: WebSocket) -> bool:
-    """Compatibility name for the shared browser WebSocket auth contract."""
+    """Validate the shared browser WebSocket startup-token contract."""
 
     return desktop_startup_token_valid(websocket)
 
 
-def _ws_event_supported(event: Mapping[str, Any], capabilities: frozenset[str]) -> bool:
-    """Return whether a negotiated client can consume one runtime event.
+def _ws_request_id(raw: str) -> str | int | None:
+    """Recover the Codex request id before typed request deserialization."""
 
-    Work activities are optional presentation state. Older ``vestry.v1``
-    clients fail closed on unknown discriminated-union members, so the server
-    withholds this event unless the subscribe op explicitly advertises support.
-    Accuracy-bearing and terminal events remain mandatory.
-    """
-
-    return (
-        event.get("event") != "work_activity"
-        or _WS_WORK_ACTIVITY_CAPABILITY in capabilities
-    )
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    request_id = payload.get("id")
+    if isinstance(request_id, bool) or not isinstance(request_id, (str, int)):
+        return None
+    return request_id
 
 
 async def _ws_send_loop(
@@ -342,22 +341,25 @@ async def _ws_send_loop(
     subscriber,
     *,
     after_seq: int,
-    capabilities: frozenset[str] = frozenset(),
 ) -> None:
-    """Drain the subscriber queue to the socket, dedup by global seq."""
+    """Drain actor messages as Codex-shaped JSON-RPC notifications."""
     last_seq = after_seq
     while True:
         message = await subscriber.queue.get()
-        if message.get("type") == "event":
+        message_type = message.get("type")
+        if message_type == "protocol_record":
             seq = int(message.get("seq", 0))
             if seq <= last_seq:
                 continue
             last_seq = seq
-            data = message.get("data")
-            if isinstance(data, Mapping) and not _ws_event_supported(
-                data, capabilities
-            ):
-                continue
+            await websocket.send_json(message.get("data"))
+            await websocket.send_json(
+                {
+                    "method": "vestry/cursor/advanced",
+                    "params": {"seq": seq},
+                }
+            )
+            continue
         await websocket.send_json(message)
 
 
@@ -365,33 +367,28 @@ async def _build_ws_session_state(
     session_id: str,
     *,
     actor: str,
-    had_replay_events: bool,
-    is_fresh_subscribe: bool,
-) -> tuple[dict[str, Any], str]:
-    """Build the ``session_state`` sidecar + transcript_source (VES-168 A).
+    active_tip_turn_id: str | None,
+    visible_turn_ids: tuple[str, ...],
+) -> dict[str, Any]:
+    """Build the mutable ``session_state`` sidecar (VES-168 A).
 
-    Returns ``(session_state_message, transcript_source)``. Mutable metadata
-    (active tip, feedback, proposals, and post-hoc verification) is sourced from the
-    same active-chain history read + hydration the REST ``/history`` endpoint
-    uses, so the event-sourced client renders identical mutable answer state.
-
-    ``transcript_source`` is ``"legacy"`` only for a fresh subscribe that found
-    no ``chat_run_events`` but does have REST history (a pre-event-sourcing
-    session) — the client then falls back to the REST rendering path.
+    Active tip, feedback, proposals, and post-hoc verification are hydrated
+    beside the one canonical event transcript. Legacy history is materialized
+    once by migration and never selected at runtime.
     """
     from vestry.presentation.dependencies.providers import (
         get_session_history_service,
     )
 
-    memory = get_memory_service()
     analysis = AnalysisService(
         get_session_history_service(),
         get_proposal_service(),
     )
     history_rows: list[dict[str, Any]] = []
     try:
-        history_rows = await analysis.get_session_history(
-            session_id, limit=50, user_id=actor
+        history_rows = await analysis.get_turn_history(
+            list(visible_turn_ids),
+            user_id=actor,
         )
     except Exception as exc:
         logger.warning(
@@ -399,16 +396,6 @@ async def _build_ws_session_state(
             session_id=session_id,
             error=str(exc),
         )
-
-    active_tip: str | None = None
-    if memory is not None:
-        try:
-            active_tip = await memory.get_active_tip_interaction_id(
-                session_id,
-                user_id=actor,
-            )
-        except Exception:
-            active_tip = None
 
     feedback_votes: dict[str, int] = {}
     interactions: list[dict[str, Any]] = []
@@ -420,41 +407,101 @@ async def _build_ws_session_state(
         if vote in (1, -1):
             feedback_votes[interaction_id] = int(vote)
         groups = row.get("proposal_groups") or []
-        approvals = row.get("approvals") or []
         posthoc_verification = row.get("posthoc_verification")
-        if groups or approvals or posthoc_verification is not None:
+        if groups or posthoc_verification is not None:
             interactions.append(
                 {
                     "interaction_id": interaction_id,
                     "proposal_groups": groups,
-                    "approvals": approvals,
                     "posthoc_verification": posthoc_verification,
                 }
             )
 
-    transcript_source = "events"
-    if is_fresh_subscribe and not had_replay_events:
-        transcript_source = "legacy" if history_rows else "events"
-
-    message = {
-        "type": "session_state",
-        "session_id": session_id,
-        "active_tip_interaction_id": active_tip,
-        "feedback_votes": feedback_votes,
+    return {
+        "sessionId": session_id,
+        "activeTipTurnId": active_tip_turn_id,
+        "feedbackVotes": feedback_votes,
         "interactions": interactions,
     }
-    return message, transcript_source
+
+
+async def _bootstrap_ws_send_loop(
+    websocket: WebSocket,
+    actor_handle,
+    subscriber,
+    *,
+    session_id: str,
+    actor: str,
+    after_seq: int,
+    subscribe_request_id: str | int,
+    ready: asyncio.Event,
+) -> None:
+    """Materialize replay while the receive loop admits critical turn control."""
+
+    try:
+        records = await actor_handle.fetch_replay(after_seq=after_seq, user_id=actor)
+        replay_max = after_seq
+        from vestry.runtime.chat_protocol import protocol_record_notification
+
+        replay_frames = [
+            (record.sequence, notification)
+            for record in records
+            if (notification := protocol_record_notification(record)) is not None
+        ]
+        session_state = await _build_ws_session_state(
+            session_id,
+            actor=actor,
+            active_tip_turn_id=await actor_handle.active_tip_turn_id(user_id=actor),
+            visible_turn_ids=await actor_handle.visible_turn_ids(user_id=actor),
+        )
+
+        # The subscriber was attached before the replay snapshot. Anything
+        # admitted while replay was being built is therefore already buffered.
+        # Requeue replay first, then the exact buffered order. Duplicate
+        # canonical records are suppressed by the thread-global cursor.
+        buffered_live: list[dict[str, Any]] = []
+        while True:
+            try:
+                buffered_live.append(subscriber.queue.get_nowait())
+                subscriber.queue.task_done()
+            except asyncio.QueueEmpty:
+                break
+        for sequence, notification in sorted(replay_frames, key=lambda value: value[0]):
+            replay_max = max(replay_max, sequence)
+            subscriber.put(
+                {
+                    "type": "protocol_record",
+                    "seq": sequence,
+                    "data": notification,
+                }
+            )
+        subscriber.put(
+            {
+                "method": "vestry/replay/completed",
+                "params": {"seq": replay_max},
+            }
+        )
+        subscriber.put({"method": "vestry/session/state", "params": session_state})
+        subscriber.put({"id": subscribe_request_id, "result": {}})
+        for message in buffered_live:
+            subscriber.put(message)
+    except BaseException:
+        ready.set()
+        raise
+
+    ready.set()
+    await _ws_send_loop(websocket, subscriber, after_seq=after_seq)
 
 
 @router.websocket("/ws")
 async def agents_ws(websocket: WebSocket) -> None:
-    """Single WebSocket per client: typed ops in, runtime events out (VES-168).
+    """Single WebSocket per client: Codex RPC in, notifications out.
 
     Replaces the chat SSE endpoints. The connection subscribes to a resident
     :class:`SessionActor`; reconnection replays from ``after_seq``.
     """
     accepted = _accepted_ws_subprotocol(websocket)
-    if _has_legacy_bearer_subprotocol(websocket):
+    if _has_bearer_subprotocol(websocket):
         await websocket.close(code=4401)
         return
     if not _ws_origin_allowed(websocket):
@@ -466,93 +513,141 @@ async def agents_ws(websocket: WebSocket) -> None:
     actor_handle = None
     subscriber = None
     send_task: asyncio.Task[None] | None = None
+    bootstrap_ready = asyncio.Event()
     try:
-        # First frame must be `subscribe`; it binds the connection to a session.
+        # The first request binds this resident socket to one session.
         first_raw = await websocket.receive_text()
-        first_op = CLIENT_OP_ADAPTER.validate_json(first_raw)
-        if not isinstance(first_op, SubscribeOp):
+        try:
+            first_request = CLIENT_MESSAGE_ADAPTER.validate_json(first_raw)
+        except Exception as exc:
+            request_id = _ws_request_id(first_raw)
+            if request_id is not None:
+                await websocket.send_json(
+                    {
+                        "id": request_id,
+                        "error": {
+                            "code": -32600,
+                            "message": f"Invalid request: {exc}",
+                        },
+                    }
+                )
+            await websocket.close(code=4400)
+            return
+        if not isinstance(first_request, SubscribeRequestModel):
             await websocket.send_json(
-                {"type": "error", "detail": "First op must be 'subscribe'"}
+                {
+                    "id": first_request.id,
+                    "error": {
+                        "code": -32600,
+                        "message": "First request must be vestry/subscribe",
+                    },
+                }
             )
             await websocket.close(code=4400)
             return
+        first_params = first_request.params
         ok, actor = await _authorize_ws(
             websocket,
-            access_token=first_op.access_token,
+            access_token=first_params.access_token,
         )
         if not ok:
-            await websocket.send_json({"type": "error", "detail": "Unauthorized"})
+            await websocket.send_json(
+                {
+                    "id": first_request.id,
+                    "error": {"code": -32600, "message": "Unauthorized"},
+                }
+            )
             await websocket.close(code=4401)
             return
 
         manager = get_session_manager()
         if manager is None:
             await websocket.send_json(
-                {"type": "error", "detail": "Chat runtime is unavailable"}
+                {
+                    "id": first_request.id,
+                    "error": {
+                        "code": -32603,
+                        "message": "Chat runtime is unavailable",
+                    },
+                }
             )
             await websocket.close(code=1011)
             return
 
         actor_handle = await manager.get_or_create(
-            first_op.session_id,
+            first_params.session_id,
             owner_user_id=actor,
         )
         subscriber = actor_handle.attach(actor=actor)
-        client_capabilities = frozenset(first_op.capabilities)
-
-        # Replay persisted events ahead of the live tail (ordered, deduped,
-        # active-chain filtered). ``replay_max`` advances across negotiated
-        # presentation events even when an older client cannot consume them;
-        # otherwise reconnecting that client would request the same hidden
-        # event forever.
-        records = await actor_handle.fetch_replay(
-            after_seq=first_op.after_seq, user_id=actor
-        )
-        replay_max = first_op.after_seq
-        for record in records:
-            replay_max = max(replay_max, record.global_seq)
-            if not _ws_event_supported(record.event, client_capabilities):
-                continue
-            await websocket.send_json(
-                {"type": "event", "seq": record.global_seq, "data": record.event}
-            )
-
-        session_state, transcript_source = await _build_ws_session_state(
-            first_op.session_id,
-            actor=actor,
-            had_replay_events=bool(records),
-            is_fresh_subscribe=first_op.after_seq == 0,
-        )
-        await websocket.send_json(
-            {
-                "type": "replay_complete",
-                "seq": replay_max,
-                "transcript_source": transcript_source,
-            }
-        )
-        await websocket.send_json(session_state)
-
+        # Replay materialization is intentionally concurrent with request
+        # admission. Codex classifies turn/start, turn/steer and turn/interrupt
+        # as critical: they may not wait behind thread hydration. The one
+        # sender still emits replay before buffered live notifications.
         send_task = asyncio.create_task(
-            _ws_send_loop(
+            _bootstrap_ws_send_loop(
                 websocket,
+                actor_handle,
                 subscriber,
-                after_seq=replay_max,
-                capabilities=client_capabilities,
+                session_id=first_params.session_id,
+                actor=actor,
+                after_seq=first_params.after_seq,
+                subscribe_request_id=first_request.id,
+                ready=bootstrap_ready,
             ),
-            name=f"ws-send-{first_op.session_id}",
+            name=f"ws-send-{first_params.session_id}",
         )
 
-        # Read loop: validate + translate ops into actor submissions.
+        # Codex serializes turn mutations by thread. This bound socket therefore
+        # processes requests in receive order instead of launching racing tasks.
         while True:
             raw = await websocket.receive_text()
             try:
-                op = CLIENT_OP_ADAPTER.validate_json(raw)
+                request = CLIENT_MESSAGE_ADAPTER.validate_json(raw)
             except Exception as exc:
-                await websocket.send_json(
-                    {"type": "error", "detail": f"Invalid op: {exc}"}
+                request_id = _ws_request_id(raw)
+                if request_id is None:
+                    await websocket.close(code=4400)
+                    return
+                subscriber.put(
+                    {
+                        "id": request_id,
+                        "error": {
+                            "code": -32600,
+                            "message": f"Invalid request: {exc}",
+                        },
+                    }
                 )
                 continue
-            _submit_ws_op(actor_handle, op, actor=actor)
+            if isinstance(request, SubscribeRequestModel):
+                subscriber.put(
+                    {
+                        "id": request.id,
+                        "error": {
+                            "code": -32600,
+                            "message": "Connection is already subscribed",
+                        },
+                    }
+                )
+                continue
+            critical_turn_request = isinstance(
+                request,
+                (
+                    TurnStartRequestModel,
+                    TurnSteerRequestModel,
+                    TurnInterruptRequestModel,
+                ),
+            )
+            if not critical_turn_request:
+                await bootstrap_ready.wait()
+                if send_task.done() and (error := send_task.exception()) is not None:
+                    raise error
+            await _process_ws_request(
+                actor_handle,
+                subscriber,
+                request,
+                actor=actor,
+                thread_id=first_params.session_id,
+            )
     except WebSocketDisconnect:
         pass
     except Exception as exc:
@@ -564,81 +659,387 @@ async def agents_ws(websocket: WebSocket) -> None:
             actor_handle.detach(subscriber)
 
 
-def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
-    """Translate a validated WS op model into a session-actor op."""
-    from vestry.runtime.session_actor import (
-        InterruptOp,
-        ProposalDecisionOp,
-        ToolPermissionOp,
-        UserTurnOp,
+async def _process_ws_request(
+    actor_handle,
+    subscriber,
+    request,
+    *,
+    actor: str,
+    thread_id: str,
+) -> None:
+    """Admit one request while preserving per-connection wire ordering."""
+
+    interrupt_turn_id: str | None = None
+    if isinstance(request, TurnInterruptRequestModel):
+        interrupt_turn_id = request.params.turn_id
+        subscriber.register_interrupt(interrupt_turn_id, request.id)
+
+    try:
+        execution = await _execute_ws_request(
+            actor_handle,
+            request,
+            actor=actor,
+            thread_id=thread_id,
+        )
+    except asyncio.CancelledError:
+        if interrupt_turn_id is not None:
+            subscriber.unregister_interrupt(interrupt_turn_id, request.id)
+        raise
+    except Exception as exc:
+        if interrupt_turn_id is not None:
+            subscriber.unregister_interrupt(interrupt_turn_id, request.id)
+        _enqueue_ws_request_error(subscriber, request, exc)
+        return
+
+    if interrupt_turn_id is not None:
+        return
+    subscriber.put({"id": request.id, "result": execution.result or {}})
+    for notification in execution.post_response_notifications:
+        subscriber.put(notification)
+
+
+@dataclass(frozen=True, slots=True)
+class _WsExecution:
+    result: dict[str, Any] | None = None
+    post_response_notifications: tuple[dict[str, Any], ...] = ()
+
+
+class _WsRequestError(Exception):
+    def __init__(
+        self,
+        *,
+        code: int,
+        message: str,
+        data: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.data = data
+
+
+_MAX_USER_INPUT_TEXT_CHARS = 1 << 20
+
+
+def _validate_codex_user_input_limit(items: list[Any]) -> None:
+    actual_chars = sum(
+        len(item.text)
+        for item in items
+        if getattr(item, "type", None) == "text"
+    )
+    if actual_chars <= _MAX_USER_INPUT_TEXT_CHARS:
+        return
+    raise _WsRequestError(
+        code=-32602,
+        message=(
+            "Input exceeds the maximum length of "
+            f"{_MAX_USER_INPUT_TEXT_CHARS} characters."
+        ),
+        data={
+            "input_error_code": "input_too_large",
+            "max_chars": _MAX_USER_INPUT_TEXT_CHARS,
+            "actual_chars": actual_chars,
+        },
     )
 
-    if isinstance(op, UserTurnOpModel):
-        run_id = str(uuid.uuid4())
+
+def _enqueue_ws_request_error(subscriber, request, exc: Exception) -> None:
+    from vestry.runtime.chat_turn_control import ChatTurnControlError
+
+    if isinstance(exc, _WsRequestError):
+        code = exc.code
+        data = exc.data
+        message = str(exc)
+    elif isinstance(exc, ChatTurnControlError):
+        code = -32600
+        data = {"code": exc.code, **(exc.data or {})}
+        message = str(exc)
+    else:
+        logger.warning(
+            "agents_ws_op_failed",
+            method=getattr(request, "method", "unknown"),
+            error=str(exc),
+        )
+        code = -32603
+        data = None
+        message = "Chat request failed"
+    subscriber.put(
+        {
+            "id": request.id,
+            "error": {
+                "code": code,
+                "message": message,
+                **({"data": data} if data is not None else {}),
+            },
+        }
+    )
+
+
+async def _execute_ws_request(
+    actor_handle,
+    request,
+    *,
+    actor: str,
+    thread_id: str,
+) -> _WsExecution:
+    """Translate one wire method into the Chat Turn Control Interface."""
+    from vestry.runtime.chat_turn_control import new_turn_id
+    from vestry.runtime.session_actor import (
+        ThreadForkOp,
+        ToolPermissionOp,
+        TurnInterruptOp,
+        TurnStartOp,
+        TurnSteerOp,
+    )
+
+    if isinstance(
+        request,
+        (
+            TurnStartRequestModel,
+            TurnSteerRequestModel,
+            TurnInterruptRequestModel,
+            ThreadForkRequestModel,
+        ),
+    ):
+        from uuid import UUID
+
+        try:
+            requested_thread_id = str(UUID(request.params.thread_id))
+            subscribed_thread_id = str(UUID(thread_id))
+        except (ValueError, AttributeError) as exc:
+            raise _WsRequestError(
+                code=-32600,
+                message=f"invalid thread id: {exc}",
+            ) from exc
+        if requested_thread_id != subscribed_thread_id:
+            from vestry.runtime.chat_turn_control import ChatTurnControlError
+
+            raise ChatTurnControlError(
+                "THREAD_MISMATCH",
+                "request threadId does not match the subscribed thread",
+                data={"subscribedThreadId": thread_id},
+            )
+
+    if isinstance(request, TurnStartRequestModel):
+        _validate_codex_user_input_limit(request.params.input)
+        run_id = new_turn_id()
         received_at_ns = time.monotonic_ns()
         from vestry.orchestrator.chat_model_modes import (
             provider_options_for_chat_model_mode,
-            resolve_chat_model_mode,
+            resolve_chat_turn_model,
         )
 
-        profile = resolve_chat_model_mode(op.model_profile_id)
-        actor_handle.submit(
-            UserTurnOp(
-                kind="user_turn",
-                query=op.query,
+        params = request.params
+        profile = resolve_chat_turn_model(params.model, params.effort)
+        transport_metadata = dict(params.responsesapi_client_metadata or {})
+        input_items = tuple(
+            item.model_dump(
+                mode="json",
+                by_alias=True,
+                exclude_none=True,
+            )
+            for item in params.input
+        )
+        query_parts = [item.text for item in params.input if item.type == "text"]
+        query = "\n".join(query_parts)
+        if not query:
+            query = " ".join(
+                f"@{item.name}" for item in params.input if item.type == "mention"
+            )
+        mentions = tuple(
+            {
+                "type": "account",
+                "id": item.path.removeprefix("account://"),
+                "label_snapshot": item.name,
+            }
+            for item in params.input
+            if item.type == "mention"
+        )
+        submission = actor_handle.submit(
+            TurnStartOp(
+                kind="turn/start",
+                query=query,
                 actor=actor,
                 user_id=actor,
                 provider=profile.provider.value,
                 provider_model=profile.provider_model,
                 provider_options=provider_options_for_chat_model_mode(profile.id),
-                current_route=op.current_route,
-                active_ledger_id=op.active_ledger_id,
-                enable_web_search=op.enable_web_search,
-                mentions=tuple(
-                    m.model_dump(mode="json", exclude_none=True) for m in op.mentions
-                ),
-                expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
-                mode=op.mode,
-                interaction_id=op.interaction_id,
+                current_route=transport_metadata.get("current_route"),
+                active_ledger_id=transport_metadata.get("active_ledger_id"),
+                enable_web_search=transport_metadata.get("enable_web_search") == "true",
+                mentions=mentions,
                 run_id=run_id,
                 received_at_ns=received_at_ns,
                 runtime_metadata={
                     "model_profile_id": profile.id,
-                    "client_turn_id": op.client_turn_id,
-                    "client_sent_at_ms": op.client_sent_at_ms,
+                    "client_user_message_id": params.client_user_message_id,
+                    "client_sent_at_ms": transport_metadata.get("client_sent_at_ms"),
                 },
+                client_user_message_id=params.client_user_message_id,
+                input_items=input_items,
             )
         )
-    elif isinstance(op, LatencyObservationOpModel):
-        from vestry.runtime.run_latency import run_latency_registry
-
-        run_latency_registry.observe_elapsed(
-            op.run_id,
-            op.milestone,
-            elapsed_ms=op.elapsed_ms,
-            required_attributes={"client_turn_id": op.client_turn_id},
-        )
-    elif isinstance(op, InterruptOpModel):
-        actor_handle.submit(InterruptOp(kind="interrupt", actor=actor))
-    elif isinstance(op, ToolPermissionOpModel):
-        actor_handle.submit(
-            ToolPermissionOp(
-                kind="tool_permission",
-                call_id=op.call_id,
-                approved=op.approved,
+        completed = await submission
+        if completed.error is not None:
+            raise completed.error
+        return _WsExecution(completed.result)
+    if isinstance(request, TurnSteerRequestModel):
+        _validate_codex_user_input_limit(request.params.input)
+        params = request.params
+        if not params.expected_turn_id:
+            raise _WsRequestError(
+                code=-32600,
+                message="expectedTurnId must not be empty",
+            )
+        if not params.input:
+            raise _WsRequestError(
+                code=-32600,
+                message="input must not be empty",
+            )
+        submission = actor_handle.submit(
+            TurnSteerOp(
+                kind="turn/steer",
                 actor=actor,
                 user_id=actor,
-                answers=op.answers,
+                expected_turn_id=params.expected_turn_id,
+                client_user_message_id=params.client_user_message_id,
+                input_items=tuple(
+                    item.model_dump(
+                        mode="json",
+                        by_alias=True,
+                        exclude_none=True,
+                    )
+                    for item in params.input
+                ),
             )
         )
-    elif isinstance(op, ProposalDecisionOpModel):
-        actor_handle.submit(
-            ProposalDecisionOp(
-                kind=op.op,
-                proposal_id=op.proposal_id,
+        completed = await submission
+        if completed.error is not None:
+            raise completed.error
+        return _WsExecution(completed.result)
+    if isinstance(request, ThreadForkRequestModel):
+        params = request.params
+        source_config = await actor_handle.thread_runtime_config()
+        completed = await actor_handle.submit(
+            ThreadForkOp(
+                kind="thread/fork",
                 actor=actor,
+                new_thread_id=new_turn_id(),
+                metadata=source_config,
+                last_turn_id=params.last_turn_id,
+                before_turn_id=params.before_turn_id,
             )
         )
+        if completed.error is not None:
+            raise completed.error
+        fork = (completed.result or {}).get("fork")
+        if fork is None:
+            raise RuntimeError("thread fork admission returned no fork")
+        created_at = int(fork.created_at.timestamp())
+        model = str(source_config["model"])
+        model_provider = str(source_config["modelProvider"])
+        cwd = str(source_config["cwd"])
+        turns = (
+            []
+            if params.exclude_turns
+            else [
+                await actor_handle.codex_full_turn_wire(
+                    turn,
+                    thread_id=fork.thread_id,
+                )
+                for turn in fork.turns
+            ]
+        )
+        from vestry import __version__
+
+        thread = {
+            "id": fork.thread_id,
+            "extra": None,
+            "sessionId": fork.session_id,
+            "forkedFromId": fork.forked_from_id,
+            "parentThreadId": None,
+            "preview": str(source_config["preview"]),
+            "ephemeral": False,
+            "section": None,
+            "sectionEnteredAt": None,
+            "historyMode": source_config["historyMode"],
+            "modelProvider": model_provider,
+            "createdAt": created_at,
+            "updatedAt": created_at,
+            "recencyAt": created_at,
+            "status": {"type": "idle"},
+            "path": None,
+            "cwd": cwd,
+            "cliVersion": __version__,
+            "source": "appServer",
+            "canAcceptDirectInput": True,
+            "threadSource": source_config["threadSource"],
+            "agentNickname": None,
+            "agentRole": None,
+            "gitInfo": None,
+            "name": source_config["name"],
+            "turns": turns,
+        }
+        response = {
+            "thread": thread,
+            "model": model,
+            "modelProvider": model_provider,
+            "serviceTier": source_config["serviceTier"],
+            "cwd": cwd,
+            "runtimeWorkspaceRoots": source_config["runtimeWorkspaceRoots"],
+            "instructionSources": source_config["instructionSources"],
+            "approvalPolicy": source_config["approvalPolicy"],
+            "approvalsReviewer": source_config["approvalsReviewer"],
+            "sandbox": source_config["sandbox"],
+            "activePermissionProfile": source_config["activePermissionProfile"],
+            "reasoningEffort": source_config["reasoningEffort"],
+            "multiAgentMode": "explicitRequestOnly",
+        }
+        return _WsExecution(
+            response,
+            post_response_notifications=(
+                {"method": "thread/started", "params": {"thread": thread}},
+            ),
+        )
+    elif isinstance(request, LatencyObservationRequestModel):
+        from vestry.runtime.run_latency import run_latency_registry
+
+        params = request.params
+        run_latency_registry.observe_elapsed(
+            params.run_id,
+            params.milestone,
+            elapsed_ms=params.elapsed_ms,
+            required_attributes={"client_turn_id": params.client_turn_id},
+        )
+        return _WsExecution()
+    if isinstance(request, TurnInterruptRequestModel):
+        params = request.params
+        submission = actor_handle.submit(
+            TurnInterruptOp(
+                kind="turn/interrupt",
+                actor=actor,
+                turn_id=params.turn_id,
+            )
+        )
+        completed = await submission
+        if completed.error is not None:
+            raise completed.error
+        return _WsExecution(completed.result)
+    if isinstance(request, ToolPermissionRequestModel):
+        params = request.params
+        completed = await actor_handle.submit(
+            ToolPermissionOp(
+                kind="tool_permission",
+                call_id=params.call_id,
+                approved=params.approved,
+                actor=actor,
+                user_id=actor,
+                answers=params.answers,
+            )
+        )
+        if completed.error is not None:
+            raise completed.error
+        return _WsExecution(completed.result)
+    raise TypeError(f"Unsupported WS request: {type(request).__name__}")
 
 
 # =============================================================================
@@ -648,9 +1049,8 @@ def _submit_ws_op(actor_handle, op, *, actor: str) -> None:
 # session actor (see above). The legacy SSE endpoints (`/analyze/sse`,
 # `/.../edit/sse`, `/.../regenerate/sse`, `/tool-permissions/resolve[/sse]`)
 # and the single-proposal `/approve` JSON route were removed. User turns,
-# branch edit/regenerate, tool-permission resolution, and proposal
-# approve/reject are now typed WS ops. Proposal *group* endpoints below remain
-# JSON (multi-item approval surface).
+# thread forks, and tool-permission resolution are typed WS requests.
+# Proposal-group endpoints below are the sole approval surface.
 
 
 @router.get(
@@ -1236,6 +1636,17 @@ async def delete_session(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SessionDeleteResponse:
     """Delete all stored messages and metadata for a session."""
+    from vestry.runtime.chat_turn_control import ChatTurnControlError
+
+    manager = get_session_manager()
+    if manager is not None:
+        try:
+            await manager.close_for_delete(
+                session_id,
+                owner_user_id=current_user.actor,
+            )
+        except ChatTurnControlError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     deleted = await service.delete_session(session_id, user_id=current_user.actor)
     return SessionDeleteResponse(deleted=deleted)
 

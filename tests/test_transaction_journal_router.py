@@ -53,6 +53,7 @@ def _service_result() -> dict[str, object]:
         "success": True,
         "transaction": {
             "id": "tx-foreign-1",
+            "journal_entry_id": "journal-foreign-1",
             "type": "expense",
             "amount": 88.2,
             "currency": "HKD",
@@ -88,7 +89,7 @@ def test_create_transaction_routes_multi_currency_fields_to_write_service(
         def __init__(self) -> None:
             self.payload: dict[str, object] | None = None
 
-        async def create_transaction(
+        async def create(
             self, payload: dict[str, object]
         ) -> dict[str, object]:
             self.payload = payload
@@ -96,7 +97,7 @@ def test_create_transaction_routes_multi_currency_fields_to_write_service(
 
     service = _WriteService()
     monkeypatch.setattr(
-        transactions, "_get_write_service", lambda: service, raising=False
+        transactions, "_get_transaction_module", lambda: service
     )
     client = TestClient(_transactions_app())
 
@@ -132,7 +133,7 @@ def test_update_transaction_routes_multi_currency_fields_to_write_service(
             self.payload: dict[str, object] | None = None
             self.transaction_id: str | None = None
 
-        async def update_transaction(
+        async def revise(
             self,
             transaction_id: str,
             payload: dict[str, object],
@@ -143,7 +144,7 @@ def test_update_transaction_routes_multi_currency_fields_to_write_service(
 
     service = _WriteService()
     monkeypatch.setattr(
-        transactions, "_get_write_service", lambda: service, raising=False
+        transactions, "_get_transaction_module", lambda: service
     )
     client = TestClient(_transactions_app())
 
@@ -167,7 +168,7 @@ def test_update_transaction_preserves_explicit_nulls_for_fx_reset(monkeypatch) -
         def __init__(self) -> None:
             self.payload: dict[str, object] | None = None
 
-        async def update_transaction(
+        async def revise(
             self,
             _transaction_id: str,
             payload: dict[str, object],
@@ -177,7 +178,7 @@ def test_update_transaction_preserves_explicit_nulls_for_fx_reset(monkeypatch) -
 
     service = _WriteService()
     monkeypatch.setattr(
-        transactions, "_get_write_service", lambda: service, raising=False
+        transactions, "_get_transaction_module", lambda: service
     )
     client = TestClient(_transactions_app())
     payload = _foreign_purchase_payload()
@@ -217,14 +218,13 @@ def test_delete_transaction_reports_immutable_installment_source_as_conflict(
     )
 
     class _WriteService:
-        async def delete_transaction(self, _transaction_id: str) -> bool:
+        async def void(self, _transaction_id: str) -> bool:
             raise ValueError(detail)
 
     monkeypatch.setattr(
         transactions,
-        "_get_write_service",
+        "_get_transaction_module",
         lambda: _WriteService(),
-        raising=False,
     )
     client = TestClient(_transactions_app())
 
@@ -246,7 +246,7 @@ def test_update_transaction_reports_domain_managed_journal_as_conflict(
     )
 
     class _WriteService:
-        async def update_transaction(
+        async def revise(
             self,
             _transaction_id: str,
             _payload: dict[str, object],
@@ -255,9 +255,8 @@ def test_update_transaction_reports_domain_managed_journal_as_conflict(
 
     monkeypatch.setattr(
         transactions,
-        "_get_write_service",
+        "_get_transaction_module",
         lambda: _WriteService(),
-        raising=False,
     )
     client = TestClient(_transactions_app())
 
@@ -277,7 +276,7 @@ def test_update_transaction_keeps_regular_write_validation_as_bad_request(
     detail = "Transfer source and destination accounts must be different"
 
     class _WriteService:
-        async def update_transaction(
+        async def revise(
             self,
             _transaction_id: str,
             _payload: dict[str, object],
@@ -286,9 +285,8 @@ def test_update_transaction_keeps_regular_write_validation_as_bad_request(
 
     monkeypatch.setattr(
         transactions,
-        "_get_write_service",
+        "_get_transaction_module",
         lambda: _WriteService(),
-        raising=False,
     )
     client = TestClient(_transactions_app())
 
@@ -304,14 +302,14 @@ def test_update_transaction_keeps_regular_write_validation_as_bad_request(
 
 def test_create_transaction_rejects_legacy_category_name_contract(monkeypatch) -> None:
     class _WriteService:
-        async def create_transaction(
+        async def create(
             self, payload: dict[str, object]
         ) -> dict[str, object]:
             raise AssertionError(f"write service should not run: {payload}")
 
     service = _WriteService()
     monkeypatch.setattr(
-        transactions, "_get_write_service", lambda: service, raising=False
+        transactions, "_get_transaction_module", lambda: service
     )
     client = TestClient(_transactions_app())
     payload = _foreign_purchase_payload()
@@ -389,6 +387,12 @@ def test_list_transactions_includes_journal_fx_fields(monkeypatch) -> None:
             return "HKD"
 
     monkeypatch.setattr(transactions, "_get_repo", lambda: _Repo(), raising=False)
+
+    class _LedgerContext:
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
+
+    monkeypatch.setattr(transactions, "_get_ledger_repo", lambda: _LedgerContext())
 
     async def _convert(_self, rows):
         return [amount for amount, _currency, _date in rows]

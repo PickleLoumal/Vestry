@@ -39,6 +39,7 @@ class ModelResponseItem(RuntimeModel):
     role: ModelMessageRole
     content: PreservedText = Field(min_length=1)
     run_id: str | None = Field(default=None, min_length=1)
+    client_user_message_id: str | None = Field(default=None, min_length=1)
     response_id: str | None = Field(default=None, min_length=1)
     phase: ModelMessagePhase | None = None
     item_id: str | None = Field(default=None, min_length=1)
@@ -107,6 +108,7 @@ def response_item_from_message(
     role: ModelMessageRole,
     content: str,
     run_id: str | None = None,
+    client_user_message_id: str | None = None,
     response_id: str | None = None,
     phase: ModelMessagePhase | None = None,
     item_id: str | None = None,
@@ -119,6 +121,7 @@ def response_item_from_message(
         role=role,
         content=content,
         run_id=run_id,
+        client_user_message_id=client_user_message_id,
         response_id=response_id,
         phase=phase,
         item_id=item_id,

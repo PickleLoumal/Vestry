@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pytest
 
+from vestry.agents.ledger.tools import create_ledger_proposal_tools
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.proposals_store import InMemoryProposalStore
 from vestry.orchestrator.prompts.fragments import SystemPromptInputs
@@ -20,7 +22,6 @@ from vestry.orchestrator.tool_contract import (
 from vestry.orchestrator.tool_policy import (
     AutomationToolPolicyEngine,
     ToolPermissionContext,
-    build_default_tool_policy_engine,
 )
 from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tools import ResponseToolRegistry
@@ -36,16 +37,35 @@ def _turn_context(request: ToolPoolRequest):
     return SimpleNamespace(tool_pool_request=lambda: request)
 
 
-def test_goal_prompt_and_permission_summary_use_single_proposal_confirmation() -> None:
-    direct_write = ToolDef(
-        name="direct_write",
-        input_schema={"type": "object"},
-        handler=_noop_handler,
-        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
-        display=ToolDisplaySpec(capability_kind="action"),
-    )
+def _assert_required_properties_are_declared(
+    schema: object,
+    *,
+    path: str = "$",
+) -> None:
+    if isinstance(schema, list):
+        for index, item in enumerate(schema):
+            _assert_required_properties_are_declared(
+                item,
+                path=f"{path}[{index}]",
+            )
+        return
+    if not isinstance(schema, dict):
+        return
+
+    required = schema.get("required")
+    if isinstance(required, list):
+        properties = schema.get("properties")
+        declared = set(properties) if isinstance(properties, dict) else set()
+        missing = set(required) - declared
+        assert missing == set(), f"{path} requires undeclared properties: {missing}"
+
+    for key, value in schema.items():
+        _assert_required_properties_are_declared(value, path=f"{path}.{key}")
+
+
+def test_goal_proposal_is_one_card_approval_after_tool_invocation() -> None:
     proposal = ToolDef(
-        name="propose_goal_funds_transfer",
+        name="propose_goal_definition_change",
         input_schema={"type": "object"},
         handler=_noop_handler,
         semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
@@ -56,225 +76,512 @@ def test_goal_prompt_and_permission_summary_use_single_proposal_confirmation() -
         ),
     )
     request = ToolPoolRequest(route="vestry_loop", mode="chat")
-
-    without_proposal = _derive_permission_summary(
-        ResponseToolRegistry(
-            tools=[direct_write.render_tool()],
-            custom_tool_handlers={},
-            tool_defs=(direct_write,),
-            request_ctx=request,
-        ),
-        _turn_context(request),
-    )
-    assert without_proposal is not None
-    assert without_proposal.has_propose_tools is False
-
-    with_proposal = _derive_permission_summary(
-        ResponseToolRegistry(
-            tools=[direct_write.render_tool(), proposal.render_tool()],
-            custom_tool_handlers={},
-            tool_defs=(direct_write, proposal),
-            request_ctx=request,
-        ),
-        _turn_context(request),
-    )
-    assert with_proposal is not None
-    assert with_proposal.has_propose_tools is True
-    fragment = render_permissions_fragment(
-        SystemPromptInputs(permissions=with_proposal)
-    )
-    assert fragment is not None
-    assert "does not add a separate tool-permission step" in fragment
-    assert "one user confirmation" in fragment
-    assert "do not ask for another confirmation" in fragment
-
-    automation_request = ToolPoolRequest(
-        route="vestry_loop",
-        mode="automation",
-        enabled_tool_names=frozenset({proposal.name}),
-        automation_id="automation-1",
-        automation_user_id="dev-token",
-        automation_grants=(
-            {
-                "tool_name": proposal.name,
-                "actions": ["invoke"],
-                "resource_scope": {},
-            },
-        ),
-    )
-    automation_summary = _derive_permission_summary(
+    summary = _derive_permission_summary(
         ResponseToolRegistry(
             tools=[proposal.render_tool()],
             custom_tool_handlers={},
             tool_defs=(proposal,),
-            request_ctx=automation_request,
+            request_ctx=request,
         ),
-        _turn_context(automation_request),
+        _turn_context(request),
     )
-    assert automation_summary is not None
-    assert automation_summary.ask_gated_tools == ()
-    assert automation_summary.has_propose_tools is True
 
-    assert "savings Goal is real ledger money" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "never an earmark, allocation" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "propose_goal_funds_transfer" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Automation capability grant" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "goal-builder" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert summary is not None
+    assert summary.has_propose_tools is True
+    fragment = render_permissions_fragment(SystemPromptInputs(permissions=summary))
+    assert fragment is not None
+    assert "one user confirmation" in fragment
+    assert "do not ask for another confirmation" in fragment
 
-    from vestry.runtime.skills.registry import SkillRegistry
 
-    goal_protocol = SkillRegistry.default().load_body("goal-builder")
-    assert goal_protocol is not None
-    assert "never auto-completes the Goal" in goal_protocol
-    assert "never set `status=archived`" in goal_protocol
-    assert "business-date frozen preview" in goal_protocol
-    assert "market_fx_rates" in goal_protocol
-    assert "Automation" in goal_protocol
+def test_goal_ai_write_surface_is_split_by_state_machine() -> None:
+    schemas, handlers = create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+    schema_by_name = {schema["name"]: schema for schema in schemas}
+    expected = {
+        "propose_goal_definition_change",
+        "propose_goal_lifecycle_transition",
+        "propose_goal_funding_binding_change",
+        "propose_goal_funds_transfer",
+        "propose_goal_archive",
+    }
+
+    assert expected <= schema_by_name.keys()
+    assert expected <= handlers.keys()
+    assert "propose_goal_change" not in schema_by_name
+    assert "propose_goal_change" not in handlers
+    definition = schema_by_name["propose_goal_definition_change"]
+    lifecycle = schema_by_name["propose_goal_lifecycle_transition"]
+    assert set(definition["parameters"]["properties"]) >= {
+        "action",
+        "goal_id",
+        "definition",
+    }
+    assert "status" not in definition["parameters"]["properties"]
+    assert set(lifecycle["parameters"]["properties"]) >= {
+        "goal_id",
+        "to_state",
+        "reason",
+    }
+    assert lifecycle["parameters"]["properties"]["to_state"]["enum"] == [
+        "active",
+        "paused",
+        "archived",
+    ]
+    binding_properties = schema_by_name[
+        "propose_goal_funding_binding_change"
+    ]["parameters"]["properties"]
+    assert "currency" not in binding_properties
+    assert "factor-only, funding-only, or combined factor-and-funding Goal" in (
+        definition["description"]
+    )
+    assert "generation-time ledger assessment" in definition["description"]
+    assert "Funding-only proposals have no factor health" in definition["description"]
+    definition_properties = definition["parameters"]["properties"]["definition"][
+        "properties"
+    ]
+    assert "funding_plan" in definition_properties
+    assert "funding" not in definition_properties
+    assert "metadata" not in definition_properties
+    factor_properties = definition_properties["factors"]["items"]["properties"]
+    assert factor_properties["healthy_boundary"]["type"] == "string"
+    assert factor_properties["critical_boundary"]["type"] == "string"
+    assert definition_properties["funding_plan"]["properties"]["target_amount"][
+        "type"
+    ] == "string"
+    transfer_properties = schema_by_name["propose_goal_funds_transfer"][
+        "parameters"
+    ]["properties"]
+    for field in (
+        "amount",
+        "settled_amount",
+        "executed_fx_rate",
+        "fx_fee_amount",
+    ):
+        assert transfer_properties[field]["type"] == "string"
+    archive_properties = schema_by_name["propose_goal_archive"]["parameters"][
+        "properties"
+    ]
+    assert set(archive_properties) == {
+        "goal_id",
+        "replacement_account_ids",
+        "fx_overrides",
+        "memo",
+    }
+
+
+def test_goal_read_input_schema_and_runtime_use_one_closed_contract() -> None:
+    from pydantic import ValidationError
+
+    from vestry.application.services.goal_tool_contract import (
+        goal_tool_input_schema,
+        validate_goal_tool_arguments,
+    )
+    from vestry.orchestrator.tools.spec import _GOAL_TOOLS
+
+    schemas = {tool["name"]: tool["parameters"] for tool in _GOAL_TOOLS}
+    for tool_name in schemas:
+        generated = goal_tool_input_schema(tool_name)
+        assert schemas[tool_name] == generated
+        serialized = json.dumps(generated, sort_keys=True)
+        assert '"$defs"' not in serialized
+        assert '"$ref"' not in serialized
+        assert '"anyOf"' not in serialized
+        assert generated["additionalProperties"] is False
+
+    portfolio = validate_goal_tool_arguments("goal_portfolio_read", {})
+    assert portfolio.model_dump(mode="json") == {
+        "lifecycle_states": ["active", "paused"]
+    }
+    assert schemas["goal_portfolio_read"]["properties"]["lifecycle_states"][
+        "default"
+    ] == ["active", "paused"]
+    series = validate_goal_tool_arguments(
+        "goal_health_series_read",
+        {
+            "goal_ids": ["goal-1"],
+            "start_date": "2026-07-01",
+            "end_date": "2026-08-07",
+        },
+    )
+    assert series.model_dump(mode="json") == {
+        "goal_ids": ["goal-1"],
+        "factor_keys": None,
+        "start_date": "2026-07-01",
+        "end_date": "2026-08-07",
+        "include_partial": True,
+    }
+
+    invalid_queries = (
+        {
+            "goal_ids": ["goal-1", "goal-1"],
+            "start_date": "2026-07-01",
+            "end_date": "2026-08-07",
+        },
+        {
+            "goal_ids": ["goal-1"],
+            "factor_keys": ["monthly_income", "monthly_income"],
+            "start_date": "2026-07-01",
+            "end_date": "2026-08-07",
+        },
+        {
+            "goal_ids": ["goal-1"],
+            "factor_keys": ["not_in_catalog"],
+            "start_date": "2026-07-01",
+            "end_date": "2026-08-07",
+        },
+        {
+            "goal_ids": ["goal-1"],
+            "start_date": "2026-08-07",
+            "end_date": "2026-07-01",
+        },
+        {
+            "goal_ids": ["goal-1"],
+            "start_date": "2020-01-01",
+            "end_date": "2026-08-07",
+        },
+        {
+            "goal_ids": ["goal-1"],
+            "start_date": "2099-01-01",
+            "end_date": "2099-02-01",
+        },
+    )
+    for query in invalid_queries:
+        with pytest.raises(ValidationError):
+            validate_goal_tool_arguments("goal_health_series_read", query)
 
 
 @pytest.mark.asyncio
-async def test_automation_grant_prepares_goal_proposal_with_single_card_approval(
+async def test_goal_read_handler_validates_arguments_before_service(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.agents.ledger import tools as ledger_tools
-    from vestry.presentation.routers.automations import _automation_tool_catalog_item
+    from pydantic import ValidationError
 
-    executed: list[dict[str, object]] = []
+    from vestry.orchestrator.tools.handlers import goals as goal_handlers
 
-    async def _execute(payload: dict[str, object]) -> dict[str, object]:
-        executed.append(dict(payload))
-        return {"posted": True}
+    context_called = False
 
-    service = ProposalService(
-        store=InMemoryProposalStore(),
-        executors={"contribute_goal_funds": _execute},
-    )
+    async def fail_if_called():
+        nonlocal context_called
+        context_called = True
+        raise AssertionError("invalid arguments reached Goal service")
 
-    class _Goals:
-        async def get_by_id(self, goal_id: str):
-            return {
-                "id": goal_id,
-                "title": "Emergency fund",
-                "kind": "savings",
-                "status": "active",
-                "savings": {
-                    "funding_account": {
-                        "id": "goal-account",
-                        "name": "Emergency fund savings",
-                        "currency_code": "HKD",
-                    }
-                },
+    monkeypatch.setattr(goal_handlers, "_build_goal_read_context", fail_if_called)
+    handler = goal_handlers.build_goal_handlers()["goal_health_series_read"]
+
+    with pytest.raises(ValidationError):
+        await handler(
+            {
+                "goal_ids": ["goal-1", "goal-1"],
+                "start_date": "2026-07-01",
+                "end_date": "2026-08-07",
             }
+        )
+    assert context_called is False
 
-    class _Accounts:
-        async def get_all_accounts(self):
-            return [
-                {
-                    "id": "hsbc-savings",
-                    "name": "HSBC Savings",
-                    "currency_code": "HKD",
-                }
-            ]
 
-    monkeypatch.setattr(ledger_tools, "LedgerGoalRepository", _Goals)
-    monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _Accounts)
-    schemas, handlers = ledger_tools.create_ledger_proposal_tools(service)
-    schema = next(
-        item for item in schemas if item["name"] == "propose_goal_funds_transfer"
+def test_goal_proposal_input_schema_and_runtime_use_one_closed_contract() -> None:
+    from pydantic import ValidationError
+
+    from vestry.application.services.goal_tool_contract import (
+        goal_proposal_input_schema,
+        validate_goal_proposal_arguments,
     )
-    goal_change = next(
-        item for item in schemas if item["name"] == "propose_goal_change"
+
+    schemas, _handlers = create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
     )
-    assert "never auto-completes the Goal" in goal_change["description"]
-    assert "dedicated savings-Goal archive workflow" in goal_change["description"]
-    assert "never set status=archived" in goal_change["description"]
-    assert "never a conceptual allocation" in schema["description"]
-    assert "business-date reference quote" in schema["description"]
-    assert "without another tool-permission prompt" in schema["description"]
-    assert "one ProposalCard" in schema["description"]
-    assert (
-        "debited account currency"
-        in schema["parameters"]["properties"]["fx_fee_currency"]["description"]
-    )
-    ordinary_transaction = next(
-        item for item in schemas if item["name"] == "propose_transaction"
-    )
-    assert (
-        "existing real account bound to a savings Goal"
-        in ordinary_transaction["description"]
-    )
-    assert "system-managed virtual Goal account" in ordinary_transaction["description"]
-    handler = handlers["propose_goal_funds_transfer"]
-    tool_def = _proposal_tool_def(schema, handler=handler)
-    catalog_item = _automation_tool_catalog_item(
-        tool_def,
-        request=ToolPoolRequest(route="/automations", mode="automation"),
-    )
-    assert catalog_item.interaction_kind == "proposal"
-    assert catalog_item.is_read_only is False
-    assert catalog_item.is_executable is True
-    assert "without another tool-permission prompt" in catalog_item.description
-    assert "one ProposalCard" in catalog_item.description
-    arguments = {
-        "action": "contribute",
-        "goal_id": "goal-emergency",
-        "source_account_id": "hsbc-savings",
-        "amount": 3000,
+    goal_schemas = {
+        schema["name"]: schema["parameters"]
+        for schema in schemas
+        if schema["name"].startswith("propose_goal_")
     }
-    request_kwargs = {
-        "route": "vestry_loop",
-        "mode": "automation",
-        "enabled_tool_names": frozenset({tool_def.name}),
-        "automation_id": "automation-1",
-        "automation_user_id": "dev-token",
+    for tool_name, schema in goal_schemas.items():
+        assert schema == goal_proposal_input_schema(tool_name)
+        serialized = json.dumps(schema, sort_keys=True)
+        assert '"$defs"' not in serialized
+        assert '"$ref"' not in serialized
+        assert '"anyOf"' not in serialized
+        assert schema["additionalProperties"] is False
+
+    funding_only = validate_goal_proposal_arguments(
+        "propose_goal_definition_change",
+        {
+            "action": "create",
+            "definition": {
+                "title": "Emergency fund",
+                "effective_from": "2026-08-08",
+                "funding_plan": {
+                    "currency": "HKD",
+                    "target_amount": "10000",
+                },
+            },
+        },
+    )
+    assert funding_only.definition.factors == []
+    assert funding_only.definition.funding_plan is not None
+
+    invalid_arguments = (
+        (
+            "propose_goal_definition_change",
+            {
+                "action": "create",
+                "goal_id": "goal-1",
+                "definition": {
+                    "title": "Invalid",
+                    "effective_from": "2026-08-08",
+                    "funding_plan": {"currency": "HKD"},
+                },
+            },
+        ),
+        (
+            "propose_goal_definition_change",
+            {
+                "action": "revise",
+                "definition": {
+                    "title": "Invalid",
+                    "effective_from": "2026-08-08",
+                    "funding_plan": {"currency": "HKD"},
+                },
+            },
+        ),
+        (
+            "propose_goal_funding_binding_change",
+            {
+                "action": "bind",
+                "goal_id": "goal-1",
+                "funding_mode": "existing",
+            },
+        ),
+        (
+            "propose_goal_funding_binding_change",
+            {
+                "action": "unbind",
+                "goal_id": "goal-1",
+                "funding_mode": "virtual",
+            },
+        ),
+        (
+            "propose_goal_funds_transfer",
+            {
+                "action": "contribute",
+                "goal_id": "goal-1",
+                "amount": 100.0,
+                "source_account_id": "account-1",
+            },
+        ),
+        (
+            "propose_goal_funds_transfer",
+            {
+                "action": "release",
+                "goal_id": "goal-1",
+                "amount": "100",
+                "source_account_id": "account-1",
+                "destination_account_id": "account-2",
+            },
+        ),
+        (
+            "propose_goal_archive",
+            {
+                "goal_id": "goal-1",
+                "fx_overrides": {"source-1": {}},
+            },
+        ),
+    )
+    for tool_name, arguments in invalid_arguments:
+        with pytest.raises(ValidationError):
+            validate_goal_proposal_arguments(tool_name, arguments)
+
+
+def test_use_tool_accepts_valid_factor_goal_from_discovered_schema() -> None:
+    from vestry.orchestrator.tool_contract import ToolCatalogSpec
+    from vestry.orchestrator.tool_invocation import resolve_effective_tool_call
+    from vestry.orchestrator.tool_pool import ToolRegistry
+    from vestry.orchestrator.tool_runtime_state import (
+        DiscoveredCapability,
+        ToolRuntimeState,
+    )
+
+    schemas, handlers = create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+    definition_tool = next(
+        schema
+        for schema in schemas
+        if schema["name"] == "propose_goal_definition_change"
+    )
+    target = ToolDef(
+        name="propose_goal_definition_change",
+        input_schema=definition_tool["parameters"],
+        handler=handlers["propose_goal_definition_change"],
+        description_builder=definition_tool["description"],
+        catalog=ToolCatalogSpec(
+            namespace="ledger",
+            contract_version="1",
+            exposure="searchable",
+        ),
+    )
+    registry = ToolRegistry((target,))
+    runtime_state = ToolRuntimeState()
+    runtime_state.grant_capability(
+        DiscoveredCapability(
+            tool_ref=target.tool_ref,
+            schema_digest=target.schema_digest,
+            catalog_revision=registry.discovery_catalog_revision,
+            discovered_at_turn=1,
+            source="exact",
+        )
+    )
+    payload = {
+        "action": "create",
+        "memo": "Track the three-month savings rate.",
+        "definition": {
+            "title": "Savings rate goal",
+            "importance": "standard",
+            "effective_from": "2026-08-09",
+            "factors": [
+                {
+                    "metric_key": "savings_rate_percent",
+                    "scope": {"type": "ledger"},
+                    "window": {"kind": "trailing_months", "months": 3},
+                    "presentation_role": "primary",
+                    "health_effect": "required",
+                    "direction": "at_least",
+                    "healthy_boundary": "20",
+                    "critical_boundary": "10",
+                }
+            ],
+        },
+    }
+
+    resolved = resolve_effective_tool_call(
+        call_id="goal-definition-create",
+        wire_tool_name="use_tool",
+        wire_arguments={"tool_ref": target.tool_ref, "arguments": payload},
+        registry=registry,
+        runtime_state=runtime_state,
+        provider="xai",
+    )
+
+    assert resolved.effective_tool_name == "propose_goal_definition_change"
+    assert resolved.arguments == payload
+
+
+def test_goal_tool_schemas_never_require_undeclared_properties() -> None:
+    from vestry.application.services.goal_tool_contract import (
+        goal_tool_input_schema,
+    )
+    from vestry.orchestrator.tools.spec import _GOAL_TOOLS
+
+    read_schemas = [goal_tool_input_schema(tool["name"]) for tool in _GOAL_TOOLS]
+    proposal_schemas, _handlers = create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+
+    for schema in [
+        *read_schemas,
+        *(
+            tool["parameters"]
+            for tool in proposal_schemas
+            if tool["name"].startswith("propose_goal_")
+        ),
+    ]:
+        _assert_required_properties_are_declared(schema)
+
+
+def test_goal_read_and_write_tools_use_the_searchable_capability_path() -> None:
+    from vestry.orchestrator.tool_pool import ToolRegistry
+    from vestry.orchestrator.tool_search import (
+        SEARCHABLE_TOOL_NAMES,
+        CapabilitySearchIndex,
+    )
+    from vestry.orchestrator.tools import create_all_tools
+
+    goal_tools = {
+        "goal_portfolio_read",
+        "goal_definition_read",
+        "goal_factor_catalog_read",
+        "goal_health_series_read",
+        "propose_goal_definition_change",
+        "propose_goal_lifecycle_transition",
+        "propose_goal_funding_binding_change",
+        "propose_goal_funds_transfer",
+        "propose_goal_archive",
+    }
+    assert goal_tools <= SEARCHABLE_TOOL_NAMES
+
+    response_registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=ProposalService(
+            store=InMemoryProposalStore(),
+            executors={},
+        ),
+    )
+    catalog = ToolRegistry(response_registry.tool_defs)
+    search = CapabilitySearchIndex(catalog)
+    direct_names = {
+        tool["name"]
+        for tool in response_registry.tools
+        if tool.get("type") == "function"
+    }
+    for name in goal_tools:
+        matches, confidence = search.search(
+            query="",
+            namespace=None,
+            exact=name,
+            offset=0,
+            limit=1,
+        )
+        assert confidence == "exact"
+        assert [tool.name for _score, tool in matches] == [name]
+        assert name not in direct_names
+
+
+def test_automation_grant_can_prepare_each_goal_proposal_but_cannot_execute_it(
+) -> None:
+    schemas, handlers = create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+    goal_schemas = {
+        schema["name"]: schema
+        for schema in schemas
+        if schema["name"].startswith("propose_goal_")
     }
     policy = AutomationToolPolicyEngine()
 
-    chat_decision = build_default_tool_policy_engine().evaluate(
-        ToolPermissionContext(
-            call_id="call-goal-1",
-            tool_name=tool_def.name,
-            arguments=arguments,
-            tool_def=tool_def,
-            request_ctx=ToolPoolRequest(route="vestry_loop", mode="chat"),
-        )
-    )
-    assert chat_decision.decision == "allow"
-    assert chat_decision.rule_id is None
-
-    with_grant = policy.evaluate(
-        ToolPermissionContext(
-            call_id="call-goal-2",
-            tool_name=tool_def.name,
-            arguments=arguments,
-            tool_def=tool_def,
-            request_ctx=ToolPoolRequest(
-                **request_kwargs,
-                automation_grants=(
-                    {
-                        "tool_name": tool_def.name,
-                        "actions": ["invoke"],
-                        "resource_scope": {},
-                    },
-                ),
+    for name, schema in goal_schemas.items():
+        tool_def = _proposal_tool_def(schema, handler=handlers[name])
+        request = ToolPoolRequest(
+            route="vestry_loop",
+            mode="automation",
+            enabled_tool_names=frozenset({name}),
+            automation_id="automation-1",
+            automation_user_id="dev-token",
+            automation_grants=(
+                {
+                    "tool_name": name,
+                    "actions": ["invoke"],
+                    "resource_scope": {},
+                },
             ),
         )
-    )
-    assert with_grant.decision == "allow"
-    assert with_grant.rule_id == "automation-grant"
+        decision = policy.evaluate(
+            ToolPermissionContext(
+                call_id=f"call-{name}",
+                tool_name=name,
+                arguments={},
+                tool_def=tool_def,
+                request_ctx=request,
+            )
+        )
+        assert decision.decision == "allow"
+        assert tool_def.display.interaction_kind == "proposal"
 
-    result = await handler(
-        arguments,
-        session_id="automation:automation-1",
-        actor="dev-token",
-    )
-    group = result["proposal_group"]
-    assert group["status"] == "pending"
-    assert group["items"][0]["action_type"] == "contribute_goal_funds"
-    assert executed == []
-
-    approved = await service.approve_all(group["group_id"], actor="dev-token")
-    assert approved.status == "approved"
-    assert len(executed) == 1
-    assert executed[0]["source_account_id"] == "hsbc-savings"
-    assert executed[0]["amount"] == 3000.0
+    assert "goal_portfolio_read" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_goal_definition_change" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_goal_lifecycle_transition" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_goal_funding_binding_change" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_goal_funds_transfer" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_goal_archive" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "funding binding holds real ledger money" in UNIFIED_AGENT_SYSTEM_PROMPT

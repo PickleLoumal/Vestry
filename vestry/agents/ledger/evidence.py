@@ -344,6 +344,196 @@ def _obligation_calculation_method(source_type: str) -> str:
     }.get(source_type, "Upcoming payment obligation from ledger records")
 
 
+def extract_bookkeeping_defaults_evidence(
+    payload: dict[str, Any],
+) -> list[EvidenceObservation]:
+    """Bind inferred defaults to the exact transaction frontier that voted for them."""
+
+    rows: list[dict[str, Any]] = []
+    frontier = [
+        str(value)
+        for value in payload.get("matched_transaction_ids") or []
+        if str(value).strip()
+    ]
+    scope_metadata = {
+        "ledger_id": payload.get("ledger_id"),
+        "as_of": payload.get("as_of"),
+        "scope_fingerprint": payload.get("scope_fingerprint"),
+        "source_revision": payload.get("source_revision"),
+    }
+    match_count = payload.get("match_count")
+    if _coerce_decimal(match_count) is not None:
+        _add_scalar_evidence(
+            rows,
+            label="Bookkeeping match count",
+            value=match_count,
+            display_value=str(match_count),
+            unit="count",
+            locator="match_count",
+            api_endpoint="tool:bookkeeping_suggest_defaults",
+            calculation_method=(
+                "Count of canonical current transactions contributing to the "
+                "bookkeeping suggestion"
+            ),
+            group="bookkeeping_match_summary",
+            metadata=_clean_metadata(
+                {
+                    **scope_metadata,
+                    "source_record_keys": frontier,
+                    "source_record_identity": "transaction_id",
+                    "match_basis": payload.get("match_basis"),
+                    "candidate_source": payload.get("candidate_source"),
+                }
+            ),
+            entity_scope="ledger_transactions",
+            measure="transaction_count",
+        )
+
+    top_account = payload.get("top_account")
+    if isinstance(top_account, dict):
+        account_id = str(top_account.get("id") or "").strip()
+        account_name = str(top_account.get("name") or account_id).strip()
+        if account_id:
+            _add_literal_evidence(
+                rows,
+                label="Suggested bookkeeping account",
+                value=account_name,
+                datatype="string",
+                field_id="account_name",
+                entity_id=f"account:{account_id}",
+                locator="top_account.name",
+                api_endpoint="tool:bookkeeping_suggest_defaults",
+                calculation_method=(
+                    "Highest-ranked account among the matched transaction frontier"
+                ),
+                group="bookkeeping_ranked_defaults",
+                metadata=_clean_metadata(
+                    {
+                        **scope_metadata,
+                        "account_id": account_id,
+                        "account_name": account_name,
+                        "source_record_keys": frontier,
+                        "confidence": payload.get("top_account_confidence"),
+                    }
+                ),
+                raw_fields=top_account,
+            )
+        if _coerce_decimal(top_account.get("count")) is not None:
+            _add_scalar_evidence(
+                rows,
+                label=f"Matched rows using {account_name or account_id}",
+                value=top_account.get("count"),
+                display_value=str(top_account.get("count")),
+                unit="count",
+                locator="top_account.count",
+                api_endpoint="tool:bookkeeping_suggest_defaults",
+                calculation_method="Matched transaction vote count for the top account",
+                group="bookkeeping_ranked_defaults",
+                metadata=_clean_metadata(
+                    {
+                        **scope_metadata,
+                        "account_id": account_id,
+                        "source_record_keys": frontier,
+                    }
+                ),
+                entity_scope=f"account:{account_id}" if account_id else "account",
+                measure="transaction_count",
+            )
+
+    top_category = payload.get("top_category")
+    if isinstance(top_category, dict):
+        category_id = str(top_category.get("id") or "").strip()
+        category_path_value = str(top_category.get("path") or "").strip()
+        category_name = str(top_category.get("name") or "").strip()
+        category_path = category_path_value or category_name or category_id
+        category_label_field = (
+            "path" if category_path_value else "name" if category_name else "id"
+        )
+        if category_id:
+            _add_literal_evidence(
+                rows,
+                label="Suggested bookkeeping category",
+                value=category_path,
+                datatype="string",
+                field_id="category_path",
+                entity_id=f"category:{category_id}",
+                locator=f"top_category.{category_label_field}",
+                api_endpoint="tool:bookkeeping_suggest_defaults",
+                calculation_method=(
+                    "Highest-ranked category among the matched transaction frontier"
+                ),
+                group="bookkeeping_ranked_defaults",
+                metadata=_clean_metadata(
+                    {
+                        **scope_metadata,
+                        "category_id": category_id,
+                        "category_path": category_path,
+                        "source_record_keys": frontier,
+                        "confidence": payload.get("top_category_confidence"),
+                    }
+                ),
+                raw_fields=top_category,
+            )
+        if _coerce_decimal(top_category.get("count")) is not None:
+            _add_scalar_evidence(
+                rows,
+                label=f"Matched rows using {category_path or category_id}",
+                value=top_category.get("count"),
+                display_value=str(top_category.get("count")),
+                unit="count",
+                locator="top_category.count",
+                api_endpoint="tool:bookkeeping_suggest_defaults",
+                calculation_method=(
+                    "Matched transaction vote count for the top category"
+                ),
+                group="bookkeeping_ranked_defaults",
+                metadata=_clean_metadata(
+                    {
+                        **scope_metadata,
+                        "category_id": category_id,
+                        "source_record_keys": frontier,
+                    }
+                ),
+                entity_scope=(
+                    f"category:{category_id}" if category_id else "category"
+                ),
+                measure="transaction_count",
+            )
+
+    for index, item in enumerate(payload.get("recent_matches") or []):
+        if not isinstance(item, dict):
+            continue
+        transaction_id = str(item.get("transaction_id") or "").strip()
+        currency = str(item.get("currency") or "").strip().upper()
+        if not transaction_id or not currency:
+            continue
+        _add_currency_evidence(
+            rows,
+            label=f"Matched transaction {transaction_id}",
+            value=item.get("amount"),
+            currency=currency,
+            locator=f"recent_matches.{index}.amount",
+            api_endpoint="tool:bookkeeping_suggest_defaults",
+            calculation_method="Canonical amount of a ranked matching transaction",
+            group="bookkeeping_recent_matches",
+            metadata=_clean_metadata(
+                {
+                    **scope_metadata,
+                    "transaction_id": transaction_id,
+                    "source_record_key": transaction_id,
+                    "transaction_date": item.get("date"),
+                    "description": item.get("description"),
+                }
+            ),
+            temporal_scope=str(item.get("date") or "").strip() or None,
+            entity_scope=f"transaction:{transaction_id}",
+            measure="transaction_amount",
+            raw_fields=item,
+        )
+
+    return _materialize_observations(rows)
+
+
 def extract_transactions_query_evidence(
     payload: dict[str, Any],
 ) -> list[EvidenceObservation]:
@@ -897,11 +1087,7 @@ def extract_subscriptions_read_evidence(
         name = _safe_name(subscription.get("name"), "Subscription")
         currency = str(subscription.get("currency") or "")
         subscription_id = str(subscription.get("id") or "").strip()
-        frequency = (
-            str((subscription.get("schedule") or {}).get("frequency") or "")
-            .strip()
-            .lower()
-        )
+        frequency = str(subscription.get("frequency") or "").strip().lower()
         _add_currency_evidence(
             rows,
             label=f"{name} subscription amount",
@@ -937,9 +1123,7 @@ def extract_subscriptions_read_evidence(
                 payload.get("subscriptions") or []
             )
             if isinstance(subscription, dict)
-            and str((subscription.get("schedule") or {}).get("frequency") or "")
-            .strip()
-            .lower()
+            and str(subscription.get("frequency") or "").strip().lower()
             == frequency
             and str(subscription.get("currency") or "").strip().upper() == currency
             and _coerce_decimal(subscription.get("amount")) is not None
@@ -1017,11 +1201,7 @@ def extract_subscriptions_read_evidence(
             name = _safe_name(subscription.get("name"), "Subscription")
             currency = str(subscription.get("currency") or "")
             subscription_id = str(subscription.get("id") or "").strip()
-            frequency = (
-                str((subscription.get("schedule") or {}).get("frequency") or "")
-                .strip()
-                .lower()
-            )
+            frequency = str(subscription.get("frequency") or "").strip().lower()
             _add_currency_evidence(
                 rows,
                 label=f"Duplicate candidate {name} subscription amount",
@@ -2211,7 +2391,7 @@ def extract_budget_plan_evidence(
             period_days = _coerce_decimal(payload.get("period_day_count"))
             remaining_days = _coerce_decimal(payload.get("remaining_day_count"))
             if allocated is not None and period_days not in {None, Decimal("0")}:
-                planned_daily = allocated / period_days
+                planned_daily = round(allocated / period_days, 2)
                 _add_currency_evidence(
                     rows,
                     label=f"{name} planned daily budget",
@@ -2237,7 +2417,7 @@ def extract_budget_plan_evidence(
                     },
                 )
             if remaining is not None and remaining_days not in {None, Decimal("0")}:
-                remaining_daily = remaining / remaining_days
+                remaining_daily = round(remaining / remaining_days, 2)
                 _add_currency_evidence(
                     rows,
                     label=f"{name} remaining daily budget",
@@ -2265,7 +2445,7 @@ def extract_budget_plan_evidence(
 
             utilization = None
             if allocated not in {None, Decimal("0")} and spent is not None:
-                utilization = spent / allocated * Decimal("100")
+                utilization = round(spent / allocated * Decimal("100"), 2)
                 _add_scalar_evidence(
                     rows,
                     label=f"{name} utilization",
@@ -2293,7 +2473,7 @@ def extract_budget_plan_evidence(
 
             total_budget = _coerce_decimal(payload.get("total_amount"))
             if allocated is not None and total_budget not in {None, Decimal("0")}:
-                allocation = allocated / total_budget * Decimal("100")
+                allocation = round(allocated / total_budget * Decimal("100"), 2)
                 _add_scalar_evidence(
                     rows,
                     label=f"{name} allocation share",
@@ -2429,6 +2609,7 @@ def extract_budget_plan_definition_evidence(
 
 __all__ = [
     "extract_accounts_read_evidence",
+    "extract_bookkeeping_defaults_evidence",
     "extract_budget_plan_definition_evidence",
     "extract_budget_plan_evidence",
     "extract_card_statement_read_evidence",

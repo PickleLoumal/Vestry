@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { SubscriptionMetadataPatchSourceUrl } from './subscriptionMetadataPatchSourceUrl'
+import type { SubscriptionMetadataPatchAmount } from './subscriptionMetadataPatchAmount'
 import type { SubscriptionMetadataPatchCategoryId } from './subscriptionMetadataPatchCategoryId'
 
 export interface SubscriptionMetadataPatch {
@@ -15,8 +16,7 @@ export interface SubscriptionMetadataPatch {
    */
   name?: string
   source_url?: SubscriptionMetadataPatchSourceUrl
-  /** */
-  amount?: number
+  amount?: SubscriptionMetadataPatchAmount
   /**
    * @minLength 3
    * @maxLength 3

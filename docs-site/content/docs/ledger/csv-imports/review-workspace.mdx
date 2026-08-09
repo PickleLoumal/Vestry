@@ -58,7 +58,7 @@ Use Exclude for headings, totals, balance summaries, or transactions you intenti
 
 ## Work with filters and selection
 
-The workspace can narrow rows by:
+The workspace groups its filters into **Rows**, **Decision**, **Type**, and **Intelligence** lines. It can narrow rows by:
 
 - **To review** or broader row sets;
 - included or excluded decision;
@@ -72,6 +72,12 @@ The workspace can narrow rows by:
 - pending duplicate review.
 
 Bulk actions can assign an account, category, or type; include or exclude rows; and record duplicate decisions. Select only rows that genuinely share the intended outcome.
+
+Mapping and row-detail visibility controls live with the file-level actions. Changing a filter affects only the visible review set; it does not change inclusion, staged values, or the server-owned readiness state.
+
+Readiness, transaction type, attention state, and Intelligence status are composable. Changing one filter does not reset its siblings. Large selections are hydrated in bounded batches rather than requiring the complete import to be scanned again for each interaction.
+
+Opening one row in the persistent detail sidebar changes focus, not bulk selection. The selected set remains intact while you inspect another row or change filters. Counters, selected rows, suggestions, and applied actions reconcile with the server after individual or bulk changes instead of relying on a speculative local rollback.
 
 ## Duplicate and related-row flags
 
@@ -97,6 +103,8 @@ A transfer:
 
 For a related transfer pair, Intelligence Resolve treats the pair as one review unit when resolving a missing destination. Select both related rows; it will not safely propose only one side when the other required row was not selected.
 
+The paired rows share one atomic action group. Accepting, rejecting, or failing validation from either leg applies to the complete group, and both source and destination account controls remain visible while you inspect the constrained row.
+
 ## Foreign-currency rows
 
 For same-currency transfers, Vestry can infer a one-to-one settlement where the facts support it.
@@ -107,6 +115,8 @@ An expense or income row can also remain in review when historical FX data is un
 
 Vestry rechecks settlement and account currencies when importing. A row can return to review if its staged facts are no longer safe to post.
 
+Amounts and settlements are rendered from their exact Decimal strings with currency labels and grouping. The review workspace does not convert them through browser floating-point arithmetic, so a display refresh should not introduce rounding or precision loss.
+
 ## Recurring review
 
 Vestry can detect recurring candidates among included expense rows. Every candidate requires one classification:
@@ -116,6 +126,8 @@ Vestry can detect recurring candidates among included expense rows. Every candid
 - Not recurring.
 
 Subscriptions require a recurring type, frequency, and billing anchor. Installments additionally require installment amount, total installments, installments paid, and total amount. Suggested values are editable; Vestry leaves total repayment blank when it cannot infer it safely.
+
+The detail panel distinguishes subscription, installment, and not-recurring candidates. Subscription review can confirm the typed schedule field by field. Installment review can confirm frequency, amount and fee bases, total payments, and payments already made. A suggestion that lacks safe evidence exposes the specific required input instead of filling it with a guess.
 
 Pending recurring review blocks final import. After transaction posting, Vestry can prepare follow-up recurring proposals or records. A failure in that follow-up does not roll back transactions that already posted.
 

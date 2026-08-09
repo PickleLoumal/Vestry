@@ -8,7 +8,6 @@ import asyncio
 import json
 import sys
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -20,6 +19,8 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+
+from vestry.ledger.maintenance import count_ledger_contents, purge_ledger_contents
 
 TARGET_EMAIL = "vestry.csv.import.20260717.1107.4f2d9c8a@gmail.com"
 TARGET_AUTH_USER_ID = UUID("714e05af-0159-44ea-a093-c22a4e964cef")
@@ -116,237 +117,6 @@ async def close_ledger_engine() -> None:
     _session_factory = None
 
 
-@dataclass(frozen=True, slots=True)
-class _ScopedTable:
-    name: str
-    from_sql: str
-    where_sql: str
-    delete_sql: str
-
-    @property
-    def count_sql(self) -> str:
-        return f"SELECT COUNT(*) FROM {self.from_sql} WHERE {self.where_sql}"
-
-
-_CSV_SESSION_MATCH = """
-EXISTS (
-    SELECT 1
-    FROM csv_import_sessions cis
-    WHERE cis.ledger_id = :ledger_id
-      AND cis.owner_user_id = :owner_user_id
-      AND pg.session_id = 'csv-import:' || cis.id::text
-)
-"""
-
-_SCOPED_TABLES = (
-    _ScopedTable(
-        "proposal_revisions",
-        (
-            "proposal_revisions pr "
-            "JOIN proposal_items pi ON pi.item_id = pr.item_id "
-            "JOIN proposal_groups pg ON pg.group_id = pi.group_id"
-        ),
-        f"pg.actor = :owner_user_id AND {_CSV_SESSION_MATCH}",
-        """
-        DELETE FROM proposal_revisions pr
-        USING proposal_items pi, proposal_groups pg
-        WHERE pi.item_id = pr.item_id
-          AND pg.group_id = pi.group_id
-          AND pg.actor = :owner_user_id
-          AND EXISTS (
-              SELECT 1
-              FROM csv_import_sessions cis
-              WHERE cis.ledger_id = :ledger_id
-                AND cis.owner_user_id = :owner_user_id
-                AND pg.session_id = 'csv-import:' || cis.id::text
-          )
-        """,
-    ),
-    _ScopedTable(
-        "proposal_items",
-        "proposal_items pi JOIN proposal_groups pg ON pg.group_id = pi.group_id",
-        f"pg.actor = :owner_user_id AND {_CSV_SESSION_MATCH}",
-        """
-        DELETE FROM proposal_items pi
-        USING proposal_groups pg
-        WHERE pg.group_id = pi.group_id
-          AND pg.actor = :owner_user_id
-          AND EXISTS (
-              SELECT 1
-              FROM csv_import_sessions cis
-              WHERE cis.ledger_id = :ledger_id
-                AND cis.owner_user_id = :owner_user_id
-                AND pg.session_id = 'csv-import:' || cis.id::text
-          )
-        """,
-    ),
-    _ScopedTable(
-        "proposal_legacy_records",
-        "proposal_legacy_records pg",
-        f"pg.actor = :owner_user_id AND {_CSV_SESSION_MATCH}",
-        """
-        DELETE FROM proposal_legacy_records pg
-        WHERE pg.actor = :owner_user_id
-          AND EXISTS (
-              SELECT 1
-              FROM csv_import_sessions cis
-              WHERE cis.ledger_id = :ledger_id
-                AND cis.owner_user_id = :owner_user_id
-                AND pg.session_id = 'csv-import:' || cis.id::text
-          )
-        """,
-    ),
-    _ScopedTable(
-        "proposal_groups",
-        "proposal_groups pg",
-        f"pg.actor = :owner_user_id AND {_CSV_SESSION_MATCH}",
-        """
-        DELETE FROM proposal_groups pg
-        WHERE pg.actor = :owner_user_id
-          AND EXISTS (
-              SELECT 1
-              FROM csv_import_sessions cis
-              WHERE cis.ledger_id = :ledger_id
-                AND cis.owner_user_id = :owner_user_id
-                AND pg.session_id = 'csv-import:' || cis.id::text
-          )
-        """,
-    ),
-    *(
-        _ScopedTable(
-            table,
-            f"{table} child JOIN csv_import_sessions cis ON cis.id = child.session_id",
-            ("cis.ledger_id = :ledger_id AND cis.owner_user_id = :owner_user_id"),
-            f"""
-            DELETE FROM {table} child
-            USING csv_import_sessions cis
-            WHERE cis.id = child.session_id
-              AND cis.ledger_id = :ledger_id
-              AND cis.owner_user_id = :owner_user_id
-            """,
-        )
-        for table in ("csv_import_audit", "csv_import_rows", "csv_import_blobs")
-    ),
-    _ScopedTable(
-        "csv_import_profiles",
-        "csv_import_profiles",
-        "ledger_id = :ledger_id AND owner_user_id = :owner_user_id",
-        """
-        DELETE FROM csv_import_profiles
-        WHERE ledger_id = :ledger_id AND owner_user_id = :owner_user_id
-        """,
-    ),
-    _ScopedTable(
-        "csv_import_sessions",
-        "csv_import_sessions",
-        "ledger_id = :ledger_id AND owner_user_id = :owner_user_id",
-        """
-        DELETE FROM csv_import_sessions
-        WHERE ledger_id = :ledger_id AND owner_user_id = :owner_user_id
-        """,
-    ),
-    _ScopedTable(
-        "credit_card_statement_payments",
-        (
-            "credit_card_statement_payments child "
-            "JOIN credit_card_statements parent ON parent.id = child.statement_id"
-        ),
-        "parent.ledger_id = :ledger_id",
-        """
-        DELETE FROM credit_card_statement_payments child
-        USING credit_card_statements parent
-        WHERE parent.id = child.statement_id
-          AND parent.ledger_id = :ledger_id
-        """,
-    ),
-    _ScopedTable(
-        "credit_card_profiles",
-        (
-            "credit_card_profiles child "
-            "JOIN accounts parent ON parent.id = child.account_id"
-        ),
-        "parent.ledger_id = :ledger_id",
-        """
-        DELETE FROM credit_card_profiles child
-        USING accounts parent
-        WHERE parent.id = child.account_id
-          AND parent.ledger_id = :ledger_id
-        """,
-    ),
-    *(
-        _ScopedTable(
-            table,
-            table,
-            "ledger_id = :ledger_id",
-            f"DELETE FROM {table} WHERE ledger_id = :ledger_id",
-        )
-        for table in (
-            "installment_confirmations",
-            "goal_evaluation_snapshots",
-            "goal_funding_sources",
-            "goal_savings_profiles",
-            "account_reconciliations",
-            "credit_card_statements",
-            "installments",
-            "subscriptions",
-            "budgets",
-            "goals",
-            "transactions",
-        )
-    ),
-    _ScopedTable(
-        "fx_execution_contexts",
-        (
-            "fx_execution_contexts child "
-            "JOIN journal_entries parent ON parent.id = child.journal_entry_id"
-        ),
-        "parent.ledger_id = :ledger_id",
-        """
-        DELETE FROM fx_execution_contexts child
-        USING journal_entries parent
-        WHERE parent.id = child.journal_entry_id
-          AND parent.ledger_id = :ledger_id
-        """,
-    ),
-    _ScopedTable(
-        "postings",
-        (
-            "postings child "
-            "JOIN journal_entries parent ON parent.id = child.journal_entry_id"
-        ),
-        "parent.ledger_id = :ledger_id",
-        """
-        DELETE FROM postings child
-        USING journal_entries parent
-        WHERE parent.id = child.journal_entry_id
-          AND parent.ledger_id = :ledger_id
-        """,
-    ),
-    *(
-        _ScopedTable(
-            table,
-            table,
-            "ledger_id = :ledger_id",
-            f"DELETE FROM {table} WHERE ledger_id = :ledger_id",
-        )
-        for table in (
-            "journal_entries",
-            "fx_rates",
-            "categories",
-            "accounts",
-        )
-    ),
-    _ScopedTable(
-        "automation_event_outbox",
-        "automation_event_outbox",
-        "ledger_id = :ledger_id AND user_id = :owner_user_id",
-        """
-        DELETE FROM automation_event_outbox
-        WHERE ledger_id = :ledger_id AND user_id = :owner_user_id
-        """,
-    ),
-)
-
 _ANOMALY_SQL = """
 SELECT anomaly
 FROM (
@@ -384,27 +154,27 @@ FROM (
         WHERE child.ledger_id = :ledger_id AND parent.ledger_id <> :ledger_id
     )
     UNION ALL
-    SELECT 'transaction_reference_crosses_ledger' AS anomaly
+    SELECT 'journal_reference_crosses_ledger' AS anomaly
     WHERE EXISTS (
         SELECT 1
-        FROM transactions tx
-        LEFT JOIN accounts account ON account.id = tx.account_id
-        LEFT JOIN accounts counter ON counter.id = tx.counter_account_id
-        LEFT JOIN categories category ON category.id = tx.category_id
-        LEFT JOIN journal_entries journal ON journal.id = tx.journal_entry_id
-        WHERE tx.ledger_id = :ledger_id
+        FROM journal_entries journal
+        JOIN transactions tx ON tx.id = journal.transaction_id
+        LEFT JOIN categories category ON category.id = journal.primary_category_id
+        LEFT JOIN postings posting ON posting.journal_entry_id = journal.id
+        LEFT JOIN accounts account ON account.id = posting.account_id
+        WHERE journal.ledger_id = :ledger_id
           AND (
-              account.ledger_id <> :ledger_id
-              OR (counter.id IS NOT NULL AND counter.ledger_id <> :ledger_id)
+              tx.ledger_id <> :ledger_id
               OR (category.id IS NOT NULL AND category.ledger_id <> :ledger_id)
-              OR (journal.id IS NOT NULL AND journal.ledger_id <> :ledger_id)
+              OR (posting.id IS NOT NULL AND posting.ledger_id <> :ledger_id)
+              OR (account.id IS NOT NULL AND account.ledger_id <> :ledger_id)
           )
     )
 ) scoped_anomalies
 """
 
 
-async def _resolve_target(session) -> tuple[str, UUID]:
+async def _resolve_target(session: Any) -> tuple[str, UUID]:
     result = await session.execute(
         text(
             """
@@ -445,14 +215,12 @@ async def _resolve_target(session) -> tuple[str, UUID]:
 
 
 async def reset_csv_account(*, dry_run: bool) -> dict[str, Any]:
-    """Reset the fixed CSV test account."""
+    """Reset the fixed CSV test account through the sole purge Module."""
+
     await initialize_ledger_engine()
     async with session_scope() as session:
         owner_user_id, ledger_id = await _resolve_target(session)
-        params = {
-            "owner_user_id": owner_user_id,
-            "ledger_id": ledger_id,
-        }
+        params = {"owner_user_id": owner_user_id, "ledger_id": ledger_id}
         result = await session.execute(text(_ANOMALY_SQL), params)
         anomalies = [str(row["anomaly"]) for row in result.mappings().all()]
         if anomalies:
@@ -461,11 +229,11 @@ async def reset_csv_account(*, dry_run: bool) -> dict[str, Any]:
                 + ", ".join(anomalies)
             )
 
-        counts: dict[str, int] = {}
-        for scoped_table in _SCOPED_TABLES:
-            result = await session.execute(text(scoped_table.count_sql), params)
-            counts[scoped_table.name] = int(result.scalar_one())
-
+        counts = await count_ledger_contents(
+            session,
+            ledger_id=ledger_id,
+            owner_user_id=owner_user_id,
+        )
         if dry_run:
             return {
                 "dry_run": True,
@@ -475,39 +243,22 @@ async def reset_csv_account(*, dry_run: bool) -> dict[str, Any]:
                 "deleted_counts": counts,
             }
 
-        await session.execute(
-            text(
-                """
-                UPDATE accounts
-                SET linked_account_id = NULL
-                WHERE ledger_id = :ledger_id
-                """
-            ),
-            params,
+        deleted_counts = await purge_ledger_contents(
+            session,
+            ledger_id=ledger_id,
+            owner_user_id=owner_user_id,
         )
-        await session.execute(
-            text(
-                """
-                UPDATE categories
-                SET name = '__csv_reset__' || id::text,
-                    parent_id = NULL
-                WHERE ledger_id = :ledger_id
-                """
-            ),
-            params,
-        )
-
-        deleted_counts: dict[str, int] = {}
-        for scoped_table in _SCOPED_TABLES:
-            result = await session.execute(text(scoped_table.delete_sql), params)
-            deleted_counts[scoped_table.name] = int(result.rowcount or 0)
-
-        remaining: dict[str, int] = {}
-        for scoped_table in _SCOPED_TABLES:
-            result = await session.execute(text(scoped_table.count_sql), params)
-            count = int(result.scalar_one())
-            if count:
-                remaining[scoped_table.name] = count
+        remaining = {
+            name: count
+            for name, count in (
+                await count_ledger_contents(
+                    session,
+                    ledger_id=ledger_id,
+                    owner_user_id=owner_user_id,
+                )
+            ).items()
+            if count
+        }
         if remaining:
             raise RuntimeError(
                 "Reset postcondition failed; transaction will roll back: "
@@ -520,7 +271,6 @@ async def reset_csv_account(*, dry_run: bool) -> dict[str, Any]:
                 "Profile or ledger shell changed during reset; "
                 "transaction will roll back."
             )
-
         return {
             "dry_run": False,
             "target_email": TARGET_EMAIL,
@@ -575,9 +325,8 @@ def main() -> int:
     except RuntimeError as exc:
         print(f"reset-csv refused: {exc}", file=sys.stderr)
         return 1
-    else:
-        print(json.dumps(result, indent=2, sort_keys=True, default=str))
-        return 0
+    print(json.dumps(result, indent=2, sort_keys=True, default=str))
+    return 0
 
 
 if __name__ == "__main__":

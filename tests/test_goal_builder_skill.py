@@ -62,13 +62,21 @@ def test_goal_builder_manifest_maps_only_to_real_registry_tools() -> None:
     assert {
         "Skill",
         "ask_user_question",
-        "quant_get_goals",
+        "goal_portfolio_read",
+        "goal_definition_read",
+        "goal_factor_catalog_read",
+        "goal_health_series_read",
         "ledger_accounts_read",
         "quant_get_cashflow",
         "market_fx_rates",
-        "propose_goal_change",
+        "propose_goal_definition_change",
+        "propose_goal_lifecycle_transition",
+        "propose_goal_funding_binding_change",
         "propose_goal_funds_transfer",
+        "propose_goal_archive",
     } <= set(manifest.allowed_tools)
+    assert "quant_get_goals" not in manifest.allowed_tools
+    assert "propose_goal_change" not in manifest.allowed_tools
 
     files = set(skills.list_source_files("goal-builder"))
     assert files == {
@@ -132,8 +140,8 @@ async def test_goal_builder_is_discoverable_for_simple_intents(
     classifier_prompt = str(client.calls[0]["input"])
     assert query in classifier_prompt
     assert "goal-builder" in classifier_prompt
-    assert "想存钱" in classifier_prompt
-    assert "为旅行攒钱" in classifier_prompt
+    assert "creating or revising a Goal definition" in classifier_prompt
+    assert "binding or funding a Goal account" in classifier_prompt
 
 
 @pytest.mark.asyncio
@@ -150,19 +158,14 @@ async def test_goal_builder_protocol_loads_without_inlining_companions() -> None
     assert result["summary"] == "Learning goal builder skill"
     protocol = result["protocol_markdown"]
     assert protocol.startswith("Base directory for this skill:")
-    assert "Read existing Goals and real ledger accounts before asking" in protocol
-    assert "one atomic question per call" in protocol
-    assert "Existing" in protocol and "Virtual" in protocol
-    assert "exactly one `propose_goal_change`" in protocol
-    assert "single ProposalCard" in protocol
-    assert "reports `funded` progress only and never auto-completes" in protocol
-    assert "active` and standard priority as non-material defaults" in protocol
-    assert (
-        "market_fx_rates` only when a pre-proposal estimate materially helps"
-        in protocol
-    )
+    assert "goal_portfolio_read" in protocol
+    assert "Goal definition is immutable" in protocol
+    assert "exactly one enabled presentation-primary factor" in protocol
+    assert "Never invent a score" in protocol
+    assert "Use exactly one terminal proposal" in protocol
     assert "workflow.md" in protocol
-    assert "Stop instead of proposing" not in protocol
+    assert "Do not combine these into one generic change proposal" not in protocol
+    assert "revision replaces the whole definition" not in protocol
 
     skill_root = Path(result["skill_root"])
     assert (skill_root / "workflow.md").is_file()
@@ -171,11 +174,10 @@ async def test_goal_builder_protocol_loads_without_inlining_companions() -> None
     workflow = (skill_root / "workflow.md").read_text(encoding="utf-8")
     output_contract = (skill_root / "output-contract.md").read_text(encoding="utf-8")
     checklist = (skill_root / "validation-checklist.md").read_text(encoding="utf-8")
-    assert "Do not ask merely to confirm a title" in workflow
-    assert "single execution preview source of truth" in workflow
-    assert "Call `market_fx_rates` only" in workflow
-    assert "An Automation run cannot conduct this interactive intake" in workflow
-    assert "one pending ProposalCard" in workflow
-    assert "user-confirmed title/status/priority" not in output_contract
-    assert "Goal proposal backend's business-date frozen execution preview" in checklist
+    assert "Read authoritative state" in workflow
+    assert "Do not combine these into one generic change proposal" in workflow
+    assert "propose_goal_definition_change" in output_contract
+    assert "revision replaces the whole definition" in output_contract
+    assert "No `status`, `current_status`, `health_score`" in checklist
+    assert "generation-time observation snapshot" in checklist
     assert state.invoked_skills[0]["skill_id"] == "goal-builder"

@@ -5,10 +5,12 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { GoalMutationResponseGoal } from './goalMutationResponseGoal'
+import type { GoalResponse } from './goalResponse'
+import type { GoalCommandReceiptResponse } from './goalCommandReceiptResponse'
 
 export interface GoalMutationResponse {
   success: boolean
-  goal?: GoalMutationResponseGoal
+  goal: GoalResponse
   message: string
+  command_receipt: GoalCommandReceiptResponse
 }

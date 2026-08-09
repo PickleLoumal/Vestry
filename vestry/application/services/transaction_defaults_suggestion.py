@@ -16,11 +16,9 @@ from typing import Any
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.infrastructure.clients.llm import AsyncLLMClient
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
-from vestry.ledger.tag_query import (
-    CANONICAL_LEDGER_TAGS,
-    long_business_tag_label,
-)
+from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS
 from vestry.logging import get_logger
 from vestry.runtime.model_routing import ModelSlot, open_llm, resolve_binding
 
@@ -35,7 +33,7 @@ def _canonical_suggested_tags(raw: object) -> list[str]:
     allowed = set(CANONICAL_LEDGER_TAGS)
     normalized: list[str] = []
     for value in raw:
-        tag = long_business_tag_label(str(value).strip())
+        tag = str(value).strip()
         if tag in allowed and tag not in normalized:
             normalized.append(tag)
     return normalized[:1]
@@ -125,12 +123,7 @@ class TransactionDefaultsSuggestionService:
     async def _canonical_accounts(self, transaction_type: str) -> list[dict[str, Any]]:
         get_for_type = getattr(self._repository, "get_accounts_for_type", None)
         if callable(get_for_type):
-            mapped_type = {
-                "expense": "withdrawal",
-                "income": "deposit",
-                "transfer": "transfer",
-            }[transaction_type]
-            result = await get_for_type(mapped_type)
+            result = await get_for_type(transaction_type)
             rows = result.get("source_accounts", []) if isinstance(result, dict) else []
         else:
             rows = await self._repository.get_all_accounts()
@@ -184,7 +177,8 @@ class TransactionDefaultsSuggestionService:
             "Return one JSON object only. The transaction type is fixed. "
             "Choose account_id and category_id only from the supplied canonical lists, "
             "or null when uncertain. Choose at most one tag from allowed_tags. "
-            "Also propose suggested_title: a short line-item title in the user's language "
+            "Also propose suggested_title: a short line-item title in the user's "
+            "language "
             "(prefer 2-8 words). Preserve who/occasion context (e.g. 和朋友). "
             "Strip amounts, currencies, dates/times, account names, and filler verbs. "
             "If the input is already a clean title, return it unchanged. "
@@ -390,6 +384,7 @@ class TransactionDefaultsSuggestionService:
                 query=query,
                 amount=amount,
                 transaction_type=normalized_type,
+                as_of=ledger_business_date(),
             )
         )
         fallback["suggested_tags"] = _canonical_suggested_tags(

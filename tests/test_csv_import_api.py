@@ -189,9 +189,8 @@ def test_main_app_exposes_csv_import_routes() -> None:
 
     assert "post" in paths["/imports/csv"]
     assert "get" in paths["/imports/{session_id}"]
-    assert (
-        "/imports/{session_id}/review-resolution-items/{item_id}/accept" in paths
-    )
+    assert "/imports/{session_id}/review-resolution-items/{item_id}/accept" in paths
+    assert "/imports/{session_id}/review-resolution-items/accept-batch" in paths
     assert "/imports/{session_id}/review-resolution-runs/{run_id}/accept" not in paths
     assert "/imports/{session_id}/review-resolution-rows/accept" not in paths
 
@@ -265,9 +264,7 @@ def test_analysis_profiles_mapping_and_keeps_incomplete_row_in_review() -> None:
                 ],
                 "readiness": {
                     "complete": False,
-                    "blockers": [
-                        {"code": "missing_category", "label": "a category"}
-                    ],
+                    "blockers": [{"code": "missing_category", "label": "a category"}],
                     "checklist": [
                         {"id": "date", "label": "Date", "done": True},
                         {"id": "amount", "label": "Amount", "done": True},
@@ -652,9 +649,7 @@ def test_user_confirms_recurring_candidate_as_installment_before_import() -> Non
 def test_recurring_review_api_requires_the_exact_canonical_contract() -> None:
     app, _dispatcher, _service, _store = _app()
     client = TestClient(app)
-    endpoint = (
-        "/imports/00000000-0000-0000-0000-000000000999/recurring/recurring-test"
-    )
+    endpoint = "/imports/00000000-0000-0000-0000-000000000999/recurring/recurring-test"
     base = {
         "version": 1,
         "classification": "installment",
@@ -1120,9 +1115,7 @@ def test_user_mapping_correction_is_versioned_and_reanalyzed() -> None:
     )
     reviewed = client.get(f"/imports/{created['id']}").json()
     assert reviewed["status"] == "needs_input"
-    mappings = {
-        item["canonical_field"]: item for item in reviewed["mapping"]["fields"]
-    }
+    mappings = {item["canonical_field"]: item for item in reviewed["mapping"]["fields"]}
     assert mappings["date"]["source_columns"] == ["A"]
     assert mappings["amount"]["source_columns"] == ["C"]
 
@@ -1791,8 +1784,7 @@ def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() ->
         files={
             "file": (
                 "statement.csv",
-                "Date,Description,Amount,Category\n"
-                "2026-07-01,Coffee,-42.00,Dining\n",
+                "Date,Description,Amount,Category\n2026-07-01,Coffee,-42.00,Dining\n",
                 "text/csv",
             )
         },
@@ -1804,9 +1796,7 @@ def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() ->
             version=created["version"],
         )
     )
-    ready = _confirm_entity_setup(
-        client, created["id"], category_source_value="Dining"
-    )
+    ready = _confirm_entity_setup(client, created["id"], category_source_value="Dining")
     assert ready["status"] == "ready"
     approval = {
         "version": ready["version"],
@@ -1841,8 +1831,7 @@ def test_approved_imports_reject_row_and_mapping_edits() -> None:
         files={
             "file": (
                 "statement.csv",
-                "Date,Description,Amount,Category\n"
-                "2026-07-01,Coffee,-42.00,Dining\n",
+                "Date,Description,Amount,Category\n2026-07-01,Coffee,-42.00,Dining\n",
                 "text/csv",
             )
         },
@@ -1855,9 +1844,7 @@ def test_approved_imports_reject_row_and_mapping_edits() -> None:
             version=created["version"],
         )
     )
-    ready = _confirm_entity_setup(
-        client, created["id"], category_source_value="Dining"
-    )
+    ready = _confirm_entity_setup(client, created["id"], category_source_value="Dining")
     row = client.get(f"/imports/{created['id']}/rows").json()["items"][0]
     assert ready["status"] == "ready"
     approved = client.post(

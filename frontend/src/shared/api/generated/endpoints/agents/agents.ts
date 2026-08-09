@@ -63,29 +63,6 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary Get Proposal Group
  */
-export type getProposalGroupAgentsProposalGroupsGroupIdGetResponse200 = {
-  data: ProposalGroupResponse
-  status: 200
-}
-
-export type getProposalGroupAgentsProposalGroupsGroupIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getProposalGroupAgentsProposalGroupsGroupIdGetResponseSuccess =
-  getProposalGroupAgentsProposalGroupsGroupIdGetResponse200 & {
-    headers: Headers
-  }
-export type getProposalGroupAgentsProposalGroupsGroupIdGetResponseError =
-  getProposalGroupAgentsProposalGroupsGroupIdGetResponse422 & {
-    headers: Headers
-  }
-
-export type getProposalGroupAgentsProposalGroupsGroupIdGetResponse =
-  | getProposalGroupAgentsProposalGroupsGroupIdGetResponseSuccess
-  | getProposalGroupAgentsProposalGroupsGroupIdGetResponseError
-
 export const getGetProposalGroupAgentsProposalGroupsGroupIdGetUrl = (groupId: string) => {
   return `/agents/proposal-groups/${groupId}`
 }
@@ -93,8 +70,8 @@ export const getGetProposalGroupAgentsProposalGroupsGroupIdGetUrl = (groupId: st
 export const getProposalGroupAgentsProposalGroupsGroupIdGet = async (
   groupId: string,
   options?: RequestInit
-): Promise<getProposalGroupAgentsProposalGroupsGroupIdGetResponse> => {
-  return customFetch<getProposalGroupAgentsProposalGroupsGroupIdGetResponse>(
+): Promise<ProposalGroupResponse> => {
+  return customFetch<ProposalGroupResponse>(
     getGetProposalGroupAgentsProposalGroupsGroupIdGetUrl(groupId),
     {
       ...options,
@@ -129,7 +106,7 @@ export const getGetProposalGroupAgentsProposalGroupsGroupIdGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getProposalGroupAgentsProposalGroupsGroupIdGet>>
-  > = ({ signal }) => getProposalGroupAgentsProposalGroupsGroupIdGet(groupId, signal)
+  > = () => getProposalGroupAgentsProposalGroupsGroupIdGet(groupId)
 
   return { queryKey, queryFn, enabled: !!groupId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getProposalGroupAgentsProposalGroupsGroupIdGet>>,
@@ -244,29 +221,6 @@ export function useGetProposalGroupAgentsProposalGroupsGroupIdGet<
 /**
  * @summary Approve All Proposal Group
  */
-export type approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponse200 = {
-  data: ProposalGroupResponse
-  status: 200
-}
-
-export type approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponseSuccess =
-  approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponse200 & {
-    headers: Headers
-  }
-export type approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponseError =
-  approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponse422 & {
-    headers: Headers
-  }
-
-export type approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponse =
-  | approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponseSuccess
-  | approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponseError
-
 export const getApproveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostUrl = (
   groupId: string
 ) => {
@@ -277,8 +231,8 @@ export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPost = 
   groupId: string,
   proposalApproveAllRequest: ProposalApproveAllRequest,
   options?: RequestInit
-): Promise<approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponse> => {
-  return customFetch<approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponse>(
+): Promise<ProposalGroupResponse> => {
+  return customFetch<ProposalGroupResponse>(
     getApproveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostUrl(groupId),
     {
       ...options,
@@ -363,29 +317,6 @@ export const useApproveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPost
 /**
  * @summary Reject All Proposal Group
  */
-export type rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse200 = {
-  data: ProposalGroupResponse
-  status: 200
-}
-
-export type rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponseSuccess =
-  rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse200 & {
-    headers: Headers
-  }
-export type rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponseError =
-  rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse422 & {
-    headers: Headers
-  }
-
-export type rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse =
-  | rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponseSuccess
-  | rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponseError
-
 export const getRejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostUrl = (
   groupId: string
 ) => {
@@ -396,8 +327,8 @@ export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost = as
   groupId: string,
   proposalApproveAllRequest: ProposalApproveAllRequest,
   options?: RequestInit
-): Promise<rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse> => {
-  return customFetch<rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse>(
+): Promise<ProposalGroupResponse> => {
+  return customFetch<ProposalGroupResponse>(
     getRejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostUrl(groupId),
     {
       ...options,
@@ -482,29 +413,6 @@ export const useRejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost =
 /**
  * @summary Approve Proposal Group Item
  */
-export type approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponse200 = {
-  data: ProposalGroupResponse
-  status: 200
-}
-
-export type approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponseSuccess =
-  approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponse200 & {
-    headers: Headers
-  }
-export type approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponseError =
-  approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponse422 & {
-    headers: Headers
-  }
-
-export type approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponse =
-  | approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponseSuccess
-  | approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponseError
-
 export const getApproveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostUrl = (
   groupId: string,
   itemId: string
@@ -517,8 +425,8 @@ export const approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdAppro
   itemId: string,
   proposalApproveItemRequest: ProposalApproveItemRequest,
   options?: RequestInit
-): Promise<approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponse> => {
-  return customFetch<approveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostResponse>(
+): Promise<ProposalGroupResponse> => {
+  return customFetch<ProposalGroupResponse>(
     getApproveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdApprovePostUrl(
       groupId,
       itemId
@@ -624,29 +532,6 @@ export const useApproveProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdAp
 /**
  * @summary Reject Proposal Group Item
  */
-export type rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse200 = {
-  data: ProposalGroupResponse
-  status: 200
-}
-
-export type rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponseSuccess =
-  rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse200 & {
-    headers: Headers
-  }
-export type rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponseError =
-  rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse422 & {
-    headers: Headers
-  }
-
-export type rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse =
-  | rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponseSuccess
-  | rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponseError
-
 export const getRejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostUrl = (
   groupId: string,
   itemId: string
@@ -659,8 +544,8 @@ export const rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdReject
   itemId: string,
   proposalRejectItemRequest: ProposalRejectItemRequest,
   options?: RequestInit
-): Promise<rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse> => {
-  return customFetch<rejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostResponse>(
+): Promise<ProposalGroupResponse> => {
+  return customFetch<ProposalGroupResponse>(
     getRejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRejectPostUrl(groupId, itemId),
     {
       ...options,
@@ -761,29 +646,6 @@ export const useRejectProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdRej
 /**
  * @summary Edit Proposal Group Item
  */
-export type editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponse200 = {
-  data: ProposalGroupResponse
-  status: 200
-}
-
-export type editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponseSuccess =
-  editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponse200 & {
-    headers: Headers
-  }
-export type editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponseError =
-  editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponse422 & {
-    headers: Headers
-  }
-
-export type editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponse =
-  | editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponseSuccess
-  | editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponseError
-
 export const getEditProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchUrl = (
   groupId: string,
   itemId: string
@@ -796,8 +658,8 @@ export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatch = 
   itemId: string,
   proposalEditItemRequest: ProposalEditItemRequest,
   options?: RequestInit
-): Promise<editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponse> => {
-  return customFetch<editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponse>(
+): Promise<ProposalGroupResponse> => {
+  return customFetch<ProposalGroupResponse>(
     getEditProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchUrl(groupId, itemId),
     {
       ...options,
@@ -883,29 +745,6 @@ export const useEditProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatch
  * Resolve the provider and provider-native model for Vestry Loop.
  * @summary Switch Provider
  */
-export type switchProviderAgentsProviderPostResponse200 = {
-  data: ProviderSelectionResponse
-  status: 200
-}
-
-export type switchProviderAgentsProviderPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type switchProviderAgentsProviderPostResponseSuccess =
-  switchProviderAgentsProviderPostResponse200 & {
-    headers: Headers
-  }
-export type switchProviderAgentsProviderPostResponseError =
-  switchProviderAgentsProviderPostResponse422 & {
-    headers: Headers
-  }
-
-export type switchProviderAgentsProviderPostResponse =
-  | switchProviderAgentsProviderPostResponseSuccess
-  | switchProviderAgentsProviderPostResponseError
-
 export const getSwitchProviderAgentsProviderPostUrl = () => {
   return `/agents/provider`
 }
@@ -913,16 +752,13 @@ export const getSwitchProviderAgentsProviderPostUrl = () => {
 export const switchProviderAgentsProviderPost = async (
   providerSelectionRequest: ProviderSelectionRequest,
   options?: RequestInit
-): Promise<switchProviderAgentsProviderPostResponse> => {
-  return customFetch<switchProviderAgentsProviderPostResponse>(
-    getSwitchProviderAgentsProviderPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(providerSelectionRequest),
-    }
-  )
+): Promise<ProviderSelectionResponse> => {
+  return customFetch<ProviderSelectionResponse>(getSwitchProviderAgentsProviderPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(providerSelectionRequest),
+  })
 }
 
 export const getSwitchProviderAgentsProviderPostMutationOptions = <
@@ -996,43 +832,17 @@ export const useSwitchProviderAgentsProviderPost = <
  * List all registered runtime tools for the authenticated actor.
  * @summary Get Tools Catalog
  */
-export type getToolsCatalogAgentsToolsCatalogGetResponse200 = {
-  data: ToolCatalogResponse
-  status: 200
-}
-
-export type getToolsCatalogAgentsToolsCatalogGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getToolsCatalogAgentsToolsCatalogGetResponseSuccess =
-  getToolsCatalogAgentsToolsCatalogGetResponse200 & {
-    headers: Headers
-  }
-export type getToolsCatalogAgentsToolsCatalogGetResponseError =
-  getToolsCatalogAgentsToolsCatalogGetResponse422 & {
-    headers: Headers
-  }
-
-export type getToolsCatalogAgentsToolsCatalogGetResponse =
-  | getToolsCatalogAgentsToolsCatalogGetResponseSuccess
-  | getToolsCatalogAgentsToolsCatalogGetResponseError
-
 export const getGetToolsCatalogAgentsToolsCatalogGetUrl = () => {
   return `/agents/tools/catalog`
 }
 
 export const getToolsCatalogAgentsToolsCatalogGet = async (
   options?: RequestInit
-): Promise<getToolsCatalogAgentsToolsCatalogGetResponse> => {
-  return customFetch<getToolsCatalogAgentsToolsCatalogGetResponse>(
-    getGetToolsCatalogAgentsToolsCatalogGetUrl(),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<ToolCatalogResponse> => {
+  return customFetch<ToolCatalogResponse>(getGetToolsCatalogAgentsToolsCatalogGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetToolsCatalogAgentsToolsCatalogGetQueryKey = () => {
@@ -1053,7 +863,7 @@ export const getGetToolsCatalogAgentsToolsCatalogGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>
-  > = ({ signal }) => getToolsCatalogAgentsToolsCatalogGet(signal)
+  > = () => getToolsCatalogAgentsToolsCatalogGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getToolsCatalogAgentsToolsCatalogGet>>,
@@ -1162,29 +972,6 @@ export function useGetToolsCatalogAgentsToolsCatalogGet<
  * Execute a registered read-only local tool outside the model runtime.
  * @summary Execute Tool Playground
  */
-export type executeToolPlaygroundAgentsToolsExecutePostResponse200 = {
-  data: ToolExecuteResponse
-  status: 200
-}
-
-export type executeToolPlaygroundAgentsToolsExecutePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type executeToolPlaygroundAgentsToolsExecutePostResponseSuccess =
-  executeToolPlaygroundAgentsToolsExecutePostResponse200 & {
-    headers: Headers
-  }
-export type executeToolPlaygroundAgentsToolsExecutePostResponseError =
-  executeToolPlaygroundAgentsToolsExecutePostResponse422 & {
-    headers: Headers
-  }
-
-export type executeToolPlaygroundAgentsToolsExecutePostResponse =
-  | executeToolPlaygroundAgentsToolsExecutePostResponseSuccess
-  | executeToolPlaygroundAgentsToolsExecutePostResponseError
-
 export const getExecuteToolPlaygroundAgentsToolsExecutePostUrl = () => {
   return `/agents/tools/execute`
 }
@@ -1192,16 +979,13 @@ export const getExecuteToolPlaygroundAgentsToolsExecutePostUrl = () => {
 export const executeToolPlaygroundAgentsToolsExecutePost = async (
   toolExecuteRequest: ToolExecuteRequest,
   options?: RequestInit
-): Promise<executeToolPlaygroundAgentsToolsExecutePostResponse> => {
-  return customFetch<executeToolPlaygroundAgentsToolsExecutePostResponse>(
-    getExecuteToolPlaygroundAgentsToolsExecutePostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(toolExecuteRequest),
-    }
-  )
+): Promise<ToolExecuteResponse> => {
+  return customFetch<ToolExecuteResponse>(getExecuteToolPlaygroundAgentsToolsExecutePostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(toolExecuteRequest),
+  })
 }
 
 export const getExecuteToolPlaygroundAgentsToolsExecutePostMutationOptions = <
@@ -1278,28 +1062,6 @@ Returns:
     Session rows ordered by most recent activity.
  * @summary Get Sessions
  */
-export type getSessionsAgentsSessionsGetResponse200 = {
-  data: SessionSummary[]
-  status: 200
-}
-
-export type getSessionsAgentsSessionsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getSessionsAgentsSessionsGetResponseSuccess =
-  getSessionsAgentsSessionsGetResponse200 & {
-    headers: Headers
-  }
-export type getSessionsAgentsSessionsGetResponseError = getSessionsAgentsSessionsGetResponse422 & {
-  headers: Headers
-}
-
-export type getSessionsAgentsSessionsGetResponse =
-  | getSessionsAgentsSessionsGetResponseSuccess
-  | getSessionsAgentsSessionsGetResponseError
-
 export const getGetSessionsAgentsSessionsGetUrl = (params?: GetSessionsAgentsSessionsGetParams) => {
   const normalizedParams = new URLSearchParams()
 
@@ -1317,14 +1079,11 @@ export const getGetSessionsAgentsSessionsGetUrl = (params?: GetSessionsAgentsSes
 export const getSessionsAgentsSessionsGet = async (
   params?: GetSessionsAgentsSessionsGetParams,
   options?: RequestInit
-): Promise<getSessionsAgentsSessionsGetResponse> => {
-  return customFetch<getSessionsAgentsSessionsGetResponse>(
-    getGetSessionsAgentsSessionsGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<SessionSummary[]> => {
+  return customFetch<SessionSummary[]>(getGetSessionsAgentsSessionsGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetSessionsAgentsSessionsGetQueryKey = (
@@ -1348,9 +1107,8 @@ export const getGetSessionsAgentsSessionsGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getGetSessionsAgentsSessionsGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getSessionsAgentsSessionsGet>>> = ({
-    signal,
-  }) => getSessionsAgentsSessionsGet(params, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getSessionsAgentsSessionsGet>>> = () =>
+    getSessionsAgentsSessionsGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSessionsAgentsSessionsGet>>,
@@ -1447,29 +1205,6 @@ export function useGetSessionsAgentsSessionsGet<
  * Advance the authenticated user's cursor through rendered session activity.
  * @summary Update Session Read State
  */
-export type updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse200 = {
-  data: SessionReadStateResponse
-  status: 200
-}
-
-export type updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseSuccess =
-  updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse200 & {
-    headers: Headers
-  }
-export type updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseError =
-  updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse422 & {
-    headers: Headers
-  }
-
-export type updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse =
-  | updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseSuccess
-  | updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponseError
-
 export const getUpdateSessionReadStateAgentsSessionsSessionIdReadStatePutUrl = (
   sessionId: string
 ) => {
@@ -1480,8 +1215,8 @@ export const updateSessionReadStateAgentsSessionsSessionIdReadStatePut = async (
   sessionId: string,
   sessionReadStateUpdate: SessionReadStateUpdate,
   options?: RequestInit
-): Promise<updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse> => {
-  return customFetch<updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse>(
+): Promise<SessionReadStateResponse> => {
+  return customFetch<SessionReadStateResponse>(
     getUpdateSessionReadStateAgentsSessionsSessionIdReadStatePutUrl(sessionId),
     {
       ...options,
@@ -1566,29 +1301,6 @@ export const useUpdateSessionReadStateAgentsSessionsSessionIdReadStatePut = <
  * Update pinned/archive state for an owner-scoped chat session.
  * @summary Update Session Organization
  */
-export type updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse200 = {
-  data: SessionOrganizationResponse
-  status: 200
-}
-
-export type updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponseSuccess =
-  updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse200 & {
-    headers: Headers
-  }
-export type updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponseError =
-  updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse422 & {
-    headers: Headers
-  }
-
-export type updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse =
-  | updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponseSuccess
-  | updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponseError
-
 export const getUpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPutUrl = (
   sessionId: string
 ) => {
@@ -1599,8 +1311,8 @@ export const updateSessionOrganizationAgentsSessionsSessionIdOrganizationPut = a
   sessionId: string,
   sessionOrganizationUpdate: SessionOrganizationUpdate,
   options?: RequestInit
-): Promise<updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse> => {
-  return customFetch<updateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResponse>(
+): Promise<SessionOrganizationResponse> => {
+  return customFetch<SessionOrganizationResponse>(
     getUpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPutUrl(sessionId),
     {
       ...options,
@@ -1686,29 +1398,6 @@ export const useUpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPut 
  * Return persisted custom titles for the requested session ids.
  * @summary Lookup Session Titles
  */
-export type lookupSessionTitlesAgentsSessionTitlesPostResponse200 = {
-  data: SessionTitleLookupResponse
-  status: 200
-}
-
-export type lookupSessionTitlesAgentsSessionTitlesPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type lookupSessionTitlesAgentsSessionTitlesPostResponseSuccess =
-  lookupSessionTitlesAgentsSessionTitlesPostResponse200 & {
-    headers: Headers
-  }
-export type lookupSessionTitlesAgentsSessionTitlesPostResponseError =
-  lookupSessionTitlesAgentsSessionTitlesPostResponse422 & {
-    headers: Headers
-  }
-
-export type lookupSessionTitlesAgentsSessionTitlesPostResponse =
-  | lookupSessionTitlesAgentsSessionTitlesPostResponseSuccess
-  | lookupSessionTitlesAgentsSessionTitlesPostResponseError
-
 export const getLookupSessionTitlesAgentsSessionTitlesPostUrl = () => {
   return `/agents/session-titles`
 }
@@ -1716,8 +1405,8 @@ export const getLookupSessionTitlesAgentsSessionTitlesPostUrl = () => {
 export const lookupSessionTitlesAgentsSessionTitlesPost = async (
   sessionTitleLookupRequest: SessionTitleLookupRequest,
   options?: RequestInit
-): Promise<lookupSessionTitlesAgentsSessionTitlesPostResponse> => {
-  return customFetch<lookupSessionTitlesAgentsSessionTitlesPostResponse>(
+): Promise<SessionTitleLookupResponse> => {
+  return customFetch<SessionTitleLookupResponse>(
     getLookupSessionTitlesAgentsSessionTitlesPostUrl(),
     {
       ...options,
@@ -1799,29 +1488,6 @@ export const useLookupSessionTitlesAgentsSessionTitlesPost = <
  * Return payload-free post-terminal accounting for this owner's run.
  * @summary Get Run Accounting Barrier
  */
-export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse200 = {
-  data: RunAccountingBarrierResponse
-  status: 200
-}
-
-export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseSuccess =
-  getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse200 & {
-    headers: Headers
-  }
-export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseError =
-  getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse422 & {
-    headers: Headers
-  }
-
-export type getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse =
-  | getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseSuccess
-  | getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponseError
-
 export const getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetUrl = (runId: string) => {
   return `/agents/runs/${runId}/accounting-barrier`
 }
@@ -1829,8 +1495,8 @@ export const getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetUrl = 
 export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet = async (
   runId: string,
   options?: RequestInit
-): Promise<getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse> => {
-  return customFetch<getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse>(
+): Promise<RunAccountingBarrierResponse> => {
+  return customFetch<RunAccountingBarrierResponse>(
     getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetUrl(runId),
     {
       ...options,
@@ -1868,7 +1534,7 @@ export const getGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetQueryO
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>
-  > = ({ signal }) => getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet(runId, signal)
+  > = () => getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet(runId)
 
   return { queryKey, queryFn, enabled: !!runId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet>>,
@@ -1985,29 +1651,6 @@ export function useGetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGet<
  * Set the user-visible title for a chat session.
  * @summary Patch Session
  */
-export type patchSessionAgentsSessionsSessionIdPatchResponse200 = {
-  data: PatchSessionAgentsSessionsSessionIdPatch200
-  status: 200
-}
-
-export type patchSessionAgentsSessionsSessionIdPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type patchSessionAgentsSessionsSessionIdPatchResponseSuccess =
-  patchSessionAgentsSessionsSessionIdPatchResponse200 & {
-    headers: Headers
-  }
-export type patchSessionAgentsSessionsSessionIdPatchResponseError =
-  patchSessionAgentsSessionsSessionIdPatchResponse422 & {
-    headers: Headers
-  }
-
-export type patchSessionAgentsSessionsSessionIdPatchResponse =
-  | patchSessionAgentsSessionsSessionIdPatchResponseSuccess
-  | patchSessionAgentsSessionsSessionIdPatchResponseError
-
 export const getPatchSessionAgentsSessionsSessionIdPatchUrl = (sessionId: string) => {
   return `/agents/sessions/${sessionId}`
 }
@@ -2016,8 +1659,8 @@ export const patchSessionAgentsSessionsSessionIdPatch = async (
   sessionId: string,
   sessionTitleUpdate: SessionTitleUpdate,
   options?: RequestInit
-): Promise<patchSessionAgentsSessionsSessionIdPatchResponse> => {
-  return customFetch<patchSessionAgentsSessionsSessionIdPatchResponse>(
+): Promise<PatchSessionAgentsSessionsSessionIdPatch200> => {
+  return customFetch<PatchSessionAgentsSessionsSessionIdPatch200>(
     getPatchSessionAgentsSessionsSessionIdPatchUrl(sessionId),
     {
       ...options,
@@ -2099,29 +1742,6 @@ export const usePatchSessionAgentsSessionsSessionIdPatch = <
  * Delete all stored messages and metadata for a session.
  * @summary Delete Session
  */
-export type deleteSessionAgentsSessionsSessionIdDeleteResponse200 = {
-  data: SessionDeleteResponse
-  status: 200
-}
-
-export type deleteSessionAgentsSessionsSessionIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteSessionAgentsSessionsSessionIdDeleteResponseSuccess =
-  deleteSessionAgentsSessionsSessionIdDeleteResponse200 & {
-    headers: Headers
-  }
-export type deleteSessionAgentsSessionsSessionIdDeleteResponseError =
-  deleteSessionAgentsSessionsSessionIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteSessionAgentsSessionsSessionIdDeleteResponse =
-  | deleteSessionAgentsSessionsSessionIdDeleteResponseSuccess
-  | deleteSessionAgentsSessionsSessionIdDeleteResponseError
-
 export const getDeleteSessionAgentsSessionsSessionIdDeleteUrl = (sessionId: string) => {
   return `/agents/sessions/${sessionId}`
 }
@@ -2129,8 +1749,8 @@ export const getDeleteSessionAgentsSessionsSessionIdDeleteUrl = (sessionId: stri
 export const deleteSessionAgentsSessionsSessionIdDelete = async (
   sessionId: string,
   options?: RequestInit
-): Promise<deleteSessionAgentsSessionsSessionIdDeleteResponse> => {
-  return customFetch<deleteSessionAgentsSessionsSessionIdDeleteResponse>(
+): Promise<SessionDeleteResponse> => {
+  return customFetch<SessionDeleteResponse>(
     getDeleteSessionAgentsSessionsSessionIdDeleteUrl(sessionId),
     {
       ...options,
@@ -2213,29 +1833,6 @@ Returns:
     List of interactions (query + response_summary) ordered by time.
  * @summary Get Session History
  */
-export type getSessionHistoryAgentsSessionsSessionIdHistoryGetResponse200 = {
-  data: GetSessionHistoryAgentsSessionsSessionIdHistoryGet200Item[]
-  status: 200
-}
-
-export type getSessionHistoryAgentsSessionsSessionIdHistoryGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getSessionHistoryAgentsSessionsSessionIdHistoryGetResponseSuccess =
-  getSessionHistoryAgentsSessionsSessionIdHistoryGetResponse200 & {
-    headers: Headers
-  }
-export type getSessionHistoryAgentsSessionsSessionIdHistoryGetResponseError =
-  getSessionHistoryAgentsSessionsSessionIdHistoryGetResponse422 & {
-    headers: Headers
-  }
-
-export type getSessionHistoryAgentsSessionsSessionIdHistoryGetResponse =
-  | getSessionHistoryAgentsSessionsSessionIdHistoryGetResponseSuccess
-  | getSessionHistoryAgentsSessionsSessionIdHistoryGetResponseError
-
 export const getGetSessionHistoryAgentsSessionsSessionIdHistoryGetUrl = (
   sessionId: string,
   params?: GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams
@@ -2259,8 +1856,8 @@ export const getSessionHistoryAgentsSessionsSessionIdHistoryGet = async (
   sessionId: string,
   params?: GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams,
   options?: RequestInit
-): Promise<getSessionHistoryAgentsSessionsSessionIdHistoryGetResponse> => {
-  return customFetch<getSessionHistoryAgentsSessionsSessionIdHistoryGetResponse>(
+): Promise<GetSessionHistoryAgentsSessionsSessionIdHistoryGet200Item[]> => {
+  return customFetch<GetSessionHistoryAgentsSessionsSessionIdHistoryGet200Item[]>(
     getGetSessionHistoryAgentsSessionsSessionIdHistoryGetUrl(sessionId, params),
     {
       ...options,
@@ -2300,7 +1897,7 @@ export const getGetSessionHistoryAgentsSessionsSessionIdHistoryGetQueryOptions =
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getSessionHistoryAgentsSessionsSessionIdHistoryGet>>
-  > = ({ signal }) => getSessionHistoryAgentsSessionsSessionIdHistoryGet(sessionId, params, signal)
+  > = () => getSessionHistoryAgentsSessionsSessionIdHistoryGet(sessionId, params)
 
   return { queryKey, queryFn, enabled: !!sessionId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSessionHistoryAgentsSessionsSessionIdHistoryGet>>,
@@ -2421,31 +2018,6 @@ export function useGetSessionHistoryAgentsSessionsSessionIdHistoryGet<
  * Persist thumbs feedback and sync user-validated success-case learning.
  * @summary Set Interaction Feedback
  */
-export type setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse200 =
-  {
-    data: InteractionFeedbackResponse
-    status: 200
-  }
-
-export type setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponseSuccess =
-  setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse200 & {
-    headers: Headers
-  }
-export type setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponseError =
-  setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse422 & {
-    headers: Headers
-  }
-
-export type setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse =
-  | setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponseSuccess
-  | setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponseError
-
 export const getSetInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutUrl =
   (sessionId: string, interactionId: string) => {
     return `/agents/sessions/${sessionId}/interactions/${interactionId}/feedback`
@@ -2457,8 +2029,8 @@ export const setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractio
     interactionId: string,
     interactionFeedbackRequest: InteractionFeedbackRequest,
     options?: RequestInit
-  ): Promise<setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse> => {
-    return customFetch<setInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutResponse>(
+  ): Promise<InteractionFeedbackResponse> => {
+    return customFetch<InteractionFeedbackResponse>(
       getSetInteractionFeedbackAgentsSessionsSessionIdInteractionsInteractionIdFeedbackPutUrl(
         sessionId,
         interactionId
@@ -2575,31 +2147,6 @@ export const useSetInteractionFeedbackAgentsSessionsSessionIdInteractionsInterac
  * Return the newest deterministic verification for the persisted snapshot.
  * @summary Get Interaction Posthoc Verification
  */
-export type getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse200 =
-  {
-    data: PostHocVerificationRecord
-    status: 200
-  }
-
-export type getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseSuccess =
-  getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse200 & {
-    headers: Headers
-  }
-export type getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseError =
-  getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse422 & {
-    headers: Headers
-  }
-
-export type getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse =
-  | getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseSuccess
-  | getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponseError
-
 export const getGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetUrl =
   (sessionId: string, interactionId: string) => {
     return `/agents/sessions/${sessionId}/interactions/${interactionId}/posthoc-verification`
@@ -2610,8 +2157,8 @@ export const getInteractionPosthocVerificationAgentsSessionsSessionIdInteraction
     sessionId: string,
     interactionId: string,
     options?: RequestInit
-  ): Promise<getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse> => {
-    return customFetch<getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetResponse>(
+  ): Promise<PostHocVerificationRecord> => {
+    return customFetch<PostHocVerificationRecord>(
       getGetInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGetUrl(
         sessionId,
         interactionId
@@ -2670,11 +2217,10 @@ export const getGetInteractionPosthocVerificationAgentsSessionsSessionIdInteract
           typeof getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet
         >
       >
-    > = ({ signal }) =>
+    > = () =>
       getInteractionPosthocVerificationAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationGet(
         sessionId,
-        interactionId,
-        signal
+        interactionId
       )
 
     return {
@@ -2860,31 +2406,6 @@ export function useGetInteractionPosthocVerificationAgentsSessionsSessionIdInter
  * Recalculate every cited number from the immutable generation snapshot.
  * @summary Verify Interaction Snapshot
  */
-export type verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse200 =
-  {
-    data: PostHocVerificationRecord
-    status: 200
-  }
-
-export type verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseSuccess =
-  verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse200 & {
-    headers: Headers
-  }
-export type verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseError =
-  verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse422 & {
-    headers: Headers
-  }
-
-export type verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse =
-  | verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseSuccess
-  | verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponseError
-
 export const getVerifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostUrl =
   (sessionId: string, interactionId: string) => {
     return `/agents/sessions/${sessionId}/interactions/${interactionId}/posthoc-verification`
@@ -2895,8 +2416,8 @@ export const verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInterac
     sessionId: string,
     interactionId: string,
     options?: RequestInit
-  ): Promise<verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse> => {
-    return customFetch<verifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostResponse>(
+  ): Promise<PostHocVerificationRecord> => {
+    return customFetch<PostHocVerificationRecord>(
       getVerifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInteractionIdPosthocVerificationPostUrl(
         sessionId,
         interactionId
@@ -3009,43 +2530,17 @@ export const useVerifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInte
  * List built-in skills with effective enablement for this actor.
  * @summary Get Skills Catalog
  */
-export type getSkillsCatalogAgentsSkillsCatalogGetResponse200 = {
-  data: SkillCatalogResponse
-  status: 200
-}
-
-export type getSkillsCatalogAgentsSkillsCatalogGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getSkillsCatalogAgentsSkillsCatalogGetResponseSuccess =
-  getSkillsCatalogAgentsSkillsCatalogGetResponse200 & {
-    headers: Headers
-  }
-export type getSkillsCatalogAgentsSkillsCatalogGetResponseError =
-  getSkillsCatalogAgentsSkillsCatalogGetResponse422 & {
-    headers: Headers
-  }
-
-export type getSkillsCatalogAgentsSkillsCatalogGetResponse =
-  | getSkillsCatalogAgentsSkillsCatalogGetResponseSuccess
-  | getSkillsCatalogAgentsSkillsCatalogGetResponseError
-
 export const getGetSkillsCatalogAgentsSkillsCatalogGetUrl = () => {
   return `/agents/skills/catalog`
 }
 
 export const getSkillsCatalogAgentsSkillsCatalogGet = async (
   options?: RequestInit
-): Promise<getSkillsCatalogAgentsSkillsCatalogGetResponse> => {
-  return customFetch<getSkillsCatalogAgentsSkillsCatalogGetResponse>(
-    getGetSkillsCatalogAgentsSkillsCatalogGetUrl(),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<SkillCatalogResponse> => {
+  return customFetch<SkillCatalogResponse>(getGetSkillsCatalogAgentsSkillsCatalogGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetSkillsCatalogAgentsSkillsCatalogGetQueryKey = () => {
@@ -3070,7 +2565,7 @@ export const getGetSkillsCatalogAgentsSkillsCatalogGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>
-  > = ({ signal }) => getSkillsCatalogAgentsSkillsCatalogGet(signal)
+  > = () => getSkillsCatalogAgentsSkillsCatalogGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
@@ -3179,29 +2674,6 @@ export function useGetSkillsCatalogAgentsSkillsCatalogGet<
  * Return a real same-directory markdown source file for a built-in skill.
  * @summary Get Skill Source File
  */
-export type getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse200 = {
-  data: SkillSourceFileResponse
-  status: 200
-}
-
-export type getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponseSuccess =
-  getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse200 & {
-    headers: Headers
-  }
-export type getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponseError =
-  getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse422 & {
-    headers: Headers
-  }
-
-export type getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse =
-  | getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponseSuccess
-  | getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponseError
-
 export const getGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetUrl = (
   skillId: string,
   fileName: string
@@ -3213,8 +2685,8 @@ export const getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet = async
   skillId: string,
   fileName: string,
   options?: RequestInit
-): Promise<getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse> => {
-  return customFetch<getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetResponse>(
+): Promise<SkillSourceFileResponse> => {
+  return customFetch<SkillSourceFileResponse>(
     getGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetUrl(skillId, fileName),
     {
       ...options,
@@ -3254,8 +2726,7 @@ export const getGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGetQuery
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet>>
-  > = ({ signal }) =>
-    getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet(skillId, fileName, signal)
+  > = () => getSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet(skillId, fileName)
 
   return {
     queryKey,
@@ -3381,37 +2852,14 @@ export function useGetSkillSourceFileAgentsSkillsSkillIdSourceFilesFileNameGet<
 /**
  * @summary Get Skills Preferences
  */
-export type getSkillsPreferencesAgentsSkillsPreferencesGetResponse200 = {
-  data: UserSkillPreferencesResponse
-  status: 200
-}
-
-export type getSkillsPreferencesAgentsSkillsPreferencesGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getSkillsPreferencesAgentsSkillsPreferencesGetResponseSuccess =
-  getSkillsPreferencesAgentsSkillsPreferencesGetResponse200 & {
-    headers: Headers
-  }
-export type getSkillsPreferencesAgentsSkillsPreferencesGetResponseError =
-  getSkillsPreferencesAgentsSkillsPreferencesGetResponse422 & {
-    headers: Headers
-  }
-
-export type getSkillsPreferencesAgentsSkillsPreferencesGetResponse =
-  | getSkillsPreferencesAgentsSkillsPreferencesGetResponseSuccess
-  | getSkillsPreferencesAgentsSkillsPreferencesGetResponseError
-
 export const getGetSkillsPreferencesAgentsSkillsPreferencesGetUrl = () => {
   return `/agents/skills/preferences`
 }
 
 export const getSkillsPreferencesAgentsSkillsPreferencesGet = async (
   options?: RequestInit
-): Promise<getSkillsPreferencesAgentsSkillsPreferencesGetResponse> => {
-  return customFetch<getSkillsPreferencesAgentsSkillsPreferencesGetResponse>(
+): Promise<UserSkillPreferencesResponse> => {
+  return customFetch<UserSkillPreferencesResponse>(
     getGetSkillsPreferencesAgentsSkillsPreferencesGetUrl(),
     {
       ...options,
@@ -3443,7 +2891,7 @@ export const getGetSkillsPreferencesAgentsSkillsPreferencesGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>
-  > = ({ signal }) => getSkillsPreferencesAgentsSkillsPreferencesGet(signal)
+  > = () => getSkillsPreferencesAgentsSkillsPreferencesGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
@@ -3551,29 +2999,6 @@ export function useGetSkillsPreferencesAgentsSkillsPreferencesGet<
 /**
  * @summary Put Skills Preferences
  */
-export type putSkillsPreferencesAgentsSkillsPreferencesPutResponse200 = {
-  data: UserSkillPreferencesResponse
-  status: 200
-}
-
-export type putSkillsPreferencesAgentsSkillsPreferencesPutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type putSkillsPreferencesAgentsSkillsPreferencesPutResponseSuccess =
-  putSkillsPreferencesAgentsSkillsPreferencesPutResponse200 & {
-    headers: Headers
-  }
-export type putSkillsPreferencesAgentsSkillsPreferencesPutResponseError =
-  putSkillsPreferencesAgentsSkillsPreferencesPutResponse422 & {
-    headers: Headers
-  }
-
-export type putSkillsPreferencesAgentsSkillsPreferencesPutResponse =
-  | putSkillsPreferencesAgentsSkillsPreferencesPutResponseSuccess
-  | putSkillsPreferencesAgentsSkillsPreferencesPutResponseError
-
 export const getPutSkillsPreferencesAgentsSkillsPreferencesPutUrl = () => {
   return `/agents/skills/preferences`
 }
@@ -3581,8 +3006,8 @@ export const getPutSkillsPreferencesAgentsSkillsPreferencesPutUrl = () => {
 export const putSkillsPreferencesAgentsSkillsPreferencesPut = async (
   userSkillPreferencesUpdate: UserSkillPreferencesUpdate,
   options?: RequestInit
-): Promise<putSkillsPreferencesAgentsSkillsPreferencesPutResponse> => {
-  return customFetch<putSkillsPreferencesAgentsSkillsPreferencesPutResponse>(
+): Promise<UserSkillPreferencesResponse> => {
+  return customFetch<UserSkillPreferencesResponse>(
     getPutSkillsPreferencesAgentsSkillsPreferencesPutUrl(),
     {
       ...options,
@@ -3663,37 +3088,14 @@ export const usePutSkillsPreferencesAgentsSkillsPreferencesPut = <
 /**
  * @summary Get Model Preferences
  */
-export type getModelPreferencesAgentsModelPreferencesGetResponse200 = {
-  data: ModelPreferencesResponse
-  status: 200
-}
-
-export type getModelPreferencesAgentsModelPreferencesGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getModelPreferencesAgentsModelPreferencesGetResponseSuccess =
-  getModelPreferencesAgentsModelPreferencesGetResponse200 & {
-    headers: Headers
-  }
-export type getModelPreferencesAgentsModelPreferencesGetResponseError =
-  getModelPreferencesAgentsModelPreferencesGetResponse422 & {
-    headers: Headers
-  }
-
-export type getModelPreferencesAgentsModelPreferencesGetResponse =
-  | getModelPreferencesAgentsModelPreferencesGetResponseSuccess
-  | getModelPreferencesAgentsModelPreferencesGetResponseError
-
 export const getGetModelPreferencesAgentsModelPreferencesGetUrl = () => {
   return `/agents/model-preferences`
 }
 
 export const getModelPreferencesAgentsModelPreferencesGet = async (
   options?: RequestInit
-): Promise<getModelPreferencesAgentsModelPreferencesGetResponse> => {
-  return customFetch<getModelPreferencesAgentsModelPreferencesGetResponse>(
+): Promise<ModelPreferencesResponse> => {
+  return customFetch<ModelPreferencesResponse>(
     getGetModelPreferencesAgentsModelPreferencesGetUrl(),
     {
       ...options,
@@ -3725,7 +3127,7 @@ export const getGetModelPreferencesAgentsModelPreferencesGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>
-  > = ({ signal }) => getModelPreferencesAgentsModelPreferencesGet(signal)
+  > = () => getModelPreferencesAgentsModelPreferencesGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getModelPreferencesAgentsModelPreferencesGet>>,
@@ -3833,29 +3235,6 @@ export function useGetModelPreferencesAgentsModelPreferencesGet<
 /**
  * @summary Put Model Preferences
  */
-export type putModelPreferencesAgentsModelPreferencesPutResponse200 = {
-  data: ModelPreferencesResponse
-  status: 200
-}
-
-export type putModelPreferencesAgentsModelPreferencesPutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type putModelPreferencesAgentsModelPreferencesPutResponseSuccess =
-  putModelPreferencesAgentsModelPreferencesPutResponse200 & {
-    headers: Headers
-  }
-export type putModelPreferencesAgentsModelPreferencesPutResponseError =
-  putModelPreferencesAgentsModelPreferencesPutResponse422 & {
-    headers: Headers
-  }
-
-export type putModelPreferencesAgentsModelPreferencesPutResponse =
-  | putModelPreferencesAgentsModelPreferencesPutResponseSuccess
-  | putModelPreferencesAgentsModelPreferencesPutResponseError
-
 export const getPutModelPreferencesAgentsModelPreferencesPutUrl = () => {
   return `/agents/model-preferences`
 }
@@ -3863,8 +3242,8 @@ export const getPutModelPreferencesAgentsModelPreferencesPutUrl = () => {
 export const putModelPreferencesAgentsModelPreferencesPut = async (
   modelPreferencesUpdate: ModelPreferencesUpdate,
   options?: RequestInit
-): Promise<putModelPreferencesAgentsModelPreferencesPutResponse> => {
-  return customFetch<putModelPreferencesAgentsModelPreferencesPutResponse>(
+): Promise<ModelPreferencesResponse> => {
+  return customFetch<ModelPreferencesResponse>(
     getPutModelPreferencesAgentsModelPreferencesPutUrl(),
     {
       ...options,

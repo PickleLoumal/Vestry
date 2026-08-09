@@ -20,6 +20,7 @@ export interface CurrencyAmountInputProps {
   amountLeadingContent?: ReactNode
   amountInputClassName?: string
   currencyLabelClassName?: string
+  amountReadOnly?: boolean
   disabled?: boolean
   currencyDisabled?: boolean
   currencyReadOnly?: boolean
@@ -51,6 +52,7 @@ export function CurrencyAmountInput({
   amountLeadingContent,
   amountInputClassName,
   currencyLabelClassName,
+  amountReadOnly = false,
   disabled = false,
   currencyDisabled = false,
   currencyReadOnly = false,
@@ -115,6 +117,7 @@ export function CurrencyAmountInput({
           placeholder={amountPlaceholder ?? formatCurrencyAmountForWire(0, normalizedCurrency)}
           step={amountInputStep}
           required={required}
+          readOnly={amountReadOnly}
           disabled={disabled}
           className={cn(
             'min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[28px] font-light leading-none tracking-[-0.06em] text-zinc-950 outline-none placeholder:text-zinc-300 sm:text-[30px]',

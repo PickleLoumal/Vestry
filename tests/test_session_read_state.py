@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import uuid
 
 import asyncpg
@@ -15,8 +16,6 @@ from vestry.infrastructure.rag.session_read_state import (
 from vestry.runtime import (
     RunCompletedEvent,
     RunOutput,
-    RunStartedEvent,
-    ToolPermissionRequestEvent,
 )
 from vestry.runtime.accounting_barrier import (
     RunAccountingBarrierStore,
@@ -78,6 +77,74 @@ def _completed(run_id: str) -> RunCompletedEvent:
     )
 
 
+async def _append_protocol_attention(
+    memory: MemoryService,
+    *,
+    user_id: str,
+    session_id: str,
+    turn_id: str,
+    record_kind: str = "turn_completed",
+) -> int:
+    payload = (
+        {"turn": {"id": turn_id, "status": "completed"}}
+        if record_kind == "turn_completed"
+        else {
+            "method": "vestry/toolPermission/requested",
+            "params": {"run_id": turn_id, "call_id": "permission-1"},
+        }
+    )
+    turn_status = "completed" if record_kind == "turn_completed" else "inProgress"
+    async with memory._connection() as conn, conn.transaction():
+        await conn.execute(
+            """
+            INSERT INTO chat_turns (
+                user_id, session_id, turn_id, ordinal, kind, status,
+                completed_at
+            )
+            VALUES (
+                $1, $2, $3,
+                (SELECT COALESCE(MAX(ordinal) + 1, 0)
+                 FROM chat_turns WHERE user_id = $1 AND session_id = $2),
+                'regular', $4,
+                CASE WHEN $4 = 'completed' THEN NOW() ELSE NULL END
+            )
+            """,
+            user_id,
+            session_id,
+            turn_id,
+            turn_status,
+        )
+        sequence = int(
+            await conn.fetchval(
+                """
+                SELECT COALESCE(MAX(sequence) + 1, 1)
+                FROM chat_protocol_records
+                WHERE user_id = $1 AND thread_id = $2
+                """,
+                user_id,
+                session_id,
+            )
+        )
+        await conn.execute(
+            """
+            INSERT INTO chat_protocol_records (
+                user_id, thread_id, turn_id, sequence,
+                source_key, source_sequence, record_kind, payload,
+                context_only
+            )
+            VALUES ($1, $2, $3, $4, $5, 0, $6, $7::jsonb, FALSE)
+            """,
+            user_id,
+            session_id,
+            turn_id,
+            sequence,
+            f"test:{turn_id}:{record_kind}",
+            record_kind,
+            json.dumps(payload),
+        )
+    return sequence
+
+
 @pytest.mark.asyncio
 async def test_read_cursor_advances_monotonically_over_persisted_attention_events() -> (
     None
@@ -86,70 +153,60 @@ async def test_read_cursor_advances_monotonically_over_persisted_attention_event
     suffix = uuid.uuid4().hex
     user_id = f"read-user-{suffix}"
     session_id = f"read-session-{suffix}"
-    event_store = ChatRunEventStore(memory=memory)
     service = SessionReadStateService(
         repository=PostgresSessionReadStateRepository(memory=memory)
     )
 
     try:
         await memory.register_session(session_id, user_id=user_id)
-        first = (
-            await event_store.append_batch(
-                run_id=f"read-run-1-{suffix}",
-                session_id=session_id,
-                user_id=user_id,
-                events=[_completed(f"read-run-1-{suffix}")],
-            )
-        )[0]
+        first = await _append_protocol_attention(
+            memory,
+            user_id=user_id,
+            session_id=session_id,
+            turn_id=f"read-run-1-{suffix}",
+        )
 
         unread = await service.get_state(session_id=session_id, user_id=user_id)
         assert unread is not None
-        assert unread.latest_attention_global_seq == first.global_seq
+        assert unread.latest_attention_global_seq == first
         assert unread.last_read_global_seq == 0
         assert unread.is_unread is True
 
         read = await service.mark_read(
             session_id=session_id,
             user_id=user_id,
-            through_global_seq=first.global_seq,
+            through_global_seq=first,
         )
         assert read is not None
-        assert read.last_read_global_seq == first.global_seq
+        assert read.last_read_global_seq == first
         assert read.is_unread is False
 
-        second = (
-            await event_store.append_batch(
-                run_id=f"read-run-2-{suffix}",
-                session_id=session_id,
-                user_id=user_id,
-                events=[_completed(f"read-run-2-{suffix}")],
-            )
-        )[0]
+        second = await _append_protocol_attention(
+            memory,
+            user_id=user_id,
+            session_id=session_id,
+            turn_id=f"read-run-2-{suffix}",
+        )
 
         unread_again = await service.get_state(
             session_id=session_id,
             user_id=user_id,
         )
         assert unread_again is not None
-        assert unread_again.latest_attention_global_seq == second.global_seq
-        assert unread_again.last_read_global_seq == first.global_seq
+        assert unread_again.latest_attention_global_seq == second
+        assert unread_again.last_read_global_seq == first
         assert unread_again.is_unread is True
 
         stale_mark = await service.mark_read(
             session_id=session_id,
             user_id=user_id,
-            through_global_seq=first.global_seq,
+            through_global_seq=first,
         )
         assert stale_mark is not None
-        assert stale_mark.last_read_global_seq == first.global_seq
+        assert stale_mark.last_read_global_seq == first
         assert stale_mark.is_unread is True
     finally:
         async with memory._connection() as conn:
-            await conn.execute(
-                "DELETE FROM chat_run_events WHERE session_id = $1 AND user_id = $2",
-                session_id,
-                user_id,
-            )
             await conn.execute(
                 "DELETE FROM rag_session_meta WHERE session_id = $1 AND user_id = $2",
                 session_id,
@@ -167,27 +224,12 @@ async def test_attention_cursor_ignores_progress_but_counts_permission_and_owner
     user_id = f"attention-user-{suffix}"
     session_id = f"attention-session-{suffix}"
     run_id = f"attention-run-{suffix}"
-    event_store = ChatRunEventStore(memory=memory)
     service = SessionReadStateService(
         repository=PostgresSessionReadStateRepository(memory=memory)
     )
 
     try:
         await memory.register_session(session_id, user_id=user_id)
-        await event_store.append_batch(
-            run_id=run_id,
-            session_id=session_id,
-            user_id=user_id,
-            events=[
-                RunStartedEvent(
-                    run_id=run_id,
-                    sequence=0,
-                    input="Need approval",
-                    thread_id=session_id,
-                )
-            ],
-        )
-
         progress_only = await service.get_state(
             session_id=session_id,
             user_id=user_id,
@@ -196,31 +238,20 @@ async def test_attention_cursor_ignores_progress_but_counts_permission_and_owner
         assert progress_only.latest_attention_global_seq == 0
         assert progress_only.is_unread is False
 
-        permission = (
-            await event_store.append_batch(
-                run_id=run_id,
-                session_id=session_id,
-                user_id=user_id,
-                events=[
-                    ToolPermissionRequestEvent(
-                        run_id=run_id,
-                        sequence=1,
-                        call_id="permission-1",
-                        tool_name="propose_transaction",
-                        arguments={},
-                        reason="Needs approval",
-                        matched_rule="write-tool",
-                    )
-                ],
-            )
-        )[0]
+        permission = await _append_protocol_attention(
+            memory,
+            user_id=user_id,
+            session_id=session_id,
+            turn_id=run_id,
+            record_kind="sidecar",
+        )
 
         needs_attention = await service.get_state(
             session_id=session_id,
             user_id=user_id,
         )
         assert needs_attention is not None
-        assert needs_attention.latest_attention_global_seq == permission.global_seq
+        assert needs_attention.latest_attention_global_seq == permission
         assert needs_attention.is_unread is True
         assert (
             await service.get_state(session_id=session_id, user_id="different-user")
@@ -230,17 +261,12 @@ async def test_attention_cursor_ignores_progress_but_counts_permission_and_owner
             await service.mark_read(
                 session_id=session_id,
                 user_id="different-user",
-                through_global_seq=permission.global_seq,
+                through_global_seq=permission,
             )
             is None
         )
     finally:
         async with memory._connection() as conn:
-            await conn.execute(
-                "DELETE FROM chat_run_events WHERE session_id = $1 AND user_id = $2",
-                session_id,
-                user_id,
-            )
             await conn.execute(
                 "DELETE FROM rag_session_meta WHERE session_id = $1 AND user_id = $2",
                 session_id,
@@ -259,15 +285,12 @@ async def test_unread_cursor_survives_memory_service_restart() -> None:
     dsn = get_settings().rag_dsn
 
     await memory.register_session(session_id, user_id=user_id)
-    record = (
-        await ChatRunEventStore(memory=memory).commit_terminal(
-            run_id=run_id,
-            session_id=session_id,
-            user_id=user_id,
-            items=(),
-            terminal=_completed(run_id),
-        )
-    )[0]
+    record_sequence = await _append_protocol_attention(
+        memory,
+        user_id=user_id,
+        session_id=session_id,
+        turn_id=run_id,
+    )
     await memory.close()
 
     restarted = MemoryService(
@@ -283,16 +306,11 @@ async def test_unread_cursor_survives_memory_service_restart() -> None:
         state = await service.get_state(session_id=session_id, user_id=user_id)
 
         assert state is not None
-        assert state.latest_attention_global_seq == record.global_seq
+        assert state.latest_attention_global_seq == record_sequence
         assert state.last_read_global_seq == 0
         assert state.is_unread is True
     finally:
         async with restarted._connection() as conn:
-            await conn.execute(
-                "DELETE FROM chat_run_events WHERE session_id = $1 AND user_id = $2",
-                session_id,
-                user_id,
-            )
             await conn.execute(
                 "DELETE FROM rag_session_meta WHERE session_id = $1 AND user_id = $2",
                 session_id,
@@ -331,7 +349,7 @@ async def test_session_deletion_removes_read_cursor_and_event_log() -> None:
 
         async with memory._connection() as conn:
             cursor_count = await conn.fetchval(
-                "SELECT COUNT(*) FROM chat_session_read_cursors WHERE session_id = $1",
+                "SELECT COUNT(*) FROM chat_session_read_state WHERE session_id = $1",
                 session_id,
             )
             event_count = await conn.fetchval(

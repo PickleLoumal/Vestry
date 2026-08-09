@@ -5,38 +5,18 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { GoalKind } from './goalKind'
-import type { GoalStatus } from './goalStatus'
-import type { GoalPriority } from './goalPriority'
-import type { GoalScopeType } from './goalScopeType'
-import type { GoalResponseScopeRefId } from './goalResponseScopeRefId'
-import type { GoalResponseScopeValue } from './goalResponseScopeValue'
-import type { GoalResponsePrimaryMetric } from './goalResponsePrimaryMetric'
-import type { GoalGuardrail } from './goalGuardrail'
-import type { GoalResponseTargetDate } from './goalResponseTargetDate'
-import type { GoalResponseSavings } from './goalResponseSavings'
-import type { GoalResponseMetadata } from './goalResponseMetadata'
-import type { GoalResponseLatestSnapshot } from './goalResponseLatestSnapshot'
+import type { GoalLifecycleState } from './goalLifecycleState'
+import type { GoalDefinitionResponse } from './goalDefinitionResponse'
+import type { GoalResponseAssessment } from './goalResponseAssessment'
+import type { GoalResponseFunding } from './goalResponseFunding'
 
-/**
- * API projection of a goal definition.
- */
 export interface GoalResponse {
   id: string
-  title: string
-  kind?: GoalKind
-  template_id: string
-  status: GoalStatus
-  priority: GoalPriority
-  scope_type: GoalScopeType
-  scope_ref_id?: GoalResponseScopeRefId
-  scope_value?: GoalResponseScopeValue
-  primary_metric?: GoalResponsePrimaryMetric
-  guardrails?: GoalGuardrail[]
-  target_date?: GoalResponseTargetDate
-  savings?: GoalResponseSavings
-  metadata?: GoalResponseMetadata
-  latest_snapshot?: GoalResponseLatestSnapshot
+  lifecycle_state: GoalLifecycleState
+  allowed_lifecycle_targets: GoalLifecycleState[]
+  definition: GoalDefinitionResponse
+  assessment?: GoalResponseAssessment
+  funding?: GoalResponseFunding
   created_at: string
   updated_at: string
 }

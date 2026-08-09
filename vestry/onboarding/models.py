@@ -71,17 +71,14 @@ def profile_focus_for_draft(draft: dict[str, Any]) -> OnboardingProfileFocus:
     for goal in goals:
         if not isinstance(goal, dict):
             return OnboardingProfileFocus.GOALS
-        metric = goal.get("primary_metric")
+        factors = goal.get("factors")
         if (
             not isinstance(goal.get("title"), str)
             or not goal["title"].strip()
-            or not isinstance(goal.get("target_date"), str)
-            or not goal["target_date"].strip()
-            or not isinstance(metric, dict)
-            or isinstance(metric.get("target_value"), bool)
-            or not isinstance(metric.get("target_value"), int | float)
-            or not isinstance(metric.get("unit"), str)
-            or not metric["unit"].strip()
+            or not isinstance(goal.get("effective_from"), str)
+            or not goal["effective_from"].strip()
+            or not isinstance(factors, list)
+            or not factors
         ):
             return OnboardingProfileFocus.GOALS
     return OnboardingProfileFocus.PROFILE_READY
@@ -117,12 +114,13 @@ def profile_section_completion(draft: dict[str, Any]) -> dict[str, float]:
 
     goals = draft.get("goals")
     first_goal = goals[0] if isinstance(goals, list) and goals else {}
-    metric = first_goal.get("primary_metric") if isinstance(first_goal, dict) else {}
+    factors = first_goal.get("factors") if isinstance(first_goal, dict) else []
+    factor = factors[0] if isinstance(factors, list) and factors else {}
     goal_values = [
         first_goal.get("title") if isinstance(first_goal, dict) else None,
-        metric.get("target_value") if isinstance(metric, dict) else None,
-        metric.get("unit") if isinstance(metric, dict) else None,
-        first_goal.get("target_date") if isinstance(first_goal, dict) else None,
+        factor.get("healthy_boundary") if isinstance(factor, dict) else None,
+        factor.get("critical_boundary") if isinstance(factor, dict) else None,
+        first_goal.get("effective_from") if isinstance(first_goal, dict) else None,
     ]
     goals_completion = (
         sum(

@@ -41,43 +41,17 @@ Returns real-time quotes for:
 Uses yfinance for data fetching with parallel requests.
  * @summary Get Dashboard Market Data
  */
-export type getDashboardMarketDataMarketDashboardGetResponse200 = {
-  data: MarketDataResponse
-  status: 200
-}
-
-export type getDashboardMarketDataMarketDashboardGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getDashboardMarketDataMarketDashboardGetResponseSuccess =
-  getDashboardMarketDataMarketDashboardGetResponse200 & {
-    headers: Headers
-  }
-export type getDashboardMarketDataMarketDashboardGetResponseError =
-  getDashboardMarketDataMarketDashboardGetResponse422 & {
-    headers: Headers
-  }
-
-export type getDashboardMarketDataMarketDashboardGetResponse =
-  | getDashboardMarketDataMarketDashboardGetResponseSuccess
-  | getDashboardMarketDataMarketDashboardGetResponseError
-
 export const getGetDashboardMarketDataMarketDashboardGetUrl = () => {
   return `/market/dashboard`
 }
 
 export const getDashboardMarketDataMarketDashboardGet = async (
   options?: RequestInit
-): Promise<getDashboardMarketDataMarketDashboardGetResponse> => {
-  return customFetch<getDashboardMarketDataMarketDashboardGetResponse>(
-    getGetDashboardMarketDataMarketDashboardGetUrl(),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<MarketDataResponse> => {
+  return customFetch<MarketDataResponse>(getGetDashboardMarketDataMarketDashboardGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetDashboardMarketDataMarketDashboardGetQueryKey = () => {
@@ -102,7 +76,7 @@ export const getGetDashboardMarketDataMarketDashboardGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>
-  > = ({ signal }) => getDashboardMarketDataMarketDashboardGet(signal)
+  > = () => getDashboardMarketDataMarketDashboardGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getDashboardMarketDataMarketDashboardGet>>,
@@ -217,29 +191,6 @@ Returns:
     MarketQuote with price and change data.
  * @summary Get Single Quote
  */
-export type getSingleQuoteMarketQuoteSymbolGetResponse200 = {
-  data: MarketQuote
-  status: 200
-}
-
-export type getSingleQuoteMarketQuoteSymbolGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getSingleQuoteMarketQuoteSymbolGetResponseSuccess =
-  getSingleQuoteMarketQuoteSymbolGetResponse200 & {
-    headers: Headers
-  }
-export type getSingleQuoteMarketQuoteSymbolGetResponseError =
-  getSingleQuoteMarketQuoteSymbolGetResponse422 & {
-    headers: Headers
-  }
-
-export type getSingleQuoteMarketQuoteSymbolGetResponse =
-  | getSingleQuoteMarketQuoteSymbolGetResponseSuccess
-  | getSingleQuoteMarketQuoteSymbolGetResponseError
-
 export const getGetSingleQuoteMarketQuoteSymbolGetUrl = (symbol: string) => {
   return `/market/quote/${symbol}`
 }
@@ -247,14 +198,11 @@ export const getGetSingleQuoteMarketQuoteSymbolGetUrl = (symbol: string) => {
 export const getSingleQuoteMarketQuoteSymbolGet = async (
   symbol: string,
   options?: RequestInit
-): Promise<getSingleQuoteMarketQuoteSymbolGetResponse> => {
-  return customFetch<getSingleQuoteMarketQuoteSymbolGetResponse>(
-    getGetSingleQuoteMarketQuoteSymbolGetUrl(symbol),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<MarketQuote> => {
+  return customFetch<MarketQuote>(getGetSingleQuoteMarketQuoteSymbolGetUrl(symbol), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetSingleQuoteMarketQuoteSymbolGetQueryKey = (symbol?: string) => {
@@ -276,9 +224,9 @@ export const getGetSingleQuoteMarketQuoteSymbolGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getGetSingleQuoteMarketQuoteSymbolGetQueryKey(symbol)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getSingleQuoteMarketQuoteSymbolGet>>> = ({
-    signal,
-  }) => getSingleQuoteMarketQuoteSymbolGet(symbol, signal)
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSingleQuoteMarketQuoteSymbolGet>>
+  > = () => getSingleQuoteMarketQuoteSymbolGet(symbol)
 
   return { queryKey, queryFn, enabled: !!symbol, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSingleQuoteMarketQuoteSymbolGet>>,
@@ -381,29 +329,6 @@ Returns:
     List of MarketQuote objects.
  * @summary Get Multiple Quotes
  */
-export type getMultipleQuotesMarketQuotesPostResponse200 = {
-  data: MarketQuote[]
-  status: 200
-}
-
-export type getMultipleQuotesMarketQuotesPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getMultipleQuotesMarketQuotesPostResponseSuccess =
-  getMultipleQuotesMarketQuotesPostResponse200 & {
-    headers: Headers
-  }
-export type getMultipleQuotesMarketQuotesPostResponseError =
-  getMultipleQuotesMarketQuotesPostResponse422 & {
-    headers: Headers
-  }
-
-export type getMultipleQuotesMarketQuotesPostResponse =
-  | getMultipleQuotesMarketQuotesPostResponseSuccess
-  | getMultipleQuotesMarketQuotesPostResponseError
-
 export const getGetMultipleQuotesMarketQuotesPostUrl = () => {
   return `/market/quotes`
 }
@@ -411,16 +336,13 @@ export const getGetMultipleQuotesMarketQuotesPostUrl = () => {
 export const getMultipleQuotesMarketQuotesPost = async (
   getMultipleQuotesMarketQuotesPostBodyItem: GetMultipleQuotesMarketQuotesPostBodyItem[],
   options?: RequestInit
-): Promise<getMultipleQuotesMarketQuotesPostResponse> => {
-  return customFetch<getMultipleQuotesMarketQuotesPostResponse>(
-    getGetMultipleQuotesMarketQuotesPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(getMultipleQuotesMarketQuotesPostBodyItem),
-    }
-  )
+): Promise<MarketQuote[]> => {
+  return customFetch<MarketQuote[]>(getGetMultipleQuotesMarketQuotesPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(getMultipleQuotesMarketQuotesPostBodyItem),
+  })
 }
 
 export const getGetMultipleQuotesMarketQuotesPostMutationOptions = <

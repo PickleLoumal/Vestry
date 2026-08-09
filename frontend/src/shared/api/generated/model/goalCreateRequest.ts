@@ -5,41 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { GoalKind } from './goalKind'
-import type { GoalStatus } from './goalStatus'
-import type { GoalPriority } from './goalPriority'
-import type { GoalScopeType } from './goalScopeType'
-import type { GoalCreateRequestScopeRefId } from './goalCreateRequestScopeRefId'
-import type { GoalCreateRequestScopeValue } from './goalCreateRequestScopeValue'
-import type { GoalCreateRequestPrimaryMetric } from './goalCreateRequestPrimaryMetric'
-import type { GoalGuardrail } from './goalGuardrail'
-import type { GoalCreateRequestTargetDate } from './goalCreateRequestTargetDate'
-import type { GoalCreateRequestSavings } from './goalCreateRequestSavings'
-import type { GoalCreateRequestMetadata } from './goalCreateRequestMetadata'
+import type { GoalDefinitionInput } from './goalDefinitionInput'
 
-/**
- * Request body for creating a quantified goal draft or active guardrail.
- */
 export interface GoalCreateRequest {
   /**
-   * @minLength 1
+   * @minLength 8
    * @maxLength 255
    */
-  title: string
-  kind?: GoalKind
-  /**
-   * @minLength 1
-   * @maxLength 128
-   */
-  template_id: string
-  status?: GoalStatus
-  priority?: GoalPriority
-  scope_type?: GoalScopeType
-  scope_ref_id?: GoalCreateRequestScopeRefId
-  scope_value?: GoalCreateRequestScopeValue
-  primary_metric?: GoalCreateRequestPrimaryMetric
-  guardrails?: GoalGuardrail[]
-  target_date?: GoalCreateRequestTargetDate
-  savings?: GoalCreateRequestSavings
-  metadata?: GoalCreateRequestMetadata
+  idempotency_key: string
+  definition: GoalDefinitionInput
 }

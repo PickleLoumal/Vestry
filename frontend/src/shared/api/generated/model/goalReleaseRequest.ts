@@ -5,23 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { GoalReleaseRequestSettledAmount } from './goalReleaseRequestSettledAmount'
-import type { GoalReleaseRequestExecutedFxRate } from './goalReleaseRequestExecutedFxRate'
-import type { GoalReleaseRequestFxFeeAmount } from './goalReleaseRequestFxFeeAmount'
-import type { GoalReleaseRequestFxFeeCurrency } from './goalReleaseRequestFxFeeCurrency'
+import type { GoalTransferWriteCommand } from './goalTransferWriteCommand'
 
 export interface GoalReleaseRequest {
-  /**
-   * @minLength 1
-   * @maxLength 128
-   */
-  destination_account_id: string
-  /** */
-  amount: number
-  settled_amount?: GoalReleaseRequestSettledAmount
-  executed_fx_rate?: GoalReleaseRequestExecutedFxRate
-  fx_fee_amount?: GoalReleaseRequestFxFeeAmount
-  fx_fee_currency?: GoalReleaseRequestFxFeeCurrency
+  write_payload: GoalTransferWriteCommand
   /**
    * @minLength 8
    * @maxLength 255

@@ -40,10 +40,8 @@ from vestry.presentation.schemas.accounts import (
 )
 from vestry.presentation.schemas.goals import (
     GoalCreateRequest,
-    GoalGuardrail,
-    GoalMetricTarget,
-    GoalPriority,
-    GoalStatus,
+    GoalFactorRuleInput,
+    GoalImportance,
 )
 
 
@@ -164,10 +162,9 @@ class ProfilePreferencesDraft(_DraftModel):
 class GoalDraft(_DraftModel):
     draft_id: str = Field(min_length=1, max_length=128)
     title: str = Field(min_length=1, max_length=255)
-    priority: GoalPriority = GoalPriority.STANDARD
-    primary_metric: GoalMetricTarget
-    guardrails: list[GoalGuardrail] = Field(default_factory=list)
-    target_date: date | None = None
+    importance: GoalImportance = GoalImportance.STANDARD
+    factors: list[GoalFactorRuleInput] = Field(min_length=1, max_length=6)
+    effective_from: date
     rationale: str | None = Field(default=None, max_length=2000)
 
 
@@ -185,17 +182,15 @@ class ProfileGoalsDraft(_DraftModel):
     def to_application_payload(self) -> dict[str, Any]:
         goals: list[dict[str, Any]] = []
         for goal in self.goals:
-            metadata: dict[str, Any] = {"onboarding_draft_id": goal.draft_id}
-            if goal.rationale:
-                metadata["rationale"] = goal.rationale
             payload = GoalCreateRequest(
-                title=goal.title,
-                status=GoalStatus.ACTIVE,
-                priority=goal.priority,
-                primary_metric=goal.primary_metric,
-                guardrails=goal.guardrails,
-                target_date=goal.target_date,
-                metadata=metadata,
+                idempotency_key=f"onboarding-goal:{goal.draft_id}",
+                definition={
+                    "title": goal.title,
+                    "purpose": goal.rationale,
+                    "importance": goal.importance,
+                    "effective_from": goal.effective_from,
+                    "factors": goal.factors,
+                },
             )
             goals.append(payload.model_dump(mode="json"))
         return {

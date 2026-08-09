@@ -137,7 +137,7 @@ main() {
   green ""
   green "Restore complete."
   blue "  ledger accounts: $(docker exec "${LEDGER_CONTAINER}" psql -U "${LEDGER_USER}" -d "${LEDGER_DB}" -tAc 'SELECT COUNT(*) FROM accounts WHERE is_system=false;')"
-  blue "  ledger txns:     $(docker exec "${LEDGER_CONTAINER}" psql -U "${LEDGER_USER}" -d "${LEDGER_DB}" -tAc 'SELECT COUNT(*) FROM transactions;')"
+  blue "  ledger txns:     $(docker exec "${LEDGER_CONTAINER}" psql -U "${LEDGER_USER}" -d "${LEDGER_DB}" -tAc 'SELECT COUNT(*) FROM current_transactions;')"
   blue "  rag users:       $(docker exec "${RAG_CONTAINER}" psql -U "${RAG_USER}" -d "${RAG_DB}" -tAc 'SELECT COUNT(*) FROM app_users;')"
 }
 

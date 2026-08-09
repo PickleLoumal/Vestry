@@ -65,9 +65,6 @@ from vestry.orchestrator.tool_scheduler import (
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
     AnswerDocumentEvent,
-    AnswerPreviewDeltaEvent,
-    AnswerPreviewResetEvent,
-    AnswerPreviewRetractEvent,
     ArtifactEvent,
     ProviderAttemptSummary,
     ReasoningDeltaEvent,
@@ -102,6 +99,7 @@ from vestry.runtime.loop.engine import VestryLoop
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.execution import scope_tool_registry_for_turn
 from vestry.runtime.loop.models import (
+    PendingTurnInputSource,
     TurnOutcome,
     TurnRequest,
     TurnRoute,
@@ -164,6 +162,12 @@ class _PostTerminalJobPlan:
     job_kind: str
     task_name: str
     operation: Callable[[], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class _InteractionPersistenceResult:
+    persisted: bool
+    interaction: Interaction | None = None
 
 
 def _automation_session_registration(
@@ -538,64 +542,6 @@ def _tool_permissions_from_events(
     return [snapshots[call_id] for call_id in order] or None
 
 
-def _proposal_approvals_from_events(
-    events: Iterable[RuntimeStreamEvent],
-) -> list[dict[str, Any]] | None:
-    """Build approval rows for session replay from typed proposal results."""
-    by_id: dict[str, dict[str, Any]] = {}
-    for event in events:
-        if not isinstance(event, ToolResultEvent):
-            continue
-        if event.status != "success":
-            continue
-        if _runtime_event_interaction_kind(event) != "proposal":
-            continue
-        out_raw = event.output
-        if out_raw is None or not isinstance(out_raw, Mapping):
-            continue
-        out_any = thaw_json_value(out_raw)
-        if not isinstance(out_any, dict):
-            continue
-        out: dict[str, Any] = out_any
-        if out.get("kind") == "tool_result_reference":
-            continue
-        proposal_any = out.get("proposal")
-        if not isinstance(proposal_any, dict):
-            continue
-        proposal: dict[str, Any] = proposal_any
-        pid = proposal.get("proposal_id")
-        action_type = proposal.get("action_type")
-        if not isinstance(pid, str) or not isinstance(action_type, str):
-            continue
-        summary_outer = out.get("summary")
-        summary_inner = proposal.get("summary")
-        if isinstance(summary_outer, str) and summary_outer.strip():
-            summary = summary_outer.strip()
-        elif isinstance(summary_inner, str) and summary_inner.strip():
-            summary = summary_inner.strip()
-        else:
-            summary = "Ledger proposal"
-        raw_details = proposal.get("details")
-        details = raw_details if isinstance(raw_details, dict) else {}
-        raw_impact = proposal.get("impact_snapshot")
-        impact = raw_impact if isinstance(raw_impact, dict) else None
-        raw_status = proposal.get("status")
-        status = (
-            raw_status
-            if raw_status in ("pending", "approved", "rejected")
-            else "pending"
-        )
-        by_id[pid] = {
-            "proposal_id": pid,
-            "action_type": action_type,
-            "summary": summary,
-            "details": details,
-            "impact": impact,
-            "status": status,
-        }
-    return list(by_id.values()) if by_id else None
-
-
 def _proposal_groups_from_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> list[dict[str, Any]] | None:
@@ -648,13 +594,6 @@ def _is_reasoning_runtime_event(event: RuntimeStreamEvent) -> bool:
     )
 
 
-def _is_answer_preview_runtime_event(event: RuntimeStreamEvent) -> bool:
-    return isinstance(
-        event,
-        AnswerPreviewDeltaEvent | AnswerPreviewRetractEvent | AnswerPreviewResetEvent,
-    )
-
-
 def _public_runtime_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> tuple[RuntimeStreamEvent, ...]:
@@ -662,7 +601,6 @@ def _public_runtime_events(
         event
         for event in events
         if not _is_reasoning_runtime_event(event)
-        and not _is_answer_preview_runtime_event(event)
     )
 
 
@@ -778,18 +716,15 @@ class TurnCoordinator:
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
         mentions: list[dict[str, Any]] | None = None,
-        expected_active_tip_interaction_id: str | None = None,
         _run_id: str | None = None,
-        _surface: str = "agents.ws.user_turn",
+        _surface: str = "agents.ws.turn_start",
         _runtime_metadata: Mapping[str, Any] | None = None,
         _intent_resume: Mapping[str, Any] | None = None,
         _preparation_started_at_ns: int | None = None,
         _actor_timezone: str | None = None,
         _business_date: str | None = None,
-        _parent_interaction_id: str | None = None,
-        _branch_id: str | None = None,
-        _branch_origin_id: str | None = None,
         _sequence_start: int = 0,
+        _pending_input_source: PendingTurnInputSource | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         trace_run_id = _run_id or str(uuid.uuid4())
         preparation_started_at_ns = (
@@ -824,9 +759,6 @@ class TurnCoordinator:
                 enable_web_search=enable_web_search,
                 mentions=mentions,
                 surface=_surface,
-                parent_interaction_id=_parent_interaction_id,
-                branch_id=_branch_id,
-                branch_origin_id=_branch_origin_id,
                 extra_metadata=_runtime_metadata,
             )
             producer_state.context = fallback_context
@@ -840,13 +772,6 @@ class TurnCoordinator:
                     metadata=start_metadata,
                 )
             try:
-                await self._assert_expected_active_tip(
-                    session_id=session_id,
-                    expected_active_tip_interaction_id=(
-                        expected_active_tip_interaction_id
-                    ),
-                    user_id=data_user_id,
-                )
                 if self._memory_service is not None:
                     try:
                         registration = _automation_session_registration(
@@ -927,9 +852,6 @@ class TurnCoordinator:
                         enable_web_search=enable_web_search,
                         mentions=mentions,
                         surface=_surface,
-                        parent_interaction_id=_parent_interaction_id,
-                        branch_id=_branch_id,
-                        branch_origin_id=_branch_origin_id,
                         tool_runtime_state=restored_tool_runtime_state,
                         extra_metadata=_runtime_metadata,
                     )
@@ -982,6 +904,7 @@ class TurnCoordinator:
                         request,
                         emitter=emitter,
                         emit_started=False,
+                        pending_input_source=_pending_input_source,
                     )
             except asyncio.CancelledError:
                 error = RunError(
@@ -1023,9 +946,7 @@ class TurnCoordinator:
         public_events: list[RuntimeStreamEvent] = []
         try:
             async for event in emitter.stream():
-                if _is_reasoning_runtime_event(
-                    event
-                ) or _is_answer_preview_runtime_event(event):
+                if _is_reasoning_runtime_event(event):
                     yield event
                     continue
                 public_events.append(event)
@@ -1041,9 +962,6 @@ class TurnCoordinator:
                     await self._persist_pending_interaction(
                         request,
                         events=tuple(public_events),
-                        parent_interaction_id=_parent_interaction_id,
-                        branch_id=_branch_id,
-                        branch_origin_id=_branch_origin_id,
                     )
                     await self._permission_session.complete_resolved_for_events(
                         tuple(public_events),
@@ -1065,13 +983,10 @@ class TurnCoordinator:
                 raise RuntimeError("Turn producer ended without canonical context")
             stream_events = _public_runtime_events(public_events)
             admission_route = _admission_route_from_events(stream_events)
-            interaction_persisted = await self._persist_interaction(
+            interaction_persistence = await self._persist_interaction(
                 request,
                 final_result,
                 events=stream_events,
-                parent_interaction_id=_parent_interaction_id,
-                branch_id=_branch_id,
-                branch_origin_id=_branch_origin_id,
             )
             if final_result.status is TurnStatus.COMPLETED:
                 await self._permission_session.complete_resolved_for_events(
@@ -1086,7 +1001,15 @@ class TurnCoordinator:
                     actor=actor,
                 )
             post_terminal_jobs: list[_PostTerminalJobPlan] = []
-            if final_result.status is TurnStatus.COMPLETED and interaction_persisted:
+            interaction_index_plan = self._interaction_index_job_plan(
+                interaction_persistence.interaction
+            )
+            if interaction_index_plan is not None:
+                post_terminal_jobs.append(interaction_index_plan)
+            if (
+                final_result.status is TurnStatus.COMPLETED
+                and interaction_persistence.persisted
+            ):
                 if admission_route is TurnRoute.AGENTIC and not is_onboarding_route(
                     turn_context.current_route
                 ):
@@ -1148,126 +1071,6 @@ class TurnCoordinator:
                 producer.cancel()
             with suppress(asyncio.CancelledError):
                 await producer
-
-    async def stream_edit(
-        self,
-        *,
-        session_id: str,
-        interaction_id: str,
-        query: str,
-        provider: str | None,
-        provider_model: str | None,
-        actor: str,
-        provider_options: dict[str, Any] | None = None,
-        user_id: str | None = None,
-        current_route: str | None = None,
-        active_ledger_id: str | None = None,
-        enable_web_search: bool = False,
-        mentions: list[dict[str, Any]] | None = None,
-        expected_active_tip_interaction_id: str | None = None,
-        _run_id: str | None = None,
-        _runtime_metadata: Mapping[str, Any] | None = None,
-        _preparation_started_at_ns: int | None = None,
-        _actor_timezone: str | None = None,
-        _business_date: str | None = None,
-        _sequence_start: int = 0,
-    ) -> AsyncGenerator[RuntimeStreamEvent, None]:
-        target = await self._get_branch_target(
-            session_id=session_id,
-            interaction_id=interaction_id,
-            user_id=user_id or actor,
-        )
-        await self._assert_expected_active_tip(
-            session_id=session_id,
-            expected_active_tip_interaction_id=expected_active_tip_interaction_id,
-            user_id=user_id or actor,
-        )
-        async for event in self.stream(
-            query=query,
-            session_id=session_id,
-            provider=provider,
-            provider_model=provider_model,
-            provider_options=provider_options,
-            actor=actor,
-            user_id=user_id,
-            current_route=current_route,
-            active_ledger_id=active_ledger_id,
-            enable_web_search=enable_web_search,
-            mentions=mentions,
-            expected_active_tip_interaction_id=None,
-            _run_id=_run_id,
-            _runtime_metadata=_runtime_metadata,
-            _preparation_started_at_ns=_preparation_started_at_ns,
-            _actor_timezone=_actor_timezone,
-            _business_date=_business_date,
-            _surface="agents.ws.edit",
-            _parent_interaction_id=target.parent_interaction_id,
-            _branch_id=f"branch-{uuid.uuid4()}",
-            _branch_origin_id=target.interaction_id,
-            _sequence_start=_sequence_start,
-        ):
-            yield event
-
-    async def stream_regenerate(
-        self,
-        *,
-        session_id: str,
-        interaction_id: str,
-        query: str | None = None,
-        provider: str | None,
-        provider_model: str | None,
-        actor: str,
-        provider_options: dict[str, Any] | None = None,
-        user_id: str | None = None,
-        current_route: str | None = None,
-        active_ledger_id: str | None = None,
-        enable_web_search: bool = False,
-        mentions: list[dict[str, Any]] | None = None,
-        expected_active_tip_interaction_id: str | None = None,
-        _run_id: str | None = None,
-        _runtime_metadata: Mapping[str, Any] | None = None,
-        _preparation_started_at_ns: int | None = None,
-        _actor_timezone: str | None = None,
-        _business_date: str | None = None,
-        _sequence_start: int = 0,
-    ) -> AsyncGenerator[RuntimeStreamEvent, None]:
-        target = await self._get_branch_target(
-            session_id=session_id,
-            interaction_id=interaction_id,
-            user_id=user_id or actor,
-        )
-        await self._assert_expected_active_tip(
-            session_id=session_id,
-            expected_active_tip_interaction_id=expected_active_tip_interaction_id,
-            user_id=user_id or actor,
-        )
-        if query is not None and query != target.query:
-            raise ValueError("Regenerate query does not match branch target")
-        async for event in self.stream(
-            query=target.query,
-            session_id=session_id,
-            provider=provider,
-            provider_model=provider_model,
-            provider_options=provider_options,
-            actor=actor,
-            user_id=user_id,
-            current_route=current_route,
-            active_ledger_id=active_ledger_id,
-            enable_web_search=enable_web_search,
-            mentions=mentions,
-            expected_active_tip_interaction_id=None,
-            _run_id=_run_id,
-            _runtime_metadata=_runtime_metadata,
-            _preparation_started_at_ns=_preparation_started_at_ns,
-            _actor_timezone=_actor_timezone,
-            _business_date=_business_date,
-            _surface="agents.ws.regenerate",
-            _parent_interaction_id=target.parent_interaction_id,
-            _branch_id=f"branch-{uuid.uuid4()}",
-            _branch_origin_id=target.interaction_id,
-            _sequence_start=_sequence_start,
-        ):
-            yield event
 
     async def resolve_tool_permission_stream(
         self,
@@ -1594,9 +1397,6 @@ class TurnCoordinator:
                 await self._persist_pending_interaction(
                     request,
                     events=_public_runtime_events(emitter.events),
-                    parent_interaction_id=turn_context.parent_interaction_id,
-                    branch_id=turn_context.branch_id,
-                    branch_origin_id=turn_context.branch_origin_id,
                 )
                 # The next private checkpoint is committed before its blocker
                 # enters the public FIFO. A reconnect can therefore recover
@@ -1688,18 +1488,12 @@ class TurnCoordinator:
                 )
                 try:
                     async for event in emitter.stream():
-                        if not (
-                            _is_reasoning_runtime_event(event)
-                            or _is_answer_preview_runtime_event(event)
-                        ) and isinstance(event, ToolPermissionRequestEvent):
+                        if not _is_reasoning_runtime_event(event) and isinstance(
+                            event, ToolPermissionRequestEvent
+                        ):
                             await self._persist_pending_interaction(
                                 request,
                                 events=_public_runtime_events(emitter.events),
-                                parent_interaction_id=(
-                                    resumed_context.parent_interaction_id
-                                ),
-                                branch_id=resumed_context.branch_id,
-                                branch_origin_id=resumed_context.branch_origin_id,
                             )
                             await self._permission_session.complete_resolved_for_events(
                                 emitter.events,
@@ -1730,13 +1524,10 @@ class TurnCoordinator:
                     call_id=pending.call_id,
                     actor=actor,
                 )
-            interaction_persisted = await self._persist_interaction(
+            interaction_persistence = await self._persist_interaction(
                 request,
                 final_result,
                 events=stream_events,
-                parent_interaction_id=resumed_context.parent_interaction_id,
-                branch_id=resumed_context.branch_id,
-                branch_origin_id=resumed_context.branch_origin_id,
             )
             await self._permission_session.complete_pending(
                 session_id=session_id,
@@ -1745,7 +1536,15 @@ class TurnCoordinator:
                 user_id=data_user_id,
             )
             post_terminal_jobs: list[_PostTerminalJobPlan] = []
-            if final_result.status is TurnStatus.COMPLETED and interaction_persisted:
+            interaction_index_plan = self._interaction_index_job_plan(
+                interaction_persistence.interaction
+            )
+            if interaction_index_plan is not None:
+                post_terminal_jobs.append(interaction_index_plan)
+            if (
+                final_result.status is TurnStatus.COMPLETED
+                and interaction_persistence.persisted
+            ):
                 if _admission_route_from_events(
                     stream_events
                 ) is TurnRoute.AGENTIC and not is_onboarding_route(
@@ -1854,47 +1653,6 @@ class TurnCoordinator:
             queued_failure = await emitter.queue.get()
             assert queued_failure is failure_event
             yield failure_event
-
-    async def _get_branch_target(
-        self,
-        *,
-        session_id: str,
-        interaction_id: str,
-        user_id: str | None = None,
-    ) -> Interaction:
-        if self._memory_service is None:
-            raise KeyError(interaction_id)
-        get_interaction = getattr(self._memory_service, "get_interaction", None)
-        if not callable(get_interaction):
-            raise KeyError(interaction_id)
-        target = await get_interaction(
-            session_id=session_id,
-            interaction_id=interaction_id,
-            user_id=user_id,
-        )
-        if target.interaction_kind not in {None, "", "chat_turn"}:
-            raise ValueError("Only chat turns can be branched")
-        return target
-
-    async def _assert_expected_active_tip(
-        self,
-        *,
-        session_id: str,
-        expected_active_tip_interaction_id: str | None,
-        user_id: str | None = None,
-    ) -> None:
-        if not expected_active_tip_interaction_id or self._memory_service is None:
-            return
-        get_active_tip = getattr(
-            self._memory_service,
-            "get_active_tip_interaction_id",
-            None,
-        )
-        if not callable(get_active_tip):
-            return
-        active_tip = await get_active_tip(session_id, user_id=user_id)
-        if active_tip and active_tip != expected_active_tip_interaction_id:
-            raise ValueError("Session changed before the branch could start")
 
     def _tool_registry_for_turn(
         self,
@@ -2188,6 +1946,21 @@ class TurnCoordinator:
     # Post-terminal job planning and execution
     # ------------------------------------------------------------------
 
+    def _interaction_index_job_plan(
+        self,
+        interaction: Interaction | None,
+    ) -> _PostTerminalJobPlan | None:
+        memory = self._memory_service
+        if interaction is None or memory is None:
+            return None
+        if not callable(getattr(type(memory), "index_interaction", None)):
+            return None
+        return _PostTerminalJobPlan(
+            job_kind="interaction_index",
+            task_name=f"interaction-index-{interaction.interaction_id}",
+            operation=lambda: memory.index_interaction(interaction),
+        )
+
     def _memory_extraction_job_plan(
         self,
         *,
@@ -2429,9 +2202,6 @@ class TurnCoordinator:
         request: TurnRequest,
         *,
         events: tuple[RuntimeStreamEvent, ...],
-        parent_interaction_id: str | None = None,
-        branch_id: str | None = None,
-        branch_origin_id: str | None = None,
     ) -> None:
         pending_result = TurnOutcome(
             request=request,
@@ -2445,9 +2215,6 @@ class TurnCoordinator:
             request,
             pending_result,
             events=events,
-            parent_interaction_id=parent_interaction_id,
-            branch_id=branch_id,
-            branch_origin_id=branch_origin_id,
         )
 
     async def _persist_interaction(
@@ -2456,12 +2223,9 @@ class TurnCoordinator:
         result: TurnOutcome,
         *,
         events: tuple[RuntimeStreamEvent, ...],
-        parent_interaction_id: str | None = None,
-        branch_id: str | None = None,
-        branch_origin_id: str | None = None,
-    ) -> bool:
+    ) -> _InteractionPersistenceResult:
         if self._memory_service is None:
-            return True
+            return _InteractionPersistenceResult(persisted=True)
 
         events = _public_runtime_events(events)
         success = result.status is TurnStatus.COMPLETED
@@ -2497,13 +2261,9 @@ class TurnCoordinator:
         if artifacts:
             interaction_metadata["artifacts"] = artifacts
         interaction_meta_out = interaction_metadata if interaction_metadata else None
-        approval_rows = _proposal_approvals_from_events(events)
         interaction = Interaction(
             interaction_id=request.run_id,
             session_id=request.session_id or request.run_id,
-            parent_interaction_id=parent_interaction_id,
-            branch_id=branch_id,
-            branch_origin_id=branch_origin_id,
             query=request.query,
             response_summary=_summarize_markdown(response_text),
             tools_used=self._collect_tool_names(events),
@@ -2517,17 +2277,27 @@ class TurnCoordinator:
             attribution=attribution,
             interaction_kind="chat_turn",
             interaction_metadata=interaction_meta_out,
-            approvals=approval_rows,
             tool_permissions=_tool_permissions_from_events(events),
             success=success,
         )
 
         try:
-            await self._memory_service.store_interaction(interaction)
+            store_history = getattr(
+                type(self._memory_service),
+                "store_interaction_history",
+                None,
+            )
+            if callable(store_history):
+                await self._memory_service.store_interaction_history(interaction)
+            else:
+                await self._memory_service.store_interaction(interaction)
         except Exception as exc:
             logger.warning("turn_interaction_persist_failed", error=str(exc))
-            return False
-        return True
+            return _InteractionPersistenceResult(persisted=False)
+        return _InteractionPersistenceResult(
+            persisted=True,
+            interaction=interaction,
+        )
 
     async def ensure_completed_interaction_persisted(
         self,

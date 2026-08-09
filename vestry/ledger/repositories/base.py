@@ -9,6 +9,7 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vestry.config import settings
@@ -18,8 +19,12 @@ from vestry.ledger.models import LedgerModel
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 
 
+class AmbiguousLedgerStateError(RuntimeError):
+    """Raised when an owner has more than one ledger in singleton runtime."""
+
+
 class LedgerRepositoryBase:
-    """Base class with shared ledger resolution helpers."""
+    """Base class for the owner-scoped canonical Ledger runtime."""
 
     def __init__(
         self,
@@ -27,8 +32,6 @@ class LedgerRepositoryBase:
         *,
         owner_user_id: str | None = None,
     ) -> None:
-        # Kept for backward compatibility in callers; most flows now use
-        # canonical single-ledger resolution.
         self._ledger_id = ledger_id
         self._owner_user_id = owner_user_id or get_ledger_owner_user_id()
 
@@ -58,48 +61,83 @@ class LedgerRepositoryBase:
         if isinstance(value, uuid.UUID):
             return value
         normalized = str(value).strip().lower()
-        if normalized in {"", "all"}:
+        if not normalized:
             return None
+        if normalized == "all":
+            raise ValueError("'all' is not a ledger identity")
         return uuid.UUID(str(value))
+
+    async def _existing_owner_ledgers(
+        self,
+        session: AsyncSession,
+    ) -> list[LedgerModel]:
+        """Return zero or one owner ledger and reject corrupt multiplicity."""
+
+        query = (
+            select(LedgerModel)
+            .where(LedgerModel.owner_user_id == self._owner_user_id)
+            .order_by(LedgerModel.created_at.asc(), LedgerModel.id.asc())
+            .limit(2)
+        )
+        rows = list((await session.execute(query)).scalars().all())
+        if len(rows) > 1:
+            owner = self._owner_user_id or "<unowned>"
+            raise AmbiguousLedgerStateError(
+                f"Owner {owner!r} has multiple ledgers; canonical singleton "
+                "resolution refused"
+            )
+        return rows
+
+    async def _find_existing_ledger(
+        self,
+        session: AsyncSession,
+        ledger_id: str | uuid.UUID | None = None,
+    ) -> LedgerModel | None:
+        """Resolve an existing exact canonical ledger without creating one."""
+
+        explicit = self._coerce_uuid(ledger_id)
+        rows = await self._existing_owner_ledgers(session)
+        if not rows:
+            return None
+        row = rows[0]
+        if explicit is not None and row.id != explicit:
+            return None
+        return row
 
     async def _resolve_ledger_id(self, session: AsyncSession) -> uuid.UUID:
         """
-        Resolve canonical ledger UUID.
+        Resolve the exact owner-scoped canonical ledger UUID.
 
-        - Requires an explicitly configured repository ledger_id to exist and
-          belong to the configured owner.
-        - Falls back to the first existing ledger (canonical singleton).
-        - Auto-creates a default ledger when none exists.
+        An explicit ID must match the owner's singleton. Without an explicit
+        ID, zero ledgers creates the singleton and more than one fails closed.
         """
         explicit = self._coerce_uuid(self._ledger_id)
-        if explicit is not None:
-            query = select(LedgerModel.id).where(LedgerModel.id == explicit)
-            if self._owner_user_id:
-                query = query.where(LedgerModel.owner_user_id == self._owner_user_id)
-            explicit_exists = await session.scalar(query)
-            if explicit_exists is not None:
-                return explicit
-            raise ValueError("Ledger not found")
-
-        existing_query = (
-            select(LedgerModel).order_by(LedgerModel.created_at.asc()).limit(1)
-        )
-        if self._owner_user_id:
-            existing_query = existing_query.where(
-                LedgerModel.owner_user_id == self._owner_user_id
-            )
-        existing = await session.scalar(existing_query)
+        existing = await self._find_existing_ledger(session, explicit)
         if existing is not None:
             return existing.id
+        if explicit is not None:
+            raise ValueError("Ledger not found")
 
-        default_ledger = LedgerModel(
-            name="Primary Ledger",
-            reporting_currency=settings.default_reporting_currency,
-            owner_user_id=self._owner_user_id,
+        create_singleton = (
+            pg_insert(LedgerModel)
+            .values(
+                name="Primary Ledger",
+                reporting_currency=settings.default_reporting_currency,
+                owner_user_id=self._owner_user_id,
+            )
+            .on_conflict_do_nothing(
+                constraint="uq_ledgers_owner_user_id_singleton"
+            )
+            .returning(LedgerModel.id)
         )
-        session.add(default_ledger)
-        await session.flush()
-        return default_ledger.id
+        created_id = await session.scalar(create_singleton)
+        if created_id is not None:
+            return created_id
+
+        concurrent = await self._find_existing_ledger(session)
+        if concurrent is None:
+            raise RuntimeError("canonical ledger creation returned no ledger")
+        return concurrent.id
 
     async def resolved_ledger_id(self) -> str:
         """Return the actor-scoped canonical ledger identity used by this adapter."""

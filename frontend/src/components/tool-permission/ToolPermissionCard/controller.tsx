@@ -32,9 +32,10 @@ import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import { type BusinessTagsPayload, ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
-import { CreditCardChangeIcon, TransactionIcon } from '@hugeicons/core-free-icons'
+import { BalanceScaleIcon, CreditCardChangeIcon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import type { ProposalItemView } from '../proposals/types'
+import { AccountReconciliationProposal } from './accountReconciliation'
 import type { BudgetPlanScope } from './budgetPlan'
 import { BudgetPlanCarousel } from './budgetPlan/BudgetPlanCarousel'
 import { CreditCardPaymentProposal } from './creditCardPayment'
@@ -126,13 +127,22 @@ export function useProposalGroupController({
   const isPendingGroup = proposalGroup.status === 'pending'
   const isInstallmentGroup = proposalGroup.kind === 'create_installment'
   const isBudgetPlanGroup = proposalGroup.kind === 'budget_plan'
-  const isGoalGroup = proposalGroup.kind === 'goal' || proposalGroup.kind === 'goal_funds'
+  const isGoalGroup =
+    proposalGroup.kind === 'goal_definition' ||
+    proposalGroup.kind === 'goal_lifecycle' ||
+    proposalGroup.kind === 'goal_funding_binding' ||
+    proposalGroup.kind === 'goal_funds' ||
+    proposalGroup.kind === 'goal_archive'
   const isSubscriptionGroup =
     proposalGroup.kind === 'subscription_change' || proposalGroup.kind === 'create_subscription'
   const isTransactionGroup = proposalGroup.kind === 'transaction_batch'
   const isCreditCardPaymentGroup = proposalGroup.kind === 'credit_card_payment'
+  const isAccountReconciliationGroup = proposalGroup.kind === 'account_reconciliation'
   const isCompactDecisionGroup =
-    isTransactionGroup || isInstallmentGroup || isCreditCardPaymentGroup
+    isTransactionGroup ||
+    isInstallmentGroup ||
+    isCreditCardPaymentGroup ||
+    isAccountReconciliationGroup
   const hasPendingItems = items.some((item) => item.status === 'pending')
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
   const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
@@ -434,27 +444,6 @@ export function useProposalGroupController({
     installmentLedgerEditActive ||
     subscriptionLedgerEditActive ||
     isInstallmentGroup
-  const goalAccountLookupActive =
-    isGoalGroup &&
-    items.some((item) => {
-      if (
-        item.action_type === 'contribute_goal_funds' ||
-        item.action_type === 'release_goal_funds'
-      ) {
-        return true
-      }
-      const payload = item.current_revision.payload as Record<string, unknown>
-      const patch =
-        payload.patch && typeof payload.patch === 'object' && !Array.isArray(payload.patch)
-          ? (payload.patch as Record<string, unknown>)
-          : null
-      return (
-        payload.kind === 'savings' ||
-        Boolean(payload.savings) ||
-        patch?.kind === 'savings' ||
-        Boolean(patch?.savings)
-      )
-    })
   const categoryLookupActive = ledgerLookupActive || isBudgetPlanGroup
   const lookupData = useContext(ToolPermissionCardLookupDataContext)
 
@@ -479,7 +468,7 @@ export function useProposalGroupController({
   }, [installmentLedgerEditActive, ledgerEditActive, editingItem, draftValues.type])
 
   const { data: queriedAccountsData } = useAccountsForType(draftTxnType, {
-    enabled: (ledgerLookupActive || goalAccountLookupActive) && !lookupData?.accountsData,
+    enabled: ledgerLookupActive && !lookupData?.accountsData,
   })
   const accountsData = lookupData?.accountsData ?? queriedAccountsData
   const { data: categoriesRes } = useListCategoriesCategoriesGet({
@@ -644,6 +633,8 @@ export function useProposalGroupController({
     isSubscriptionGroup,
     isTransactionGroup,
     isCreditCardPaymentGroup,
+    isAccountReconciliationGroup,
+    isCompactDecisionGroup,
     compactDecisionStage,
     hasPendingItems,
     canEdit,
@@ -714,6 +705,8 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     isSubscriptionGroup,
     isTransactionGroup,
     isCreditCardPaymentGroup,
+    isAccountReconciliationGroup,
+    isCompactDecisionGroup,
     compactDecisionStage,
     hasPendingItems,
     canEdit,
@@ -736,7 +729,6 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     showProposalFooter,
     editingItemMissingRequiredTag,
     proposalLedgerDraftCtx,
-    accountsData,
   } = controller
 
   const proposalOutcomePills =
@@ -797,85 +789,90 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
       </ProposalDecisionPills>
     ) : null
 
-  const compactDecisionControl =
-    isTransactionGroup || isInstallmentGroup || isCreditCardPaymentGroup ? (
-      <AnimatePresence mode="wait">
-        {compactDecisionStage === null && isPendingGroup && hasPendingItems && !hideActions ? (
-          <motion.div
-            key={`${proposalGroup.kind}-request`}
-            initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
-            transition={{
-              duration: prefersReducedMotion ? 0.12 : 0.2,
-              ease: 'easeInOut',
-            }}
-            className="mt-2 w-full"
-          >
-            <VestryDecisionRequest
-              icon={
-                isInstallmentGroup || isCreditCardPaymentGroup
+  const compactDecisionControl = isCompactDecisionGroup ? (
+    <AnimatePresence mode="wait">
+      {compactDecisionStage === null && isPendingGroup && hasPendingItems && !hideActions ? (
+        <motion.div
+          key={`${proposalGroup.kind}-request`}
+          initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+          transition={{
+            duration: prefersReducedMotion ? 0.12 : 0.2,
+            ease: 'easeInOut',
+          }}
+          className="mt-2 w-full"
+        >
+          <VestryDecisionRequest
+            icon={
+              isAccountReconciliationGroup
+                ? BalanceScaleIcon
+                : isInstallmentGroup || isCreditCardPaymentGroup
                   ? CreditCardChangeIcon
                   : TransactionIcon
-              }
-              iconLabel={
-                isCreditCardPaymentGroup
+            }
+            iconLabel={
+              isAccountReconciliationGroup
+                ? 'Account reconciliation'
+                : isCreditCardPaymentGroup
                   ? 'Credit-card payment'
                   : isInstallmentGroup
                     ? 'Installments'
                     : 'Transactions'
-              }
-              message={
-                isCreditCardPaymentGroup
+            }
+            message={
+              isAccountReconciliationGroup
+                ? 'Vestry would like to reconcile this account balance.'
+                : isCreditCardPaymentGroup
                   ? 'Vestry would like to pay this credit-card statement.'
                   : isInstallmentGroup
                     ? `Vestry would like to create ${items.length} installment ${items.length === 1 ? 'plan' : 'plans'}.`
                     : `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
-              }
-              pendingAction={pendingAction}
-              rejectLabel={groupRejectLabel}
-              approveLabel={groupApproveLabel}
-              rejectDisabled={
-                !canAct ||
-                savingEdit ||
-                installmentPolicyTogglePending !== null ||
-                !onRejectProposalGroup
-              }
-              approveDisabled={
-                !canAct ||
-                savingEdit ||
-                installmentPolicyTogglePending !== null ||
-                hasMissingRequiredTags ||
-                !onApproveProposalGroup
-              }
-              onDecision={(approved) => {
-                void handleGroupDecision(approved)
-              }}
-            />
-          </motion.div>
-        ) : compactDecisionStage === 'approved' || compactDecisionStage === 'rejected' ? (
-          <motion.div
-            key={compactDecisionStage}
-            initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
-            transition={{
-              duration: prefersReducedMotion ? 0.12 : 0.2,
-              ease: 'easeInOut',
+            }
+            pendingAction={pendingAction}
+            rejectLabel={groupRejectLabel}
+            approveLabel={groupApproveLabel}
+            rejectDisabled={
+              !canAct ||
+              savingEdit ||
+              installmentPolicyTogglePending !== null ||
+              !onRejectProposalGroup
+            }
+            approveDisabled={
+              !canAct ||
+              savingEdit ||
+              installmentPolicyTogglePending !== null ||
+              hasMissingRequiredTags ||
+              !onApproveProposalGroup
+            }
+            onDecision={(approved) => {
+              void handleGroupDecision(approved)
             }}
-            className="mx-auto mt-2 w-fit"
-          >
-            <VestryDecisionPill
-              outcome={compactDecisionStage === 'approved' ? 'authorized' : 'declined'}
-              authorizedLabel="Approved"
-              declinedLabel="Rejected"
-            />
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    ) : null
+          />
+        </motion.div>
+      ) : compactDecisionStage === 'approved' || compactDecisionStage === 'rejected' ? (
+        <motion.div
+          key={compactDecisionStage}
+          initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={prefersReducedMotion ? { opacity: 0, scale: 1 } : { opacity: 0, scale: 0.98 }}
+          transition={{
+            duration: prefersReducedMotion ? 0.12 : 0.2,
+            ease: 'easeInOut',
+          }}
+          className="mx-auto mt-2 w-fit"
+        >
+          <VestryDecisionPill
+            outcome={compactDecisionStage === 'approved' ? 'authorized' : 'declined'}
+            authorizedLabel="Approved"
+            declinedLabel="Rejected"
+          />
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  ) : null
 
-  if (decisionOnly && (isTransactionGroup || isInstallmentGroup || isCreditCardPaymentGroup)) {
+  if (decisionOnly && isCompactDecisionGroup) {
     return compactDecisionControl
   }
 
@@ -950,7 +947,7 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
   }
 
   // Goals render as standalone self-owned cards — no generic Proposal shell/header.
-  // The card owns its memo + group-level approve/reject (single goal item per group).
+  // The card owns group-level approve/reject (single goal item per group).
   if (isGoalGroup) {
     const goalEditing = editingItemId !== null
     return (
@@ -970,27 +967,19 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                   cancelEdit,
                   saveEdit,
                   savingEdit,
-                  canEdit,
-                  accountsData
+                  canEdit
                 )}
-                {index === items.length - 1 && !goalEditing ? (
+                {index === items.length - 1 && !goalEditing && !isPendingGroup ? (
                   <div className="mt-5 flex flex-col gap-3 border-t border-zinc-100 pt-4">
-                    {proposalGroup.summary ? (
-                      <p className="text-pretty text-[12px] leading-relaxed text-zinc-500">
-                        {proposalGroup.summary}
-                      </p>
-                    ) : null}
-                    {!isPendingGroup ? (
-                      <div className="flex items-center justify-end">
-                        <Badge
-                          variant={proposalStatusBadgeVariant(proposalGroup.status)}
-                          size="sm"
-                          className="shrink-0"
-                        >
-                          {proposalStatusLabel(proposalGroup.status)}
-                        </Badge>
-                      </div>
-                    ) : null}
+                    <div className="flex items-center justify-end">
+                      <Badge
+                        variant={proposalStatusBadgeVariant(proposalGroup.status)}
+                        size="sm"
+                        className="shrink-0"
+                      >
+                        {proposalStatusLabel(proposalGroup.status)}
+                      </Badge>
+                    </div>
                   </div>
                 ) : null}
               </div>
@@ -998,6 +987,19 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
           ))}
         </div>
         {proposalOutcomePills}
+      </div>
+    )
+  }
+
+  if (isAccountReconciliationGroup) {
+    return (
+      <div className="w-full">
+        <div className="flex flex-col gap-4">
+          {items.map((item) => (
+            <AccountReconciliationProposal key={item.item_id} item={item} />
+          ))}
+        </div>
+        {compactDecisionControl}
       </div>
     )
   }

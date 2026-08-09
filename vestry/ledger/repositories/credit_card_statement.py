@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -21,9 +21,9 @@ from vestry.ledger.models import (
     CreditCardProfileModel,
     CreditCardStatementModel,
     CreditCardStatementPaymentModel,
-    JournalEntryModel,
+    CurrentTransactionModel,
     LedgerModel,
-    TransactionModel,
+    PostingModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.services.credit_card_statement_projection import (
@@ -516,7 +516,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             or Decimal("0.00"),
             as_of=as_of,
             flows=flows,
-            account_id=account.id,
             first_cycle_start=first_cycle_start,
             minimum_payment_rule=profile.minimum_payment_rule,
             carry_forward_disabled_closing_dates=no_carry_closings,
@@ -574,41 +573,37 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
     ) -> list[dict[str, Any]]:
         stmt = (
             select(
-                TransactionModel.date,
-                TransactionModel.type,
-                TransactionModel.amount,
-                TransactionModel.account_id,
-                TransactionModel.counter_account_id,
-                JournalEntryModel.entry_kind,
-                func.coalesce(
-                    JournalEntryModel.source_type,
-                    TransactionModel.source_type,
-                ).label("source_type"),
+                CurrentTransactionModel.date,
+                CurrentTransactionModel.entry_kind,
+                CurrentTransactionModel.source_type,
+                PostingModel.amount_signed,
+                PostingModel.currency,
             )
-            .outerjoin(
-                JournalEntryModel,
-                JournalEntryModel.id == TransactionModel.journal_entry_id,
+            .join(
+                PostingModel,
+                (PostingModel.ledger_id == CurrentTransactionModel.ledger_id)
+                & (
+                    PostingModel.journal_entry_id
+                    == CurrentTransactionModel.journal_entry_id
+                ),
             )
             .where(
-                TransactionModel.ledger_id == account.ledger_id,
-                TransactionModel.date >= start_date,
-                TransactionModel.date <= end_date,
-                or_(
-                    TransactionModel.account_id == account.id,
-                    TransactionModel.counter_account_id == account.id,
-                ),
+                CurrentTransactionModel.ledger_id == account.ledger_id,
+                CurrentTransactionModel.date >= start_date,
+                CurrentTransactionModel.date <= end_date,
+                PostingModel.account_id == account.id,
             )
         )
         if excluded_transaction_ids:
-            stmt = stmt.where(TransactionModel.id.not_in(excluded_transaction_ids))
+            stmt = stmt.where(
+                CurrentTransactionModel.id.not_in(excluded_transaction_ids)
+            )
         rows = (await session.execute(stmt)).all()
         return [
             {
                 "date": row.date,
-                "type": row.type,
-                "amount": row.amount,
-                "source_account_id": row.account_id,
-                "destination_account_id": row.counter_account_id,
+                "card_amount_signed": row.amount_signed,
+                "card_currency": row.currency,
                 "entry_kind": row.entry_kind,
                 "source_type": row.source_type,
             }

@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type CreditCardProfileInputCreditLimit = number | null
+export type CreditCardProfileInputCreditLimit = number | string | null

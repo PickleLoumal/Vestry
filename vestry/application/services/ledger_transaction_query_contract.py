@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
@@ -13,6 +12,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from vestry.application.services.ledger_read_contract import (
+    ledger_tool_model_output_schema,
+    validate_ledger_tool_result_model,
+)
 from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
 
 TransactionTypeValue = Literal["expense", "income", "transfer", "investment"]
@@ -318,10 +321,21 @@ class LedgerTransactionMatchFrontier(BaseModel):
         return self
 
 
+class LedgerTransactionQueryAdjustment(BaseModel):
+    """One producer-owned adjustment to an unsafe query request."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    code: Literal["cross_currency_amount_sort_replaced"]
+    requested_sort_by: Literal["amount"]
+    effective_sort_by: Literal["transaction_date"]
+    reason: str = Field(min_length=1)
+
+
 class LedgerTransactionsQueryResponse(BaseModel):
     """Validated Chat/tool response for transaction detail search."""
 
-    model_config = ConfigDict(strict=True, extra="allow")
+    model_config = ConfigDict(strict=True, extra="forbid")
 
     availability: Literal["available"]
     summary_text: str = Field(min_length=1)
@@ -330,12 +344,8 @@ class LedgerTransactionsQueryResponse(BaseModel):
     source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
     match_frontier: LedgerTransactionMatchFrontier
     items: list[LedgerTransactionQueryItem]
-    returned_period_totals: list[LedgerTransactionPeriodTotal] = Field(
-        default_factory=list
-    )
-    returned_date_totals: list[LedgerTransactionDateTotal] = Field(
-        default_factory=list
-    )
+    returned_period_totals: list[LedgerTransactionPeriodTotal]
+    returned_date_totals: list[LedgerTransactionDateTotal]
     matched_count: int = Field(ge=0)
     distinct_transaction_dates: list[str]
     distinct_transaction_date_count: int = Field(ge=0)
@@ -345,61 +355,9 @@ class LedgerTransactionsQueryResponse(BaseModel):
         pattern=r"^[A-Za-z0-9_-]+$",
     )
     has_more: bool
-
-    @model_validator(mode="before")
-    @classmethod
-    def fill_legacy_aggregates(cls, value: Any) -> Any:
-        if not isinstance(value, Mapping):
-            return value
-        period_totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
-        date_totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
-        for raw_item in value.get("items") or []:
-            if not isinstance(raw_item, Mapping):
-                continue
-            transaction_date = str(raw_item.get("transaction_date") or "")
-            currency = str(raw_item.get("currency") or "").upper()
-            if len(transaction_date) < 7 or not currency:
-                continue
-            amount_value = Decimal(str(raw_item.get("amount")))
-            period_key = (transaction_date[:7], currency)
-            amount, count = period_totals.get(period_key, (Decimal("0"), 0))
-            period_totals[period_key] = (
-                amount + amount_value,
-                count + 1,
-            )
-            date_key = (transaction_date, currency)
-            amount, count = date_totals.get(date_key, (Decimal("0"), 0))
-            date_totals[date_key] = (amount + amount_value, count + 1)
-        enriched = dict(value)
-        enriched.setdefault(
-            "returned_period_totals",
-            [
-                {
-                    "period": period,
-                    "currency": currency,
-                    "amount": format(amount, "f"),
-                    "count": count,
-                }
-                for (period, currency), (amount, count) in sorted(
-                    period_totals.items()
-                )
-            ],
-        )
-        enriched.setdefault(
-            "returned_date_totals",
-            [
-                {
-                    "transaction_date": transaction_date,
-                    "currency": currency,
-                    "amount": format(amount, "f"),
-                    "count": count,
-                }
-                for (transaction_date, currency), (amount, count) in sorted(
-                    date_totals.items()
-                )
-            ],
-        )
-        return enriched
+    query_adjustments: list[LedgerTransactionQueryAdjustment] = Field(
+        default_factory=list
+    )
 
     @model_validator(mode="after")
     def validate_result(self) -> LedgerTransactionsQueryResponse:
@@ -536,13 +494,18 @@ def make_ledger_transaction_query_scope(
 def validate_ledger_transaction_query_result(payload: Any) -> dict[str, Any]:
     """Validate and JSON-normalize a transaction query tool result."""
 
-    return LedgerTransactionsQueryResponse.model_validate(payload).model_dump(
-        mode="json"
+    return validate_ledger_tool_result_model(
+        model=LedgerTransactionsQueryResponse,
+        tool_name="ledger_transactions_query",
+        payload=payload,
     )
 
 
 def ledger_transaction_query_output_schema() -> dict[str, Any]:
-    return LedgerTransactionsQueryResponse.model_json_schema()
+    return ledger_tool_model_output_schema(
+        model=LedgerTransactionsQueryResponse,
+        tool_name="ledger_transactions_query",
+    )
 
 
 __all__ = [

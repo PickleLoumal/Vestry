@@ -211,6 +211,844 @@ def _base_projection(output: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def project_bookkeeping_defaults_for_model(output: Any) -> Any:
+    """Expose actionable defaults while keeping the proof frontier out of context."""
+
+    if not isinstance(output, dict):
+        return output
+    locators = _locator_index(_materialized_evidence(output))
+    top_account = output.get("top_account")
+    projected_account = None
+    if isinstance(top_account, dict):
+        projected_account = {
+            "id": top_account.get("id"),
+            "name": top_account.get("name"),
+            "confidence": output.get("top_account_confidence"),
+            "evidence": {
+                key: value
+                for key, value in {
+                    "name": locators.get("top_account.name"),
+                    "match_count": locators.get("top_account.count"),
+                }.items()
+                if value is not None
+            },
+        }
+    top_category = output.get("top_category")
+    projected_category = None
+    if isinstance(top_category, dict):
+        category_label_locator = next(
+            (
+                locator
+                for locator in (
+                    "top_category.path",
+                    "top_category.name",
+                    "top_category.id",
+                )
+                if locator in locators
+            ),
+            None,
+        )
+        projected_category = {
+            "id": top_category.get("id"),
+            "name": top_category.get("name"),
+            "path": top_category.get("path"),
+            "confidence": output.get("top_category_confidence"),
+            "evidence": {
+                key: value
+                for key, value in {
+                    "label": (
+                        locators.get(category_label_locator)
+                        if category_label_locator is not None
+                        else None
+                    ),
+                    "match_count": locators.get("top_category.count"),
+                }.items()
+                if value is not None
+            },
+        }
+    recent_matches = [
+        {
+            "transaction_id": item.get("transaction_id"),
+            "description": item.get("description"),
+            "date": item.get("date"),
+            "source_account_id": item.get("source_account_id"),
+            "source_account": item.get("source_account"),
+            "category_id": item.get("category_id"),
+            "category_path": item.get("category_path"),
+            "amount": locators.get(f"recent_matches.{index}.amount"),
+            "matched_terms": item.get("matched_terms") or [],
+        }
+        for index, item in enumerate(output.get("recent_matches") or [])
+        if isinstance(item, dict)
+    ]
+    return {
+        "tool_name": output.get("tool_name"),
+        "summary": output.get("summary"),
+        "confidence": output.get("confidence"),
+        "match_basis": output.get("match_basis"),
+        "match_count": locators.get("match_count"),
+        "top_account": projected_account,
+        "top_category": projected_category,
+        "suggested_tags": output.get("suggested_tags") or [],
+        "suggested_title": output.get("suggested_title"),
+        "title_confidence": output.get("title_confidence"),
+        "recent_matches": recent_matches,
+        "matched_terms": output.get("matched_terms") or [],
+        "candidate_source": output.get("candidate_source"),
+        "tag_confidence": output.get("tag_confidence"),
+    }
+
+
+def _goal_factor_projection(
+    *,
+    factor: dict[str, Any],
+    factor_locator: str,
+    assessment: dict[str, Any] | None,
+    assessment_locator: str | None,
+    evidence_by_locator: dict[str, dict[str, str]],
+) -> dict[str, Any]:
+    observation = (
+        assessment.get("observation") if isinstance(assessment, dict) else None
+    )
+    observation = observation if isinstance(observation, dict) else {}
+    projected: dict[str, Any] = {
+        "factor_rule_id": factor.get("id"),
+        "identity_key": factor.get("identity_key"),
+        "metric_key": factor.get("metric_key"),
+        "enabled": factor.get("enabled", True),
+        "label": factor.get("label"),
+        "window": factor.get("window"),
+        "presentation_role": factor.get("presentation_role"),
+        "health_effect": factor.get("health_effect"),
+        "direction": factor.get("direction"),
+        "health": (
+            evidence_by_locator.get(f"{assessment_locator}.health")
+            if assessment_locator
+            else None
+        ),
+        "availability": (
+            evidence_by_locator.get(
+                f"{assessment_locator}.observation.availability"
+            )
+            if assessment_locator
+            else None
+        ),
+        "unavailable_reason": (
+            evidence_by_locator.get(
+                f"{assessment_locator}.observation.unavailable_reason"
+            )
+            if assessment_locator
+            else None
+        ),
+        "is_partial": observation.get("is_partial"),
+        "period_state": observation.get("period_state"),
+        "value_kind": observation.get("value_kind"),
+        "special_state": observation.get("special_state"),
+        "window_start": observation.get("window_start"),
+        "window_end": observation.get("window_end"),
+    }
+    references = {
+        "healthy_boundary": evidence_by_locator.get(
+            f"{factor_locator}.healthy_boundary"
+        ),
+        "critical_boundary": evidence_by_locator.get(
+            f"{factor_locator}.critical_boundary"
+        ),
+    }
+    if assessment_locator:
+        references.update(
+            {
+                "health": evidence_by_locator.get(
+                    f"{assessment_locator}.health"
+                ),
+                "availability": evidence_by_locator.get(
+                    f"{assessment_locator}.observation.availability"
+                ),
+                "unavailable_reason": evidence_by_locator.get(
+                    f"{assessment_locator}.observation.unavailable_reason"
+                ),
+                "actual": evidence_by_locator.get(
+                    f"{assessment_locator}.observation.canonical_value"
+                ),
+                "special_state": evidence_by_locator.get(
+                    f"{assessment_locator}.observation.special_state"
+                ),
+                "signed_gap": evidence_by_locator.get(
+                    f"{assessment_locator}.signed_gap"
+                ),
+                "normalized_margin": evidence_by_locator.get(
+                    f"{assessment_locator}.normalized_margin"
+                ),
+            }
+        )
+    projected["evidence"] = {
+        name: cell for name, cell in references.items() if cell is not None
+    }
+    return projected
+
+
+def _goal_projection(
+    *,
+    goal: dict[str, Any],
+    goal_locator: str,
+    evidence_by_locator: dict[str, dict[str, str]],
+) -> dict[str, Any]:
+    definition = goal.get("definition")
+    definition = definition if isinstance(definition, dict) else {}
+    assessment = goal.get("assessment")
+    assessment = assessment if isinstance(assessment, dict) else {}
+    assessment_rows = assessment.get("factors")
+    assessment_rows = assessment_rows if isinstance(assessment_rows, list) else []
+    assessed = {
+        str(item.get("factor_rule_id")): (index, item)
+        for index, item in enumerate(assessment_rows)
+        if isinstance(item, dict)
+    }
+    factors: list[dict[str, Any]] = []
+    for factor_index, factor in enumerate(definition.get("factors") or []):
+        if not isinstance(factor, dict):
+            continue
+        assessment_match = assessed.get(str(factor.get("id") or ""))
+        factors.append(
+            _goal_factor_projection(
+                factor=factor,
+                factor_locator=f"{goal_locator}.definition.factors.{factor_index}",
+                assessment=assessment_match[1] if assessment_match else None,
+                assessment_locator=(
+                    f"{goal_locator}.assessment.factors.{assessment_match[0]}"
+                    if assessment_match
+                    else None
+                ),
+                evidence_by_locator=evidence_by_locator,
+            )
+        )
+    funding_plan = definition.get("funding_plan")
+    funding_plan_projection = None
+    if isinstance(funding_plan, dict):
+        funding_plan_projection = {
+            "currency": funding_plan.get("currency"),
+            "target": evidence_by_locator.get(
+                f"{goal_locator}.definition.funding_plan.target_amount"
+            ),
+        }
+    funding = goal.get("funding")
+    funding_projection = None
+    if isinstance(funding, dict):
+        account = funding.get("funding_account")
+        account = account if isinstance(account, dict) else {}
+        funding_projection = {
+            "funding_mode": funding.get("funding_mode"),
+            "status": evidence_by_locator.get(
+                f"{goal_locator}.funding.status"
+            ),
+            "availability": evidence_by_locator.get(
+                f"{goal_locator}.funding.availability"
+            ),
+            "as_of": funding.get("as_of"),
+            "evaluator_version": funding.get("evaluator_version"),
+            "account_id": account.get("id"),
+            "account_name": account.get("name"),
+            "currency": account.get("currency_code"),
+            "evidence": {
+                name: cell
+                for name, cell in {
+                    "target": evidence_by_locator.get(
+                        f"{goal_locator}.definition.funding_plan.target_amount"
+                    ),
+                    "current": evidence_by_locator.get(
+                        f"{goal_locator}.funding.current_amount"
+                    ),
+                }.items()
+                if cell is not None
+            },
+        }
+    return {
+        "goal_id": goal.get("id"),
+        "title": definition.get("title"),
+        "purpose": definition.get("purpose"),
+        "importance": definition.get("importance"),
+        "effective_from": definition.get("effective_from"),
+        "definition_revision_id": definition.get("id"),
+        "lifecycle_state": goal.get("lifecycle_state"),
+        "allowed_lifecycle_targets": goal.get("allowed_lifecycle_targets"),
+        "health": evidence_by_locator.get(f"{goal_locator}.assessment.health"),
+        "completeness": evidence_by_locator.get(
+            f"{goal_locator}.assessment.completeness"
+        ),
+        "assessment_availability": evidence_by_locator.get(
+            f"{goal_locator}.assessment.availability"
+        ),
+        "data_as_of": assessment.get("data_as_of"),
+        "assessed_at": assessment.get("assessed_at"),
+        "evaluator_version": assessment.get("evaluator_version"),
+        "weakest_factor_rule_id": evidence_by_locator.get(
+            f"{goal_locator}.assessment.weakest_factor_rule_id"
+        ),
+        "factors": factors,
+        "funding_plan": funding_plan_projection,
+        "funding": funding_projection,
+    }
+
+
+def _goal_portfolio_projection(
+    *,
+    goal: dict[str, Any],
+    goal_locator: str,
+    evidence_by_locator: dict[str, dict[str, str]],
+) -> dict[str, Any]:
+    """Compact portfolio row; full revision detail belongs to definition read."""
+
+    definition = (
+        goal.get("definition") if isinstance(goal.get("definition"), dict) else {}
+    )
+    assessment = (
+        goal.get("assessment") if isinstance(goal.get("assessment"), dict) else {}
+    )
+    factors = [
+        factor
+        for factor in definition.get("factors") or []
+        if isinstance(factor, dict) and bool(factor.get("enabled", True))
+    ]
+    assessment_rows = [
+        factor
+        for factor in assessment.get("factors") or []
+        if isinstance(factor, dict)
+    ]
+    assessment_index = {
+        str(factor.get("factor_rule_id") or ""): (index, factor)
+        for index, factor in enumerate(assessment_rows)
+    }
+    primary_rule_id = next(
+        (
+            str(factor.get("id") or "")
+            for factor in factors
+            if factor.get("presentation_role") == "primary"
+        ),
+        "",
+    )
+    weakest_rule_id = str(assessment.get("weakest_factor_rule_id") or "")
+    selected_rule_ids = tuple(
+        dict.fromkeys(
+            rule_id
+            for rule_id in (primary_rule_id, weakest_rule_id)
+            if rule_id
+        )
+    )
+    compact_factors: list[dict[str, Any]] = []
+    for factor in factors:
+        factor_rule_id = str(factor.get("id") or "")
+        if factor_rule_id not in selected_rule_ids:
+            continue
+        assessment_match = assessment_index.get(factor_rule_id)
+        assessment_locator = (
+            f"{goal_locator}.assessment.factors.{assessment_match[0]}"
+            if assessment_match is not None
+            else None
+        )
+        compact_factors.append(
+            {
+                "factor_rule_id": factor_rule_id,
+                "metric_key": factor.get("metric_key"),
+                "role": (
+                    "primary_and_weakest"
+                    if factor_rule_id == primary_rule_id == weakest_rule_id
+                    else (
+                        "primary"
+                        if factor_rule_id == primary_rule_id
+                        else "weakest"
+                    )
+                ),
+                "health": (
+                    evidence_by_locator.get(f"{assessment_locator}.health")
+                    if assessment_locator is not None
+                    else None
+                ),
+                "availability": (
+                    evidence_by_locator.get(
+                        f"{assessment_locator}.observation.availability"
+                    )
+                    if assessment_locator is not None
+                    else None
+                ),
+            }
+        )
+
+    funding_plan = (
+        definition.get("funding_plan")
+        if isinstance(definition.get("funding_plan"), dict)
+        else None
+    )
+    funding = goal.get("funding") if isinstance(goal.get("funding"), dict) else None
+    funding_projection = None
+    if funding_plan is not None:
+        funding_projection = {
+            "currency": funding_plan.get("currency"),
+            "target_amount": evidence_by_locator.get(
+                f"{goal_locator}.definition.funding_plan.target_amount"
+            ),
+            "current_amount": (
+                evidence_by_locator.get(f"{goal_locator}.funding.current_amount")
+                if funding is not None
+                else None
+            ),
+            "status": (
+                evidence_by_locator.get(f"{goal_locator}.funding.status")
+                if funding is not None
+                else None
+            ),
+        }
+    return {
+        "goal_id": goal.get("id"),
+        "definition_revision_id": definition.get("id"),
+        "title": definition.get("title"),
+        "importance": definition.get("importance"),
+        "lifecycle_state": goal.get("lifecycle_state"),
+        "allowed_lifecycle_targets": goal.get("allowed_lifecycle_targets"),
+        "factor_monitoring": bool(factors),
+        "enabled_factor_keys": [factor.get("metric_key") for factor in factors],
+        "health": evidence_by_locator.get(f"{goal_locator}.assessment.health"),
+        "completeness": evidence_by_locator.get(
+            f"{goal_locator}.assessment.completeness"
+        ),
+        "availability": evidence_by_locator.get(
+            f"{goal_locator}.assessment.availability"
+        ),
+        "primary_and_weakest_factors": compact_factors,
+        "funding": funding_projection,
+    }
+
+
+def _goal_health_input_projection(
+    *,
+    point: dict[str, Any],
+    point_locator: str,
+    factor_rule_id: Any,
+    evidence_by_locator: dict[str, dict[str, str]],
+) -> dict[str, Any] | None:
+    """Return categorical identity for a weakest factor without numeric detail."""
+
+    expected_rule_id = str(factor_rule_id or "").strip()
+    if not expected_rule_id:
+        return None
+    for input_index, health_input in enumerate(point.get("health_inputs") or []):
+        if not isinstance(health_input, dict):
+            continue
+        if str(health_input.get("factor_rule_id") or "") != expected_rule_id:
+            continue
+        input_locator = f"{point_locator}.health_inputs.{input_index}"
+        return {
+            "factor_rule_id": evidence_by_locator.get(
+                f"{input_locator}.factor_rule_id"
+            ),
+            "metric_key": evidence_by_locator.get(f"{input_locator}.metric_key"),
+            "health": evidence_by_locator.get(f"{input_locator}.health"),
+            "availability": evidence_by_locator.get(
+                f"{input_locator}.availability"
+            ),
+        }
+    return None
+
+
+def project_goal_result_for_model(output: Any) -> Any:
+    """Retain Goal state semantics while exposing quantities only by evidence ref."""
+
+    if not isinstance(output, dict):
+        return output
+    projected = _base_projection(output)
+    freshness = output.get("freshness")
+    if isinstance(freshness, dict):
+        projected["freshness"] = {
+            key: freshness.get(key)
+            for key in ("status", "as_of", "captured_at", "evaluator_version")
+        }
+    query_scope = output.get("query_scope")
+    if isinstance(query_scope, dict):
+        projected["query_scope"] = {
+            key: query_scope.get(key)
+            for key in (
+                "goal_id",
+                "goal_ids",
+                "as_of",
+                "start_date",
+                "end_date",
+                "timezone",
+                "arguments",
+            )
+            if query_scope.get(key) is not None
+        }
+    evidence_by_locator = _locator_index(_materialized_evidence(output))
+    tool_name = str(output.get("tool_name") or "")
+    if tool_name == "goal_factor_catalog_read":
+        projected["catalog_version"] = output.get("catalog_version")
+        projected["factors"] = [
+            {
+                key: factor.get(key)
+                for key in (
+                    "key",
+                    "label",
+                    "unit_kind",
+                    "direction",
+                    "supported_scopes",
+                    "supported_windows",
+                    "description",
+                    "measure",
+                    "aggregation",
+                    "historical_resolver",
+                    "partial_period_policy",
+                    "evaluator_version",
+                )
+                if factor.get(key) is not None
+            }
+            for factor in output.get("factors") or []
+            if isinstance(factor, dict)
+        ]
+        return projected
+    if tool_name == "goal_portfolio_read":
+        projected["total"] = output.get("total")
+        projected["health_goal_total"] = output.get("health_goal_total")
+        projected["health_counts"] = output.get("health_counts")
+        projected["goals"] = [
+            _goal_portfolio_projection(
+                goal=goal,
+                goal_locator=f"goals.{index}",
+                evidence_by_locator=evidence_by_locator,
+            )
+            for index, goal in enumerate(output.get("goals") or [])
+            if isinstance(goal, dict)
+        ]
+        return projected
+    if tool_name == "goal_health_series_read":
+        series_projection: list[dict[str, Any]] = []
+        requested_keys = (
+            (query_scope.get("arguments") or {}).get("factor_keys")
+            if isinstance(query_scope, dict)
+            and isinstance(query_scope.get("arguments"), dict)
+            else None
+        )
+        requested_keys = (
+            [str(key) for key in requested_keys]
+            if isinstance(requested_keys, list) and requested_keys
+            else None
+        )
+        health_rank = {"healthy": 0, "unknown": 1, "at_risk": 2, "critical": 3}
+        for series_index, series_item in enumerate(output.get("series") or []):
+            if not isinstance(series_item, dict):
+                continue
+            raw_points = [
+                point
+                for point in series_item.get("points") or []
+                if isinstance(point, dict)
+            ]
+            factor_identities: list[tuple[str, str]] = []
+            seen_identities: set[str] = set()
+            for point in raw_points:
+                for factor in point.get("factor_rules") or []:
+                    if not isinstance(factor, dict):
+                        continue
+                    metric_key = str(factor.get("metric_key") or "")
+                    identity_key = str(factor.get("identity_key") or "")
+                    if (
+                        not identity_key
+                        or identity_key in seen_identities
+                        or (
+                            requested_keys is not None
+                            and metric_key not in requested_keys
+                        )
+                    ):
+                        continue
+                    seen_identities.add(identity_key)
+                    factor_identities.append((identity_key, metric_key))
+
+            health_runs: list[dict[str, Any]] = []
+            availability_counts = {
+                "available": 0,
+                "partial": 0,
+                "unavailable": 0,
+            }
+            factor_summaries = {
+                identity_key: {
+                    "identity_key": identity_key,
+                    "metric_key": metric_key,
+                    "start": None,
+                    "latest": None,
+                    "worst": None,
+                    "missing_count": 0,
+                    "partial_count": 0,
+                    "threshold_revision_steps": [],
+                    "_threshold_signature": None,
+                    "_worst_health_rank": None,
+                }
+                for identity_key, metric_key in factor_identities
+            }
+            for point_index, point in enumerate(series_item.get("points") or []):
+                if not isinstance(point, dict):
+                    continue
+                point_locator = f"series.{series_index}.points.{point_index}"
+                point_health = str(point.get("health") or "unknown")
+                point_health_evidence = evidence_by_locator.get(
+                    f"{point_locator}.health"
+                )
+                point_completeness = str(point.get("completeness") or "unknown")
+                point_completeness_evidence = evidence_by_locator.get(
+                    f"{point_locator}.completeness"
+                )
+                point_availability = str(
+                    point.get("availability") or "unavailable"
+                )
+                point_availability_evidence = evidence_by_locator.get(
+                    f"{point_locator}.availability"
+                )
+                point_weakest_rule_id = str(
+                    point.get("weakest_factor_rule_id") or ""
+                )
+                point_weakest_rule_evidence = evidence_by_locator.get(
+                    f"{point_locator}.weakest_factor_rule_id"
+                )
+                point_weakest_factor = _goal_health_input_projection(
+                    point=point,
+                    point_locator=point_locator,
+                    factor_rule_id=point_weakest_rule_id,
+                    evidence_by_locator=evidence_by_locator,
+                )
+                point_state_signature = (
+                    point_health,
+                    point_completeness,
+                    point_availability,
+                    point_weakest_rule_id,
+                )
+                if point_availability in availability_counts:
+                    availability_counts[point_availability] += 1
+                if (
+                    health_runs
+                    and health_runs[-1]["_state_signature"]
+                    == point_state_signature
+                ):
+                    health_runs[-1]["period_end"] = point.get("period_end")
+                    health_runs[-1]["point_count"] += 1
+                    health_runs[-1]["health"] = point_health_evidence
+                    health_runs[-1]["completeness"] = (
+                        point_completeness_evidence
+                    )
+                    health_runs[-1]["availability"] = point_availability_evidence
+                    health_runs[-1]["weakest_factor_rule_id"] = (
+                        point_weakest_rule_evidence
+                    )
+                    health_runs[-1]["weakest_factor"] = point_weakest_factor
+                else:
+                    health_runs.append(
+                        {
+                            "health": point_health_evidence,
+                            "completeness": point_completeness_evidence,
+                            "availability": point_availability_evidence,
+                            "weakest_factor_rule_id": point_weakest_rule_evidence,
+                            "weakest_factor": point_weakest_factor,
+                            "_state_signature": point_state_signature,
+                            "period_start": point.get("period_start"),
+                            "period_end": point.get("period_end"),
+                            "point_count": 1,
+                        }
+                    )
+                assessment_rows = point.get("factors")
+                assessment_rows = (
+                    assessment_rows if isinstance(assessment_rows, list) else []
+                )
+                assessed = {
+                    str(item.get("factor_rule_id")): (index, item)
+                    for index, item in enumerate(assessment_rows)
+                    if isinstance(item, dict)
+                }
+                rules_by_identity = {
+                    str(factor.get("identity_key") or ""): (factor_index, factor)
+                    for factor_index, factor in enumerate(
+                        point.get("factor_rules") or []
+                    )
+                    if isinstance(factor, dict)
+                }
+                for identity_key, summary in factor_summaries.items():
+                    rule_match = rules_by_identity.get(identity_key)
+                    if rule_match is None:
+                        summary["missing_count"] += 1
+                        continue
+                    factor_index, factor = rule_match
+                    assessment_match = assessed.get(str(factor.get("id") or ""))
+                    assessment = assessment_match[1] if assessment_match else None
+                    assessment_locator = (
+                        f"series.{series_index}.points.{point_index}."
+                        f"factors.{assessment_match[0]}"
+                        if assessment_match
+                        else None
+                    )
+                    projected_factor = _goal_factor_projection(
+                        factor=factor,
+                        factor_locator=(
+                            f"series.{series_index}.points.{point_index}."
+                            f"factor_rules.{factor_index}"
+                        ),
+                        assessment=assessment,
+                        assessment_locator=assessment_locator,
+                        evidence_by_locator=evidence_by_locator,
+                    )
+                    observation = (
+                        assessment.get("observation")
+                        if isinstance(assessment, dict)
+                        and isinstance(assessment.get("observation"), dict)
+                        else {}
+                    )
+                    factor_availability = str(
+                        observation.get("availability") or "unavailable"
+                    )
+                    if assessment is None or factor_availability == "unavailable":
+                        summary["missing_count"] += 1
+                    if (
+                        factor_availability == "partial"
+                        or bool(observation.get("is_partial"))
+                    ):
+                        summary["partial_count"] += 1
+                    factor_point = {
+                        "period_end": point.get("period_end"),
+                        "definition_revision_id": point.get(
+                            "definition_revision_id"
+                        ),
+                        "identity_key": projected_factor.get("identity_key"),
+                        "factor_rule_id": projected_factor.get("factor_rule_id"),
+                        "enabled": projected_factor.get("enabled"),
+                        "health": projected_factor.get("health"),
+                        "availability": projected_factor.get("availability"),
+                        "unavailable_reason": projected_factor.get(
+                            "unavailable_reason"
+                        ),
+                        "period_state": projected_factor.get("period_state"),
+                        "value_kind": projected_factor.get("value_kind"),
+                        "special_state": projected_factor.get("special_state"),
+                        "evidence": projected_factor.get("evidence"),
+                    }
+                    if assessment is not None:
+                        if summary["start"] is None:
+                            summary["start"] = factor_point
+                        summary["latest"] = factor_point
+                        assessment_health = str(
+                            assessment.get("health") or "unknown"
+                        )
+                        assessment_rank = health_rank.get(assessment_health, 1)
+                        if (
+                            summary["_worst_health_rank"] is None
+                            or assessment_rank > summary["_worst_health_rank"]
+                        ):
+                            summary["worst"] = factor_point
+                            summary["_worst_health_rank"] = assessment_rank
+
+                    threshold_signature = (
+                        bool(factor.get("enabled", True)),
+                        factor.get("direction"),
+                        str(factor.get("healthy_boundary")),
+                        str(factor.get("critical_boundary")),
+                        str(factor.get("window")),
+                        factor.get("health_effect"),
+                        factor.get("presentation_role"),
+                    )
+                    if threshold_signature != summary["_threshold_signature"]:
+                        summary["_threshold_signature"] = threshold_signature
+                        evidence = projected_factor.get("evidence") or {}
+                        summary["threshold_revision_steps"].append(
+                            {
+                                "effective_period": evidence_by_locator.get(
+                                    f"series.{series_index}.points."
+                                    f"{point_index}.definition_effective_from"
+                                ),
+                                "definition_revision_id": point.get(
+                                    "definition_revision_id"
+                                ),
+                                "factor_rule_id": factor.get("id"),
+                                "enabled": bool(factor.get("enabled", True)),
+                                "direction": factor.get("direction"),
+                                "healthy_boundary": evidence.get(
+                                    "healthy_boundary"
+                                ),
+                                "critical_boundary": evidence.get(
+                                    "critical_boundary"
+                                ),
+                            }
+                        )
+            compact_factors: list[dict[str, Any]] = []
+            for summary in factor_summaries.values():
+                summary.pop("_threshold_signature", None)
+                summary.pop("_worst_health_rank", None)
+                compact_factors.append(summary)
+            for run in health_runs:
+                run.pop("_state_signature", None)
+            last_point = raw_points[-1] if raw_points else None
+            current_weakest_factor = (
+                _goal_health_input_projection(
+                    point=last_point,
+                    point_locator=(
+                        f"series.{series_index}.points.{len(raw_points) - 1}"
+                    ),
+                    factor_rule_id=series_item.get("weakest_factor_rule_id"),
+                    evidence_by_locator=evidence_by_locator,
+                )
+                if last_point is not None
+                else None
+            )
+            series_projection.append(
+                {
+                    "goal_id": series_item.get("goal_id"),
+                    "title": series_item.get("title"),
+                    "importance": series_item.get("importance"),
+                    "lifecycle_state": series_item.get("lifecycle_state"),
+                    "current_or_last": {
+                        "health": evidence_by_locator.get(
+                            f"series.{series_index}.current_or_last_health"
+                        ),
+                        "weakest_factor_rule_id": evidence_by_locator.get(
+                            f"series.{series_index}.weakest_factor_rule_id"
+                        ),
+                        "weakest_factor": current_weakest_factor,
+                    },
+                    "history_summary": {
+                        "grain": series_item.get("grain") or output.get("grain"),
+                        "point_count": len(raw_points),
+                        "period_start": (
+                            raw_points[0].get("period_start") if raw_points else None
+                        ),
+                        "period_end": (
+                            raw_points[-1].get("period_end") if raw_points else None
+                        ),
+                        "availability_counts": availability_counts,
+                        "health_runs": health_runs,
+                        "requested_factor_keys": requested_keys,
+                        "factors": compact_factors,
+                    },
+                }
+            )
+        projected["series"] = series_projection
+        return projected
+
+    raw_goals = output.get("goals")
+    if isinstance(raw_goals, list):
+        projected["goals"] = [
+            _goal_projection(
+                goal=goal,
+                goal_locator=f"goals.{index}",
+                evidence_by_locator=evidence_by_locator,
+            )
+            for index, goal in enumerate(raw_goals)
+            if isinstance(goal, dict)
+        ]
+        return projected
+    goal = output.get("goal")
+    projected["found"] = bool(output.get("found"))
+    projected["goal"] = (
+        _goal_projection(
+            goal=goal,
+            goal_locator="goal",
+            evidence_by_locator=evidence_by_locator,
+        )
+        if isinstance(goal, dict)
+        else None
+    )
+    return projected
+
+
 def _formula_envelope_errors(output: dict[str, Any]) -> list[dict[str, Any]]:
     """Surface schema/runtime envelopes that never produced a `results` list."""
 
@@ -995,7 +1833,7 @@ def project_merchant_spending_summary_for_model(output: Any) -> Any:
 
 
 def project_quant_accounts_for_model(output: Any) -> Any:
-    """Expose the legacy category-name catalog without its bare count."""
+    """Expose the bounded category-name catalog without its bare count."""
 
     if not isinstance(output, dict):
         return output
@@ -1044,79 +1882,6 @@ def project_account_snapshot_for_model(output: Any) -> Any:
                 "history; this snapshot is the balance-and-metadata read."
             ),
         },
-    }
-
-
-def project_goals_for_model(output: Any) -> Any:
-    """Preserve goal semantics while keeping every numeric cell ref-owned."""
-
-    if not isinstance(output, dict):
-        return output
-    locators = _locator_index(_materialized_evidence(output))
-    goals: list[dict[str, Any]] = []
-    for position, goal in enumerate(output.get("goals") or []):
-        if not isinstance(goal, dict):
-            continue
-        goal_id = str(goal.get("id") or "").strip()
-        locator_key = goal_id or str(position)
-        detail = goal.get("primary_metric_detail")
-        detail = detail if isinstance(detail, dict) else {}
-        savings = goal.get("savings")
-        savings = savings if isinstance(savings, dict) else {}
-        funding_account = savings.get("funding_account")
-        funding_account = funding_account if isinstance(funding_account, dict) else {}
-        goals.append(
-            {
-                "id": goal_id,
-                "title": goal.get("title"),
-                "kind": goal.get("kind"),
-                "status": goal.get("status"),
-                "priority": goal.get("priority"),
-                "scope_type": goal.get("scope_type"),
-                "target_date": goal.get("target_date"),
-                "current_status": goal.get("current_status"),
-                "primary_metric": {
-                    "metric_id": detail.get("metric_id"),
-                    "operator": detail.get("operator"),
-                    "unit": detail.get("unit"),
-                    "target_value": locators.get(
-                        f"goals.{locator_key}.primary_metric_detail.target_value"
-                    ),
-                }
-                if detail
-                else None,
-                "savings": {
-                    "funding_mode": savings.get("funding_mode"),
-                    "funded": savings.get("funded"),
-                    "funding_account": {
-                        "id": funding_account.get("id"),
-                        "name": funding_account.get("name"),
-                        "currency_code": funding_account.get("currency_code"),
-                        "is_virtual": funding_account.get("is_virtual"),
-                    }
-                    if funding_account
-                    else None,
-                    "target_amount": locators.get(
-                        f"goals.{locator_key}.savings.target_amount"
-                    ),
-                    "current_amount": locators.get(
-                        f"goals.{locator_key}.savings.current_amount"
-                    ),
-                    "percentage": locators.get(
-                        f"goals.{locator_key}.savings.percentage"
-                    ),
-                }
-                if savings
-                else None,
-            }
-        )
-    return {
-        "tool_name": output.get("tool_name"),
-        "summary_text": output.get("summary_text")
-        or "Financial goals and their current progress were retrieved.",
-        "availability": output.get("availability"),
-        "include_inactive": output.get("include_inactive"),
-        "goals": goals,
     }
 
 
@@ -1384,12 +2149,13 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
 __all__ = [
     "project_account_snapshot_for_model",
     "project_accounts_read_for_model",
+    "project_bookkeeping_defaults_for_model",
     "project_budget_diagnostics_for_model",
     "project_budget_execution_for_model",
     "project_budget_plan_for_model",
     "project_card_statement_for_model",
     "project_formula_for_model",
-    "project_goals_for_model",
+    "project_goal_result_for_model",
     "project_quant_accounts_for_model",
     "project_subscriptions_for_model",
     "project_transactions_query_for_model",

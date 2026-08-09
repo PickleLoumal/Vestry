@@ -40,43 +40,17 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary Get Onboarding State
  */
-export type getOnboardingStateOnboardingStateGetResponse200 = {
-  data: OnboardingStateResponse
-  status: 200
-}
-
-export type getOnboardingStateOnboardingStateGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getOnboardingStateOnboardingStateGetResponseSuccess =
-  getOnboardingStateOnboardingStateGetResponse200 & {
-    headers: Headers
-  }
-export type getOnboardingStateOnboardingStateGetResponseError =
-  getOnboardingStateOnboardingStateGetResponse422 & {
-    headers: Headers
-  }
-
-export type getOnboardingStateOnboardingStateGetResponse =
-  | getOnboardingStateOnboardingStateGetResponseSuccess
-  | getOnboardingStateOnboardingStateGetResponseError
-
 export const getGetOnboardingStateOnboardingStateGetUrl = () => {
   return `/onboarding/state`
 }
 
 export const getOnboardingStateOnboardingStateGet = async (
   options?: RequestInit
-): Promise<getOnboardingStateOnboardingStateGetResponse> => {
-  return customFetch<getOnboardingStateOnboardingStateGetResponse>(
-    getGetOnboardingStateOnboardingStateGetUrl(),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<OnboardingStateResponse> => {
+  return customFetch<OnboardingStateResponse>(getGetOnboardingStateOnboardingStateGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetOnboardingStateOnboardingStateGetQueryKey = () => {
@@ -97,7 +71,7 @@ export const getGetOnboardingStateOnboardingStateGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getOnboardingStateOnboardingStateGet>>
-  > = ({ signal }) => getOnboardingStateOnboardingStateGet(signal)
+  > = () => getOnboardingStateOnboardingStateGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getOnboardingStateOnboardingStateGet>>,
@@ -205,43 +179,17 @@ export function useGetOnboardingStateOnboardingStateGet<
 /**
  * @summary Start Onboarding
  */
-export type startOnboardingOnboardingStartPostResponse200 = {
-  data: OnboardingStateResponse
-  status: 200
-}
-
-export type startOnboardingOnboardingStartPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type startOnboardingOnboardingStartPostResponseSuccess =
-  startOnboardingOnboardingStartPostResponse200 & {
-    headers: Headers
-  }
-export type startOnboardingOnboardingStartPostResponseError =
-  startOnboardingOnboardingStartPostResponse422 & {
-    headers: Headers
-  }
-
-export type startOnboardingOnboardingStartPostResponse =
-  | startOnboardingOnboardingStartPostResponseSuccess
-  | startOnboardingOnboardingStartPostResponseError
-
 export const getStartOnboardingOnboardingStartPostUrl = () => {
   return `/onboarding/start`
 }
 
 export const startOnboardingOnboardingStartPost = async (
   options?: RequestInit
-): Promise<startOnboardingOnboardingStartPostResponse> => {
-  return customFetch<startOnboardingOnboardingStartPostResponse>(
-    getStartOnboardingOnboardingStartPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-    }
-  )
+): Promise<OnboardingStateResponse> => {
+  return customFetch<OnboardingStateResponse>(getStartOnboardingOnboardingStartPostUrl(), {
+    ...options,
+    method: 'POST',
+  })
 }
 
 export const getStartOnboardingOnboardingStartPostMutationOptions = <
@@ -312,29 +260,6 @@ export const useStartOnboardingOnboardingStartPost = <
 /**
  * @summary Save Onboarding Welcome
  */
-export type saveOnboardingWelcomeOnboardingWelcomePutResponse200 = {
-  data: OnboardingStateResponse
-  status: 200
-}
-
-export type saveOnboardingWelcomeOnboardingWelcomePutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type saveOnboardingWelcomeOnboardingWelcomePutResponseSuccess =
-  saveOnboardingWelcomeOnboardingWelcomePutResponse200 & {
-    headers: Headers
-  }
-export type saveOnboardingWelcomeOnboardingWelcomePutResponseError =
-  saveOnboardingWelcomeOnboardingWelcomePutResponse422 & {
-    headers: Headers
-  }
-
-export type saveOnboardingWelcomeOnboardingWelcomePutResponse =
-  | saveOnboardingWelcomeOnboardingWelcomePutResponseSuccess
-  | saveOnboardingWelcomeOnboardingWelcomePutResponseError
-
 export const getSaveOnboardingWelcomeOnboardingWelcomePutUrl = () => {
   return `/onboarding/welcome`
 }
@@ -342,16 +267,13 @@ export const getSaveOnboardingWelcomeOnboardingWelcomePutUrl = () => {
 export const saveOnboardingWelcomeOnboardingWelcomePut = async (
   onboardingWelcomeRequest: OnboardingWelcomeRequest,
   options?: RequestInit
-): Promise<saveOnboardingWelcomeOnboardingWelcomePutResponse> => {
-  return customFetch<saveOnboardingWelcomeOnboardingWelcomePutResponse>(
-    getSaveOnboardingWelcomeOnboardingWelcomePutUrl(),
-    {
-      ...options,
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(onboardingWelcomeRequest),
-    }
-  )
+): Promise<OnboardingStateResponse> => {
+  return customFetch<OnboardingStateResponse>(getSaveOnboardingWelcomeOnboardingWelcomePutUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(onboardingWelcomeRequest),
+  })
 }
 
 export const getSaveOnboardingWelcomeOnboardingWelcomePutMutationOptions = <
@@ -424,29 +346,6 @@ export const useSaveOnboardingWelcomeOnboardingWelcomePut = <
 /**
  * @summary Replace Onboarding Stage Draft
  */
-export type replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse200 = {
-  data: OnboardingStateResponse
-  status: 200
-}
-
-export type replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseSuccess =
-  replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse200 & {
-    headers: Headers
-  }
-export type replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseError =
-  replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse422 & {
-    headers: Headers
-  }
-
-export type replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse =
-  | replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseSuccess
-  | replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseError
-
 export const getReplaceOnboardingStageDraftOnboardingStagesStepDraftPutUrl = (
   step: OnboardingStep
 ) => {
@@ -457,8 +356,8 @@ export const replaceOnboardingStageDraftOnboardingStagesStepDraftPut = async (
   step: OnboardingStep,
   onboardingDraftReplaceRequest: OnboardingDraftReplaceRequest,
   options?: RequestInit
-): Promise<replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse> => {
-  return customFetch<replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse>(
+): Promise<OnboardingStateResponse> => {
+  return customFetch<OnboardingStateResponse>(
     getReplaceOnboardingStageDraftOnboardingStagesStepDraftPutUrl(step),
     {
       ...options,
@@ -542,29 +441,6 @@ export const useReplaceOnboardingStageDraftOnboardingStagesStepDraftPut = <
 /**
  * @summary Review Onboarding Stage
  */
-export type reviewOnboardingStageOnboardingStagesStepReviewPostResponse200 = {
-  data: OnboardingStageReviewResponse
-  status: 200
-}
-
-export type reviewOnboardingStageOnboardingStagesStepReviewPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type reviewOnboardingStageOnboardingStagesStepReviewPostResponseSuccess =
-  reviewOnboardingStageOnboardingStagesStepReviewPostResponse200 & {
-    headers: Headers
-  }
-export type reviewOnboardingStageOnboardingStagesStepReviewPostResponseError =
-  reviewOnboardingStageOnboardingStagesStepReviewPostResponse422 & {
-    headers: Headers
-  }
-
-export type reviewOnboardingStageOnboardingStagesStepReviewPostResponse =
-  | reviewOnboardingStageOnboardingStagesStepReviewPostResponseSuccess
-  | reviewOnboardingStageOnboardingStagesStepReviewPostResponseError
-
 export const getReviewOnboardingStageOnboardingStagesStepReviewPostUrl = (step: OnboardingStep) => {
   return `/onboarding/stages/${step}/review`
 }
@@ -573,8 +449,8 @@ export const reviewOnboardingStageOnboardingStagesStepReviewPost = async (
   step: OnboardingStep,
   onboardingConfirmRequest: OnboardingConfirmRequest,
   options?: RequestInit
-): Promise<reviewOnboardingStageOnboardingStagesStepReviewPostResponse> => {
-  return customFetch<reviewOnboardingStageOnboardingStagesStepReviewPostResponse>(
+): Promise<OnboardingStageReviewResponse> => {
+  return customFetch<OnboardingStageReviewResponse>(
     getReviewOnboardingStageOnboardingStagesStepReviewPostUrl(step),
     {
       ...options,
@@ -657,37 +533,14 @@ export const useReviewOnboardingStageOnboardingStagesStepReviewPost = <
 /**
  * @summary Get Onboarding Review Projection
  */
-export type getOnboardingReviewProjectionOnboardingReviewGetResponse200 = {
-  data: OnboardingReviewProjectionResponse
-  status: 200
-}
-
-export type getOnboardingReviewProjectionOnboardingReviewGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getOnboardingReviewProjectionOnboardingReviewGetResponseSuccess =
-  getOnboardingReviewProjectionOnboardingReviewGetResponse200 & {
-    headers: Headers
-  }
-export type getOnboardingReviewProjectionOnboardingReviewGetResponseError =
-  getOnboardingReviewProjectionOnboardingReviewGetResponse422 & {
-    headers: Headers
-  }
-
-export type getOnboardingReviewProjectionOnboardingReviewGetResponse =
-  | getOnboardingReviewProjectionOnboardingReviewGetResponseSuccess
-  | getOnboardingReviewProjectionOnboardingReviewGetResponseError
-
 export const getGetOnboardingReviewProjectionOnboardingReviewGetUrl = () => {
   return `/onboarding/review`
 }
 
 export const getOnboardingReviewProjectionOnboardingReviewGet = async (
   options?: RequestInit
-): Promise<getOnboardingReviewProjectionOnboardingReviewGetResponse> => {
-  return customFetch<getOnboardingReviewProjectionOnboardingReviewGetResponse>(
+): Promise<OnboardingReviewProjectionResponse> => {
+  return customFetch<OnboardingReviewProjectionResponse>(
     getGetOnboardingReviewProjectionOnboardingReviewGetUrl(),
     {
       ...options,
@@ -719,7 +572,7 @@ export const getGetOnboardingReviewProjectionOnboardingReviewGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>
-  > = ({ signal }) => getOnboardingReviewProjectionOnboardingReviewGet(signal)
+  > = () => getOnboardingReviewProjectionOnboardingReviewGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
@@ -827,29 +680,6 @@ export function useGetOnboardingReviewProjectionOnboardingReviewGet<
 /**
  * @summary Complete Onboarding
  */
-export type completeOnboardingOnboardingCompletePostResponse200 = {
-  data: OnboardingCompleteResponse
-  status: 200
-}
-
-export type completeOnboardingOnboardingCompletePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type completeOnboardingOnboardingCompletePostResponseSuccess =
-  completeOnboardingOnboardingCompletePostResponse200 & {
-    headers: Headers
-  }
-export type completeOnboardingOnboardingCompletePostResponseError =
-  completeOnboardingOnboardingCompletePostResponse422 & {
-    headers: Headers
-  }
-
-export type completeOnboardingOnboardingCompletePostResponse =
-  | completeOnboardingOnboardingCompletePostResponseSuccess
-  | completeOnboardingOnboardingCompletePostResponseError
-
 export const getCompleteOnboardingOnboardingCompletePostUrl = () => {
   return `/onboarding/complete`
 }
@@ -857,16 +687,13 @@ export const getCompleteOnboardingOnboardingCompletePostUrl = () => {
 export const completeOnboardingOnboardingCompletePost = async (
   onboardingCompleteRequest: OnboardingCompleteRequest,
   options?: RequestInit
-): Promise<completeOnboardingOnboardingCompletePostResponse> => {
-  return customFetch<completeOnboardingOnboardingCompletePostResponse>(
-    getCompleteOnboardingOnboardingCompletePostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(onboardingCompleteRequest),
-    }
-  )
+): Promise<OnboardingCompleteResponse> => {
+  return customFetch<OnboardingCompleteResponse>(getCompleteOnboardingOnboardingCompletePostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(onboardingCompleteRequest),
+  })
 }
 
 export const getCompleteOnboardingOnboardingCompletePostMutationOptions = <
@@ -939,29 +766,6 @@ export const useCompleteOnboardingOnboardingCompletePost = <
 /**
  * @summary Confirm Onboarding Stage
  */
-export type confirmOnboardingStageOnboardingStagesStepConfirmPostResponse200 = {
-  data: OnboardingConfirmResponse
-  status: 200
-}
-
-export type confirmOnboardingStageOnboardingStagesStepConfirmPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type confirmOnboardingStageOnboardingStagesStepConfirmPostResponseSuccess =
-  confirmOnboardingStageOnboardingStagesStepConfirmPostResponse200 & {
-    headers: Headers
-  }
-export type confirmOnboardingStageOnboardingStagesStepConfirmPostResponseError =
-  confirmOnboardingStageOnboardingStagesStepConfirmPostResponse422 & {
-    headers: Headers
-  }
-
-export type confirmOnboardingStageOnboardingStagesStepConfirmPostResponse =
-  | confirmOnboardingStageOnboardingStagesStepConfirmPostResponseSuccess
-  | confirmOnboardingStageOnboardingStagesStepConfirmPostResponseError
-
 export const getConfirmOnboardingStageOnboardingStagesStepConfirmPostUrl = (
   step: OnboardingStep
 ) => {
@@ -972,8 +776,8 @@ export const confirmOnboardingStageOnboardingStagesStepConfirmPost = async (
   step: OnboardingStep,
   onboardingConfirmRequest: OnboardingConfirmRequest,
   options?: RequestInit
-): Promise<confirmOnboardingStageOnboardingStagesStepConfirmPostResponse> => {
-  return customFetch<confirmOnboardingStageOnboardingStagesStepConfirmPostResponse>(
+): Promise<OnboardingConfirmResponse> => {
+  return customFetch<OnboardingConfirmResponse>(
     getConfirmOnboardingStageOnboardingStagesStepConfirmPostUrl(step),
     {
       ...options,

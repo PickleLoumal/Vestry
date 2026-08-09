@@ -198,6 +198,193 @@ def test_credit_card_payment_proposal_contract_requires_authoritative_ids() -> N
     assert "ledger_credit_card_payment_options_read" in tool["description"]
 
 
+def test_account_reconciliation_proposal_contract_uses_server_owned_snapshot() -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+
+    tool = next(
+        tool
+        for tool in tools
+        if tool["name"] == "propose_account_reconciliation"
+    )
+    parameters = tool["parameters"]
+
+    assert set(parameters["required"]) == {"account_id", "target_balance", "date"}
+    assert parameters["properties"]["target_balance"]["type"] == "string"
+    assert "currency" not in parameters["properties"]
+    assert "expected_current_balance" not in parameters["properties"]
+    assert "idempotency_key" not in parameters["properties"]
+    assert "ledger_accounts_read" in tool["description"]
+    assert "propose_account_reconciliation" in handlers
+
+
+@pytest.mark.asyncio
+async def test_account_reconciliation_proposal_freezes_exact_server_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.application.services.reconciliation import TargetBalanceSnapshot
+
+    owners: list[str | None] = []
+
+    class _Reconciliations:
+        def __init__(self, *, owner_user_id: str | None = None) -> None:
+            owners.append(owner_user_id)
+
+        async def get_target_balance_snapshot(self, *, account_id: str):
+            assert account_id == "account-1"
+            return TargetBalanceSnapshot(
+                ledger_id="ledger-1",
+                account_id="account-1",
+                account_name="Daily account",
+                account_type="asset",
+                currency="KWD",
+                current_balance="90.123",
+                source_revision="a" * 64,
+            )
+
+        async def apply_target_balance(self, **_kwargs):
+            raise AssertionError("proposal construction must not write")
+
+    monkeypatch.setattr(ledger_tools, "AccountReconciliationService", _Reconciliations)
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+
+    result = await handlers["propose_account_reconciliation"](
+        {
+            "account_id": "account-1",
+            "target_balance": "100.123",
+            "date": "2026-08-09",
+            "notes": "Bank statement balance",
+        },
+        session_id="session-1",
+        actor="actor-1",
+    )
+
+    group = result["proposal_group"]
+    item = group["items"][0]
+    payload = item["current_revision"]["payload"]
+    assert owners == ["actor-1"]
+    assert group["kind"] == "account_reconciliation"
+    assert item["action_type"] == "reconcile_account_balance"
+    assert payload == {
+        "account_id": "account-1",
+        "target_balance": "100.123",
+        "currency": "KWD",
+        "expected_current_balance": "90.123",
+        "expected_source_revision": "a" * 64,
+        "ledger_id": "ledger-1",
+        "idempotency_key": payload["idempotency_key"],
+        "transaction_date": "2026-08-09",
+        "notes": "Bank statement balance",
+        "trigger_source": "chat_account_reconciliation",
+    }
+    assert payload["idempotency_key"].startswith(
+        "proposal:account-reconciliation:"
+    )
+    assert result["answer_part"] == {
+        "type": "proposal_ref",
+        "group_id": group["group_id"],
+    }
+    assert result["answer_token"]
+
+
+@pytest.mark.asyncio
+async def test_account_reconciliation_approval_reuses_proposal_uow_and_actor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import asynccontextmanager
+
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    ledger_session = object()
+
+    class _TransactionalStore(InMemoryProposalStore):
+        @asynccontextmanager
+        async def approval_unit_of_work(self, group_id: str, *, actor: str):
+            async with super().approval_unit_of_work(
+                group_id,
+                actor=actor,
+            ) as unit_of_work:
+                unit_of_work.session = ledger_session
+                yield unit_of_work
+
+    store = _TransactionalStore()
+    calls: list[dict[str, object]] = []
+    owners: list[str | None] = []
+
+    class _Reconciliations:
+        def __init__(self, *, owner_user_id: str | None = None) -> None:
+            owners.append(owner_user_id)
+
+        async def apply_target_balance(self, **kwargs):
+            calls.append(dict(kwargs))
+            return {
+                "reconciliation": {"id": "reconciliation-1"},
+                "idempotent_retry": False,
+            }
+
+    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
+    monkeypatch.setattr(ledger_tools, "InMemoryProposalStore", lambda: store)
+    monkeypatch.setattr(ledger_tools, "AccountReconciliationService", _Reconciliations)
+    service = ledger_tools.create_default_proposal_service()
+    payload = {
+        "account_id": "account-1",
+        "target_balance": "100.123",
+        "currency": "KWD",
+        "expected_current_balance": "90.123",
+        "expected_source_revision": "a" * 64,
+        "ledger_id": "ledger-1",
+        "idempotency_key": "proposal:account-reconciliation:stable-key",
+        "transaction_date": "2026-08-09",
+        "notes": "Bank statement balance",
+        "trigger_source": "chat_account_reconciliation",
+    }
+    document = await service.create_single_item_group(
+        session_id="session-1",
+        actor="actor-1",
+        action_type="reconcile_account_balance",
+        kind="account_reconciliation",
+        title="Account reconciliation ready",
+        summary="",
+        item_summary="Reconcile Daily account",
+        payload=payload,
+    )
+
+    approved = await service.approve_all(
+        document.group_id,
+        actor="actor-1",
+        expected_version=document.version,
+    )
+
+    assert approved.status == "approved"
+    assert owners == ["actor-1"]
+    assert calls == [
+        {
+            "account_id": "account-1",
+            "target_balance": "100.123",
+            "currency": "KWD",
+            "expected_current_balance": "90.123",
+            "expected_source_revision": "a" * 64,
+            "expected_ledger_id": "ledger-1",
+            "idempotency_key": "proposal:account-reconciliation:stable-key",
+            "transaction_date": date(2026, 8, 9),
+            "notes": "Bank statement balance",
+            "trigger_source": "chat_account_reconciliation",
+            "session": ledger_session,
+        }
+    ]
+
+
 @pytest.mark.asyncio
 async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
     monkeypatch,
@@ -421,242 +608,6 @@ def test_propose_subscription_change_handlers_replace_legacy_create_tool() -> No
     )
 
 
-def test_goal_proposal_tool_registers_create_and_update_contract() -> None:
-    from vestry.agents.ledger import tools as ledger_tools
-    from vestry.application.services.proposals import ProposalService
-    from vestry.application.services.proposals_store import InMemoryProposalStore
-
-    tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
-    )
-
-    tool = next(tool for tool in tools if tool["name"] == "propose_goal_change")
-    properties = tool["parameters"]["properties"]
-
-    assert "propose_goal_change" in handlers
-    assert properties["action"]["enum"] == ["create", "update"]
-    assert properties["kind"]["enum"] == ["quantified", "savings"]
-    assert "primary_metric" in properties
-    assert "guardrails" in properties
-    assert properties["savings"]["properties"]["funding_mode"]["enum"] == [
-        "existing",
-        "virtual",
-    ]
-    assert "initial_contribution" in properties["savings"]["properties"]
-    assert "create_goal" in ledger_tools.PROPOSAL_EDITABLE_FIELDS
-    assert "update_goal" in ledger_tools.PROPOSAL_EDITABLE_FIELDS
-    assert "kind" in ledger_tools.PROPOSAL_EDITABLE_FIELDS["create_goal"]
-    assert "savings" in ledger_tools.PROPOSAL_EDITABLE_FIELDS["create_goal"]
-    assert "primary_metric" in ledger_tools.PROPOSAL_EDITABLE_FIELDS["create_goal"]
-
-
-@pytest.mark.asyncio
-async def test_propose_goal_change_create_returns_approval_group() -> None:
-    from vestry.agents.ledger import tools as ledger_tools
-    from vestry.application.services.proposals import ProposalService
-    from vestry.application.services.proposals_store import InMemoryProposalStore
-
-    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
-    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
-
-    result = await handlers["propose_goal_change"](
-        {
-            "action": "create",
-            "title": "Keep runway above 5 months",
-            "template_id": "runway_cash_reserve",
-            "status": "active",
-            "priority": "critical",
-            "scope_type": "ledger",
-            "primary_metric": {
-                "metric_id": "survival_runway.months",
-                "operator": "gte",
-                "target_value": 5,
-                "unit": "months",
-            },
-            "guardrails": [
-                {
-                    "metric_id": "savings_rate_percent",
-                    "operator": "gte",
-                    "target_value": 20,
-                    "unit": "percent",
-                    "enabled": True,
-                }
-            ],
-            "memo": "Quantified from the user's runway preference.",
-        },
-        session_id="sess-1",
-        actor="dev-token",
-    )
-
-    group = result["proposal_group"]
-    item = group["items"][0]
-    revision = item["current_revision"]
-
-    assert item["action_type"] == "create_goal"
-    assert revision["summary"] == "Keep runway above 5 months"
-    assert revision["payload"]["primary_metric"]["target_value"] == 5
-    assert revision["details"]["primary_metric"] == "survival_runway.months >= 5 months"
-    assert revision["details"]["guardrails"] == ["savings_rate_percent >= 20 percent"]
-    assert result["summary"] == "Prepared goal proposal"
-    assert result["answer_part"] == {
-        "type": "proposal_ref",
-        "group_id": group["group_id"],
-    }
-    assert result["answer_token"] == f"[proposal:{group['group_id']}]"
-    assert "exactly once" in result["render_contract"]
-
-
-@pytest.mark.asyncio
-async def test_propose_goal_change_accepts_virtual_savings_goal(monkeypatch) -> None:
-    from vestry.agents.ledger import tools as ledger_tools
-    from vestry.application.services.proposals import ProposalService
-    from vestry.application.services.proposals_store import InMemoryProposalStore
-
-    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
-
-    class _Accounts:
-        async def get_all_accounts(self):
-            return [
-                {
-                    "id": "account-hkd",
-                    "name": "HSBC current",
-                    "currency_code": "HKD",
-                }
-            ]
-
-    class _FxService:
-        async def get_rate(
-            self,
-            from_currency: str,
-            to_currency: str,
-            *,
-            as_of: date,
-        ) -> Decimal:
-            assert (from_currency, to_currency) == ("HKD", "JPY")
-            assert as_of == date(2026, 7, 16)
-            return Decimal("19")
-
-    monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _Accounts)
-    monkeypatch.setattr(ledger_tools, "LedgerFxService", _FxService)
-    monkeypatch.setattr(
-        ledger_tools,
-        "ledger_business_date",
-        lambda: date(2026, 7, 16),
-    )
-    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
-
-    result = await handlers["propose_goal_change"](
-        {
-            "action": "create",
-            "title": "Japan trip",
-            "kind": "savings",
-            "status": "active",
-            "priority": "standard",
-            "scope_type": "ledger",
-            "target_date": "2027-04-01",
-            "savings": {
-                "funding_mode": "virtual",
-                "currency": "jpy",
-                "target_amount": 500_000,
-                "initial_contribution": {
-                    "source_account_id": "account-hkd",
-                    "amount": 1_000,
-                    "fx_fee_amount": 20,
-                    "fx_fee_currency": "hkd",
-                },
-            },
-            "memo": "Create a dedicated savings account for the trip.",
-        },
-        session_id="sess-savings",
-        actor="dev-token",
-    )
-
-    item = result["proposal_group"]["items"][0]
-    revision = item["current_revision"]
-
-    assert item["action_type"] == "create_goal"
-    assert revision["payload"]["kind"] == "savings"
-    assert revision["payload"]["template_id"] == "savings_goal"
-    assert revision["payload"]["primary_metric"] is None
-    assert revision["payload"]["savings"] == {
-        "funding_mode": "virtual",
-        "existing_account_id": None,
-        "currency": "JPY",
-        "target_amount": 500_000.0,
-        "initial_contribution": {
-            "source_account_id": "account-hkd",
-            "amount": 1_000.0,
-            "settled_amount": 19_000.0,
-            "executed_fx_rate": 19.0,
-            "fx_fee_amount": 20.0,
-            "fx_fee_currency": "HKD",
-        },
-    }
-    assert revision["details"]["kind"] == "savings"
-    assert revision["details"]["savings"]["funding_mode"] == "virtual"
-    assert revision["details"]["savings"]["target_amount"] == 500_000.0
-    initial_details = revision["details"]["savings"]["initial_contribution"]
-    assert initial_details["source_account_display"] == "HSBC current"
-    assert initial_details["source_currency"] == "HKD"
-    assert initial_details["destination_currency"] == "JPY"
-
-
-@pytest.mark.asyncio
-async def test_propose_savings_goal_target_update_hydrates_money_context(
-    monkeypatch,
-) -> None:
-    from vestry.agents.ledger import tools as ledger_tools
-    from vestry.application.services.proposals import ProposalService
-    from vestry.application.services.proposals_store import InMemoryProposalStore
-
-    class _Goals:
-        async def get_by_id(self, goal_id: str):
-            assert goal_id == "goal-home"
-            return {
-                "id": goal_id,
-                "title": "Home deposit",
-                "kind": "savings",
-                "savings": {
-                    "funding_mode": "existing",
-                    "funding_account": {
-                        "id": "account-home",
-                        "name": "HSBC Home Savings",
-                        "currency_code": "HKD",
-                    },
-                },
-            }
-
-    monkeypatch.setattr(ledger_tools, "LedgerGoalRepository", _Goals)
-    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
-    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
-
-    result = await handlers["propose_goal_change"](
-        {
-            "action": "update",
-            "goal_id": "goal-home",
-            "patch": {"savings": {"target_amount": 800_000}},
-        },
-        session_id="sess-goal-update",
-        actor="dev-token",
-    )
-
-    revision = result["proposal_group"]["items"][0]["current_revision"]
-    assert revision["payload"] == {
-        "goal_id": "goal-home",
-        "patch": {"savings": {"target_amount": 800_000.0}},
-    }
-    assert revision["details"]["title"] == "Home deposit"
-    assert revision["details"]["savings"] == {
-        "funding_mode": "existing",
-        "existing_account_id": "account-home",
-        "currency": "HKD",
-        "target_amount": 800_000.0,
-        "initial_contribution": None,
-        "funding_account_display": "HSBC Home Savings",
-        "funding_account_currency": "HKD",
-    }
-
-
 def test_goal_funds_proposal_tool_registers_contribution_and_release_contract() -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
@@ -674,21 +625,11 @@ def test_goal_funds_proposal_tool_registers_contribution_and_release_contract() 
     assert {"goal_id", "amount", "source_account_id", "destination_account_id"} <= set(
         properties
     )
-    assert "contribute_goal_funds" in ledger_tools.PROPOSAL_EDITABLE_FIELDS
-    assert "release_goal_funds" in ledger_tools.PROPOSAL_EDITABLE_FIELDS
-    assert "goal_id" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS["update_goal"]
-    assert (
-        "goal_id" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS["contribute_goal_funds"]
-    )
-    assert "goal_id" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS["release_goal_funds"]
-    assert (
-        "fx_fee_currency"
-        not in ledger_tools.PROPOSAL_EDITABLE_FIELDS["contribute_goal_funds"]
-    )
-    assert (
-        "fx_fee_currency"
-        not in ledger_tools.PROPOSAL_EDITABLE_FIELDS["release_goal_funds"]
-    )
+    assert "contribute_goal_funds" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS
+    assert "release_goal_funds" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS
+    assert "goal_id" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS[
+        "revise_goal_definition"
+    ]
 
 
 def test_transaction_proposal_tools_reject_undeclared_internal_fields() -> None:
@@ -742,679 +683,6 @@ async def test_transaction_proposals_cannot_impersonate_goal_workflow(
             session_id="sess-goal-bypass",
             actor="dev-token",
         )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("arguments", "expected_action_type", "expected_account_field"),
-    [
-        (
-            {
-                "action": "contribute",
-                "goal_id": "goal-trip",
-                "source_account_id": "account-hkd",
-                "amount": 1_000,
-                "fx_fee_amount": 20,
-                "fx_fee_currency": "hkd",
-            },
-            "contribute_goal_funds",
-            "source_account_id",
-        ),
-        (
-            {
-                "action": "release",
-                "goal_id": "goal-trip",
-                "destination_account_id": "account-jpy",
-                "amount": 5_000,
-            },
-            "release_goal_funds",
-            "destination_account_id",
-        ),
-    ],
-)
-async def test_propose_goal_funds_transfer_returns_approval_group(
-    arguments: dict[str, object],
-    expected_action_type: str,
-    expected_account_field: str,
-    monkeypatch,
-) -> None:
-    from vestry.agents.ledger import tools as ledger_tools
-    from vestry.application.services.proposals import ProposalService
-    from vestry.application.services.proposals_store import InMemoryProposalStore
-
-    proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
-
-    class _Goals:
-        async def get_by_id(self, goal_id: str):
-            assert goal_id == "goal-trip"
-            return {
-                "id": goal_id,
-                "title": "Japan trip",
-                "kind": "savings",
-                "savings": {
-                    "funding_account": {
-                        "id": "goal-jpy",
-                        "name": "Japan trip savings",
-                        "currency_code": "JPY",
-                    }
-                },
-            }
-
-    class _Accounts:
-        async def get_all_accounts(self):
-            return [
-                {
-                    "id": "account-hkd",
-                    "name": "HSBC current",
-                    "currency_code": "HKD",
-                },
-                {
-                    "id": "account-jpy",
-                    "name": "SMBC",
-                    "currency_code": "JPY",
-                },
-            ]
-
-    class _FxService:
-        async def get_rate(
-            self,
-            from_currency: str,
-            to_currency: str,
-            *,
-            as_of: date,
-        ) -> Decimal:
-            assert (from_currency, to_currency) == ("HKD", "JPY")
-            assert as_of == date(2026, 7, 16)
-            return Decimal("19")
-
-    monkeypatch.setattr(ledger_tools, "LedgerGoalRepository", _Goals)
-    monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _Accounts)
-    monkeypatch.setattr(ledger_tools, "LedgerFxService", _FxService)
-    monkeypatch.setattr(
-        ledger_tools,
-        "ledger_business_date",
-        lambda: date(2026, 7, 16),
-    )
-    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
-
-    result = await handlers["propose_goal_funds_transfer"](
-        arguments,
-        session_id="sess-funds",
-        actor="dev-token",
-    )
-
-    group = result["proposal_group"]
-    item = group["items"][0]
-    payload = item["current_revision"]["payload"]
-
-    assert group["kind"] == "goal_funds"
-    assert item["action_type"] == expected_action_type
-    assert payload["goal_id"] == "goal-trip"
-    assert payload[expected_account_field] == arguments[expected_account_field]
-    assert payload["idempotency_key"].startswith("goal:goal-trip:")
-    if arguments["action"] == "contribute":
-        assert payload["settled_amount"] == 19_000.0
-        assert payload["executed_fx_rate"] == 19.0
-        assert payload["fx_fee_amount"] == 20.0
-        assert payload["fx_fee_currency"] == "HKD"
-    details = item["current_revision"]["details"]
-    assert details["goal_display"] == "Japan trip"
-    assert details["source_currency"] == (
-        "HKD" if arguments["action"] == "contribute" else "JPY"
-    )
-    assert details["destination_currency"] == "JPY"
-    assert details["system_fx_rate"] == (
-        19.0 if arguments["action"] == "contribute" else 1.0
-    )
-    assert details["fx_quote_date"] == "2026-07-16"
-    if arguments["action"] == "contribute":
-        assert details["fx_fee_amount"] == 20.0
-        assert details["fx_fee_currency"] == "HKD"
-    assert result["summary"] == "Prepared Goal funds transfer proposal"
-
-
-@pytest.mark.asyncio
-async def test_default_proposal_service_approves_create_goal(monkeypatch) -> None:
-    from vestry.agents.ledger import tools as ledger_tools
-
-    created_payloads: list[dict] = []
-
-    class _Repo:
-        async def create(self, payload: dict):
-            created_payloads.append(payload)
-            return {
-                "id": "goal-new",
-                **payload,
-                "latest_snapshot": None,
-                "created_at": datetime(2026, 6, 6, 8, 30, tzinfo=timezone.utc),
-                "updated_at": datetime(2026, 6, 6, 8, 31, tzinfo=timezone.utc),
-            }
-
-    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
-    monkeypatch.setattr(ledger_tools, "LedgerGoalRepository", lambda: _Repo())
-
-    service = ledger_tools.create_default_proposal_service()
-    doc = await service.create_single_item_group(
-        session_id="sess-1",
-        actor="dev-token",
-        action_type="create_goal",
-        kind="goal",
-        title="1 goal ready",
-        summary="",
-        item_summary="Keep runway above 5 months",
-        payload={
-            "title": "Keep runway above 5 months",
-            "template_id": "runway_cash_reserve",
-            "status": "active",
-            "priority": "critical",
-            "scope_type": "ledger",
-            "primary_metric": {
-                "metric_id": "survival_runway.months",
-                "operator": "gte",
-                "target_value": 5,
-            },
-        },
-    )
-
-    approved = await service.approve_all(doc.group_id, actor="dev-token")
-
-    assert approved.status == "approved"
-    assert created_payloads[0]["title"] == "Keep runway above 5 months"
-    assert created_payloads[0]["primary_metric"]["target_value"] == 5.0
-    assert approved.items[0].execution_result is not None
-    json.dumps(approved.items[0].execution_result)
-    assert approved.items[0].execution_result["created_at"] == "2026-06-06T08:30:00Z"
-
-
-@pytest.mark.asyncio
-async def test_default_proposal_service_approves_create_savings_goal(
-    monkeypatch,
-) -> None:
-    from vestry.agents.ledger import tools as ledger_tools
-
-    created_payloads: list[dict[str, object]] = []
-
-    class _Repo:
-        async def create(self, payload: dict[str, object]):
-            created_payloads.append(payload)
-            return {
-                **payload,
-                "id": "goal-trip",
-                "savings": {
-                    "funding_mode": "virtual",
-                    "funding_account": {
-                        "id": "goal-account",
-                        "name": "Japan trip savings",
-                        "currency_code": "JPY",
-                        "is_virtual": True,
-                        "current_balance": 0,
-                    },
-                    "target_amount": 500_000,
-                    "current_amount": 0,
-                    "percentage": 0,
-                    "funded": False,
-                    "source_breakdown": [],
-                },
-                "latest_snapshot": None,
-                "created_at": datetime(2026, 7, 16, 8, 30, tzinfo=timezone.utc),
-                "updated_at": datetime(2026, 7, 16, 8, 31, tzinfo=timezone.utc),
-            }
-
-    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
-    monkeypatch.setattr(ledger_tools, "LedgerGoalRepository", lambda: _Repo())
-
-    service = ledger_tools.create_default_proposal_service()
-    doc = await service.create_single_item_group(
-        session_id="sess-savings",
-        actor="dev-token",
-        action_type="create_goal",
-        kind="goal",
-        title="1 goal ready",
-        summary="",
-        item_summary="Japan trip",
-        payload={
-            "title": "Japan trip",
-            "kind": "savings",
-            "status": "active",
-            "savings": {
-                "funding_mode": "virtual",
-                "currency": "JPY",
-                "target_amount": 500_000,
-            },
-        },
-    )
-
-    approved = await service.approve_all(doc.group_id, actor="dev-token")
-
-    assert approved.status == "approved"
-    assert created_payloads[0]["kind"] == "savings"
-    assert created_payloads[0]["template_id"] == "savings_goal"
-    assert created_payloads[0]["savings"] == {
-        "funding_mode": "virtual",
-        "existing_account_id": None,
-        "currency": "JPY",
-        "target_amount": 500_000.0,
-        "initial_contribution": None,
-    }
-    execution_result = approved.items[0].execution_result
-    assert execution_result is not None
-    assert execution_result["savings"]["funding_account"]["id"] == "goal-account"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("action_type", "repo_method", "payload"),
-    [
-        (
-            "contribute_goal_funds",
-            "contribute",
-            {
-                "goal_id": "goal-trip",
-                "source_account_id": "account-hkd",
-                "amount": 1_000,
-                "idempotency_key": "goal-funds-contribute-1",
-            },
-        ),
-        (
-            "release_goal_funds",
-            "release",
-            {
-                "goal_id": "goal-trip",
-                "destination_account_id": "account-jpy",
-                "amount": 5_000,
-                "idempotency_key": "goal-funds-release-1",
-            },
-        ),
-    ],
-)
-async def test_default_proposal_service_approves_goal_funds_transfer(
-    monkeypatch,
-    action_type: str,
-    repo_method: str,
-    payload: dict[str, object],
-) -> None:
-    from vestry.agents.ledger import tools as ledger_tools
-
-    calls: list[tuple[str, str, dict[str, object]]] = []
-
-    def _result() -> dict[str, object]:
-        return {
-            "goal": {
-                "id": "goal-trip",
-                "title": "Japan trip",
-                "kind": "savings",
-                "template_id": "savings_goal",
-                "status": "active",
-                "priority": "standard",
-                "scope_type": "ledger",
-                "scope_ref_id": None,
-                "scope_value": None,
-                "primary_metric": None,
-                "guardrails": [],
-                "target_date": None,
-                "savings": {
-                    "funding_mode": "virtual",
-                    "funding_account": {
-                        "id": "goal-account",
-                        "name": "Japan trip savings",
-                        "currency_code": "JPY",
-                        "is_virtual": True,
-                        "current_balance": 19_000,
-                    },
-                    "target_amount": 500_000,
-                    "current_amount": 19_000,
-                    "percentage": 3.8,
-                    "funded": False,
-                    "source_breakdown": [],
-                },
-                "metadata": {},
-                "latest_snapshot": None,
-                "created_at": datetime(2026, 7, 16, 8, 30, tzinfo=timezone.utc),
-                "updated_at": datetime(2026, 7, 16, 8, 31, tzinfo=timezone.utc),
-            },
-            "transaction": {
-                "id": "txn-goal-funds",
-                "posted_at": datetime(2026, 7, 16, 8, 31, tzinfo=timezone.utc),
-            },
-        }
-
-    class _Repo:
-        async def contribute(self, goal_id: str, body: dict[str, object]):
-            calls.append(("contribute", goal_id, body))
-            return _result()
-
-        async def release(self, goal_id: str, body: dict[str, object]):
-            calls.append(("release", goal_id, body))
-            return _result()
-
-    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
-    monkeypatch.setattr(ledger_tools, "LedgerGoalRepository", lambda: _Repo())
-
-    service = ledger_tools.create_default_proposal_service()
-    doc = await service.create_single_item_group(
-        session_id="sess-funds",
-        actor="dev-token",
-        action_type=action_type,
-        kind="goal_funds",
-        title="1 Goal funds transfer ready",
-        summary="",
-        item_summary="Goal funds transfer",
-        payload=payload,
-    )
-
-    approved = await service.approve_all(doc.group_id, actor="dev-token")
-
-    assert approved.status == "approved"
-    assert len(calls) == 1
-    called_method, called_goal_id, called_payload = calls[0]
-    assert called_method == repo_method
-    assert called_goal_id == "goal-trip"
-    assert called_payload["amount"] == float(payload["amount"])
-    assert called_payload["idempotency_key"] == payload["idempotency_key"]
-    execution_result = approved.items[0].execution_result
-    assert execution_result is not None
-    assert execution_result["goal"]["kind"] == "savings"
-    assert execution_result["transaction"]["posted_at"] == "2026-07-16T08:31:00+00:00"
-
-
-@pytest.mark.asyncio
-async def test_goal_funds_edit_freezes_user_settlement_without_approval_requote(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from vestry.agents.ledger import tools as ledger_tools
-
-    fx_calls: list[tuple[str, str, date]] = []
-    contributions: list[tuple[str, dict[str, object]]] = []
-
-    def _goal(*, balance: float = 0) -> dict[str, object]:
-        return {
-            "id": "goal-trip",
-            "title": "Japan trip",
-            "kind": "savings",
-            "template_id": "savings_goal",
-            "status": "active",
-            "priority": "standard",
-            "scope_type": "ledger",
-            "scope_ref_id": None,
-            "scope_value": None,
-            "primary_metric": None,
-            "guardrails": [],
-            "target_date": None,
-            "savings": {
-                "funding_mode": "virtual",
-                "funding_account": {
-                    "id": "goal-account",
-                    "name": "Japan trip savings",
-                    "currency_code": "JPY",
-                    "is_virtual": True,
-                    "current_balance": balance,
-                },
-                "target_amount": 500_000,
-                "current_amount": balance,
-                "percentage": balance / 5_000,
-                "funded": False,
-                "source_breakdown": [],
-            },
-            "metadata": {},
-            "latest_snapshot": None,
-            "created_at": datetime(2026, 7, 16, 8, 30, tzinfo=timezone.utc),
-            "updated_at": datetime(2026, 7, 16, 8, 31, tzinfo=timezone.utc),
-        }
-
-    class _Repo:
-        async def get_by_id(self, goal_id: str):
-            assert goal_id == "goal-trip"
-            return _goal()
-
-        async def contribute(self, goal_id: str, body: dict[str, object]):
-            contributions.append((goal_id, body))
-            return {
-                "goal": _goal(balance=float(body["settled_amount"])),
-                "transaction": {
-                    "id": "txn-goal-funds",
-                    "posted_at": datetime(2026, 7, 16, 8, 31, tzinfo=timezone.utc),
-                },
-            }
-
-    class _Accounts:
-        async def get_all_accounts(self):
-            return [
-                {
-                    "id": "account-hkd",
-                    "name": "HSBC current",
-                    "currency_code": "HKD",
-                    "current_balance": 10_000,
-                }
-            ]
-
-    class _FxService:
-        async def get_rate(
-            self,
-            from_currency: str,
-            to_currency: str,
-            *,
-            as_of: date,
-        ) -> Decimal:
-            fx_calls.append((from_currency, to_currency, as_of))
-            return Decimal("20")
-
-    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
-    monkeypatch.setattr(ledger_tools, "LedgerGoalRepository", _Repo)
-    monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _Accounts)
-    monkeypatch.setattr(ledger_tools, "LedgerFxService", _FxService)
-    monkeypatch.setattr(
-        ledger_tools,
-        "ledger_business_date",
-        lambda: date(2026, 7, 16),
-    )
-
-    service = ledger_tools.create_default_proposal_service()
-    doc = await service.create_single_item_group(
-        session_id="sess-edit-goal-funds",
-        actor="dev-token",
-        action_type="contribute_goal_funds",
-        kind="goal_funds",
-        title="1 Goal contribution ready",
-        summary="",
-        item_summary="Contribute to Goal",
-        payload={
-            "goal_id": "goal-trip",
-            "source_account_id": "account-hkd",
-            "amount": 1_000,
-            "settled_amount": 19_000,
-            "executed_fx_rate": 19,
-            "fx_fee_amount": 20,
-            "fx_fee_currency": "HKD",
-            "idempotency_key": "goal-funds-edit-1",
-        },
-    )
-
-    with pytest.raises(ValueError, match="Unsupported edit fields.*goal_id"):
-        await service.edit_item(
-            doc.group_id,
-            doc.items[0].item_id,
-            actor="dev-token",
-            patch={"goal_id": "goal-other"},
-        )
-
-    with pytest.raises(
-        ValueError,
-        match="executed_fx_rate does not match settled_amount",
-    ):
-        await service.edit_item(
-            doc.group_id,
-            doc.items[0].item_id,
-            actor="dev-token",
-            patch={
-                "amount": 2_000,
-                "settled_amount": 41_000,
-                "executed_fx_rate": 19,
-            },
-        )
-    fx_calls.clear()
-
-    edited = await service.edit_item(
-        doc.group_id,
-        doc.items[0].item_id,
-        actor="dev-token",
-        patch={
-            "amount": 2_000,
-            "settled_amount": 41_000,
-            "executed_fx_rate": 20.5,
-            "fx_fee_amount": 30,
-        },
-    )
-    revision = edited.require_revision(edited.items[0].current_revision_id)
-    assert revision.payload["goal_id"] == "goal-trip"
-    assert revision.payload["amount"] == 2_000
-    assert revision.payload["settled_amount"] == 41_000
-    assert revision.payload["executed_fx_rate"] == 20.5
-    assert revision.payload["fx_fee_amount"] == 30
-    assert revision.payload["fx_fee_currency"] == "HKD"
-    assert fx_calls == [("HKD", "JPY", date(2026, 7, 16))]
-
-    approved = await service.approve_all(edited.group_id, actor="dev-token")
-
-    assert approved.status == "approved"
-    assert fx_calls == [("HKD", "JPY", date(2026, 7, 16))]
-    assert contributions == [
-        (
-            "goal-trip",
-            {
-                "source_account_id": "account-hkd",
-                "amount": 2_000.0,
-                "settled_amount": 41_000.0,
-                "executed_fx_rate": 20.5,
-                "fx_fee_amount": 30.0,
-                "fx_fee_currency": "HKD",
-                "idempotency_key": "goal-funds-edit-1",
-            },
-        )
-    ]
-
-
-@pytest.mark.asyncio
-async def test_initial_contribution_edit_refreshes_quote_and_clears_same_currency_fx(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from vestry.agents.ledger import tools as ledger_tools
-
-    fx_calls: list[tuple[str, str, date]] = []
-
-    class _Accounts:
-        async def get_all_accounts(self):
-            return [
-                {
-                    "id": "account-hkd",
-                    "name": "HSBC current",
-                    "currency_code": "HKD",
-                    "current_balance": 10_000,
-                }
-            ]
-
-    class _FxService:
-        async def get_rate(
-            self,
-            from_currency: str,
-            to_currency: str,
-            *,
-            as_of: date,
-        ) -> Decimal:
-            fx_calls.append((from_currency, to_currency, as_of))
-            return Decimal("20")
-
-    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
-    monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _Accounts)
-    monkeypatch.setattr(ledger_tools, "LedgerFxService", _FxService)
-    monkeypatch.setattr(
-        ledger_tools,
-        "ledger_business_date",
-        lambda: date(2026, 7, 16),
-    )
-
-    service = ledger_tools.create_default_proposal_service()
-    doc = await service.create_single_item_group(
-        session_id="sess-edit-initial",
-        actor="dev-token",
-        action_type="create_goal",
-        kind="goal",
-        title="1 Goal ready",
-        summary="",
-        item_summary="Japan trip",
-        payload={
-            "title": "Japan trip",
-            "kind": "savings",
-            "status": "active",
-            "savings": {
-                "funding_mode": "virtual",
-                "currency": "JPY",
-                "target_amount": 500_000,
-                "initial_contribution": {
-                    "source_account_id": "account-hkd",
-                    "amount": 1_000,
-                    "settled_amount": 19_000,
-                    "executed_fx_rate": 19,
-                    "fx_fee_amount": 20,
-                    "fx_fee_currency": "HKD",
-                },
-            },
-        },
-    )
-
-    edited = await service.edit_item(
-        doc.group_id,
-        doc.items[0].item_id,
-        actor="dev-token",
-        patch={
-            "savings": {
-                "funding_mode": "virtual",
-                "currency": "JPY",
-                "target_amount": 500_000,
-                "initial_contribution": {
-                    "source_account_id": "account-hkd",
-                    "amount": 2_000,
-                    "fx_fee_amount": 30,
-                    "fx_fee_currency": "USD",
-                },
-            }
-        },
-    )
-    revision = edited.require_revision(edited.items[0].current_revision_id)
-    initial = revision.payload["savings"]["initial_contribution"]
-    assert initial["settled_amount"] == 40_000
-    assert initial["executed_fx_rate"] == 20
-    assert initial["fx_fee_currency"] == "HKD"
-    assert fx_calls == [("HKD", "JPY", date(2026, 7, 16))]
-
-    same_currency = await service.edit_item(
-        edited.group_id,
-        edited.items[0].item_id,
-        actor="dev-token",
-        patch={
-            "savings": {
-                "funding_mode": "virtual",
-                "currency": "HKD",
-                "target_amount": 500_000,
-                "initial_contribution": {
-                    "source_account_id": "account-hkd",
-                    "amount": 2_000,
-                    "settled_amount": 40_000,
-                    "executed_fx_rate": 20,
-                    "fx_fee_amount": 30,
-                    "fx_fee_currency": "HKD",
-                },
-            }
-        },
-    )
-    same_currency_revision = same_currency.require_revision(
-        same_currency.items[0].current_revision_id
-    )
-    same_currency_initial = same_currency_revision.payload["savings"][
-        "initial_contribution"
-    ]
-    assert "settled_amount" not in same_currency_initial
-    assert "executed_fx_rate" not in same_currency_initial
-    assert fx_calls == [("HKD", "JPY", date(2026, 7, 16))]
 
 
 @pytest.mark.asyncio
@@ -2045,7 +1313,6 @@ async def test_all_tools_register_proposal_transaction_flow(
     pg = result["proposal_group"]
     assert pg["group_id"].startswith("grp_")
     assert len(pg["items"]) == 1
-    assert pg["items"][0].get("legacy_proposal_id") is None
     assert pg["items"][0]["current_revision"]["payload"]["amount"] == 88.2
 
 

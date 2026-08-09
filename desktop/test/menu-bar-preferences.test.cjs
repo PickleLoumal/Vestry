@@ -18,6 +18,7 @@ test('menu bar uses Electron native Tray/Menu behind the trusted preload bridge'
   const desktopRoot = path.resolve(__dirname, '..')
   const repoRoot = path.resolve(desktopRoot, '..')
   const main = fs.readFileSync(path.join(desktopRoot, 'src/main.ts'), 'utf8')
+  const updater = fs.readFileSync(path.join(desktopRoot, 'src/updater.ts'), 'utf8')
   const preload = fs.readFileSync(path.join(desktopRoot, 'src/preload.ts'), 'utf8')
   const app = fs.readFileSync(path.join(repoRoot, 'frontend/src/App.tsx'), 'utf8')
 
@@ -30,6 +31,16 @@ test('menu bar uses Electron native Tray/Menu behind the trusted preload bridge'
   assert.match(main, /label: 'More'/)
   assert.match(main, /label: 'Budget'/)
   assert.match(main, /label: 'Transactions'/)
+  assert.match(main, /label: 'Check for Updates…'/)
+  assert.match(main, /enabled: manualUpdateCheck !== null/)
+  assert.match(main, /click: \(\) => manualUpdateCheck\?\.\(\)/)
+  assert.match(main, /manualUpdateCheck = controller\.checkForUpdates/)
+  assert.match(updater, /checkForUpdates: \(\) => check\(true\)/)
+  assert.match(updater, /title: 'Vestry is up to date'/)
+  assert.ok(
+    updater.indexOf('autoUpdater.channel = policy.feedChannel') <
+      updater.indexOf('autoUpdater.allowDowngrade = policy.allowDowngrade')
+  )
   assert.match(main, /sublabel: transaction\.accountName/)
   assert.match(main, /label: 'Quit Vestry',\s+accelerator: 'CommandOrControl\+Q'/)
   assert.match(preload, /ipcRenderer\.invoke\('menu-bar:preferences:set'/)

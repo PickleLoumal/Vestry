@@ -85,8 +85,13 @@ never read or modify the user's real `Application Support/Vestry`.
    dependencies fail the release at `high`; the complete tree, including
    pinned CI-only packaging tools, fails at `critical`. Build-tool advisories
    must not be force-fixed through an unsupported downgrade or cross-major
-   override.
-4. Apple status polling may continue for up to six hours on the self-hosted
+   override. The release-critical renderer Vitest files run serially with
+   their normal per-test timeout; do not restore file-level parallelism or hide
+   a flaky release gate behind a longer timeout.
+4. `notarytool submit --no-wait` still uploads the complete archive before it
+   returns a submission ID. The submit child process therefore has no arbitrary
+   ten-minute timeout; the enclosing release job is the upload bound. Apple
+   status polling may then continue for up to six hours on the self-hosted
    runner without consuming GitHub-hosted minutes. If the job is interrupted,
    rerun the workflow for the same commit and channel. It verifies the
    persisted archive SHA-256, restores the identical signed App, and resumes

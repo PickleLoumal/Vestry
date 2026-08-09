@@ -16,9 +16,9 @@ from vestry.application.services.installment_policy import (
 )
 from vestry.ledger.models import (
     AccountModel,
+    CurrentTransactionModel,
     InstallmentModel,
     InstallmentPaymentRequestModel,
-    TransactionModel,
 )
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 
@@ -155,7 +155,7 @@ class _CapturingWriteService:
         self.payloads: list[dict[str, object]] = []
         self.transaction_id = uuid4()
 
-    async def create_transaction(self, payload: dict[str, object], **_kwargs: object):
+    async def create(self, payload: dict[str, object], **_kwargs: object):
         self.payloads.append(payload)
         return {"transaction": {"id": str(self.transaction_id)}}
 
@@ -226,7 +226,7 @@ async def test_installment_pay_does_not_post_contract_fee_as_fx_fee(
         _fake_session_scope,
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+    monkeypatch.setattr(repo, "_get_transaction_module", lambda: write_service)
 
     result = await repo.pay(
         str(installment_id),
@@ -277,7 +277,7 @@ async def test_installment_pay_replays_idempotent_request_without_posting_twice(
         _fake_session_scope,
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+    monkeypatch.setattr(repo, "_get_transaction_module", lambda: write_service)
 
     first = await repo.pay(
         str(installment_id),
@@ -329,7 +329,7 @@ async def test_installment_create_posts_balance_transfer_adjustment_excluded_fro
         _fake_session_scope,
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+    monkeypatch.setattr(repo, "_get_transaction_module", lambda: write_service)
 
     async def _fake_contra_account(_session, *, user_account):
         assert user_account is account
@@ -383,6 +383,9 @@ async def test_installment_create_posts_balance_transfer_adjustment_excluded_fro
             "source_type": "installment",
             "source_id": str(installment_id),
             "external_ref": f"installment_adjustment:{installment_id}:2026-06-18",
+            "source_occurrence_id": (
+                f"installment_adjustment:{installment_id}:2026-06-18"
+            ),
             "exclude_from_budget": True,
             "exclude_from_ei": True,
             "tags": [],
@@ -547,7 +550,7 @@ async def test_installment_auto_post_does_not_post_contract_fee_as_fx_fee(
         _fake_session_scope,
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+    monkeypatch.setattr(repo, "_get_transaction_module", lambda: write_service)
 
     result = await repo.run_auto_post(as_of=date(2026, 6, 18))
 
@@ -590,7 +593,7 @@ async def test_installment_create_rejects_source_from_another_account(
         async def get(self, model: object, key: object):
             if model is AccountModel and key == account_id:
                 return account
-            if model is TransactionModel and key == source_id:
+            if model is CurrentTransactionModel and key == source_id:
                 return source
             return None
 
@@ -660,7 +663,7 @@ async def test_auto_post_catches_up_every_due_period_in_schedule_order(
         _fake_session_scope,
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+    monkeypatch.setattr(repo, "_get_transaction_module", lambda: write_service)
 
     result = await repo.run_auto_post(as_of=date(2026, 8, 18))
 
@@ -715,7 +718,7 @@ async def test_auto_post_isolates_an_invalid_contract_from_other_due_plans(
         _fake_session_scope,
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+    monkeypatch.setattr(repo, "_get_transaction_module", lambda: write_service)
 
     result = await repo.run_auto_post(as_of=date(2026, 6, 18))
 
@@ -804,7 +807,7 @@ async def test_manual_pay_keeps_the_original_month_end_anchor(
         _fake_session_scope,
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-    monkeypatch.setattr(repo, "_get_write_service", lambda: write_service)
+    monkeypatch.setattr(repo, "_get_transaction_module", lambda: write_service)
 
     first = await repo.pay(
         str(installment_id),

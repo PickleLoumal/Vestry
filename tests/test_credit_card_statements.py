@@ -8,7 +8,6 @@ import pytest
 from vestry.ledger.services.credit_card_statements import (
     CardCycle,
     DraftStatement,
-    build_statement_drafts,
     classify_payment,
     compute_due_date,
     compute_minimum_payment,
@@ -19,6 +18,36 @@ from vestry.ledger.services.credit_card_statements import (
     remaining_statement_due,
     resolve_payment_amount,
 )
+from vestry.ledger.services.credit_card_statements import (
+    build_statement_drafts as _build_statement_drafts,
+)
+
+
+def build_statement_drafts(**kwargs):
+    """Keep historical cycle fixtures focused on timing, not Posting plumbing."""
+    currency = kwargs["currency"]
+    card_id = str(kwargs.pop("account_id", "card"))
+    posting_flows = []
+    for flow in kwargs.get("flows", []):
+        if "card_amount_signed" in flow:
+            posting_flows.append(flow)
+            continue
+        amount = Decimal(str(flow["amount"]))
+        is_credit = (
+            str(flow.get("destination_account_id")) == card_id
+            or str(flow.get("type") or "").lower() == "income"
+        )
+        posting_flows.append(
+            {
+                "date": flow["date"],
+                "card_amount_signed": amount if is_credit else -amount,
+                "card_currency": currency,
+                "entry_kind": flow.get("entry_kind"),
+                "source_type": flow.get("source_type"),
+            }
+        )
+    kwargs["flows"] = posting_flows
+    return _build_statement_drafts(**kwargs)
 
 
 def test_compute_due_date_rolls_to_next_month_when_due_day_before_closing() -> None:
@@ -57,6 +86,47 @@ def test_current_open_cycle_advances_on_exact_closing_date() -> None:
     assert cyc.cycle_start == date(2026, 5, 16)
     assert cyc.closing_date == date(2026, 6, 16)
     assert cyc.due_date == date(2026, 7, 8)
+
+
+def test_card_posting_controls_cross_currency_payment_and_manual_close_boundary() -> (
+    None
+):
+    drafts = _build_statement_drafts(
+        currency="HKD",
+        statement_day=16,
+        payment_due_day=8,
+        opening_owed=Decimal("0"),
+        minimum_payment_fixed_amount=Decimal("0"),
+        as_of=date(2026, 5, 20),
+        first_cycle_start=date(2026, 4, 16),
+        manual_close_dates_by_closing_date={
+            date(2026, 5, 16): date(2026, 5, 10)
+        },
+        flows=[
+            {
+                "date": date(2026, 4, 20),
+                "card_amount_signed": Decimal("-1200"),
+                "card_currency": "HKD",
+                "entry_kind": "expense",
+            },
+            {
+                "date": date(2026, 5, 8),
+                "card_amount_signed": Decimal("780"),
+                "card_currency": "HKD",
+                "entry_kind": "credit_card_payment",
+            },
+            {
+                "date": date(2026, 5, 11),
+                "card_amount_signed": Decimal("390"),
+                "card_currency": "HKD",
+                "entry_kind": "credit_card_payment",
+            },
+        ],
+    )
+
+    assert drafts[0].cash_payments == Decimal("780.00")
+    assert drafts[1].cash_payments == Decimal("390.00")
+    assert drafts[1].statement_balance == Decimal("420.00")
 
 
 def test_build_statement_drafts_starts_new_schedule_after_preserved_closing() -> None:

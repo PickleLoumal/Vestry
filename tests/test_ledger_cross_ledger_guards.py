@@ -5,11 +5,11 @@ from uuid import uuid4
 
 import pytest
 
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.ledger.models import (
     AccountModel,
     CategoryModel,
-    TransactionModel,
+    CurrentTransactionModel,
 )
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
@@ -53,7 +53,7 @@ async def test_transaction_account_lookup_is_scoped_to_current_ledger() -> None:
     ledger_id = uuid4()
     foreign_account_id = uuid4()
     session = _ExecuteSession()
-    service = TransactionWriteService()
+    service = LedgerTransactionModule()
 
     with pytest.raises(ValueError, match="Account not found"):
         await service._load_account_rows(
@@ -108,7 +108,7 @@ async def test_installment_rejects_foreign_related_object_ids() -> None:
                 category_id,
             ): SimpleNamespace(id=category_id, ledger_id=foreign_ledger_id),
             (
-                TransactionModel,
+                CurrentTransactionModel,
                 transaction_id,
             ): SimpleNamespace(id=transaction_id, ledger_id=foreign_ledger_id),
         }
@@ -134,4 +134,7 @@ async def test_installment_rejects_foreign_related_object_ids() -> None:
             session=session,
             ledger_id=ledger_id,
             source_transaction_id=str(transaction_id),
+            account_id=account_id,
+            currency="HKD",
+            original_amount=None,
         )

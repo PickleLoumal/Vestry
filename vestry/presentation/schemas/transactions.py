@@ -38,7 +38,7 @@ class TransactionCreateRequest(BaseModel):
         default=None,
         min_length=3,
         max_length=3,
-        description="Compatibility settlement currency for same-currency writes",
+        description="Account currency for a same-currency write",
     )
     entry_kind: str | None = Field(
         default=None,
@@ -110,7 +110,11 @@ class TransactionCreateRequest(BaseModel):
     @field_validator("tags", mode="before")
     @classmethod
     def validate_tags(cls, v: object) -> list[str]:
-        tags = list(v) if isinstance(v, (list, tuple)) else []
+        if not isinstance(v, (list, tuple)):
+            raise ValueError("tags must be an array of strings")
+        if any(not isinstance(tag, str) for tag in v):
+            raise ValueError("tags must contain only strings")
+        tags = list(v)
         try:
             return normalize_transaction_tags_for_write(tags)
         except ValueError as exc:
@@ -295,7 +299,11 @@ class TransactionUpdateRequest(BaseModel):
     def validate_tags(cls, v: object) -> list[str] | None:
         if v is None:
             return None
-        tags = list(v) if isinstance(v, (list, tuple)) else []
+        if not isinstance(v, (list, tuple)):
+            raise ValueError("tags must be an array of strings")
+        if any(not isinstance(tag, str) for tag in v):
+            raise ValueError("tags must contain only strings")
+        tags = list(v)
         try:
             return normalize_transaction_tags_for_write(tags)
         except ValueError as exc:
@@ -313,7 +321,7 @@ class TransactionResponse(BaseModel):
     model_config = ConfigDict(strict=True, populate_by_name=True)
 
     id: str
-    journal_entry_id: str | None = None
+    journal_entry_id: str
     transaction_type: Annotated[str, Field(alias="type")]
     amount: float
     currency: str
@@ -328,7 +336,7 @@ class TransactionResponse(BaseModel):
         ...,
         description="Ledger reporting currency used for amount_base.",
     )
-    entry_kind: str | None = None
+    entry_kind: str
     subscription_id: str | None = Field(
         default=None,
         description=(

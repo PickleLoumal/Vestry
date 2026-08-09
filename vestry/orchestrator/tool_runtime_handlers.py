@@ -463,7 +463,15 @@ def build_runtime_tool_handlers(
                 and tool_def.results.validate_output
             ):
                 try:
-                    tool_def.results.validate_output(output)
+                    validated_output = tool_def.results.validate_output(output)
+                    if validated_output is not None:
+                        if hasattr(validated_output, "model_dump"):
+                            validated_output = validated_output.model_dump(mode="json")
+                        if not isinstance(validated_output, dict):
+                            raise TypeError(
+                                "tool output validator must return an object"
+                            )
+                        output = validated_output
                 except Exception as exc:
                     output = _tool_failure_output(
                         _name,
@@ -476,7 +484,6 @@ def build_runtime_tool_handlers(
 
             if (
                 isinstance(output, dict)
-                and "evidence" not in output
                 and output.get("error") is not True
                 and tool_def is not None
                 and tool_def.evidence.extractors
@@ -492,6 +499,22 @@ def build_runtime_tool_handlers(
                             cause=exc,
                         ),
                     )
+            elif (
+                isinstance(output, dict)
+                and output.get("error") is not True
+                and tool_def is not None
+                and "evidence" in output
+            ):
+                output = _tool_failure_output(
+                    _name,
+                    ToolOutputContractError(
+                        _name,
+                        stage="evidence_validation",
+                        cause=ValueError(
+                            "producer-authored evidence requires a ToolDef extractor"
+                        ),
+                    ),
+                )
 
             if not isinstance(output, dict):
                 output = {"value": output}

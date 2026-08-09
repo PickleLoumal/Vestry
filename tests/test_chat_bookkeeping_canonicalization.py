@@ -136,11 +136,14 @@ async def test_agent_turn_executor_injects_active_goals_into_prompt(
     async def _active_goal_provider():
         return (
             ActiveGoalSummary(
-                title="Keep runway above 5 months",
-                priority="critical",
-                scope="ledger",
-                primary_metric="survival_runway.months >= 5 months",
-                current_status="at_risk",
+                title="Keep liquidity resilient",
+                importance="essential",
+                lifecycle_state="active",
+                health_status="at_risk",
+                availability="partial",
+                enabled_factor_keys=("liquidity_coverage_months",),
+                weakest_factor_key="liquidity_coverage_months",
+                as_of="2026-08-07",
             ),
         )
 
@@ -287,12 +290,14 @@ def test_unified_prompt_triggers_goal_builder_skill_for_goals() -> None:
     from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
 
     assert "goal-builder" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "savings Goal is real ledger money" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "propose_goal_change" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "funding binding holds real ledger money" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "goal_portfolio_read" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_goal_definition_change" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_goal_lifecycle_transition" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "propose_goal_funds_transfer" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Automation capability grant" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_goal_change" not in UNIFIED_AGENT_SYSTEM_PROMPT
     # Verbose Goal FX / archive contract must not stay resident.
-    assert "never set `status=archived`" not in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "health_score" not in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "executed_fx_rate" not in UNIFIED_AGENT_SYSTEM_PROMPT
 
 
@@ -301,7 +306,6 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
-    from vestry.application.services.proposals import ProposalRecord
     from vestry.orchestrator.tools import create_all_tools
 
     class _ProposalService:
@@ -316,19 +320,13 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
             title: str,
             summary: str,
             entries: list[dict[str, object]],
-            assign_legacy_ids_for_single_item: bool = False,
             now: datetime | None = None,
         ):
             from vestry.application.services.proposal_models import (
                 build_transaction_batch_document,
             )
 
-            prepared = list(entries)
-            if assign_legacy_ids_for_single_item and len(prepared) == 1:
-                row = dict(prepared[0])
-                row.setdefault("legacy_proposal_id", "prop_bookkeeping_1")
-                prepared[0] = row
-            for entry in prepared:
+            for entry in entries:
                 self.calls.append({"payload": dict(entry["payload"])})  # type: ignore[arg-type]
             created = now or datetime.now(timezone.utc)
             return build_transaction_batch_document(
@@ -338,42 +336,7 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
                 summary=summary,
                 created_at=created,
                 expires_at=None,
-                entries=prepared,  # type: ignore[arg-type]
-            )
-
-        async def create_proposal(
-            self,
-            *,
-            session_id: str,
-            actor: str,
-            action_type: str,
-            payload: dict[str, object],
-            impact_snapshot: dict[str, object] | None,
-            summary: str,
-            details: dict[str, object] | None,
-        ) -> ProposalRecord:
-            self.calls.append(
-                {
-                    "session_id": session_id,
-                    "actor": actor,
-                    "action_type": action_type,
-                    "payload": payload,
-                    "impact_snapshot": impact_snapshot,
-                    "summary": summary,
-                    "details": details,
-                }
-            )
-            return ProposalRecord(
-                proposal_id="prop_bookkeeping_1",
-                session_id=session_id,
-                actor=actor,
-                action_type=action_type,
-                summary=summary,
-                details=details or {},
-                impact_snapshot=impact_snapshot or {},
-                payload=payload,
-                status="pending",
-                created_at=datetime(2026, 4, 2, 12, 0, tzinfo=timezone.utc),
+                entries=entries,  # type: ignore[arg-type]
             )
 
     class _Repo:

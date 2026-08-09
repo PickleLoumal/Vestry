@@ -356,6 +356,13 @@ def compute_row_readiness(
             )
     elif not (category and category.get("name")):
         blockers.append({"code": "missing_category", "label": "a category"})
+    elif "source_parent_category_requires_leaf" in codes:
+        blockers.append(
+            {
+                "code": "source_parent_category_requires_leaf",
+                "label": "a leaf category",
+            }
+        )
     elif not category_type_matches:
         blockers.append(
             {

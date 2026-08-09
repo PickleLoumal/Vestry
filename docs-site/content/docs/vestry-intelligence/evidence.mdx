@@ -161,7 +161,11 @@ Before completing the turn, Vestry compiles the draft into one canonical answer 
 
 Guardian does not infer provenance because two numbers happen to look alike, and it does not prove that every qualitative interpretation is semantically true. It checks that the attribution structure is explicit and internally valid.
 
-Local authoring issues can be withheld or marked unverifiable without discarding unrelated valid sections. Vestry blocks completion only when the underlying attribution structure is unsafe, such as corrupted identity, broken graph closure, or an unreconcilable formula dependency.
+An answer that uses explicit value bindings stays on that identity path. Vestry does not replace a bound quantity with a nearby textual number, and one explicit binding renders one value marker rather than duplicate chips beside the same claim. An unbound number remains visible with a local unsupported or unverifiable state; numerical similarity is not enough to attach it to another account, period, currency, or source.
+
+Local authoring defects lower the affected claim's confidence and produce explicit verification flags without discarding unrelated valid sections. A compiler or verifier outage uses the same typed answer adapter with an unverified fallback, so a non-blank draft still reaches one canonical completed answer instead of disappearing behind a verification failure.
+
+Verification therefore annotates the answer; it does not suppress it. Vestry still fails the affected evidence relationship closed: it will not present an unresolved alias, invented source, incompatible formula, or hallucinated proposal anchor as verified support.
 
 Verification does not invent a missing source, turn an unsupported number into a cited one, or make a weak source authoritative.
 
@@ -190,7 +194,11 @@ Guardian checks that:
 - addition and subtraction do not mix incompatible quantity identities;
 - the derived claim binds the correct formula output.
 
+Formula arguments are normalized before evaluation without permitting lossy coercion. Extreme Decimal values, malformed envelopes, incompatible units, missing inputs, and invalid scopes fail as explicit calculation states. Vestry keeps valid sibling calculations and the surrounding answer instead of silently coercing the bad input or presenting a misleading result.
+
 Post-hoc verification then checks the saved proof for each input recursively before accepting the formula result. A prose explanation of a method is not a substitute for a stored formula.
+
+Tool results are not truncated to an arbitrary fixed character allowance before Evidence is captured. The durable source snapshot can retain the complete validated result and supporting records while the model-facing view remains bounded to the material needed for the active answer. Internal tool names, call IDs, aliases, formula variables, and model-only references are removed from public prose and Evidence presentation without removing the supported product facts.
 
 ## Source types and context
 
@@ -205,6 +213,8 @@ Where available, user Evidence retains the quoted value, its range in the messag
 ### Memory and Dream
 
 Memory and Dream provide durable context about preferences, circumstances, and goals. They are not automatically promoted to current ledger truth.
+
+Exact Dream values preserve their stored Decimal identity and use controlled rounding when projected into a supported display or calculation. That prevents a profile revision from drifting merely because a financial value requires a different display precision; it does not upgrade the value into current-ledger Evidence.
 
 If an answer needs an exact financial value, Vestry must obtain current Evidence from an authoritative read or clearly state that the analysis is conditional on the information you supplied.
 

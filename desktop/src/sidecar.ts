@@ -184,8 +184,12 @@ export class SidecarManager {
       }
     }
     const preferredPortOccupied = await isPortListening(apiPort)
+    const managedSidecarListener =
+      preferredPortOccupied &&
+      !probe.isVestry &&
+      (await hasOnlyManagedSidecarListeners(apiPort, this.dataHome))
     if (probe.reachable || preferredPortOccupied) {
-      if (!probe.isVestry) {
+      if (!probe.isVestry && !managedSidecarListener) {
         throw new Error(`Port ${apiPort} is occupied by a non-Vestry service`)
       }
       if (!this.allowSidecarReplacement) {
@@ -195,7 +199,8 @@ export class SidecarManager {
         `--- sidecar replace ${new Date().toISOString()} port=${apiPort}` +
           ` protocol=${probe.protocol ?? 'missing'}` +
           ` build=${probe.buildId ?? 'missing'}` +
-          ` routes=${probe.apiRouteHash ?? 'missing'} ---\n`
+          ` routes=${probe.apiRouteHash ?? 'missing'}` +
+          ` identity=${managedSidecarListener ? 'managed-process' : 'health-probe'} ---\n`
       )
       await killListenersOnPort(apiPort)
     }
@@ -668,7 +673,30 @@ function apiRouteHash(schema: unknown): string | null {
 
 async function killListenersOnPort(port: number): Promise<void> {
   if (!Number.isInteger(port) || port <= 0) return
-  const pids = await new Promise<number[]>((resolve) => {
+  const pids = await listenerPidsOnPort(port)
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGTERM')
+    } catch {
+      // Already gone.
+    }
+  }
+  if (await waitForPortToClose(port, 8_000)) return
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      // Already gone.
+    }
+  }
+  if (!(await waitForPortToClose(port, 2_000))) {
+    throw new Error(`Could not replace the outdated sidecar on port ${port}`)
+  }
+}
+
+async function listenerPidsOnPort(port: number): Promise<number[]> {
+  if (!Number.isInteger(port) || port <= 0) return []
+  return new Promise<number[]>((resolve) => {
     const probe = spawn('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], {
       stdio: ['ignore', 'pipe', 'ignore'],
     })
@@ -688,24 +716,41 @@ async function killListenersOnPort(port: number): Promise<void> {
     })
     probe.on('error', () => resolve([]))
   })
-  for (const pid of pids) {
-    try {
-      process.kill(pid, 'SIGTERM')
-    } catch {
-      // Already gone.
-    }
-  }
-  if (await waitForPortToClose(port, 8_000)) return
-  for (const pid of pids) {
-    try {
-      process.kill(pid, 'SIGKILL')
-    } catch {
-      // Already gone.
-    }
-  }
-  if (!(await waitForPortToClose(port, 2_000))) {
-    throw new Error(`Could not replace the outdated sidecar on port ${port}`)
-  }
+}
+
+async function hasOnlyManagedSidecarListeners(
+  port: number,
+  dataHome: string
+): Promise<boolean> {
+  const pids = await listenerPidsOnPort(port)
+  if (pids.length === 0) return false
+  const commands = await Promise.all(pids.map(readProcessCommand))
+  return commands.every(
+    (command) => command !== null && isManagedSidecarCommand(command, dataHome, port)
+  )
+}
+
+function readProcessCommand(pid: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    const probe = spawn('ps', ['-ww', '-o', 'command=', '-p', String(pid)], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    let stdout = ''
+    probe.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8')
+    })
+    probe.on('close', (code) => resolve(code === 0 && stdout.trim() ? stdout.trim() : null))
+    probe.on('error', () => resolve(null))
+  })
+}
+
+function isManagedSidecarCommand(command: string, dataHome: string, port: number): boolean {
+  const normalizedCommand = ` ${command.trim().replace(/\s+/g, ' ')} `
+  const normalizedHome = dataHome.trim().replace(/\s+/g, ' ')
+  return (
+    normalizedCommand.includes(' -m vestry.desktop.serve ') &&
+    normalizedCommand.includes(` --home ${normalizedHome} --port ${port} `)
+  )
 }
 
 async function waitForPortToClose(port: number, timeoutMs: number): Promise<boolean> {

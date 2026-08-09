@@ -1,0 +1,74 @@
+import { waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { ChatWindowCoordinator } from '../chatWindowCoordinator'
+
+describe('ChatWindowCoordinator', () => {
+  it('elects a follower only after the previous owner Web Lock is released', async () => {
+    const first = new ChatWindowCoordinator()
+    const second = new ChatWindowCoordinator()
+    await first.bindActor('actor-1')
+    await second.bindActor('actor-1')
+
+    expect(await first.ensureThreadRole('thread-1')).toBe('owner')
+    expect(await second.ensureThreadRole('thread-1')).toBe('follower')
+
+    await first.releaseThread('thread-1')
+    await waitFor(() => expect(second.isOwner('thread-1')).toBe(true))
+
+    first.dispose()
+    second.dispose()
+  })
+
+  it('retries a forwarded intent in the new owner after the old owner releases mid-flight', async () => {
+    const first = new ChatWindowCoordinator()
+    const second = new ChatWindowCoordinator()
+    await first.bindActor('actor-1')
+    await second.bindActor('actor-1')
+    let markReceived = () => undefined
+    const received = new Promise<void>((resolve) => {
+      markReceived = resolve
+    })
+    first.setIntentHandler(async () => {
+      markReceived()
+      return new Promise<never>(() => undefined)
+    })
+    second.setIntentHandler(async () => 'recovered-by-new-owner')
+
+    expect(await first.ensureThreadRole('thread-1')).toBe('owner')
+    expect(await second.ensureThreadRole('thread-1')).toBe('follower')
+    const result = second.requestIntent<string>('thread-1', { kind: 'submit', payload: {} })
+    await received
+
+    await first.releaseThread('thread-1')
+
+    await expect(result).resolves.toBe('recovered-by-new-owner')
+    expect(second.isOwner('thread-1')).toBe(true)
+    first.dispose()
+    second.dispose()
+  })
+
+  it('forwards a critical follower intent without re-running owner election', async () => {
+    const owner = new ChatWindowCoordinator()
+    const follower = new ChatWindowCoordinator()
+    await owner.bindActor('actor-1')
+    await follower.bindActor('actor-1')
+    owner.setIntentHandler(async () => 'steered')
+
+    expect(await owner.ensureThreadRole('thread-1')).toBe('owner')
+    expect(await follower.ensureThreadRole('thread-1')).toBe('follower')
+    const requestLock = vi.spyOn(navigator.locks, 'request')
+    const electionCount = requestLock.mock.calls.length
+
+    await expect(
+      follower.requestIntent<string>('thread-1', {
+        kind: 'steer-queued',
+        payload: { clientUserMessageId: 'queued-1' },
+      })
+    ).resolves.toBe('steered')
+    expect(requestLock).toHaveBeenCalledTimes(electionCount)
+
+    requestLock.mockRestore()
+    owner.dispose()
+    follower.dispose()
+  })
+})

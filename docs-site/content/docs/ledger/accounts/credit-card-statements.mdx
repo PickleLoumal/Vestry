@@ -30,6 +30,8 @@ Do not use these labels interchangeably. In particular:
 - the current card exposure can include activity that happened after the last statement closed;
 - a previous balance is an input to a cycle, not automatically the amount currently due.
 
+Select a statement amount to open its persistent breakdown. The dialog separates previous balance, new charges, credits, cash payments, carry-forward, and remaining due so the explanation remains available while you compare the cycle. Statement lifecycle labels are deliberately neutral: read the status text and amount structure rather than treating every stage as a warning.
+
 ## How Vestry forms a statement
 
 Vestry uses the card's statement day, payment-due day, opening amount, card activity, and earlier cycle remainder to build a sequence of billing cycles.
@@ -163,6 +165,19 @@ Open the credit-card account, find the relevant timeline item, and select:
 - **Pay current balance** for the open cycle.
 
 Before continuing, verify the cycle, due date, remaining amount, and whether you are acting on a finalized obligation or a forecast.
+
+### Plan a payment with Vestry Intelligence
+
+For a finalized unpaid statement, you can ask Vestry Intelligence to compare eligible funding accounts and prepare a credit-card payment proposal. The workflow reads the current statement and payment options before it proposes anything. An open-cycle forecast, settled statement, unsupported funding account, or stale statement snapshot is not eligible for the same action.
+
+There are two separate decisions:
+
+1. the tool-permission card allows Vestry to prepare the proposal from the displayed statement and funding options;
+2. the proposal-group approval authorizes the ledger transfer after Vestry rechecks the statement, remaining balance, funding account, currency, and snapshot.
+
+No payment transaction is created at the first step, and typing approval text in Chat does not replace the proposal decision. If the statement or funding state changed after the proposal was prepared, Vestry keeps the conflict visible and requires a refreshed proposal instead of silently substituting new amounts.
+
+For cross-currency funding, the proposal must retain both exact settlement amounts and their currencies. Vestry does not infer or rewrite the actual source debit or card receipt during approval. The permission card, proposal state, and resulting transfer remain associated with the Chat history so reopening the session does not turn one payment into a second action.
 
 ### Choose the payment target
 

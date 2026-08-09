@@ -550,7 +550,7 @@ class QuantDeepScanRequest(BaseModel):
     tag: str | None = Field(
         default=None,
         description=(
-            "Optional business tag filter (matches stored transaction tags / aliases); "
+            "Optional exact canonical business tag filter; "
             "omit for all activity."
         ),
     )

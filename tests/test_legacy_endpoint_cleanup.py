@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_ANALYZE_SSE = "/agents/" + "analyze/sse"
 LEGACY_AGENTS_APPROVE = "/agents/" + "approve"
@@ -44,8 +43,13 @@ def test_runtime_inspector_page_is_removed() -> None:
 
 def test_legacy_agents_approve_http_contract_is_removed() -> None:
     schema_source = _read("vestry/presentation/schemas/agents.py")
+    ws_schema_source = _read("vestry/presentation/schemas/ws.py")
     router_source = _read("vestry/presentation/routers/agents.py")
     proposal_models_source = _read("vestry/application/services/proposal_models.py")
+    proposal_service_source = _read("vestry/application/services/proposals.py")
+    proposal_store_source = _read(
+        "vestry/application/services/proposals_store.py"
+    )
 
     assert "ProposalDecisionRequest" not in schema_source
     assert "ProposalDecisionResponse" not in schema_source
@@ -53,6 +57,10 @@ def test_legacy_agents_approve_http_contract_is_removed() -> None:
     assert "_proposal_response" not in router_source
     assert "include_legacy_single_proposal" not in proposal_models_source
     assert 'out["proposal"]' not in proposal_models_source
+    assert "Proposal" + "DecisionOpModel" not in ws_schema_source
+    assert "legacy_" + "proposal_id" not in proposal_models_source
+    assert "create_" + "proposal(" not in proposal_service_source
+    assert "get_alias_" + "target" not in proposal_store_source
 
 
 def test_legacy_agents_approve_endpoint_is_not_in_openapi_or_generated_clients() -> None:

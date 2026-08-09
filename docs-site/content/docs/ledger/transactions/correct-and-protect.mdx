@@ -20,6 +20,10 @@ Vestry rebuilds the transaction's accounting effect when you change:
 
 The edit replaces the previous accounting version. It does not layer a second independent transaction on top of the first one.
 
+The detail sidebar uses one editor for type, currency, date, amount, account direction, and FX settlement. Changing the type can change which account, category, or transfer fields are valid. Changing amount or currency clears settlement metadata that no longer describes the edited transaction; re-enter the actual settled amount, settled currency, or executed rate when the event remains cross-currency.
+
+Do not preserve an old FX value merely because it makes the edited numbers balance. The saved transaction must describe one coherent event in its new type, date, currencies, and account direction.
+
 After saving, recheck every affected account, period totals, budget usage, category and tag reporting, and any foreign-currency settlement values.
 
 ## Delete an ordinary transaction

@@ -61,8 +61,13 @@ const flush = async () => {
 
 const lastSocket = () => FakeWebSocket.instances.at(-1)
 
-const subscribeOps = (socket: FakeWebSocket | undefined): SentOp[] =>
-  (socket?.sent ?? []).filter((op) => op.op === 'subscribe')
+const subscribeRequests = (socket: FakeWebSocket | undefined): SentOp[] =>
+  (socket?.sent ?? []).filter((request) => request.method === 'vestry/subscribe')
+
+const workActivityNotification = (seq: number, params: Record<string, unknown>) => ({
+  method: 'vestry/work/activity',
+  params: { seq, ...params },
+})
 
 describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
   beforeEach(() => {
@@ -80,11 +85,44 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     await flush()
     lastSocket()?.open()
 
-    expect(subscribeOps(lastSocket())[0]).toMatchObject({
-      op: 'subscribe',
-      session_id: 's1',
-      after_seq: 0,
+    expect(subscribeRequests(lastSocket())[0]).toMatchObject({
+      method: 'vestry/subscribe',
+      params: { sessionId: 's1', afterSeq: 0 },
     })
+  })
+
+  it('flushes critical turn requests ahead of ordinary reconnect work', async () => {
+    const client = new ChatWsClient({})
+    await client.connect('s1', 0)
+    await flush()
+    void client
+      .request({
+        id: 'permission-1',
+        method: 'vestry/toolPermission/resolve',
+        params: { callId: 'call-1', approved: true },
+      })
+      .catch(() => undefined)
+    void client
+      .request({
+        id: 'steer-1',
+        method: 'turn/steer',
+        params: {
+          threadId: 's1',
+          expectedTurnId: 'turn-1',
+          clientUserMessageId: 'message-1',
+          input: [{ type: 'text', text: 'change direction' }],
+        },
+      })
+      .catch(() => undefined)
+
+    lastSocket()?.open()
+
+    expect(lastSocket()?.sent.map((request) => request.method)).toEqual([
+      'vestry/subscribe',
+      'turn/steer',
+      'vestry/toolPermission/resolve',
+    ])
+    client.close()
   })
 
   it('resumes a warm session from its remembered cursor', async () => {
@@ -94,11 +132,8 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     lastSocket()?.open()
 
     // Advance the cursor via inbound events.
-    lastSocket()?.receive({
-      type: 'event',
-      seq: 7,
-      data: {
-        event: 'work_activity',
+    lastSocket()?.receive(
+      workActivityNotification(7, {
         run_id: 'r',
         sequence: 0,
         item_id: 'r:preparing',
@@ -106,8 +141,8 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
         status: 'started',
         metadata: {},
         source: 'orchestrator',
-      },
-    })
+      })
+    )
 
     // Switch away and back → should resume from seq 7, not replay in full.
     await client.connect('s2', 0)
@@ -117,8 +152,8 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     await flush()
     lastSocket()?.open()
 
-    const ops = subscribeOps(lastSocket())
-    expect(ops.at(-1)).toMatchObject({ session_id: 's1', after_seq: 7 })
+    const requests = subscribeRequests(lastSocket())
+    expect(requests.at(-1)).toMatchObject({ params: { sessionId: 's1', afterSeq: 7 } })
   })
 
   it('resetSessionSeq forces a full replay (after_seq=0) on the next connect', async () => {
@@ -126,11 +161,8 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     await client.connect('s1', 0)
     await flush()
     lastSocket()?.open()
-    lastSocket()?.receive({
-      type: 'event',
-      seq: 12,
-      data: {
-        event: 'work_activity',
+    lastSocket()?.receive(
+      workActivityNotification(12, {
         run_id: 'r',
         sequence: 0,
         item_id: 'r:preparing',
@@ -138,8 +170,8 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
         status: 'started',
         metadata: {},
         source: 'orchestrator',
-      },
-    })
+      })
+    )
 
     await client.connect('s2', 0)
     await flush()
@@ -151,32 +183,31 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     await flush()
     lastSocket()?.open()
 
-    expect(subscribeOps(lastSocket()).at(-1)).toMatchObject({ session_id: 's1', after_seq: 0 })
+    expect(subscribeRequests(lastSocket()).at(-1)).toMatchObject({
+      params: { sessionId: 's1', afterSeq: 0 },
+    })
   })
 
-  it('routes replay_complete with transcript_source to the handler', async () => {
+  it('routes the canonical replay_complete cursor to the handler', async () => {
     const onReplayComplete = vi.fn()
     const client = new ChatWsClient({ onReplayComplete })
     await client.connect('s1', 0)
     await flush()
     lastSocket()?.open()
 
-    lastSocket()?.receive({ type: 'replay_complete', seq: 9, transcript_source: 'legacy' })
-    expect(onReplayComplete).toHaveBeenCalledWith(9, 'legacy')
+    lastSocket()?.receive({ method: 'vestry/replay/completed', params: { seq: 9 } })
+    expect(onReplayComplete).toHaveBeenCalledWith(9)
   })
 
   it('delivers runtime events as envelopes carrying the global_seq cursor', async () => {
-    const onEnvelope = vi.fn()
-    const client = new ChatWsClient({ onEnvelope })
+    const onSidecarEnvelope = vi.fn()
+    const client = new ChatWsClient({ onSidecarEnvelope })
     await client.connect('s1', 0)
     await flush()
     lastSocket()?.open()
 
-    lastSocket()?.receive({
-      type: 'event',
-      seq: 3,
-      data: {
-        event: 'work_activity',
+    lastSocket()?.receive(
+      workActivityNotification(3, {
         run_id: 'r',
         sequence: 0,
         item_id: 'r:starting-analysis',
@@ -184,9 +215,9 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
         status: 'started',
         metadata: {},
         source: 'orchestrator',
-      },
-    })
-    expect(onEnvelope).toHaveBeenCalledWith(
+      })
+    )
+    expect(onSidecarEnvelope).toHaveBeenCalledWith(
       expect.objectContaining({
         globalSeq: 3,
         event: expect.objectContaining({ event: 'work_activity' }),

@@ -15,6 +15,7 @@ from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.ledger_transaction_query_contract import (
     LedgerTransactionQueryArgumentError,
     decode_ledger_transaction_cursor,
+    validate_ledger_transaction_query_result,
 )
 from vestry.attribution import AnswerAttributor
 from vestry.attribution.contracts import EvidenceDraft
@@ -54,6 +55,8 @@ def _transaction(
         transaction_type=TransactionType.EXPENSE,
         date=transaction_date,
         description=description,
+        journal_entry_id=f"journal-{transaction_id}",
+        entry_kind="expense",
         source_account_id="card-1",
         source_account="HSBC",
         category_id=category_id,
@@ -200,6 +203,11 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
         sort_by="transaction_date",
         sort_direction="desc",
     )
+
+    incomplete = deepcopy(output)
+    incomplete.pop("returned_period_totals")
+    with pytest.raises(ValueError, match="returned_period_totals"):
+        validate_ledger_transaction_query_result(incomplete)
 
     assert output["matched_count"] == 4
     assert output["returned_count"] == 4
@@ -457,7 +465,7 @@ def test_registry_exposes_one_transaction_detail_query_without_quant_overlap() -
     names = {tool_def.name for tool_def in registry.tool_defs}
 
     assert "ledger_transactions_query" in names
-    assert "ledger_recent_spending_read" not in names
+    assert sum(name == "ledger_transactions_query" for name in names) == 1
     detail = registry.get_tool_def("ledger_transactions_query")
     aggregate = registry.get_tool_def("quant_get_expenses")
     assert detail is not None

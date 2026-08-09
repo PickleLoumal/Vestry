@@ -348,8 +348,9 @@ class ContextAssembler:
         history, history_labels = _safe_provider_history(self._history_messages())
         provider_input.extend(history)
         component_labels.extend(history_labels)
-        provider_input.append({"role": "user", "content": self._query})
-        component_labels.append("current_query")
+        if self._query:
+            provider_input.append({"role": "user", "content": self._query})
+            component_labels.append("current_query")
         return ContextSnapshot.capture(
             provider_input,
             component_labels=component_labels,
@@ -827,9 +828,6 @@ def _attribution_snapshots_for_replay(
             raise ValueError("Attribution frontier run identity mismatch")
         if item.snapshot.run_id != item.run_id:
             raise ValueError("Attribution frontier snapshot run identity mismatch")
-        record_session_id = str(getattr(record, "session_id", "") or "")
-        if item.snapshot.session_id != record_session_id:
-            raise ValueError("Attribution frontier session identity mismatch")
         if item.run_id in frontiers:
             raise ValueError("Attribution frontier is duplicated for one run")
         frontiers[item.run_id] = item.snapshot
@@ -854,9 +852,6 @@ def _attribution_snapshots_for_replay(
         )
         if graph.run_id != record_run_id:
             raise ValueError("Completed attribution graph run identity mismatch")
-        record_session_id = str(getattr(record, "session_id", "") or "")
-        if graph.session_id != record_session_id:
-            raise ValueError("Completed attribution graph session identity mismatch")
         if graph.graph_hash in seen_graph_hashes:
             continue
         seen_graph_hashes.add(graph.graph_hash)
@@ -865,6 +860,10 @@ def _attribution_snapshots_for_replay(
             if frontier is None:
                 raise ValueError(
                     "Model-visible tool rollout lacks its Evidence frontier"
+                )
+            if frontier.session_id != graph.session_id:
+                raise ValueError(
+                    "Attribution frontier and completed graph session identity mismatch"
                 )
             snapshots.append(frontier)
             continue
@@ -875,8 +874,49 @@ def _attribution_snapshots_for_replay(
 
 
 @dataclass(frozen=True, slots=True)
-class ChatRunEventsTranscriptStore:
-    """Strict transcript projected only from committed active-chain run events."""
+class _CanonicalRolloutRecord:
+    run_id: str
+    session_id: str
+    global_seq: int
+    item_kind: str
+    event: dict[str, Any]
+
+
+def _rollout_records_from_protocol(
+    records: Sequence[Any],
+) -> tuple[_CanonicalRolloutRecord, ...]:
+    rollout: list[_CanonicalRolloutRecord] = []
+    for record in records:
+        record_kind = getattr(record, "record_kind", None)
+        payload = getattr(record, "payload", None)
+        if record_kind != "context_marker":
+            continue
+        if not isinstance(payload, dict):
+            continue
+        marker_kind = payload.get("markerKind")
+        item = payload.get("item")
+        if marker_kind not in {
+            ITEM_KIND_RESPONSE_ITEM,
+            ITEM_KIND_CONTEXT_CHECKPOINT,
+            ITEM_KIND_ATTRIBUTION_FRONTIER,
+            ITEM_KIND_EMITTED_EVENT,
+        } or not isinstance(item, dict):
+            continue
+        rollout.append(
+            _CanonicalRolloutRecord(
+                run_id=str(getattr(record, "turn_id", "")),
+                session_id=str(getattr(record, "thread_id", "")),
+                global_seq=int(getattr(record, "sequence", 0)),
+                item_kind=marker_kind,
+                event=dict(item),
+            )
+        )
+    return tuple(rollout)
+
+
+@dataclass(frozen=True, slots=True)
+class CanonicalChatTranscriptStore:
+    """Model context rebuilt only from thread-owned canonical records."""
 
     records: tuple[Any, ...] = ()
     replay_policy: TranscriptReplayPolicy = field(
@@ -884,74 +924,31 @@ class ChatRunEventsTranscriptStore:
     )
 
     @classmethod
-    async def from_event_store(
+    async def from_turn_control(
         cls,
-        event_store: Any,
-        session_id: str | None,
+        turn_control: Any,
+        thread_id: str | None,
         *,
-        user_id: str | None = None,
-        run_ids: Sequence[str] | None = None,
+        user_id: str | None,
         exclude_run_id: str | None = None,
-        after_seq: int = 0,
+        after_sequence: int = 0,
         replay_policy: TranscriptReplayPolicy | None = None,
-    ) -> ChatRunEventsTranscriptStore:
-        if not session_id:
+    ) -> CanonicalChatTranscriptStore:
+        if not thread_id or not user_id:
             return cls(replay_policy=replay_policy or TranscriptReplayPolicy())
-        effective_policy = replay_policy or TranscriptReplayPolicy()
-        lightweight_item_kinds = (
-            ITEM_KIND_EMITTED_EVENT,
-            ITEM_KIND_RESPONSE_ITEM,
-            ITEM_KIND_CONTEXT_CHECKPOINT,
+        protocol_records = await turn_control.protocol_records(
+            user_id=user_id,
+            thread_id=thread_id,
+            after_sequence=after_sequence,
         )
-        records = list(
-            await event_store.read_session_rollout(
-                session_id,
-                after_seq=after_seq,
-                item_kinds=lightweight_item_kinds,
-                run_ids=run_ids,
-                user_id=user_id,
-            )
-        )
+        records = _rollout_records_from_protocol(protocol_records)
         if exclude_run_id:
-            records = [
-                record
-                for record in records
-                if getattr(record, "run_id", None) != exclude_run_id
-            ]
-        candidate_items = _rollout_response_items(
-            records,
-            policy=effective_policy,
-            assume_alias_frontiers=True,
-        )
-        frontier_run_ids = tuple(
-            dict.fromkeys(
-                item.run_id
-                for item in candidate_items
-                if (
-                    isinstance(item, ModelFunctionCallOutputItem)
-                    and item.run_id is not None
-                    and _output_exposes_evidence_alias(item.output)
-                )
+            records = tuple(
+                record for record in records if record.run_id != exclude_run_id
             )
-        )
-        if frontier_run_ids:
-            frontier_records = await event_store.read_session_rollout(
-                session_id,
-                after_seq=after_seq,
-                item_kinds=(ITEM_KIND_ATTRIBUTION_FRONTIER,),
-                run_ids=frontier_run_ids,
-                user_id=user_id,
-            )
-            records.extend(
-                record
-                for record in frontier_records
-                if not exclude_run_id
-                or getattr(record, "run_id", None) != exclude_run_id
-            )
-            records.sort(key=lambda record: getattr(record, "global_seq", 0))
         return cls(
-            records=tuple(records),
-            replay_policy=effective_policy,
+            records=records,
+            replay_policy=replay_policy or TranscriptReplayPolicy(),
         )
 
     def history_pairs(self) -> list[ConversationTurn]:
@@ -972,7 +969,7 @@ class ChatRunEventsTranscriptStore:
 
 
 __all__ = [
-    "ChatRunEventsTranscriptStore",
+    "CanonicalChatTranscriptStore",
     "ContextAssembler",
     "ContextBudget",
     "ContextComponentBudget",

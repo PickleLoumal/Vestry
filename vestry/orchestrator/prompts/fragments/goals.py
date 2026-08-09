@@ -9,19 +9,33 @@ def render_active_goals_fragment(inputs: SystemPromptInputs) -> str | None:
         return None
 
     lines = [
-        "## Active Goal Guardrails",
+        "## Monitoring Goals",
         (
-            "Treat active goals as hard constraints for financial decisions. "
-            "If a recommendation would violate a goal, flag the conflict, "
-            "explain the tradeoff, and offer a safer alternative or one-time override."
+            "Use Goal importance and factor health explicitly. Essential Goals "
+            "constrain recommendations; standard Goals require a stated tradeoff; "
+            "aspirational Goals are preferences. Unknown, partial, or unavailable "
+            "observations are uncertainty, "
+            "not evidence that a Goal is healthy. The lifecycle field is "
+            "authoritative: this context includes both active and paused Goals."
         ),
     ]
     for goal in goals:
-        lines.append(
-            "- "
-            f"{goal.title} | priority: {goal.priority} | scope: {goal.scope} | "
-            f"primary: {goal.primary_metric} | status: {goal.current_status}"
+        base = (
+            f"- {goal.title} | importance: {goal.importance} | lifecycle: "
+            f"{goal.lifecycle_state} | scope: {goal.scope} | as_of: {goal.as_of}"
         )
-        for guardrail in goal.guardrails[:5]:
-            lines.append(f"  - guardrail: {guardrail}")
+        if goal.factor_monitoring:
+            lines.append(
+                f"{base} | health: {goal.health_status} | availability: "
+                f"{goal.availability}"
+            )
+            lines.append(
+                f"  - enabled factors: {', '.join(goal.enabled_factor_keys[:8])}"
+            )
+            if goal.weakest_factor_key:
+                lines.append(f"  - weakest factor: {goal.weakest_factor_key}")
+        else:
+            lines.append(f"{base} | factor monitoring: none (funding-only)")
+        if goal.funding_status:
+            lines.append(f"  - funding status: {goal.funding_status}")
     return "\n".join(lines)

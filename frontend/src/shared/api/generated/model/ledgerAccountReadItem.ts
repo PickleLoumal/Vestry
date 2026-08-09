@@ -5,13 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { LedgerAccountReadItemCurrentBalanceReporting } from './ledgerAccountReadItemCurrentBalanceReporting'
-import type { LedgerAccountReadItemReportingCurrency } from './ledgerAccountReadItemReportingCurrency'
+import type { LedgerAccountReadItemOpeningBalanceAsOf } from './ledgerAccountReadItemOpeningBalanceAsOf'
 import type { LedgerAccountReadItemAccountRole } from './ledgerAccountReadItemAccountRole'
-import type { LedgerAccountReadItemNotes } from './ledgerAccountReadItemNotes'
 import type { LedgerAccountReadItemCardNetwork } from './ledgerAccountReadItemCardNetwork'
 import type { LedgerAccountReadItemCardLast4 } from './ledgerAccountReadItemCardLast4'
-import type { LedgerAccountReadItemCreditCard } from './ledgerAccountReadItemCreditCard'
 import type { LedgerAccountReadItemLastActivityDate } from './ledgerAccountReadItemLastActivityDate'
 import type { LedgerAccountReadItemRepaymentSummary } from './ledgerAccountReadItemRepaymentSummary'
 
@@ -21,14 +18,11 @@ export interface LedgerAccountReadItem {
   type: string
   currency_code: string
   current_balance: number
-  current_balance_reporting?: LedgerAccountReadItemCurrentBalanceReporting
-  reporting_currency?: LedgerAccountReadItemReportingCurrency
+  opening_balance_as_of?: LedgerAccountReadItemOpeningBalanceAsOf
   account_role?: LedgerAccountReadItemAccountRole
   include_net_worth: boolean
-  notes?: LedgerAccountReadItemNotes
   card_network?: LedgerAccountReadItemCardNetwork
   card_last4?: LedgerAccountReadItemCardLast4
-  credit_card?: LedgerAccountReadItemCreditCard
   last_activity_date?: LedgerAccountReadItemLastActivityDate
   repayment_summary?: LedgerAccountReadItemRepaymentSummary
 }

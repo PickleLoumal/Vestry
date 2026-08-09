@@ -94,6 +94,7 @@
     }
   },
   "files": {
+    "maxSize": 2000000,
     "ignore": [
       "node_modules",
       "dist",

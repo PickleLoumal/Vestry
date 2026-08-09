@@ -5,10 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { GoalArchiveRequestReplacementAccountIds } from './goalArchiveRequestReplacementAccountIds'
-import type { GoalArchiveRequestFxOverrides } from './goalArchiveRequestFxOverrides'
+import type { GoalArchiveWriteCommand } from './goalArchiveWriteCommand'
 
 export interface GoalArchiveRequest {
-  replacement_account_ids?: GoalArchiveRequestReplacementAccountIds
-  fx_overrides?: GoalArchiveRequestFxOverrides
+  write_payload: GoalArchiveWriteCommand
+  /**
+   * @minLength 8
+   * @maxLength 255
+   */
+  idempotency_key: string
 }

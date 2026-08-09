@@ -19,7 +19,8 @@ from vestry.ledger.models import (
     JournalEntryModel,
     LedgerModel,
     PostingModel,
-    TransactionModel,
+    CurrentTransactionModel,
+    TransactionAggregateModel,
 )
 from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
@@ -45,14 +46,16 @@ async def _delete_test_ledger(ledger_id) -> None:
         await db.execute(
             delete(CreditCardStatementPaymentModel).where(
                 CreditCardStatementPaymentModel.transaction_id.in_(
-                    select(TransactionModel.id).where(
-                        TransactionModel.ledger_id == ledger_id
+                    select(TransactionAggregateModel.id).where(
+                        TransactionAggregateModel.ledger_id == ledger_id
                     )
                 )
             )
         )
         await db.execute(
-            delete(TransactionModel).where(TransactionModel.ledger_id == ledger_id)
+            delete(TransactionAggregateModel).where(
+                TransactionAggregateModel.ledger_id == ledger_id
+            )
         )
         await db.execute(
             delete(JournalEntryModel).where(JournalEntryModel.ledger_id == ledger_id)
@@ -135,9 +138,9 @@ async def test_cross_currency_statement_payment_records_sent_and_received_money(
 
             async with session_scope() as db:
                 transaction = await db.scalar(
-                    select(TransactionModel).where(
-                        TransactionModel.ledger_id == ledger_id,
-                        TransactionModel.idempotency_key == idempotency_key,
+                    select(CurrentTransactionModel).where(
+                        CurrentTransactionModel.ledger_id == ledger_id,
+                        CurrentTransactionModel.idempotency_key == idempotency_key,
                     )
                 )
                 payment = await db.scalar(
@@ -247,9 +250,9 @@ async def test_statement_payment_posts_once_through_real_journal_on_retry() -> N
 
             async with session_scope() as db:
                 transaction = await db.scalar(
-                    select(TransactionModel).where(
-                        TransactionModel.ledger_id == ledger_id,
-                        TransactionModel.idempotency_key == idempotency_key,
+                    select(CurrentTransactionModel).where(
+                        CurrentTransactionModel.ledger_id == ledger_id,
+                        CurrentTransactionModel.idempotency_key == idempotency_key,
                     )
                 )
                 payment_count = await db.scalar(
@@ -370,7 +373,7 @@ async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due()
                     )
                 )
                 persisted_transaction = await db.get(
-                    TransactionModel,
+                    CurrentTransactionModel,
                     uuid.UUID(result["transaction"]["id"]),
                 )
 

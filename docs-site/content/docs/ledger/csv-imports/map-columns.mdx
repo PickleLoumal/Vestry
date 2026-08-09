@@ -32,6 +32,8 @@ Identify which convention the source uses:
 
 Check several known deposits and purchases. A mapping that looks plausible from one row can reverse the whole file.
 
+When you change a direction mapping, Vestry recompiles every observed source value through the corrected rule. Accepted rows do not keep the previous sign interpretation. If a saved mapping covers only part of the file's value domain, reanalysis completes the missing executable cases from the source before normalization.
+
 ## Dates and number formats
 
 Confirm:
@@ -73,11 +75,15 @@ AI analysis is optional. When enabled for file-schema analysis, Vestry can send 
 
 The model proposes a declarative mapping. Vestry validates it, and persistence and ledger writing remain outside the model call.
 
+An exact canonical-looking header is preferred only when its values can execute the required mapping. If that column is empty or incompatible, Vestry can use a validated alias whose values satisfy the field instead of preserving a label-only match that cannot normalize the rows.
+
 If AI analysis is disabled and deterministic analysis cannot establish a required mapping, Vestry asks you to resolve it manually.
 
 ## Reanalyze after a mapping change
 
 Saving a corrected mapping and reanalyzing rebuilds normalized review state from that interpretation. Do this before final row-level cleanup when the error affects many rows.
+
+A mapping suggestion is reviewed at the import level. Accepting it restarts dependent analysis once and reopens row confirmations whose semantic basis changed. Confirmations remain valid when the underlying meaning is unchanged—for example, an equivalent Decimal representation or an unrelated field edit.
 
 Do not reanalyze a partially committed session. Once some rows have posted, use the remaining review and recovery flow instead.
 

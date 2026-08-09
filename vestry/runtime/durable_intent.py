@@ -591,6 +591,7 @@ class DurableIntentCheckpointStore:
                     WHERE user_id = $1 AND session_id = $2 AND run_id = $3
                       AND status = 'claimed' AND lease_id = $4::uuid
                       AND lease_expires_at > NOW()
+                      AND cancel_requested_at IS NULL
                 )
                 """,
                 user_id,
@@ -697,6 +698,7 @@ class DurableIntentCheckpointStore:
                     WHERE user_id = $1 AND session_id = $2 AND run_id = $3
                       AND status = 'claimed' AND lease_id = $4::uuid
                       AND lease_expires_at > NOW()
+                      AND cancel_requested_at IS NULL
                 )
                 """,
                 user_id,
@@ -1102,6 +1104,7 @@ class DurableIntentCheckpointStore:
                     version = version + 1, updated_at = NOW()
                 WHERE user_id = $1 AND session_id = $2 AND run_id = $3
                   AND status IN ('active', 'claimed')
+                  AND cancel_requested_at IS NULL
                   AND (
                       status = 'active' OR lease_expires_at IS NULL
                       OR lease_expires_at <= NOW()
@@ -1161,6 +1164,7 @@ class DurableIntentCheckpointStore:
                   AND checkpoint.session_id = $2
                   AND checkpoint.run_id = $3
                   AND checkpoint.status IN ('active', 'claimed')
+                  AND checkpoint.cancel_requested_at IS NULL
                   AND EXISTS (
                       SELECT 1
                       FROM rag_tool_continuations AS continuation
@@ -1393,11 +1397,101 @@ class DurableIntentCheckpointStore:
                     version = version + 1, updated_at = NOW()
                 WHERE user_id = $1 AND session_id = $2 AND run_id = $3
                   AND status = 'claimed' AND lease_id = $4::uuid
+                  AND cancel_requested_at IS NULL
                 """,
                 user_id,
                 session_id,
                 run_id,
                 lease_id,
+            )
+        return result.endswith(" 1")
+
+    async def request_cancellation(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        run_id: str,
+    ) -> str | None:
+        """Latch cancellation for one exact active run without stealing its lease."""
+
+        async with self._memory._connection() as conn:
+            return await conn.fetchval(
+                """
+                UPDATE rag_intent_checkpoints
+                SET cancel_requested_at = COALESCE(cancel_requested_at, NOW()),
+                    version = version + 1, updated_at = NOW()
+                WHERE user_id = $1 AND session_id = $2 AND run_id = $3
+                  AND status IN ('active', 'claimed')
+                RETURNING status
+                """,
+                user_id,
+                session_id,
+                run_id,
+            )
+
+    async def cancellation_ready(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        run_id: str,
+        lease_id: str,
+    ) -> bool:
+        """Return true only when the owner can cancel at a durable safe point."""
+
+        async with self._memory._connection() as conn:
+            return bool(
+                await conn.fetchval(
+                    """
+                    SELECT cancel_requested_at IS NOT NULL
+                       AND NOT EXISTS (
+                           SELECT 1
+                           FROM rag_intent_tool_executions execution
+                           WHERE execution.user_id = checkpoint.user_id
+                             AND execution.session_id = checkpoint.session_id
+                             AND execution.run_id = checkpoint.run_id
+                             AND execution.lease_id = checkpoint.lease_id
+                             AND execution.status = 'executing'
+                       )
+                    FROM rag_intent_checkpoints checkpoint
+                    WHERE checkpoint.user_id = $1
+                      AND checkpoint.session_id = $2
+                      AND checkpoint.run_id = $3
+                      AND checkpoint.status = 'claimed'
+                      AND checkpoint.lease_id = $4::uuid
+                      AND checkpoint.lease_expires_at > NOW()
+                    """,
+                    user_id,
+                    session_id,
+                    run_id,
+                    lease_id,
+                )
+            )
+
+    async def abandon_unclaimed_cancellation(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        run_id: str,
+    ) -> bool:
+        """Terminalize an ownerless permission frontier after an exact Stop."""
+
+        async with self._memory._connection() as conn:
+            result = await conn.execute(
+                """
+                UPDATE rag_intent_checkpoints
+                SET status = 'abandoned', checkpoint = '{}'::jsonb,
+                    lease_id = NULL, lease_expires_at = NULL,
+                    version = version + 1, updated_at = NOW()
+                WHERE user_id = $1 AND session_id = $2 AND run_id = $3
+                  AND status = 'active' AND lease_id IS NULL
+                  AND cancel_requested_at IS NOT NULL
+                """,
+                user_id,
+                session_id,
+                run_id,
             )
         return result.endswith(" 1")
 
@@ -1515,6 +1609,15 @@ class NullDurableIntentCheckpointStore:
         return False
 
     async def exists_active(self, **_kwargs: Any) -> bool:
+        return False
+
+    async def request_cancellation(self, **_kwargs: Any) -> str | None:
+        return "claimed"
+
+    async def cancellation_ready(self, **_kwargs: Any) -> bool:
+        return True
+
+    async def abandon_unclaimed_cancellation(self, **_kwargs: Any) -> bool:
         return False
 
 

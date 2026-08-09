@@ -17,8 +17,15 @@ SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
         # via tool_search (exact-name lookup) instead of riding in every turn.
         # propose_transaction / propose_transactions stay direct: cold-start
         # daily bookkeeping is the hot path.
-        "propose_goal_change",
+        "propose_goal_definition_change",
+        "propose_goal_lifecycle_transition",
+        "propose_goal_funding_binding_change",
         "propose_goal_funds_transfer",
+        "propose_goal_archive",
+        "goal_portfolio_read",
+        "goal_definition_read",
+        "goal_factor_catalog_read",
+        "goal_health_series_read",
         "propose_budget_plan",
         "propose_installment",
         "propose_subscription_change",

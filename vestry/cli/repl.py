@@ -8,14 +8,12 @@ Uses non-full-screen Application so layout renders at cursor — natural flow.
 from __future__ import annotations
 
 import asyncio
-
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 from prompt_toolkit.application import Application
-from prompt_toolkit.shortcuts import PromptSession
-from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
+from prompt_toolkit.auto_suggest import AutoSuggest, AutoSuggestFromHistory, Suggestion
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import FormattedText
@@ -30,8 +28,8 @@ from prompt_toolkit.layout.containers import (
 )
 from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
 from prompt_toolkit.layout.processors import Processor, Transformation
+from prompt_toolkit.shortcuts import PromptSession
 from prompt_toolkit.styles import Style
-from prompt_toolkit.auto_suggest import AutoSuggest, Suggestion
 from prompt_toolkit.widgets import Frame
 from rich import box
 from rich.console import Console
@@ -43,6 +41,7 @@ from vestry.application.services.transaction_parse import (
     TransactionParseService,
     _fuzzy_match_account,
 )
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.ledger.business_date import ledger_business_date
 
 
@@ -108,6 +107,7 @@ class _InlineSuggest(AutoSuggest):
 
 
 from vestry.ledger.db import initialize_ledger_engine
+from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 
 # ── Constants ──────────────────────────────────────────────────────────
@@ -255,33 +255,13 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
 
     # ── Step 1: Ledger ──────────────────────────────────────────────────
     effective_ledger_id = ledger_id
-    ledgers = await repo.get_all_ledgers()
+    ledgers = await LedgerRepository().list_ledgers()
 
     if not effective_ledger_id:
         if len(ledgers) == 1:
             effective_ledger_id = ledgers[0].get("id")
-        elif len(ledgers) > 1:
-            # Always ask when multiple ledgers exist
-            ledger_names = [l.get("name") for l in ledgers if l.get("name")]
-            res = await _ask_select(
-                "Ledger:",
-                ledger_names,
-                history,
-                default=habit_defaults.ledger_name,
-            )
-            if not res:
-                return "  [red]Cancelled[/]"
-            match = next((l for l in ledgers if l.get("name") == res), None)
-            if not match:
-                # Fuzzy fallback
-                match = next(
-                    (l for l in ledgers if res.lower() in l.get("name", "").lower()),
-                    None,
-                )
-            if match:
-                effective_ledger_id = match.get("id")
-            else:
-                return "  [red]Invalid ledger[/]"
+        else:
+            return "  [red]Canonical ledger is unavailable[/]"
 
     # Scope repo to selected ledger
     repo = LedgerTransactionRepository(ledger_id=effective_ledger_id)
@@ -369,26 +349,41 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
             return "  [red]Invalid account[/]"
 
     # Category (with fuzzy auto-complete from real DB)
-    cats = await repo.get_categories()
-    cat_names = [c.get("name") for c in cats if c.get("name")]
+    cats = [
+        category
+        for category in await repo.get_categories()
+        if category.get("is_leaf") and category.get("type") == tx_type
+    ]
+    cat_options = [
+        str(category.get("full_path") or category.get("name"))
+        for category in cats
+        if category.get("name")
+    ]
     if not cat_name:
         res = await _ask_select(
             "Category:",
-            cat_names,
+            cat_options,
             history,
             default=habit_defaults.category_name,
         )
         if not res:
             return "  [red]Cancelled[/]"
         cat_name = res
-    else:
-        # Validate AI's category against real DB
-        cat_match = next(
-            (c for c in cats if c.get("name", "").lower() == cat_name.lower()), None
-        )
-        if cat_match:
-            cat_name = cat_match.get("name")
-        # else: keep AI's name, repo will create it if needed
+    normalized_category = str(cat_name or "").strip().casefold()
+    category_matches = [
+        category
+        for category in cats
+        if normalized_category
+        in {
+            str(category.get("name") or "").strip().casefold(),
+            str(category.get("full_path") or "").strip().casefold(),
+        }
+    ]
+    if len(category_matches) != 1:
+        return "  [red]Category must resolve to one leaf path[/]"
+    selected_category = category_matches[0]
+    category_id = str(selected_category["id"])
+    cat_name = str(selected_category.get("full_path") or selected_category["name"])
 
     # ── Step 4: Confirmation Card ───────────────────────────────────────
     try:
@@ -434,18 +429,21 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
     if not ans or ans.lower() not in ("y", "yes"):
         return "  [red]Transaction cancelled[/]"
 
-    ok = await repo.create_transaction(
-        transaction_type=tx_type,
-        amount=amount,
-        description=desc,
-        tx_date=tx_date,
-        source_id=src_id,
-        destination_id=None,
-        category_name=cat_name,
-        tags=None,
-        notes=None,
-    )
-    if ok is None:
+    payload = {
+        "type": tx_type,
+        "amount": amount,
+        "description": desc,
+        "date": tx_date.isoformat(),
+        "transaction_date": tx_date.isoformat(),
+        "category_id": category_id,
+        "tags": [],
+    }
+    if tx_type == "income":
+        payload["destination_account_id"] = src_id
+    else:
+        payload["source_account_id"] = src_id
+    result = await LedgerTransactionModule(effective_ledger_id).create(payload)
+    if not result.get("success") or result.get("transaction") is None:
         return "  [red]Create failed[/]"
 
     cat_disp = f" [dim][{cat_name.capitalize()}][/]" if cat_name else ""
@@ -501,10 +499,10 @@ async def _cmd_query(scope: str, ledger_id: str | None) -> str:
         ds = (getattr(tx, "description", "") or "")[:30].upper()
         ac = (getattr(tx, "source_account", "") or "")[:20].upper()
 
-        if ts.lower() in ("expense", "withdrawal", "支出"):
+        if ts.lower() in ("expense", "支出"):
             te += am
             a = f"[#ef4444]{am:,.2f}[/]"
-        elif ts.lower() in ("income", "deposit", "收入"):
+        elif ts.lower() in ("income", "收入"):
             ti += am
             a = f"[#22c55e]{am:,.2f}[/]"
         else:

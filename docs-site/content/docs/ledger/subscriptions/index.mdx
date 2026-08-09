@@ -30,15 +30,18 @@ Subscription conversion is a reporting view. An auto-posted charge uses its occu
 
 ## Use the billing calendar
 
-The calendar projects active subscriptions from their billing anchor and frequency. An occurrence can appear as:
+The calendar reads canonical occurrences from the effective-dated schedule revisions. It does not reconstruct a second calendar in the browser. An occurrence can appear as:
 
-- **Paid** when the subscription response contains that exact scheduled occurrence as paid;
-- **Pending** when its scheduled date has not passed;
-- **Overdue** when its scheduled date has passed without a related charge.
+- **Posted / Paid** when a transaction is bound to that exact scheduled occurrence;
+- **Due** when the occurrence is currently payable;
+- **Upcoming** when its scheduled date is still ahead;
+- **Overdue** when its scheduled date has passed without a recognized charge.
 
-Select a day to inspect the services expected on that date and their converted total. Select a subscription from the calendar to edit its definition.
+Select a day to inspect the services expected on that date and their converted total. Each underlying service keeps its native billing currency even when the day total is converted for comparison. Select an occurrence to open its subscription through the stored subscription identity rather than a merchant-name guess.
 
 The calendar is a schedule view. It does not create transactions by itself. A nearby manually entered charge can appear in broader payment-obligation analysis without changing the calendar day to paid; inspect the subscription and transaction before auto-posting.
+
+If an occurrence payload is malformed or lacks its required identity, Vestry fails the affected calendar data closed instead of inferring a partly valid charge, date, or subscription from display text.
 
 ## Filter the roster
 

@@ -7,6 +7,6 @@
  */
 
 /**
- * Optional business tag filter (matches stored transaction tags / aliases); omit for all activity.
+ * Optional exact canonical business tag filter; omit for all activity.
  */
 export type QuantDeepScanRequestTag = string | null

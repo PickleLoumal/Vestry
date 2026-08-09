@@ -125,7 +125,6 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-booking-ramen',
         supersedes_revision_id: null,
@@ -157,7 +156,6 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-booking-taxi',
         supersedes_revision_id: null,
@@ -189,7 +187,6 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-booking-izakaya',
         supersedes_revision_id: null,
@@ -221,7 +218,6 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-booking-konbini',
         supersedes_revision_id: null,
@@ -253,7 +249,6 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-booking-coffee',
         supersedes_revision_id: null,
@@ -301,7 +296,6 @@ export const DEMO_INSTALLMENT_GROUP: ProposalGroupView = {
       action_type: 'create_installment',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-installment',
         supersedes_revision_id: null,
@@ -355,7 +349,6 @@ export const DEMO_SUBSCRIPTION_GROUP: ProposalGroupView = {
       action_type: 'create_subscription',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-sub-create',
         supersedes_revision_id: null,
@@ -424,7 +417,6 @@ export const DEMO_BATCH_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-batch-salary',
         supersedes_revision_id: null,
@@ -456,7 +448,6 @@ export const DEMO_BATCH_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-batch-groceries',
         supersedes_revision_id: null,
@@ -488,7 +479,6 @@ export const DEMO_BATCH_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-batch-taxi',
         supersedes_revision_id: null,
@@ -537,7 +527,6 @@ export const DEMO_MULTI_CURRENCY_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-fx-jpy',
         supersedes_revision_id: null,
@@ -569,7 +558,6 @@ export const DEMO_MULTI_CURRENCY_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-fx-usd',
         supersedes_revision_id: null,
@@ -601,7 +589,6 @@ export const DEMO_MULTI_CURRENCY_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-fx-hkd',
         supersedes_revision_id: null,
@@ -651,7 +638,6 @@ export const DEMO_CREATE_INSTALLMENT_GROUP: ProposalGroupView = {
       action_type: 'create_installment',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-create-installment',
         supersedes_revision_id: null,
@@ -706,7 +692,6 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
       action_type: 'update_subscription',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-sub-update',
         supersedes_revision_id: null,
@@ -749,7 +734,6 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
       action_type: 'pause_subscription',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-sub-pause',
         supersedes_revision_id: null,
@@ -772,7 +756,6 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
       action_type: 'resume_subscription',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-sub-resume',
         supersedes_revision_id: null,
@@ -795,7 +778,6 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
       action_type: 'delete_subscription',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-sub-delete',
         supersedes_revision_id: null,
@@ -824,7 +806,7 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
 
 // --- Goal funds (contribute_goal_funds / release_goal_funds) -----------------
 
-/** Transfer real money into a savings Goal account with both ledger legs preserved. */
+/** Transfer real money into a Goal funding account with both ledger legs preserved. */
 export const DEMO_GOAL_FUNDS_GROUP: ProposalGroupView = {
   group_id: 'demo-group-goal-funds',
   kind: 'goal_funds',
@@ -843,31 +825,88 @@ export const DEMO_GOAL_FUNDS_GROUP: ProposalGroupView = {
       action_type: 'contribute_goal_funds',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-goal-funds',
         supersedes_revision_id: null,
         summary: 'Contribute to Tokyo trip',
         details: {
           goal_id: 'demo-goal-tokyo',
-          goal_display: 'Tokyo trip',
-          action: 'contribute',
+          goal_title: 'Tokyo trip',
+          definition_revision_id: 'demo-goal-tokyo-definition-1',
+          lifecycle_state: 'active',
+          binding_revision: 1,
+          funding_account_id: 'demo-goal-tokyo-account',
+          funding_amount: '0',
+          direction: 'contribution',
           source_account_id: 'demo-acct-one',
-          source_account_display: 'HSBC One',
+          source_account_name: 'HSBC One',
           source_currency: 'HKD',
-          destination_account_display: 'Tokyo trip · Goal account',
+          source_available_balance: '214580',
+          destination_account_id: 'demo-goal-tokyo-account',
+          destination_account_name: 'Tokyo trip · Goal account',
           destination_currency: 'JPY',
-          amount: 5_000,
-          settled_amount: 95_000,
-          executed_fx_rate: 19,
+          source_amount: '5000',
+          system_fx_rate: '19',
+          estimated_settled_amount: '95000',
+          executed_fx_rate: '19',
+          settled_amount: '95000',
+          is_cross_currency: true,
+          requires_settlement_confirmation: true,
+          rate_source: 'user_rate_override',
+          settlement_source: 'user_rate_override',
+          quote_date: '2026-06-09',
+          fx_fee_amount: null,
+          fx_fee_currency: null,
+          write_payload: {
+            goal_id: 'demo-goal-tokyo',
+            direction: 'contribution',
+            counterparty_account_id: 'demo-acct-one',
+            amount: '5000',
+            expected_definition_revision_id: 'demo-goal-tokyo-definition-1',
+            expected_lifecycle_state: 'active',
+            expected_funding_account_id: 'demo-goal-tokyo-account',
+            expected_binding_revision: 1,
+            expected_funding_amount: '0',
+            expected_source_available_balance: '214580',
+            expected_source_currency: 'HKD',
+            expected_destination_currency: 'JPY',
+            expected_quote_date: '2026-06-09',
+            expected_system_fx_rate: '19',
+            settled_amount: '95000',
+            executed_fx_rate: '19',
+            fx_fee_amount: null,
+            fx_fee_currency: null,
+          },
         },
-        impact_snapshot: {},
+        impact_snapshot: {
+          direction: 'contribution',
+          source_amount: '5000',
+          source_currency: 'HKD',
+          settled_amount: '95000',
+          destination_currency: 'JPY',
+          binding_revision: 1,
+        },
         payload: {
-          goal_id: 'demo-goal-tokyo',
-          source_account_id: 'demo-acct-one',
-          amount: 5_000,
-          settled_amount: 95_000,
-          executed_fx_rate: 19,
+          write_payload: {
+            goal_id: 'demo-goal-tokyo',
+            direction: 'contribution',
+            counterparty_account_id: 'demo-acct-one',
+            amount: '5000',
+            expected_definition_revision_id: 'demo-goal-tokyo-definition-1',
+            expected_lifecycle_state: 'active',
+            expected_funding_account_id: 'demo-goal-tokyo-account',
+            expected_binding_revision: 1,
+            expected_funding_amount: '0',
+            expected_source_available_balance: '214580',
+            expected_source_currency: 'HKD',
+            expected_destination_currency: 'JPY',
+            expected_quote_date: '2026-06-09',
+            expected_system_fx_rate: '19',
+            settled_amount: '95000',
+            executed_fx_rate: '19',
+            fx_fee_amount: null,
+            fx_fee_currency: null,
+          },
           idempotency_key: 'demo-goal-tokyo-contribution',
         },
         status: 'pending',
@@ -877,16 +916,15 @@ export const DEMO_GOAL_FUNDS_GROUP: ProposalGroupView = {
   ],
 }
 
-// --- Goals (create_goal / update_goal) ---------------------------------------
+// --- Goal definitions (create_goal / revise_goal_definition) -----------------
 
-/** A goal Vestry can actually measure — primary metric + guardrail, scored from the ledger. */
+/** A combined Goal with one enabled factor and one definition-owned funding plan. */
 export const DEMO_GOAL_CREATE_GROUP: ProposalGroupView = {
   group_id: 'demo-group-goal-create',
-  kind: 'goal',
+  kind: 'goal_definition',
   status: 'pending',
   title: 'Emergency fund goal',
-  summary:
-    'A quantified goal — Vestry scores it from your ledger every night and tells you when it slips.',
+  summary: 'A combined Goal with ledger observations, explicit boundaries, and a funding plan.',
   version: 1,
   created_at: '2026-06-09T19:00:00Z',
   approved_at: null,
@@ -899,56 +937,84 @@ export const DEMO_GOAL_CREATE_GROUP: ProposalGroupView = {
       action_type: 'create_goal',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-goal-create',
         supersedes_revision_id: null,
         summary: 'Build a six-month safety net',
         details: {
-          metric_snapshot: {
-            primary_metric: {
-              metric_id: 'survival_runway.months',
-              current_value: 4.2,
-              progress_ratio: 0.7,
-              passed: false,
+          goal_id: null,
+          title: 'Build a six-month safety net',
+          purpose: 'Maintain enough liquid assets to cover household expenses.',
+          importance: 'essential',
+          effective_from: '2026-06-09',
+          lifecycle_state: 'draft',
+          factors: [
+            {
+              metric_key: 'liquidity_coverage_months',
+              enabled: true,
+              scope: { type: 'ledger' },
+              window: { kind: 'trailing_months', months: 3 },
+              presentation_role: 'primary',
+              health_effect: 'required',
+              direction: 'at_least',
+              healthy_boundary: '6',
+              critical_boundary: '4',
+              proposal_factor_rule_id: 'preview:0',
+              identity_key: 'liquidity_coverage_months:ledger:trailing_months:3',
             },
-            guardrails: [
+          ],
+          funding_plan: { currency: 'HKD', target_amount: '150000' },
+          metric_snapshot: {
+            health: 'at_risk',
+            completeness: 'complete',
+            availability: 'available',
+            factors: [
               {
-                metric_id: 'savings_rate_percent',
-                current_value: 16,
-                progress_ratio: 0.8,
-                passed: false,
+                factor_rule_id: 'preview:0',
+                metric_key: 'liquidity_coverage_months',
+                label: 'Liquidity coverage',
+                health: 'at_risk',
+                signed_gap: '-1.8',
+                normalized_margin: '-0.3',
+                observation: {
+                  canonical_value: '4.2',
+                  unit: 'months',
+                  availability: 'available',
+                  is_partial: false,
+                },
               },
             ],
           },
         },
-        impact_snapshot: {},
+        impact_snapshot: {
+          importance: 'essential',
+          factor_count: 1,
+          target_amount: '150000',
+          currency: 'HKD',
+          preview_health: 'at_risk',
+        },
         payload: {
-          title: 'Build a six-month safety net',
-          kind: 'quantified',
-          status: 'active',
-          priority: 'critical',
-          scope_type: 'ledger',
-          primary_metric: {
-            metric_id: 'survival_runway.months',
-            operator: 'gte',
-            target_value: 6,
-            unit: 'months',
-            label: 'Emergency runway',
-            enabled: true,
+          idempotency_key: 'goal:new:create:demo-goal-create',
+          definition: {
+            title: 'Build a six-month safety net',
+            purpose: 'Maintain enough liquid assets to cover household expenses.',
+            importance: 'essential',
+            effective_from: '2026-06-09',
+            factors: [
+              {
+                metric_key: 'liquidity_coverage_months',
+                enabled: true,
+                scope: { type: 'ledger' },
+                window: { kind: 'trailing_months', months: 3 },
+                presentation_role: 'primary',
+                health_effect: 'required',
+                direction: 'at_least',
+                healthy_boundary: '6',
+                critical_boundary: '4',
+              },
+            ],
+            funding_plan: { currency: 'HKD', target_amount: '150000' },
           },
-          guardrails: [
-            {
-              metric_id: 'savings_rate_percent',
-              operator: 'gte',
-              target_value: 20,
-              unit: '%',
-              label: 'Monthly savings rate',
-              enabled: true,
-            },
-          ],
-          target_date: '2026-12-31',
-          metadata: {},
         },
         status: 'pending',
         created_at: '2026-06-09T19:00:00Z',
@@ -957,13 +1023,13 @@ export const DEMO_GOAL_CREATE_GROUP: ProposalGroupView = {
   ],
 }
 
-/** Raise the bar on an existing goal — the change, scored before you commit. */
+/** Raise the healthy boundary through a complete immutable definition revision. */
 export const DEMO_GOAL_UPDATE_GROUP: ProposalGroupView = {
   group_id: 'demo-group-goal-update',
-  kind: 'goal',
+  kind: 'goal_definition',
   status: 'pending',
   title: 'Goal update',
-  summary: 'You’re ahead of plan — raise the target and Vestry re-scores it on the spot.',
+  summary: 'Raise the boundary and see how ledger-derived health changes.',
   version: 1,
   created_at: '2026-06-09T19:05:00Z',
   approved_at: null,
@@ -973,37 +1039,92 @@ export const DEMO_GOAL_UPDATE_GROUP: ProposalGroupView = {
     {
       item_id: 'demo-item-goal-update',
       display_order: 1,
-      action_type: 'update_goal',
+      action_type: 'revise_goal_definition',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-goal-update',
         supersedes_revision_id: null,
         summary: 'Raise the runway target to 8 months',
         details: {
-          metric_snapshot: {
-            primary_metric: {
-              metric_id: 'survival_runway.months',
-              current_value: 6.1,
-              progress_ratio: 0.76,
-              passed: false,
+          goal_id: 'demo-goal-safety-net',
+          title: 'Build an eight-month safety net',
+          purpose: 'Maintain enough liquid assets to cover household expenses.',
+          importance: 'essential',
+          effective_from: '2026-06-09',
+          lifecycle_state: 'active',
+          factors: [
+            {
+              metric_key: 'liquidity_coverage_months',
+              enabled: true,
+              scope: { type: 'ledger' },
+              window: { kind: 'trailing_months', months: 3 },
+              presentation_role: 'primary',
+              health_effect: 'required',
+              direction: 'at_least',
+              healthy_boundary: '8',
+              critical_boundary: '5',
+              proposal_factor_rule_id: 'preview:0',
+              identity_key: 'liquidity_coverage_months:ledger:trailing_months:3',
             },
+          ],
+          funding_plan: { currency: 'HKD', target_amount: '200000' },
+          metric_snapshot: {
+            health: 'at_risk',
+            completeness: 'complete',
+            availability: 'available',
+            factors: [
+              {
+                factor_rule_id: 'preview:0',
+                metric_key: 'liquidity_coverage_months',
+                label: 'Liquidity coverage',
+                health: 'at_risk',
+                signed_gap: '-1.9',
+                normalized_margin: '-0.2375',
+                observation: {
+                  canonical_value: '6.1',
+                  unit: 'months',
+                  availability: 'available',
+                  is_partial: false,
+                },
+              },
+            ],
           },
         },
-        impact_snapshot: {},
+        impact_snapshot: {
+          importance: 'essential',
+          factor_count: 1,
+          target_amount: '200000',
+          currency: 'HKD',
+          lifecycle_state: 'active',
+        },
         payload: {
           goal_id: 'demo-goal-safety-net',
-          patch: {
+          idempotency_key: 'goal:demo-goal-safety-net:definition-revision:demo',
+          expected_state: {
+            definition_revision_id: 'demo-definition-1',
+            lifecycle_state: 'active',
+            funding_binding_revision: null,
+          },
+          definition: {
             title: 'Build an eight-month safety net',
-            primary_metric: {
-              metric_id: 'survival_runway.months',
-              operator: 'gte',
-              target_value: 8,
-              unit: 'months',
-              label: 'Emergency runway',
-              enabled: true,
-            },
+            purpose: 'Maintain enough liquid assets to cover household expenses.',
+            importance: 'essential',
+            effective_from: '2026-06-09',
+            factors: [
+              {
+                metric_key: 'liquidity_coverage_months',
+                enabled: true,
+                scope: { type: 'ledger' },
+                window: { kind: 'trailing_months', months: 3 },
+                presentation_role: 'primary',
+                health_effect: 'required',
+                direction: 'at_least',
+                healthy_boundary: '8',
+                critical_boundary: '5',
+              },
+            ],
+            funding_plan: { currency: 'HKD', target_amount: '200000' },
           },
         },
         status: 'pending',

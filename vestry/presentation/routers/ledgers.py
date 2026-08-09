@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
@@ -26,8 +27,6 @@ from vestry.presentation.schemas.ledger_reads import (
     LedgerUpcomingPaymentsReadResponse,
 )
 from vestry.presentation.schemas.ledgers import (
-    LedgerCreateRequest,
-    LedgerDeleteResponse,
     LedgerListResponse,
     LedgerResponse,
     LedgerUpdateRequest,
@@ -47,20 +46,6 @@ async def list_ledgers(
     return LedgerListResponse(
         items=[LedgerResponse.model_validate(item) for item in items], total=len(items)
     )
-
-
-@router.post(
-    "", response_model=LedgerResponse, dependencies=[Depends(get_current_user)]
-)
-async def create_ledger(
-    request: LedgerCreateRequest,
-    current_user: CurrentUser = Depends(get_current_user),
-) -> LedgerResponse:
-    repo = LedgerRepository(owner_user_id=current_user.actor)
-    created = await repo.create_ledger(
-        name=request.name, reporting_currency=request.reporting_currency
-    )
-    return LedgerResponse.model_validate(created)
 
 
 @router.get(
@@ -119,10 +104,10 @@ async def read_payment_occurrences(
 )
 async def get_ledger(
     current_user: CurrentUser = Depends(get_current_user),
-    ledger_id: str = Path(..., description="Ledger ID"),
+    ledger_id: UUID = Path(..., description="Canonical ledger ID"),
 ) -> LedgerResponse:
     repo = LedgerRepository(owner_user_id=current_user.actor)
-    item = await repo.get_ledger(ledger_id)
+    item = await repo.get_ledger(str(ledger_id))
     if item is None:
         raise HTTPException(status_code=404, detail="Ledger not found")
     return LedgerResponse.model_validate(item)
@@ -136,11 +121,11 @@ async def get_ledger(
 async def update_ledger(
     request: LedgerUpdateRequest,
     current_user: CurrentUser = Depends(get_current_user),
-    ledger_id: str = Path(..., description="Ledger ID"),
+    ledger_id: UUID = Path(..., description="Canonical ledger ID"),
 ) -> LedgerResponse:
     repo = LedgerRepository(owner_user_id=current_user.actor)
     updated = await repo.update_ledger(
-        ledger_id,
+        str(ledger_id),
         name=request.name,
         reporting_currency=request.reporting_currency,
     )
@@ -149,38 +134,17 @@ async def update_ledger(
     return LedgerResponse.model_validate(updated)
 
 
-@router.delete(
-    "/{ledger_id}",
-    response_model=LedgerDeleteResponse,
-    dependencies=[Depends(get_current_user)],
-)
-async def delete_ledger(
-    current_user: CurrentUser = Depends(get_current_user),
-    ledger_id: str = Path(..., description="Ledger ID"),
-) -> LedgerDeleteResponse:
-    repo = LedgerRepository(owner_user_id=current_user.actor)
-    existing = await repo.get_ledger(ledger_id)
-    if existing is None:
-        raise HTTPException(status_code=404, detail="Ledger not found")
-    deleted = await repo.delete_ledger(ledger_id)
-    if not deleted:
-        raise HTTPException(
-            status_code=409, detail="Cannot delete the final remaining ledger"
-        )
-    return LedgerDeleteResponse(success=True, message="Ledger deleted")
-
-
 @router.get(
     "/{ledger_id}/analytics/net-worth",
     dependencies=[Depends(get_current_user)],
 )
 async def get_ledger_net_worth(
     current_user: CurrentUser = Depends(get_current_user),
-    ledger_id: str = Path(..., description="Ledger ID"),
+    ledger_id: UUID = Path(..., description="Canonical ledger ID"),
     avg_monthly_expense: float = Query(0.0, ge=0),
 ) -> dict[str, Any]:
     repo = LedgerAnalyticsRepository(
-        ledger_id=ledger_id,
+        ledger_id=str(ledger_id),
         owner_user_id=current_user.actor,
     )
     try:
@@ -195,11 +159,11 @@ async def get_ledger_net_worth(
 )
 async def get_ledger_cashflow(
     current_user: CurrentUser = Depends(get_current_user),
-    ledger_id: str = Path(..., description="Ledger ID"),
+    ledger_id: UUID = Path(..., description="Canonical ledger ID"),
     months: int = Query(12, ge=1, le=60),
 ) -> dict[str, Any]:
     repo = LedgerAnalyticsRepository(
-        ledger_id=ledger_id,
+        ledger_id=str(ledger_id),
         owner_user_id=current_user.actor,
     )
     window = CashFlowWindow.resolve(
@@ -220,13 +184,13 @@ async def get_ledger_cashflow(
 )
 async def get_ledger_category_breakdown(
     current_user: CurrentUser = Depends(get_current_user),
-    ledger_id: str = Path(..., description="Ledger ID"),
+    ledger_id: UUID = Path(..., description="Canonical ledger ID"),
     account_type: str = Query("Expense"),
     months: int = Query(6, ge=1, le=60),
     category_view: CategoryView = Query(CategoryView.ROOT),
 ) -> dict[str, Any]:
     repo = LedgerAnalyticsRepository(
-        ledger_id=ledger_id,
+        ledger_id=str(ledger_id),
         owner_user_id=current_user.actor,
     )
     try:

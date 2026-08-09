@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { BudgetUpsertRequestAmount } from './budgetUpsertRequestAmount'
 import type { BudgetUpsertRequestComparisonAmountBase } from './budgetUpsertRequestComparisonAmountBase'
 import type { BudgetUpsertRequestComparisonCurrency } from './budgetUpsertRequestComparisonCurrency'
 import type { BudgetUpsertRequestCategoryId } from './budgetUpsertRequestCategoryId'
@@ -22,8 +23,7 @@ export interface BudgetUpsertRequest {
    * @pattern ^\d{4}-(0[1-9]|1[0-2])$
    */
   period_value: string
-  /** */
-  amount: number
+  amount: BudgetUpsertRequestAmount
   /**
    * @minLength 3
    * @maxLength 3

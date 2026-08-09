@@ -201,7 +201,7 @@ def test_websocket_sends_one_snapshot_then_only_resolution_results(
 
     with TestClient(app).websocket_connect(
         WS_PATH,
-        subprotocols=["vestry.v1"],
+        subprotocols=["vestry.v2"],
     ) as websocket:
         websocket.send_json({"op": "subscribe", "access_token": "valid-token"})
 
@@ -233,7 +233,7 @@ def test_websocket_reconnect_restores_the_same_durable_snapshot_contract(
     with TestClient(app) as client:
         with client.websocket_connect(
             WS_PATH,
-            subprotocols=["vestry.v1"],
+            subprotocols=["vestry.v2"],
         ) as websocket:
             websocket.send_json({"op": "subscribe"})
             first = websocket.receive_json()
@@ -246,7 +246,7 @@ def test_websocket_reconnect_restores_the_same_durable_snapshot_contract(
         )
         with client.websocket_connect(
             WS_PATH,
-            subprotocols=["vestry.v1"],
+            subprotocols=["vestry.v2"],
         ) as restored:
             restored.send_json({"op": "subscribe"})
             snapshot = restored.receive_json()
@@ -276,7 +276,7 @@ def test_websocket_rejects_deleted_event_contracts(
 
     with TestClient(app).websocket_connect(
         WS_PATH,
-        subprotocols=["vestry.v1"],
+        subprotocols=["vestry.v2"],
     ) as websocket:
         websocket.send_json({"op": "subscribe"})
         assert websocket.receive_json()["type"] == "snapshot"
@@ -307,7 +307,7 @@ def test_websocket_surfaces_event_transport_failure_as_a_transient_close(
 
     with TestClient(app).websocket_connect(
         WS_PATH,
-        subprotocols=["vestry.v1"],
+        subprotocols=["vestry.v2"],
     ) as websocket:
         websocket.send_json({"op": "subscribe"})
         assert websocket.receive_json()["type"] == "snapshot"
@@ -352,7 +352,7 @@ def test_websocket_consumes_lease_signals_without_forwarding_them(
 
     with TestClient(app).websocket_connect(
         WS_PATH,
-        subprotocols=["vestry.v1"],
+        subprotocols=["vestry.v2"],
     ) as websocket:
         websocket.send_json({"op": "subscribe"})
         assert websocket.receive_json()["type"] == "snapshot"
@@ -381,7 +381,7 @@ def test_websocket_fail_closes_at_the_durable_lease_deadline_without_polling(
 
     with TestClient(app).websocket_connect(
         WS_PATH,
-        subprotocols=["vestry.v1"],
+        subprotocols=["vestry.v2"],
     ) as websocket:
         websocket.send_json({"op": "subscribe"})
         assert websocket.receive_json()["type"] == "snapshot"
@@ -407,7 +407,7 @@ def test_websocket_rejects_an_invalid_internal_lease_signal(
 
     with TestClient(app).websocket_connect(
         WS_PATH,
-        subprotocols=["vestry.v1"],
+        subprotocols=["vestry.v2"],
     ) as websocket:
         websocket.send_json({"op": "subscribe"})
         assert websocket.receive_json()["type"] == "snapshot"
@@ -432,7 +432,7 @@ def test_websocket_protocol_error_is_terminal_and_explains_the_close(
 
     with TestClient(app).websocket_connect(
         WS_PATH,
-        subprotocols=["vestry.v1"],
+        subprotocols=["vestry.v2"],
     ) as websocket:
         websocket.send_json({"op": "start"})
         assert websocket.receive_json() == {
@@ -462,7 +462,7 @@ def test_websocket_auth_failure_is_terminal_and_explains_the_close(
 
     with TestClient(app).websocket_connect(
         WS_PATH,
-        subprotocols=["vestry.v1"],
+        subprotocols=["vestry.v2"],
     ) as websocket:
         websocket.send_json({"op": "subscribe"})
         assert websocket.receive_json() == {
@@ -490,7 +490,7 @@ def test_websocket_origin_rejection_explains_the_pre_accept_close(
         pytest.raises(WebSocketDisconnect) as closed,
         TestClient(app).websocket_connect(
             WS_PATH,
-            subprotocols=["vestry.v1"],
+            subprotocols=["vestry.v2"],
         ),
     ):
         pass
@@ -509,7 +509,7 @@ def test_websocket_missing_run_is_terminal_and_explains_the_close(
 
     with TestClient(app).websocket_connect(
         WS_PATH,
-        subprotocols=["vestry.v1"],
+        subprotocols=["vestry.v2"],
     ) as websocket:
         websocket.send_json({"op": "subscribe"})
         assert websocket.receive_json() == {

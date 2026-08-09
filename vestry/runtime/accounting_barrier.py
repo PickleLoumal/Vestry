@@ -31,7 +31,7 @@ from typing import Any, Final, Literal
 
 import asyncpg
 
-AccountingTerminalEvent = Literal["run_completed", "run_failed"]
+AccountingTerminalEvent = Literal["run_completed", "run_interrupted", "run_failed"]
 AccountingJobStatus = Literal[
     "expected",
     "registered",
@@ -46,7 +46,7 @@ ACCOUNTING_BARRIER_CONTRACT_VERSION: Final = "vestry.run-accounting-barrier.v1"
 
 _CONTRACT_DESCRIPTOR: Final[dict[str, Any]] = {
     "version": ACCOUNTING_BARRIER_CONTRACT_VERSION,
-    "terminal_events": ["run_completed", "run_failed"],
+    "terminal_events": ["run_completed", "run_interrupted", "run_failed"],
     "job_states": [
         "expected",
         "registered",
@@ -208,7 +208,7 @@ CREATE TABLE IF NOT EXISTS rag_run_accounting_barriers (
     run_id TEXT NOT NULL,
     session_id TEXT NOT NULL,
     terminal_event TEXT NOT NULL
-        CHECK (terminal_event IN ('run_completed', 'run_failed')),
+        CHECK (terminal_event IN ('run_completed', 'run_interrupted', 'run_failed')),
     terminal_global_seq BIGINT NOT NULL,
     expected_job_count INTEGER NOT NULL CHECK (expected_job_count >= 0),
     manifest_fingerprint TEXT NOT NULL
@@ -586,7 +586,11 @@ class RunAccountingBarrierStore:
         owner = _validate_identifier(user_id, field="user_id")
         session = _validate_identifier(session_id, field="session_id")
         run = _validate_identifier(run_id, field="run_id")
-        if terminal_event not in {"run_completed", "run_failed"}:
+        if terminal_event not in {
+            "run_completed",
+            "run_interrupted",
+            "run_failed",
+        }:
             raise ValueError("invalid accounting terminal_event")
         jobs = _canonical_jobs(expected_jobs)
         manifest_fingerprint = accounting_manifest_fingerprint(jobs)

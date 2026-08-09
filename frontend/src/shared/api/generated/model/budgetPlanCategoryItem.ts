@@ -13,6 +13,8 @@ export interface BudgetPlanCategoryItem {
   spent: number
   remaining: number
   utilization_pct: number
+  overspend_amount: number
+  overspend_pct: number
   allocation_pct: number
   period_daily_budget_amount: number
   daily_budget_amount: number

@@ -41,22 +41,16 @@ vi.mock('../ThinkingBlock', () => ({
         {steps.length}
         {expanded ? (
           <div data-run-activity-timeline>
-            {runTimeline.map((item) =>
-              item.kind === 'commentary' ? (
-                <div key={item.itemId} data-run-timeline-item="commentary">
-                  {item.text}
-                </div>
-              ) : (
-                <div
-                  key={
-                    'callId' in item ? item.callId : 'groupId' in item ? item.groupId : item.itemId
-                  }
-                  data-run-timeline-item={item.kind}
-                >
-                  {renderRunItem?.(item)}
-                </div>
-              )
-            )}
+            {runTimeline.map((item) => (
+              <div
+                key={
+                  'callId' in item ? item.callId : 'groupId' in item ? item.groupId : item.itemId
+                }
+                data-run-timeline-item={item.kind}
+              >
+                {item.kind === 'commentary' ? item.text : renderRunItem?.(item)}
+              </div>
+            ))}
           </div>
         ) : null}
       </div>
@@ -219,7 +213,7 @@ const buildMessage = (overrides: Partial<ChatMessage> = {}): ChatMessage => {
     timestamp: '10:00:00',
     interactionId: 'run-1',
     isLoading: false,
-    sseComplete: true,
+    streamComplete: true,
     thinkingSteps: [],
     thinkingStartTime: 1000,
     runTimeline: [],
@@ -373,7 +367,7 @@ describe('StructuredStrategistRow', () => {
     renderRow(
       buildMessage({
         isLoading: true,
-        sseComplete: false,
+        streamComplete: false,
         content: '',
         document: null,
         attribution: null,
@@ -398,7 +392,7 @@ describe('StructuredStrategistRow', () => {
       buildMessage({
         ...answer,
         isLoading: true,
-        sseComplete: false,
+        streamComplete: false,
         runTimeline: [
           {
             kind: 'work_activity',
@@ -423,7 +417,7 @@ describe('StructuredStrategistRow', () => {
     const { container } = renderRow(
       buildMessage({
         isLoading: true,
-        sseComplete: false,
+        streamComplete: false,
         content: '',
         document: null,
         attribution: null,
@@ -440,7 +434,7 @@ describe('StructuredStrategistRow', () => {
             kind: 'thinking',
             itemId: 'thinking-1',
             text: 'I should compare recent spending.',
-            status: 'completed',
+            completedAtMs: 1,
             durationMs: 200,
           },
         ],
@@ -453,13 +447,12 @@ describe('StructuredStrategistRow', () => {
     expect(container.querySelector('[data-run-timeline-item="thinking"]')).toBeInTheDocument()
   })
 
-  it('renders the live answer preview in the existing final-answer region', () => {
+  it('renders the live canonical agent message in the final-answer region', () => {
     const { container } = renderRow(
       buildMessage({
         isLoading: true,
-        sseComplete: false,
-        content: '',
-        answerPreview: '**Live** answer',
+        streamComplete: false,
+        content: '**Live** answer',
         document: null,
         attribution: null,
       })
@@ -467,12 +460,12 @@ describe('StructuredStrategistRow', () => {
 
     expect(container.querySelector('[data-final-answer-body]')).toHaveTextContent('Live answer')
     expect(container.querySelector('[data-final-answer-body]')).toHaveClass('vestry-chat-markdown')
-    expect(container.querySelector('[data-answer-surface="preview"]')).toBeInTheDocument()
-    expect(container.querySelector('[data-answer-preview]')).toBeInTheDocument()
+    expect(container.querySelector('[data-answer-surface="streaming"]')).toBeInTheDocument()
+    expect(container.querySelector('[data-streaming-agent-message]')).toBeInTheDocument()
     expect(screen.queryByTestId('attributed-answer-renderer')).not.toBeInTheDocument()
   })
 
-  it('renders commentary and tool activity in stream order before the final answer', () => {
+  it('preserves canonical commentary and work boundaries before the final answer', () => {
     const answer = answerWithBlocks('Final answer')
     const { container } = renderRow(
       buildMessage({
@@ -484,13 +477,26 @@ describe('StructuredStrategistRow', () => {
             itemId: 'comment-1',
             phase: 'commentary',
             text: 'Checking your ledger.',
-            status: 'completed',
+            completedAtMs: 1,
           },
           {
             kind: 'tool',
-            callId: 'call-ledger',
+            callId: 'call-ledger-1',
             toolName: 'ledger_read',
-            step: { type: 'log', agent: 'orchestrator', action: 'Read ledger' },
+            step: { type: 'log', agent: 'orchestrator', action: 'Read ledger accounts' },
+          },
+          {
+            kind: 'commentary',
+            itemId: 'comment-2',
+            phase: 'commentary',
+            text: 'Now I will compare recent transactions.',
+            completedAtMs: 2,
+          },
+          {
+            kind: 'tool',
+            callId: 'call-ledger-2',
+            toolName: 'transaction_read',
+            step: { type: 'log', agent: 'orchestrator', action: 'Read recent transactions' },
           },
           { kind: 'final_answer', itemId: 'answer-1', text: 'Final answer', status: 'completed' },
         ],
@@ -498,8 +504,41 @@ describe('StructuredStrategistRow', () => {
     )
 
     const text = container.textContent ?? ''
-    expect(text.indexOf('Checking your ledger.')).toBeLessThan(text.indexOf('Read ledger'))
-    expect(text.indexOf('Read ledger')).toBeLessThan(text.indexOf('Final answer'))
+    expect(text.indexOf('Checking your ledger.')).toBeLessThan(text.indexOf('Read ledger accounts'))
+    expect(text.indexOf('Read ledger accounts')).toBeLessThan(
+      text.indexOf('Now I will compare recent transactions.')
+    )
+    expect(text.indexOf('Now I will compare recent transactions.')).toBeLessThan(
+      text.indexOf('Read recent transactions')
+    )
+    expect(text.indexOf('Read recent transactions')).toBeLessThan(text.indexOf('Final answer'))
+  })
+
+  it('keeps commentary inside the unified Work disclosure', () => {
+    renderRow(
+      buildMessage({
+        runTimeline: [
+          {
+            kind: 'tool',
+            callId: 'call-ledger',
+            toolName: 'ledger_read',
+            step: { type: 'log', agent: 'orchestrator', action: 'Read ledger' },
+          },
+          {
+            kind: 'commentary',
+            itemId: 'comment-1',
+            phase: 'commentary',
+            text: 'The ledger is reconciled.',
+            completedAtMs: 1,
+          },
+        ],
+      })
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle work block' }))
+
+    expect(screen.queryByText('Read ledger')).not.toBeInTheDocument()
+    expect(screen.queryByText('The ledger is reconciled.')).not.toBeInTheDocument()
   })
 
   it('renders timeline permissions as compact work events', () => {
@@ -584,7 +623,7 @@ describe('StructuredStrategistRow', () => {
     renderRow(
       buildMessage({
         isLoading: true,
-        sseComplete: false,
+        streamComplete: false,
         toolPermissions: [pending],
       })
     )

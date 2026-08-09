@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type CreditCardProfileResponseMinimumPaymentFixedAmount = number | null
+export type CreditCardProfileResponseMinimumPaymentFixedAmount = string | null

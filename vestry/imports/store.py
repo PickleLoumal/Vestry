@@ -14,11 +14,15 @@ from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 
 from vestry.imports.contracts import (
+    MAX_CSV_REVIEW_RESOLUTION_ROWS,
     CsvImportCommitClaim,
     CsvImportRow,
     CsvImportRowPage,
     CsvImportSession,
     CsvImportStatus,
+    CsvReviewResolutionBatchReceipt,
+    CsvReviewResolutionBatchUnit,
+    CsvReviewResolutionBatchUnitStatus,
     CsvReviewResolutionDispatchClaim,
     CsvReviewResolutionItem,
     CsvReviewResolutionItemStatus,
@@ -45,6 +49,7 @@ from vestry.imports.models import (
     CsvImportProfileModel,
     CsvImportRowModel,
     CsvImportSessionModel,
+    CsvReviewResolutionBatchReceiptModel,
     CsvReviewResolutionItemModel,
     CsvReviewResolutionRowModel,
     CsvReviewResolutionRunModel,
@@ -105,7 +110,7 @@ from vestry.ledger.models import (
     AccountModel,
     CategoryModel,
     CreditCardProfileModel,
-    TransactionModel,
+    CurrentTransactionModel,
 )
 from vestry.logging import get_logger
 
@@ -643,17 +648,17 @@ async def _database_duplicate_candidates_are_current(
     rows = (
         await db.execute(
             select(
-                TransactionModel.id,
-                TransactionModel.account_id,
-                TransactionModel.date,
-                TransactionModel.amount,
-                TransactionModel.currency,
-                TransactionModel.description,
-                TransactionModel.category_id,
-                TransactionModel.type,
+                CurrentTransactionModel.id,
+                CurrentTransactionModel.account_id,
+                CurrentTransactionModel.date,
+                CurrentTransactionModel.amount,
+                CurrentTransactionModel.currency,
+                CurrentTransactionModel.description,
+                CurrentTransactionModel.category_id,
+                CurrentTransactionModel.type,
             ).where(
-                TransactionModel.ledger_id == ledger_id,
-                TransactionModel.id.in_(tuple(snapshots)),
+                CurrentTransactionModel.ledger_id == ledger_id,
+                CurrentTransactionModel.id.in_(tuple(snapshots)),
             )
         )
     ).all()
@@ -1750,6 +1755,20 @@ def _review_resolution_update(
     )
 
 
+def _validate_review_resolution_batch_request(
+    item_ids: tuple[UUID, ...],
+    idempotency_key: str,
+) -> None:
+    if not item_ids or len(item_ids) > MAX_CSV_REVIEW_RESOLUTION_ROWS:
+        raise CsvImportStateError("Select between 1 and 500 review proposals")
+    if len(item_ids) != len(set(item_ids)):
+        raise CsvImportStateError("Review proposal ids must be unique")
+    if not 8 <= len(idempotency_key) <= 255:
+        raise CsvImportStateError(
+            "Review batch idempotency key must contain between 8 and 255 characters"
+        )
+
+
 class CsvImportStore(Protocol):
     async def create_session(
         self,
@@ -1950,6 +1969,16 @@ class CsvImportStore(Protocol):
         owner_user_id: str,
         version: int,
     ) -> tuple[CsvImportSession, CsvReviewResolutionUpdate, bool]: ...
+
+    async def accept_review_resolution_items(
+        self,
+        *,
+        session_id: UUID,
+        item_ids: tuple[UUID, ...],
+        owner_user_id: str,
+        version: int,
+        idempotency_key: str,
+    ) -> tuple[CsvImportSession, CsvReviewResolutionBatchReceipt]: ...
 
     async def reject_review_resolution_item(
         self,
@@ -2156,6 +2185,10 @@ class InMemoryCsvImportStore:
         self._learned_mappings: dict[tuple[str, UUID, str], dict] = {}
         self._review_resolution_runs: dict[UUID, CsvReviewResolutionRun] = {}
         self._review_resolution_items: dict[UUID, CsvReviewResolutionItem] = {}
+        self._review_resolution_batch_receipts: dict[
+            tuple[UUID, str, str],
+            tuple[tuple[UUID, ...], CsvReviewResolutionBatchReceipt],
+        ] = {}
 
     async def create_session(
         self,
@@ -2395,7 +2428,7 @@ class InMemoryCsvImportStore:
                 next_rows.append(row)
                 continue
             try:
-                result = await transaction_writer.create_transaction(
+                result = await transaction_writer.create(
                     _transaction_payload(session_id, row)
                 )
                 if not isinstance(result.get("transaction"), dict):
@@ -3437,217 +3470,367 @@ class InMemoryCsvImportStore:
         owner_user_id: str,
         version: int,
     ) -> tuple[CsvImportSession, CsvReviewResolutionUpdate, bool]:
-        current = self._sessions.get(session_id)
-        target = self._review_resolution_items.get(item_id)
-        run = self._review_resolution_runs.get(target.run_id) if target else None
-        if (
-            current is None
-            or current.owner_user_id != owner_user_id
-            or target is None
-            or target.session_id != session_id
-            or run is None
-            or run.session_id != session_id
-            or run.owner_user_id != owner_user_id
-        ):
-            raise CsvImportNotFoundError(item_id)
-
-        if target.status is CsvReviewResolutionItemStatus.ACCEPTED:
-            accepted_items = tuple(
-                candidate
-                for candidate in self._review_resolution_items.values()
-                if candidate.run_id == run.id
-                and candidate.status is CsvReviewResolutionItemStatus.ACCEPTED
-                and (
-                    candidate.id == target.id
-                    or (
-                        target.atomic_group_id is not None
-                        and candidate.atomic_group_id == target.atomic_group_id
-                    )
-                )
-            )
-            affected_row_ids = _review_resolution_affected_row_ids(
-                accepted_items,
-                selected_row_ids=run.selected_row_ids,
-            )
-            return (
-                current,
-                _review_resolution_update(
-                    run=run,
-                    items=accepted_items,
-                    affected_row_ids=affected_row_ids,
-                ),
-                False,
-            )
-        if target.status is not CsvReviewResolutionItemStatus.RESOLVED:
-            raise CsvImportStateError("Only resolved review proposals can be accepted")
-        if not _review_resolution_run_allows_item_accept(run.status):
-            raise CsvImportStateError("Review resolution run is not actionable")
-        current = self._editable_session(
+        current, units, newly_accepted = self._accept_review_resolution_items_core(
             session_id=session_id,
+            item_ids=(item_id,),
             owner_user_id=owner_user_id,
             version=version,
+            allow_session_scope=True,
         )
+        unit = units[0]
+        if unit.status is CsvReviewResolutionBatchUnitStatus.STALE:
+            raise CsvImportStateError(_STALE_ACCEPT_ERROR)
+        if unit.result is None:
+            raise CsvImportStateError(
+                unit.detail or "Only resolved review proposals can be accepted"
+            )
+        return current, unit.result, newly_accepted
 
-        selected_items = tuple(
-            sorted(
-                (
-                    candidate
-                    for candidate in self._review_resolution_items.values()
-                    if candidate.run_id == run.id
-                    and candidate.status is CsvReviewResolutionItemStatus.RESOLVED
-                    and (
-                        candidate.id == target.id
-                        or (
-                            target.atomic_group_id is not None
-                            and candidate.atomic_group_id == target.atomic_group_id
+    async def accept_review_resolution_items(
+        self,
+        *,
+        session_id: UUID,
+        item_ids: tuple[UUID, ...],
+        owner_user_id: str,
+        version: int,
+        idempotency_key: str,
+    ) -> tuple[CsvImportSession, CsvReviewResolutionBatchReceipt]:
+        _validate_review_resolution_batch_request(item_ids, idempotency_key)
+        receipt_key = (session_id, owner_user_id, idempotency_key)
+        replay = self._review_resolution_batch_receipts.get(receipt_key)
+        if replay is not None:
+            replayed_item_ids, receipt = replay
+            if replayed_item_ids != item_ids:
+                raise CsvImportStateError(
+                    "Idempotency key was already used for another review selection"
+                )
+            current = self._sessions.get(session_id)
+            if current is None or current.owner_user_id != owner_user_id:
+                raise CsvImportNotFoundError(session_id)
+            return current, receipt
+
+        before = self._sessions.get(session_id)
+        if before is None or before.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        current, units, _newly_accepted = self._accept_review_resolution_items_core(
+            session_id=session_id,
+            item_ids=item_ids,
+            owner_user_id=owner_user_id,
+            version=version,
+            allow_session_scope=False,
+        )
+        receipt = CsvReviewResolutionBatchReceipt(
+            id=uuid.uuid4(),
+            session_id=session_id,
+            idempotency_key=idempotency_key,
+            requested_item_ids=item_ids,
+            before_version=before.version,
+            after_version=current.version,
+            units=tuple(units),
+            created_at=datetime.now(timezone.utc),
+        )
+        self._review_resolution_batch_receipts[receipt_key] = (
+            item_ids,
+            receipt,
+        )
+        return current, receipt
+
+    def _accept_review_resolution_items_core(
+        self,
+        *,
+        session_id: UUID,
+        item_ids: tuple[UUID, ...],
+        owner_user_id: str,
+        version: int,
+        allow_session_scope: bool,
+    ) -> tuple[
+        CsvImportSession,
+        tuple[CsvReviewResolutionBatchUnit, ...],
+        bool,
+    ]:
+        current = self._sessions.get(session_id)
+        if current is None or current.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        targets: list[CsvReviewResolutionItem] = []
+        for item_id in item_ids:
+            target = self._review_resolution_items.get(item_id)
+            run = self._review_resolution_runs.get(target.run_id) if target else None
+            if (
+                target is None
+                or target.session_id != session_id
+                or run is None
+                or run.session_id != session_id
+                or run.owner_user_id != owner_user_id
+            ):
+                raise CsvImportNotFoundError(item_id)
+            targets.append(target)
+        if any(
+            target.status is CsvReviewResolutionItemStatus.RESOLVED
+            for target in targets
+        ):
+            current = self._editable_session(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=version,
+            )
+
+        working_rows = list(self._rows.get(session_id, []))
+        working_items = dict(self._review_resolution_items)
+        working_runs = dict(self._review_resolution_runs)
+        working_session = current
+        draft_changed = False
+        newly_accepted = False
+        units: list[CsvReviewResolutionBatchUnit] = []
+        visited: set[tuple[UUID, str]] = set()
+        for original_target in targets:
+            target = working_items[original_target.id]
+            unit_key = target.atomic_group_id or str(target.id)
+            identity = (target.run_id, unit_key)
+            if identity in visited:
+                continue
+            visited.add(identity)
+            run = working_runs[target.run_id]
+            grouped = tuple(
+                sorted(
+                    (
+                        item
+                        for item in working_items.values()
+                        if item.run_id == target.run_id
+                        and (
+                            item.id == target.id
+                            or (
+                                target.atomic_group_id is not None
+                                and item.atomic_group_id == target.atomic_group_id
+                            )
                         )
+                    ),
+                    key=lambda item: (item.created_at, str(item.id)),
+                )
+            )
+            if target.status is CsvReviewResolutionItemStatus.ACCEPTED:
+                accepted_items = tuple(
+                    item
+                    for item in grouped
+                    if item.status is CsvReviewResolutionItemStatus.ACCEPTED
+                )
+                affected_row_ids = _review_resolution_affected_row_ids(
+                    accepted_items,
+                    selected_row_ids=run.selected_row_ids,
+                )
+                units.append(
+                    CsvReviewResolutionBatchUnit(
+                        key=unit_key,
+                        item_ids=tuple(item.id for item in accepted_items),
+                        status=CsvReviewResolutionBatchUnitStatus.ALREADY_ACCEPTED,
+                        result=_review_resolution_update(
+                            run=run,
+                            items=accepted_items,
+                            affected_row_ids=affected_row_ids,
+                        ),
                     )
-                ),
-                key=lambda value: (value.created_at, str(value.id)),
+                )
+                continue
+            if target.status is not CsvReviewResolutionItemStatus.RESOLVED:
+                units.append(
+                    CsvReviewResolutionBatchUnit(
+                        key=unit_key,
+                        item_ids=tuple(item.id for item in grouped),
+                        status=CsvReviewResolutionBatchUnitStatus.NOT_ACTIONABLE,
+                        result=None,
+                        detail="Only resolved review proposals can be accepted",
+                    )
+                )
+                continue
+            if not _review_resolution_run_allows_item_accept(run.status):
+                units.append(
+                    CsvReviewResolutionBatchUnit(
+                        key=unit_key,
+                        item_ids=tuple(item.id for item in grouped),
+                        status=CsvReviewResolutionBatchUnitStatus.NOT_ACTIONABLE,
+                        result=None,
+                        detail="Review resolution run is not actionable",
+                    )
+                )
+                continue
+            if target.scope.kind == "session" and not allow_session_scope:
+                units.append(
+                    CsvReviewResolutionBatchUnit(
+                        key=unit_key,
+                        item_ids=tuple(item.id for item in grouped),
+                        status=CsvReviewResolutionBatchUnitStatus.REQUIRES_INDIVIDUAL_ACTION,
+                        result=None,
+                        detail=(
+                            "Session-scoped mapping proposals require individual "
+                            "acceptance and reanalysis"
+                        ),
+                    )
+                )
+                continue
+
+            selected_items = tuple(
+                item
+                for item in grouped
+                if item.status is CsvReviewResolutionItemStatus.RESOLVED
             )
-        )
-        previously_accepted_items = tuple(
-            candidate
-            for candidate in self._review_resolution_items.values()
-            if candidate.run_id == run.id
-            and candidate.status is CsvReviewResolutionItemStatus.ACCEPTED
-        )
-        affected_row_ids = _review_resolution_affected_row_ids(
-            selected_items,
-            selected_row_ids=run.selected_row_ids,
-        )
-        rows = self._rows.get(session_id, [])
-        rows_by_id = {row.id: row for row in rows}
-        if not affected_row_ids or not set(affected_row_ids).issubset(rows_by_id):
-            raise CsvImportNotFoundError("CSV import row not found")
-        presented_rows = {
-            row.id: _present_row(
-                row,
-                account_matches=current.account_matches,
-                mapping=current.mapping,
+            previously_accepted_items = tuple(
+                item
+                for item in working_items.values()
+                if item.run_id == run.id
+                and item.status is CsvReviewResolutionItemStatus.ACCEPTED
             )
-            for row in rows
-        }
-        target_rows = [presented_rows[row_id] for row_id in affected_row_ids]
-        basis_rows = list(presented_rows.values())
-        (
-            materialized_items,
-            next_account_matches,
-            next_category_matches,
-            materialized_entity_setup,
-        ) = _materialize_review_entity_actions_in_memory(
-            ledger_id=current.ledger_id,
-            items=selected_items,
-            account_matches=current.account_matches,
-            category_matches=current.category_matches,
-            entity_setup=current.entity_setup,
-        )
-        (
-            next_target_rows,
-            next_mapping,
-            next_entity_setup,
-            applied_items,
-            changed_ids,
-            reanalyze,
-        ) = _apply_review_resolution_items(
-            target_rows,
-            materialized_items,
-            basis_rows=basis_rows,
-            session_version=current.version,
-            mapping=current.mapping,
-            entity_setup=materialized_entity_setup,
-            account_matches=current.account_matches,
-            category_matches=current.category_matches,
-            application_account_matches=next_account_matches,
-            previously_accepted_items=previously_accepted_items,
-        )
-        next_items = _restore_immutable_resolution_actions(
-            selected_items,
-            applied_items,
-        )
-        if _resolution_accept_became_stale(selected_items, next_items):
-            now = datetime.now(timezone.utc)
+            affected_row_ids = _review_resolution_affected_row_ids(
+                selected_items,
+                selected_row_ids=run.selected_row_ids,
+            )
+            rows_by_id = {row.id: row for row in working_rows}
+            if not affected_row_ids or not set(affected_row_ids).issubset(rows_by_id):
+                raise CsvImportNotFoundError("CSV import row not found")
+            presented_rows = {
+                row.id: _present_row(
+                    row,
+                    account_matches=working_session.account_matches,
+                    mapping=working_session.mapping,
+                )
+                for row in working_rows
+            }
+            target_rows = [presented_rows[row_id] for row_id in affected_row_ids]
+            (
+                materialized_items,
+                next_account_matches,
+                next_category_matches,
+                materialized_entity_setup,
+            ) = _materialize_review_entity_actions_in_memory(
+                ledger_id=working_session.ledger_id,
+                items=selected_items,
+                account_matches=working_session.account_matches,
+                category_matches=working_session.category_matches,
+                entity_setup=working_session.entity_setup,
+            )
+            (
+                next_target_rows,
+                next_mapping,
+                next_entity_setup,
+                applied_items,
+                changed_ids,
+                reanalyze,
+            ) = _apply_review_resolution_items(
+                target_rows,
+                materialized_items,
+                basis_rows=list(presented_rows.values()),
+                session_version=current.version,
+                mapping=working_session.mapping,
+                entity_setup=materialized_entity_setup,
+                account_matches=working_session.account_matches,
+                category_matches=working_session.category_matches,
+                application_account_matches=next_account_matches,
+                previously_accepted_items=previously_accepted_items,
+            )
+            next_items = _restore_immutable_resolution_actions(
+                selected_items,
+                applied_items,
+            )
             for next_item in next_items:
-                self._review_resolution_items[next_item.id] = next_item
+                working_items[next_item.id] = next_item
+            if _resolution_accept_became_stale(selected_items, next_items):
+                now = datetime.now(timezone.utc)
+                row_statuses = dict(run.row_statuses)
+                counts = dict(run.resolution_status_counts)
+                for row_id in affected_row_ids:
+                    key = str(row_id)
+                    counts = _transition_resolution_status_counts(
+                        counts,
+                        previous=row_statuses.get(key),
+                        current="stale",
+                    )
+                    row_statuses[key] = "stale"
+                working_runs[run.id] = replace(
+                    run,
+                    row_statuses=row_statuses,
+                    resolution_status_counts=counts,
+                    updated_at=now,
+                )
+                units.append(
+                    CsvReviewResolutionBatchUnit(
+                        key=unit_key,
+                        item_ids=tuple(item.id for item in next_items),
+                        status=CsvReviewResolutionBatchUnitStatus.STALE,
+                        result=None,
+                        detail=_STALE_ACCEPT_ERROR,
+                    )
+                )
+                continue
+
+            next_target_by_id = {row.id: row for row in next_target_rows}
+            working_rows = [next_target_by_id.get(row.id, row) for row in working_rows]
             row_statuses = dict(run.row_statuses)
             counts = dict(run.resolution_status_counts)
             for row_id in affected_row_ids:
+                row_items = (
+                    item
+                    for item in working_items.values()
+                    if item.run_id == run.id
+                    and _review_resolution_item_applies_to_row(item, row_id)
+                )
+                next_status = _applied_row_resolution_status(
+                    next_target_by_id[row_id],
+                    row_items,
+                    mapping=next_mapping,
+                    account_matches=next_account_matches,
+                )
                 key = str(row_id)
                 counts = _transition_resolution_status_counts(
                     counts,
                     previous=row_statuses.get(key),
-                    current="stale",
+                    current=next_status,
                 )
-                row_statuses[key] = "stale"
-            self._review_resolution_runs[run.id] = replace(
+                row_statuses[key] = next_status
+            run = replace(
                 run,
                 row_statuses=row_statuses,
                 resolution_status_counts=counts,
-                updated_at=now,
+                updated_at=max(item.updated_at for item in next_items),
             )
-            raise CsvImportStateError(_STALE_ACCEPT_ERROR)
-
-        for next_item in next_items:
-            self._review_resolution_items[next_item.id] = next_item
-        next_target_by_id = {row.id: row for row in next_target_rows}
-        next_rows = [next_target_by_id.get(row.id, row) for row in rows]
-        row_statuses = dict(run.row_statuses)
-        counts = dict(run.resolution_status_counts)
-        for row_id in affected_row_ids:
-            row_items = (
-                candidate
-                for candidate in self._review_resolution_items.values()
-                if candidate.run_id == run.id
-                and _review_resolution_item_applies_to_row(candidate, row_id)
+            working_runs[run.id] = run
+            unit_changed = bool(
+                changed_ids
+                or next_mapping != working_session.mapping
+                or next_entity_setup != working_session.entity_setup
+                or next_account_matches != working_session.account_matches
+                or next_category_matches != working_session.category_matches
+                or reanalyze
             )
-            next_status = _applied_row_resolution_status(
-                next_target_by_id[row_id],
-                row_items,
-                mapping=next_mapping,
-                account_matches=next_account_matches,
-            )
-            key = str(row_id)
-            counts = _transition_resolution_status_counts(
-                counts,
-                previous=row_statuses.get(key),
-                current=next_status,
-            )
-            row_statuses[key] = next_status
-        run = replace(
-            run,
-            row_statuses=row_statuses,
-            resolution_status_counts=counts,
-            updated_at=max(item.updated_at for item in next_items),
-        )
-        self._review_resolution_runs[run.id] = run
-
-        if (
-            changed_ids
-            or next_mapping != current.mapping
-            or next_entity_setup != current.entity_setup
-            or next_account_matches != current.account_matches
-            or next_category_matches != current.category_matches
-            or reanalyze
-        ):
-            self._rows[session_id] = next_rows
-            current = replace(
-                current,
+            draft_changed = draft_changed or unit_changed
+            working_session = replace(
+                working_session,
                 mapping=next_mapping,
                 entity_setup=next_entity_setup,
                 account_matches=next_account_matches,
                 category_matches=next_category_matches,
             )
-            current = _apply_review_session_state(current, next_rows)
-            self._sessions[session_id] = current
-        return (
-            current,
-            _review_resolution_update(
-                run=run,
-                items=next_items,
-                affected_row_ids=affected_row_ids,
-            ),
-            True,
-        )
+            newly_accepted = True
+            units.append(
+                CsvReviewResolutionBatchUnit(
+                    key=unit_key,
+                    item_ids=tuple(item.id for item in next_items),
+                    status=CsvReviewResolutionBatchUnitStatus.ACCEPTED,
+                    result=_review_resolution_update(
+                        run=run,
+                        items=next_items,
+                        affected_row_ids=affected_row_ids,
+                    ),
+                )
+            )
+
+        self._review_resolution_items = working_items
+        self._review_resolution_runs = working_runs
+        if draft_changed:
+            self._rows[session_id] = working_rows
+            working_session = _apply_review_session_state(
+                working_session,
+                working_rows,
+            )
+            self._sessions[session_id] = working_session
+        return working_session, tuple(units), newly_accepted
 
     async def reject_review_resolution_item(
         self,
@@ -4463,11 +4646,13 @@ class InMemoryCsvImportStore:
                     "path": list(path),
                     "type": str(node.get("category_type") or "expense"),
                 }
-                for source_value in node.get("source_values") or []:
-                    text = str(source_value).strip().casefold()
-                    if text:
-                        resolutions[f"sv:{text}"] = resolution
-                walk(list(node.get("children") or []), path)
+                children = list(node.get("children") or [])
+                if not children:
+                    for source_value in node.get("source_values") or []:
+                        text = str(source_value).strip().casefold()
+                        if text:
+                            resolutions[f"sv:{text}"] = resolution
+                walk(children, path)
 
         walk(tree, ())
         category_matches = _apply_match_resolutions(
@@ -6285,65 +6470,27 @@ class PostgresCsvImportStore:
                 row_id: tuple(values) for row_id, values in by_row.items()
             }
 
-    async def accept_review_resolution_item(
+    async def _batch_receipt_to_domain(
         self,
-        *,
-        session_id: UUID,
-        item_id: UUID,
-        owner_user_id: str,
-        version: int,
-    ) -> tuple[CsvImportSession, CsvReviewResolutionUpdate, bool]:
-        async with session_scope() as db:
-            session_row = await db.scalar(
-                select(CsvImportSessionModel)
-                .where(
-                    CsvImportSessionModel.id == session_id,
-                    CsvImportSessionModel.owner_user_id == owner_user_id,
-                )
-                .with_for_update()
-            )
-            if session_row is None:
-                raise CsvImportNotFoundError(session_id)
-            target_row = await db.scalar(
-                select(CsvReviewResolutionItemModel)
-                .where(
-                    CsvReviewResolutionItemModel.id == item_id,
-                    CsvReviewResolutionItemModel.session_id == session_id,
-                    CsvReviewResolutionItemModel.owner_user_id == owner_user_id,
-                )
-                .with_for_update()
-            )
-            if target_row is None:
-                raise CsvImportNotFoundError(item_id)
-            run_row = await db.scalar(
-                select(CsvReviewResolutionRunModel)
-                .where(
-                    CsvReviewResolutionRunModel.id == target_row.run_id,
-                    CsvReviewResolutionRunModel.session_id == session_id,
-                    CsvReviewResolutionRunModel.owner_user_id == owner_user_id,
-                )
-                .with_for_update()
-            )
-            if run_row is None:
-                raise CsvImportNotFoundError(target_row.run_id)
-
-            item_filter = CsvReviewResolutionItemModel.id == target_row.id
-            if target_row.atomic_group_id is not None:
-                item_filter = (
-                    CsvReviewResolutionItemModel.atomic_group_id
-                    == target_row.atomic_group_id
-                )
-
-            if target_row.status == CsvReviewResolutionItemStatus.ACCEPTED.value:
-                accepted_rows = list(
+        db: Any,
+        row: CsvReviewResolutionBatchReceiptModel,
+    ) -> CsvReviewResolutionBatchReceipt:
+        units: list[CsvReviewResolutionBatchUnit] = []
+        for raw_unit in row.units:
+            raw_result = raw_unit.get("result")
+            result: CsvReviewResolutionUpdate | None = None
+            if raw_result is not None:
+                result_item_ids = tuple(UUID(value) for value in raw_result["item_ids"])
+                item_rows = list(
                     (
                         await db.execute(
                             select(CsvReviewResolutionItemModel)
                             .where(
-                                CsvReviewResolutionItemModel.run_id == run_row.id,
-                                CsvReviewResolutionItemModel.status
-                                == CsvReviewResolutionItemStatus.ACCEPTED.value,
-                                item_filter,
+                                CsvReviewResolutionItemModel.session_id
+                                == row.session_id,
+                                CsvReviewResolutionItemModel.owner_user_id
+                                == row.owner_user_id,
+                                CsvReviewResolutionItemModel.id.in_(result_item_ids),
                             )
                             .order_by(
                                 CsvReviewResolutionItemModel.created_at,
@@ -6354,365 +6501,753 @@ class PostgresCsvImportStore:
                     .scalars()
                     .all()
                 )
-                accepted_items = tuple(
-                    self._resolution_item_to_domain(value) for value in accepted_rows
-                )
-                affected_set = {
-                    row_id for item in accepted_items for row_id in item.scope.row_ids
-                }
-                needs_all_run_rows = any(
-                    item.scope.kind == "session" for item in accepted_items
-                )
-                resolution_rows = list(
-                    (
-                        await db.execute(
-                            select(CsvReviewResolutionRowModel)
-                            .where(
-                                CsvReviewResolutionRowModel.run_id == run_row.id,
-                                *(
-                                    ()
-                                    if needs_all_run_rows
-                                    else (
-                                        CsvReviewResolutionRowModel.row_id.in_(
-                                            affected_set
-                                        ),
-                                    )
-                                ),
-                            )
-                            .order_by(CsvReviewResolutionRowModel.position)
-                        )
+                if len(item_rows) != len(result_item_ids):
+                    raise CsvImportStateError(
+                        "Persisted review batch receipt is incomplete"
                     )
-                    .scalars()
-                    .all()
+                result = CsvReviewResolutionUpdate(
+                    run_id=UUID(str(raw_result["run_id"])),
+                    session_id=UUID(str(raw_result["session_id"])),
+                    affected_row_ids=tuple(
+                        UUID(value) for value in raw_result["affected_row_ids"]
+                    ),
+                    items=tuple(
+                        self._resolution_item_to_domain(item_row)
+                        for item_row in item_rows
+                    ),
+                    row_statuses={
+                        str(key): str(value)
+                        for key, value in raw_result["row_statuses"].items()
+                    },
+                    resolution_status_counts={
+                        str(key): int(value)
+                        for key, value in raw_result["resolution_status_counts"].items()
+                    },
+                    provider=str(raw_result["provider"]),
+                    model=str(raw_result["model"]),
+                    persisted_at=datetime.fromisoformat(
+                        str(raw_result["persisted_at"])
+                    ),
                 )
-                run = self._resolution_run_to_domain(
-                    run_row,
-                    run_rows=tuple(resolution_rows),
+            units.append(
+                CsvReviewResolutionBatchUnit(
+                    key=str(raw_unit["key"]),
+                    item_ids=tuple(UUID(value) for value in raw_unit["item_ids"]),
+                    status=CsvReviewResolutionBatchUnitStatus(str(raw_unit["status"])),
+                    result=result,
+                    detail=(
+                        str(raw_unit["detail"])
+                        if raw_unit.get("detail") is not None
+                        else None
+                    ),
                 )
-                affected_row_ids = _review_resolution_affected_row_ids(
-                    accepted_items,
-                    selected_row_ids=run.selected_row_ids,
+            )
+        return CsvReviewResolutionBatchReceipt(
+            id=row.id,
+            session_id=row.session_id,
+            idempotency_key=row.idempotency_key,
+            requested_item_ids=tuple(UUID(value) for value in row.requested_item_ids),
+            before_version=row.before_version,
+            after_version=row.after_version,
+            units=tuple(units),
+            created_at=row.created_at,
+        )
+
+    @staticmethod
+    def _batch_receipt_units_to_json(
+        units: Sequence[CsvReviewResolutionBatchUnit],
+    ) -> list[dict[str, Any]]:
+        return [
+            {
+                "key": unit.key,
+                "item_ids": [str(item_id) for item_id in unit.item_ids],
+                "status": unit.status.value,
+                "detail": unit.detail,
+                "result": (
+                    {
+                        "run_id": str(unit.result.run_id),
+                        "session_id": str(unit.result.session_id),
+                        "affected_row_ids": [
+                            str(row_id) for row_id in unit.result.affected_row_ids
+                        ],
+                        "item_ids": [str(item.id) for item in unit.result.items],
+                        "row_statuses": dict(unit.result.row_statuses),
+                        "resolution_status_counts": dict(
+                            unit.result.resolution_status_counts
+                        ),
+                        "provider": unit.result.provider,
+                        "model": unit.result.model,
+                        "persisted_at": unit.result.persisted_at.isoformat(),
+                    }
+                    if unit.result is not None
+                    else None
+                ),
+            }
+            for unit in units
+        ]
+
+    async def _accept_review_resolution_items_database_core(
+        self,
+        *,
+        db: Any,
+        session_id: UUID,
+        item_ids: tuple[UUID, ...],
+        owner_user_id: str,
+        version: int,
+        allow_session_scope: bool,
+        locked_session: CsvImportSessionModel | None = None,
+    ) -> tuple[
+        CsvImportSessionModel,
+        tuple[CsvReviewResolutionBatchUnit, ...],
+        bool,
+    ]:
+        session_row = locked_session
+        if session_row is None:
+            session_row = await db.scalar(
+                select(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
                 )
-                return (
-                    self._to_domain(session_row),
-                    _review_resolution_update(
+                .with_for_update()
+            )
+        if session_row is None:
+            raise CsvImportNotFoundError(session_id)
+        if session_row.id != session_id or session_row.owner_user_id != owner_user_id:
+            raise CsvImportNotFoundError(session_id)
+        target_rows = list(
+            (
+                await db.execute(
+                    select(CsvReviewResolutionItemModel)
+                    .where(
+                        CsvReviewResolutionItemModel.id.in_(item_ids),
+                        CsvReviewResolutionItemModel.session_id == session_id,
+                        CsvReviewResolutionItemModel.owner_user_id == owner_user_id,
+                    )
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        targets_by_id = {row.id: row for row in target_rows}
+        if len(targets_by_id) != len(item_ids):
+            missing = next(
+                item_id for item_id in item_ids if item_id not in targets_by_id
+            )
+            raise CsvImportNotFoundError(missing)
+        ordered_targets = tuple(targets_by_id[item_id] for item_id in item_ids)
+        run_ids = {row.run_id for row in ordered_targets}
+        run_rows = list(
+            (
+                await db.execute(
+                    select(CsvReviewResolutionRunModel)
+                    .where(
+                        CsvReviewResolutionRunModel.id.in_(run_ids),
+                        CsvReviewResolutionRunModel.session_id == session_id,
+                        CsvReviewResolutionRunModel.owner_user_id == owner_user_id,
+                    )
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        runs_by_id = {row.id: row for row in run_rows}
+        if len(runs_by_id) != len(run_ids):
+            missing = next(run_id for run_id in run_ids if run_id not in runs_by_id)
+            raise CsvImportNotFoundError(missing)
+        if any(
+            row.status == CsvReviewResolutionItemStatus.RESOLVED.value
+            for row in ordered_targets
+        ):
+            self._validate_editable_session_row(session_row, version=version)
+
+        unit_conditions = []
+        for target_row in ordered_targets:
+            if target_row.atomic_group_id is None:
+                unit_conditions.append(CsvReviewResolutionItemModel.id == target_row.id)
+            else:
+                unit_conditions.append(
+                    (CsvReviewResolutionItemModel.run_id == target_row.run_id)
+                    & (
+                        CsvReviewResolutionItemModel.atomic_group_id
+                        == target_row.atomic_group_id
+                    )
+                )
+        grouped_rows = list(
+            (
+                await db.execute(
+                    select(CsvReviewResolutionItemModel)
+                    .where(or_(*unit_conditions))
+                    .order_by(
+                        CsvReviewResolutionItemModel.created_at,
+                        CsvReviewResolutionItemModel.id,
+                    )
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        rows_by_unit: dict[tuple[UUID, str], list[CsvReviewResolutionItemModel]] = {}
+        for row in grouped_rows:
+            key = row.atomic_group_id or str(row.id)
+            rows_by_unit.setdefault((row.run_id, key), []).append(row)
+
+        base_version = session_row.version
+        units: list[CsvReviewResolutionBatchUnit] = []
+        visited: set[tuple[UUID, str]] = set()
+        draft_changed = False
+        newly_accepted = False
+        for target_row in ordered_targets:
+            key = target_row.atomic_group_id or str(target_row.id)
+            identity = (target_row.run_id, key)
+            if identity in visited:
+                continue
+            visited.add(identity)
+            (
+                unit,
+                unit_changed,
+                unit_accepted,
+            ) = await self._accept_review_resolution_database_unit(
+                db=db,
+                session_row=session_row,
+                target_row=target_row,
+                run_row=runs_by_id[target_row.run_id],
+                grouped_rows=tuple(rows_by_unit[identity]),
+                base_version=base_version,
+                allow_session_scope=allow_session_scope,
+            )
+            units.append(unit)
+            draft_changed = draft_changed or unit_changed
+            newly_accepted = newly_accepted or unit_accepted
+        if draft_changed:
+            session_row.version = base_version + 1
+        await db.flush()
+        await db.refresh(session_row)
+        return session_row, tuple(units), newly_accepted
+
+    async def _accept_review_resolution_database_unit(
+        self,
+        *,
+        db: Any,
+        session_row: CsvImportSessionModel,
+        target_row: CsvReviewResolutionItemModel,
+        run_row: CsvReviewResolutionRunModel,
+        grouped_rows: tuple[CsvReviewResolutionItemModel, ...],
+        base_version: int,
+        allow_session_scope: bool,
+    ) -> tuple[CsvReviewResolutionBatchUnit, bool, bool]:
+        unit_key = target_row.atomic_group_id or str(target_row.id)
+        grouped_items = tuple(
+            self._resolution_item_to_domain(row) for row in grouped_rows
+        )
+        target = next(item for item in grouped_items if item.id == target_row.id)
+        if target.status is CsvReviewResolutionItemStatus.ACCEPTED:
+            accepted_items = tuple(
+                item
+                for item in grouped_items
+                if item.status is CsvReviewResolutionItemStatus.ACCEPTED
+            )
+            (
+                run,
+                affected_row_ids,
+                _resolution_rows,
+            ) = await self._database_review_accept_run_context(
+                db=db,
+                run_row=run_row,
+                items=accepted_items,
+                lock=False,
+            )
+            return (
+                CsvReviewResolutionBatchUnit(
+                    key=unit_key,
+                    item_ids=tuple(item.id for item in accepted_items),
+                    status=CsvReviewResolutionBatchUnitStatus.ALREADY_ACCEPTED,
+                    result=_review_resolution_update(
                         run=run,
                         items=accepted_items,
                         affected_row_ids=affected_row_ids,
                     ),
-                    False,
-                )
-            if target_row.status != CsvReviewResolutionItemStatus.RESOLVED.value:
-                raise CsvImportStateError(
-                    "Only resolved review proposals can be accepted"
-                )
-            if not _review_resolution_run_allows_item_accept(run_row.status):
-                raise CsvImportStateError("Review resolution run is not actionable")
-            self._validate_editable_session_row(session_row, version=version)
+                ),
+                False,
+                False,
+            )
+        if target.status is not CsvReviewResolutionItemStatus.RESOLVED:
+            return (
+                CsvReviewResolutionBatchUnit(
+                    key=unit_key,
+                    item_ids=tuple(item.id for item in grouped_items),
+                    status=CsvReviewResolutionBatchUnitStatus.NOT_ACTIONABLE,
+                    result=None,
+                    detail="Only resolved review proposals can be accepted",
+                ),
+                False,
+                False,
+            )
+        if not _review_resolution_run_allows_item_accept(run_row.status):
+            return (
+                CsvReviewResolutionBatchUnit(
+                    key=unit_key,
+                    item_ids=tuple(item.id for item in grouped_items),
+                    status=CsvReviewResolutionBatchUnitStatus.NOT_ACTIONABLE,
+                    result=None,
+                    detail="Review resolution run is not actionable",
+                ),
+                False,
+                False,
+            )
+        if target.scope.kind == "session" and not allow_session_scope:
+            return (
+                CsvReviewResolutionBatchUnit(
+                    key=unit_key,
+                    item_ids=tuple(item.id for item in grouped_items),
+                    status=CsvReviewResolutionBatchUnitStatus.REQUIRES_INDIVIDUAL_ACTION,
+                    result=None,
+                    detail=(
+                        "Session-scoped mapping proposals require individual "
+                        "acceptance and reanalysis"
+                    ),
+                ),
+                False,
+                False,
+            )
 
-            selected_item_rows = list(
+        selected_item_rows = tuple(
+            row
+            for row in grouped_rows
+            if row.status == CsvReviewResolutionItemStatus.RESOLVED.value
+        )
+        selected_items = tuple(
+            self._resolution_item_to_domain(row) for row in selected_item_rows
+        )
+        (
+            run,
+            affected_row_ids,
+            resolution_rows,
+        ) = await self._database_review_accept_run_context(
+            db=db,
+            run_row=run_row,
+            items=selected_items,
+            lock=True,
+        )
+        if not affected_row_ids:
+            raise CsvImportStateError("Review proposal has no affected rows")
+        target_models = list(
+            (
+                await db.execute(
+                    select(CsvImportRowModel)
+                    .where(
+                        CsvImportRowModel.session_id == session_row.id,
+                        CsvImportRowModel.id.in_(affected_row_ids),
+                    )
+                    .order_by(CsvImportRowModel.id)
+                    .with_for_update()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if len(target_models) != len(affected_row_ids):
+            raise CsvImportNotFoundError("CSV import row not found")
+        account_matches = tuple(session_row.account_matches or [])
+        target_rows = [
+            _present_row(
+                _row_to_domain(row),
+                account_matches=account_matches,
+                mapping=session_row.mapping or {},
+            )
+            for row in target_models
+        ]
+        basis_row_ids = {
+            row_id
+            for item in selected_items
+            for row_id in review_basis_row_ids(item.basis)
+        }
+        dependency_ids = basis_row_ids - set(affected_row_ids)
+        dependency_models = (
+            list(
                 (
                     await db.execute(
-                        select(CsvReviewResolutionItemModel)
-                        .where(
-                            CsvReviewResolutionItemModel.run_id == run_row.id,
-                            CsvReviewResolutionItemModel.status
-                            == CsvReviewResolutionItemStatus.RESOLVED.value,
-                            item_filter,
+                        select(CsvImportRowModel).where(
+                            CsvImportRowModel.session_id == session_row.id,
+                            CsvImportRowModel.id.in_(dependency_ids),
                         )
-                        .order_by(
-                            CsvReviewResolutionItemModel.created_at,
-                            CsvReviewResolutionItemModel.id,
-                        )
-                        .with_for_update()
                     )
                 )
                 .scalars()
                 .all()
             )
-            selected_items = tuple(
-                self._resolution_item_to_domain(value) for value in selected_item_rows
-            )
-            if not selected_items:
-                raise CsvImportStateError(
-                    "Only resolved review proposals can be accepted"
-                )
-            affected_set = {
-                row_id for item in selected_items for row_id in item.scope.row_ids
-            }
-            needs_all_run_rows = any(
-                item.scope.kind == "session" for item in selected_items
-            )
-            resolution_rows = list(
-                (
-                    await db.execute(
-                        select(CsvReviewResolutionRowModel)
-                        .where(
-                            CsvReviewResolutionRowModel.run_id == run_row.id,
-                            *(
-                                ()
-                                if needs_all_run_rows
-                                else (
-                                    CsvReviewResolutionRowModel.row_id.in_(
-                                        affected_set
-                                    ),
-                                )
-                            ),
-                        )
-                        .order_by(CsvReviewResolutionRowModel.position)
-                        .with_for_update()
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            run = self._resolution_run_to_domain(
-                run_row,
-                run_rows=tuple(resolution_rows),
-            )
-            affected_row_ids = _review_resolution_affected_row_ids(
-                selected_items,
-                selected_row_ids=run.selected_row_ids,
-            )
-            if not affected_row_ids:
-                raise CsvImportStateError("Review proposal has no affected rows")
-            target_models = list(
-                (
-                    await db.execute(
-                        select(CsvImportRowModel)
-                        .where(
-                            CsvImportRowModel.session_id == session_id,
-                            CsvImportRowModel.id.in_(affected_row_ids),
-                        )
-                        .order_by(CsvImportRowModel.id)
-                        .with_for_update()
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            if len(target_models) != len(affected_row_ids):
-                raise CsvImportNotFoundError("CSV import row not found")
-            account_matches = tuple(session_row.account_matches or [])
-            target_rows = [
+            if dependency_ids
+            else []
+        )
+        basis_rows = [
+            *target_rows,
+            *(
                 _present_row(
                     _row_to_domain(row),
                     account_matches=account_matches,
                     mapping=session_row.mapping or {},
                 )
-                for row in target_models
-            ]
-            basis_row_ids = {
-                row_id
-                for item in selected_items
-                for row_id in review_basis_row_ids(item.basis)
-            }
-            dependency_ids = basis_row_ids - set(affected_row_ids)
-            dependency_models = (
-                list(
-                    (
-                        await db.execute(
-                            select(CsvImportRowModel).where(
-                                CsvImportRowModel.session_id == session_id,
-                                CsvImportRowModel.id.in_(dependency_ids),
-                            )
-                        )
-                    )
-                    .scalars()
-                    .all()
-                )
-                if dependency_ids
-                else []
-            )
-            basis_rows = [
-                *target_rows,
-                *(
-                    _present_row(
-                        _row_to_domain(row),
-                        account_matches=account_matches,
-                        mapping=session_row.mapping or {},
-                    )
-                    for row in dependency_models
-                ),
-            ]
-            accepted_item_rows = list(
-                (
-                    await db.execute(
-                        select(CsvReviewResolutionItemModel).where(
-                            CsvReviewResolutionItemModel.run_id == run_row.id,
-                            CsvReviewResolutionItemModel.status
-                            == CsvReviewResolutionItemStatus.ACCEPTED.value,
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            previously_accepted_items = tuple(
-                self._resolution_item_to_domain(value) for value in accepted_item_rows
-            )
-            overlay_is_current = all(
-                row.ai_resolution_run_id == run_row.id for row in target_models
-            )
-            if overlay_is_current:
-                projection = await _project_database_review_accept(
-                    db=db,
-                    ledger_id=session_row.ledger_id,
-                    rows=target_rows,
-                    basis_rows=basis_rows,
-                    items=selected_items,
-                    session_version=session_row.version,
-                    mapping=session_row.mapping or {},
-                    entity_setup=session_row.entity_setup or {},
-                    account_matches=account_matches,
-                    category_matches=tuple(session_row.category_matches or []),
-                    require_complete_rows=False,
-                    previously_accepted_items=previously_accepted_items,
-                )
-            else:
-                projection = _DatabaseReviewAcceptProjection(
-                    rows=tuple(target_rows),
-                    mapping=dict(session_row.mapping or {}),
-                    entity_setup=dict(session_row.entity_setup or {}),
-                    items=_stale_resolved_items(selected_items),
-                    changed_row_ids=frozenset(),
-                    reanalyze=False,
-                    account_matches=tuple(account_matches),
-                    category_matches=tuple(session_row.category_matches or []),
-                    invalid=True,
-                )
-            if projection.invalid:
-                now = datetime.now(timezone.utc)
-                for item_row in selected_item_rows:
-                    item_row.status = CsvReviewResolutionItemStatus.STALE.value
-                    item_row.updated_at = now
-                for resolution_row in resolution_rows:
-                    resolution_row.status = "stale"
-                    resolution_row.updated_at = now
+                for row in dependency_models
+            ),
+        ]
+        accepted_item_rows = list(
+            (
                 await db.execute(
-                    update(CsvImportRowModel)
-                    .where(
-                        CsvImportRowModel.session_id == session_id,
-                        CsvImportRowModel.id.in_(affected_row_ids),
-                        CsvImportRowModel.ai_resolution_run_id == run_row.id,
-                    )
-                    .values(ai_resolution_status="stale", updated_at=now)
-                )
-                await db.flush()
-                run_row.resolution_status_counts = (
-                    await _database_resolution_status_counts(
-                        db,
-                        session_id=session_id,
+                    select(CsvReviewResolutionItemModel).where(
+                        CsvReviewResolutionItemModel.run_id == run_row.id,
+                        CsvReviewResolutionItemModel.status
+                        == CsvReviewResolutionItemStatus.ACCEPTED.value,
                     )
                 )
-                run_row.updated_at = now
-                await db.commit()
-                raise CsvImportStateError(_STALE_ACCEPT_ERROR)
-
-            next_rows = projection.rows
-            next_mapping = projection.mapping
-            next_entity_setup = projection.entity_setup
-            next_items = projection.items
-            next_account_matches = projection.account_matches
-            next_category_matches = projection.category_matches
-            next_by_id = {row.id: row for row in next_rows}
-            for target_model in target_models:
-                if target_model.id in projection.changed_row_ids:
-                    _apply_domain_row_to_model(
-                        target_model,
-                        next_by_id[target_model.id],
-                        account_matches=next_account_matches,
-                    )
-            next_item_by_id = {item.id: item for item in next_items}
+            )
+            .scalars()
+            .all()
+        )
+        previously_accepted_items = tuple(
+            self._resolution_item_to_domain(row) for row in accepted_item_rows
+        )
+        overlay_is_current = all(
+            row.ai_resolution_run_id == run_row.id for row in target_models
+        )
+        projection = (
+            await _project_database_review_accept(
+                db=db,
+                ledger_id=session_row.ledger_id,
+                rows=target_rows,
+                basis_rows=basis_rows,
+                items=selected_items,
+                session_version=base_version,
+                mapping=session_row.mapping or {},
+                entity_setup=session_row.entity_setup or {},
+                account_matches=account_matches,
+                category_matches=tuple(session_row.category_matches or []),
+                require_complete_rows=False,
+                previously_accepted_items=previously_accepted_items,
+            )
+            if overlay_is_current
+            else _DatabaseReviewAcceptProjection(
+                rows=tuple(target_rows),
+                mapping=dict(session_row.mapping or {}),
+                entity_setup=dict(session_row.entity_setup or {}),
+                items=_stale_resolved_items(selected_items),
+                changed_row_ids=frozenset(),
+                reanalyze=False,
+                account_matches=tuple(account_matches),
+                category_matches=tuple(session_row.category_matches or []),
+                invalid=True,
+            )
+        )
+        if projection.invalid:
+            now = datetime.now(timezone.utc)
             for item_row in selected_item_rows:
-                next_item = next_item_by_id[item_row.id]
-                item_row.status = next_item.status.value
-                item_row.updated_at = next_item.updated_at
-            await db.flush()
-
-            relevant_conditions = [
-                CsvReviewResolutionItemModel.scope.contains({"kind": "session"})
-            ]
-            relevant_conditions.extend(
-                CsvReviewResolutionItemModel.scope.contains({"row_ids": [str(row_id)]})
-                for row_id in affected_row_ids
-            )
-            relevant_item_rows = list(
-                (
-                    await db.execute(
-                        select(CsvReviewResolutionItemModel).where(
-                            CsvReviewResolutionItemModel.run_id == run_row.id,
-                            or_(*relevant_conditions),
-                        )
-                    )
+                item_row.status = CsvReviewResolutionItemStatus.STALE.value
+                item_row.updated_at = now
+            for resolution_row in resolution_rows:
+                resolution_row.status = "stale"
+                resolution_row.updated_at = now
+            await db.execute(
+                update(CsvImportRowModel)
+                .where(
+                    CsvImportRowModel.session_id == session_row.id,
+                    CsvImportRowModel.id.in_(affected_row_ids),
+                    CsvImportRowModel.ai_resolution_run_id == run_row.id,
                 )
-                .scalars()
-                .all()
+                .values(ai_resolution_status="stale", updated_at=now)
             )
-            relevant_items = tuple(
-                self._resolution_item_to_domain(value) for value in relevant_item_rows
-            )
-            resolution_rows_by_id = {value.row_id: value for value in resolution_rows}
-            for row_id in affected_row_ids:
-                row_status = _applied_row_resolution_status(
-                    next_by_id[row_id],
-                    (
-                        item
-                        for item in relevant_items
-                        if _review_resolution_item_applies_to_row(item, row_id)
-                    ),
-                    mapping=next_mapping,
-                    account_matches=next_account_matches,
-                )
-                resolution_rows_by_id[row_id].status = row_status
-                target_model = next(
-                    value for value in target_models if value.id == row_id
-                )
-                if target_model.ai_resolution_run_id == run_row.id:
-                    target_model.ai_resolution_status = row_status
-
-            draft_changed = bool(
-                projection.changed_row_ids
-                or next_mapping != dict(session_row.mapping or {})
-                or next_entity_setup != dict(session_row.entity_setup or {})
-                or next_account_matches != account_matches
-                or next_category_matches != tuple(session_row.category_matches or [])
-                or projection.reanalyze
-            )
-            if draft_changed:
-                session_row.mapping = next_mapping
-                session_row.entity_setup = next_entity_setup
-                session_row.account_matches = list(next_account_matches)
-                session_row.category_matches = list(next_category_matches)
-                await db.flush()
-                await _refresh_database_review_session_state(
-                    db,
-                    session_row=session_row,
-                    before_rows=target_rows,
-                    after_rows=next_rows,
-                    mapping=next_mapping,
-                )
-                session_row.version += 1
             await db.flush()
             run_row.resolution_status_counts = await _database_resolution_status_counts(
                 db,
-                session_id=session_id,
+                session_id=session_row.id,
             )
-            run_row.updated_at = max(item.updated_at for item in next_items)
-            await db.flush()
-            await db.refresh(session_row)
-            run = self._resolution_run_to_domain(
-                run_row,
-                run_rows=tuple(resolution_rows),
-            )
+            run_row.updated_at = now
             return (
-                self._to_domain(session_row),
-                _review_resolution_update(
+                CsvReviewResolutionBatchUnit(
+                    key=unit_key,
+                    item_ids=tuple(item.id for item in selected_items),
+                    status=CsvReviewResolutionBatchUnitStatus.STALE,
+                    result=None,
+                    detail=_STALE_ACCEPT_ERROR,
+                ),
+                False,
+                False,
+            )
+
+        next_rows = projection.rows
+        next_mapping = projection.mapping
+        next_entity_setup = projection.entity_setup
+        next_items = projection.items
+        next_account_matches = projection.account_matches
+        next_category_matches = projection.category_matches
+        next_by_id = {row.id: row for row in next_rows}
+        for target_model in target_models:
+            if target_model.id in projection.changed_row_ids:
+                _apply_domain_row_to_model(
+                    target_model,
+                    next_by_id[target_model.id],
+                    account_matches=next_account_matches,
+                )
+        next_item_by_id = {item.id: item for item in next_items}
+        for item_row in selected_item_rows:
+            next_item = next_item_by_id[item_row.id]
+            item_row.status = next_item.status.value
+            item_row.updated_at = next_item.updated_at
+        await db.flush()
+        await self._refresh_database_review_unit_statuses(
+            db=db,
+            run_row=run_row,
+            resolution_rows=resolution_rows,
+            target_models=target_models,
+            affected_row_ids=affected_row_ids,
+            next_rows=next_rows,
+            next_mapping=next_mapping,
+            next_account_matches=next_account_matches,
+        )
+        unit_changed = bool(
+            projection.changed_row_ids
+            or next_mapping != dict(session_row.mapping or {})
+            or next_entity_setup != dict(session_row.entity_setup or {})
+            or next_account_matches != account_matches
+            or next_category_matches != tuple(session_row.category_matches or [])
+            or projection.reanalyze
+        )
+        if unit_changed:
+            session_row.mapping = next_mapping
+            session_row.entity_setup = next_entity_setup
+            session_row.account_matches = list(next_account_matches)
+            session_row.category_matches = list(next_category_matches)
+            await db.flush()
+            await _refresh_database_review_session_state(
+                db,
+                session_row=session_row,
+                before_rows=target_rows,
+                after_rows=next_rows,
+                mapping=next_mapping,
+            )
+        run_row.resolution_status_counts = await _database_resolution_status_counts(
+            db,
+            session_id=session_row.id,
+        )
+        run_row.updated_at = max(item.updated_at for item in next_items)
+        await db.flush()
+        run = self._resolution_run_to_domain(
+            run_row,
+            run_rows=tuple(resolution_rows),
+        )
+        return (
+            CsvReviewResolutionBatchUnit(
+                key=unit_key,
+                item_ids=tuple(item.id for item in next_items),
+                status=CsvReviewResolutionBatchUnitStatus.ACCEPTED,
+                result=_review_resolution_update(
                     run=run,
                     items=next_items,
                     affected_row_ids=affected_row_ids,
                 ),
-                True,
+            ),
+            unit_changed,
+            True,
+        )
+
+    async def _database_review_accept_run_context(
+        self,
+        *,
+        db: Any,
+        run_row: CsvReviewResolutionRunModel,
+        items: tuple[CsvReviewResolutionItem, ...],
+        lock: bool,
+    ) -> tuple[
+        CsvReviewResolutionRun,
+        tuple[UUID, ...],
+        list[CsvReviewResolutionRowModel],
+    ]:
+        affected_set = {row_id for item in items for row_id in item.scope.row_ids}
+        needs_all_run_rows = any(item.scope.kind == "session" for item in items)
+        statement = (
+            select(CsvReviewResolutionRowModel)
+            .where(
+                CsvReviewResolutionRowModel.run_id == run_row.id,
+                *(
+                    ()
+                    if needs_all_run_rows
+                    else (CsvReviewResolutionRowModel.row_id.in_(affected_set),)
+                ),
+            )
+            .order_by(CsvReviewResolutionRowModel.position)
+        )
+        if lock:
+            statement = statement.with_for_update()
+        resolution_rows = list((await db.execute(statement)).scalars().all())
+        run = self._resolution_run_to_domain(
+            run_row,
+            run_rows=tuple(resolution_rows),
+        )
+        return (
+            run,
+            _review_resolution_affected_row_ids(
+                items,
+                selected_row_ids=run.selected_row_ids,
+            ),
+            resolution_rows,
+        )
+
+    async def _refresh_database_review_unit_statuses(
+        self,
+        *,
+        db: Any,
+        run_row: CsvReviewResolutionRunModel,
+        resolution_rows: Sequence[CsvReviewResolutionRowModel],
+        target_models: Sequence[CsvImportRowModel],
+        affected_row_ids: tuple[UUID, ...],
+        next_rows: Sequence[CsvImportRow],
+        next_mapping: Mapping[str, Any],
+        next_account_matches: Sequence[Mapping[str, Any]],
+    ) -> None:
+        relevant_conditions = [
+            CsvReviewResolutionItemModel.scope.contains({"kind": "session"})
+        ]
+        relevant_conditions.extend(
+            CsvReviewResolutionItemModel.scope.contains({"row_ids": [str(row_id)]})
+            for row_id in affected_row_ids
+        )
+        relevant_item_rows = list(
+            (
+                await db.execute(
+                    select(CsvReviewResolutionItemModel).where(
+                        CsvReviewResolutionItemModel.run_id == run_row.id,
+                        or_(*relevant_conditions),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        relevant_items = tuple(
+            self._resolution_item_to_domain(row) for row in relevant_item_rows
+        )
+        resolution_rows_by_id = {row.row_id: row for row in resolution_rows}
+        target_models_by_id = {row.id: row for row in target_models}
+        next_by_id = {row.id: row for row in next_rows}
+        for row_id in affected_row_ids:
+            row_status = _applied_row_resolution_status(
+                next_by_id[row_id],
+                (
+                    item
+                    for item in relevant_items
+                    if _review_resolution_item_applies_to_row(item, row_id)
+                ),
+                mapping=next_mapping,
+                account_matches=tuple(dict(value) for value in next_account_matches),
+            )
+            resolution_rows_by_id[row_id].status = row_status
+            target_model = target_models_by_id[row_id]
+            if target_model.ai_resolution_run_id == run_row.id:
+                target_model.ai_resolution_status = row_status
+
+    async def accept_review_resolution_item(
+        self,
+        *,
+        session_id: UUID,
+        item_id: UUID,
+        owner_user_id: str,
+        version: int,
+    ) -> tuple[CsvImportSession, CsvReviewResolutionUpdate, bool]:
+        async with session_scope() as db:
+            (
+                session_row,
+                units,
+                newly_accepted,
+            ) = await self._accept_review_resolution_items_database_core(
+                db=db,
+                session_id=session_id,
+                item_ids=(item_id,),
+                owner_user_id=owner_user_id,
+                version=version,
+                allow_session_scope=True,
+            )
+            unit = units[0]
+            if unit.status is CsvReviewResolutionBatchUnitStatus.STALE:
+                await db.commit()
+                raise CsvImportStateError(_STALE_ACCEPT_ERROR)
+            if unit.result is None:
+                raise CsvImportStateError(
+                    unit.detail or "Only resolved review proposals can be accepted"
+                )
+            return self._to_domain(session_row), unit.result, newly_accepted
+
+    async def accept_review_resolution_items(
+        self,
+        *,
+        session_id: UUID,
+        item_ids: tuple[UUID, ...],
+        owner_user_id: str,
+        version: int,
+        idempotency_key: str,
+    ) -> tuple[CsvImportSession, CsvReviewResolutionBatchReceipt]:
+        _validate_review_resolution_batch_request(item_ids, idempotency_key)
+        async with session_scope() as db:
+            locked_session = await db.scalar(
+                select(CsvImportSessionModel)
+                .where(
+                    CsvImportSessionModel.id == session_id,
+                    CsvImportSessionModel.owner_user_id == owner_user_id,
+                )
+                .with_for_update()
+            )
+            if locked_session is None:
+                raise CsvImportNotFoundError(session_id)
+            receipt_row = await db.scalar(
+                select(CsvReviewResolutionBatchReceiptModel).where(
+                    CsvReviewResolutionBatchReceiptModel.session_id == session_id,
+                    CsvReviewResolutionBatchReceiptModel.owner_user_id == owner_user_id,
+                    CsvReviewResolutionBatchReceiptModel.idempotency_key
+                    == idempotency_key,
+                )
+            )
+            if receipt_row is not None:
+                requested_item_ids = tuple(
+                    UUID(value) for value in receipt_row.requested_item_ids
+                )
+                if requested_item_ids != item_ids:
+                    raise CsvImportStateError(
+                        "Idempotency key was already used for another review selection"
+                    )
+                return (
+                    self._to_domain(locked_session),
+                    await self._batch_receipt_to_domain(db, receipt_row),
+                )
+
+            before_version = locked_session.version
+            (
+                session_row,
+                units,
+                _newly_accepted,
+            ) = await self._accept_review_resolution_items_database_core(
+                db=db,
+                session_id=session_id,
+                item_ids=item_ids,
+                owner_user_id=owner_user_id,
+                version=version,
+                allow_session_scope=False,
+                locked_session=locked_session,
+            )
+            receipt_row = CsvReviewResolutionBatchReceiptModel(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                idempotency_key=idempotency_key,
+                requested_item_ids=[str(item_id) for item_id in item_ids],
+                before_version=before_version,
+                after_version=session_row.version,
+                units=self._batch_receipt_units_to_json(units),
+                created_at=datetime.now(timezone.utc),
+            )
+            db.add(receipt_row)
+            await db.flush()
+            return (
+                self._to_domain(session_row),
+                await self._batch_receipt_to_domain(db, receipt_row),
             )
 
     async def reject_review_resolution_item(
@@ -8470,7 +9005,7 @@ class PostgresCsvImportStore:
                     # raises MissingGreenlet (sqlalchemy xd2s), which used to
                     # escalate a single ledger rejection into Import paused.
                     async with db.begin_nested():
-                        result = await transaction_writer.create_transaction(
+                        result = await transaction_writer.create(
                             _transaction_payload(session_id, _row_to_domain(row)),
                             session=db,
                             ledger_id=session_row.ledger_id,
@@ -8690,14 +9225,16 @@ async def _walk_confirmed_category_tree(
             "path": list(path),
             "type": str(category.type),
         }
-        for source_value in node.get("source_values") or []:
-            text = str(source_value).strip().casefold()
-            if text:
-                resolutions[f"sv:{text}"] = resolution
+        children = list(node.get("children") or [])
+        if not children:
+            for source_value in node.get("source_values") or []:
+                text = str(source_value).strip().casefold()
+                if text:
+                    resolutions[f"sv:{text}"] = resolution
         await _walk_confirmed_category_tree(
             db,
             ledger_id=ledger_id,
-            nodes=list(node.get("children") or []),
+            nodes=children,
             parent_id=category.id,
             parent_path=path,
             resolutions=resolutions,
@@ -9818,6 +10355,8 @@ def _transaction_payload(session_id: UUID, row: CsvImportRow) -> dict[str, Any]:
         "destination_account_id": counter_account.get("id"),
         "category_id": category.get("id"),
         "external_ref": source_external_id
+        or f"csv_import:{session_id}:{row.row_number}",
+        "source_occurrence_id": source_external_id
         or f"csv_import:{session_id}:{row.row_number}",
         "source_type": "csv_import",
         "source_id": f"{session_id}:{row.row_number}",

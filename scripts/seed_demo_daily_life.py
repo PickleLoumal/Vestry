@@ -23,7 +23,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.application.services.users import UserService
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.db import initialize_ledger_engine, session_scope
@@ -31,11 +31,10 @@ from vestry.ledger.models import (
     AccountModel,
     CategoryModel,
     CreditCardProfileModel,
+    CurrentTransactionModel,
     FxRateModel,
-    JournalEntryModel,
     LedgerModel,
     SubscriptionModel,
-    TransactionModel,
 )
 
 DEMO_USERNAME = "demo"
@@ -751,80 +750,6 @@ async def ensure_subscriptions(
     return out
 
 
-async def ensure_subscription_charge_transactions(
-    session,
-    ledger_id: UUID,
-    subscriptions: dict[str, UUID],
-    accounts: dict[str, UUID],
-) -> int:
-    updated = 0
-    for spec in SUBSCRIPTION_SPECS:
-        subscription_id = subscriptions.get(spec.name)
-        if subscription_id is None:
-            continue
-        stale_rows = (
-            await session.execute(
-                select(TransactionModel, JournalEntryModel)
-                .outerjoin(
-                    JournalEntryModel,
-                    TransactionModel.journal_entry_id == JournalEntryModel.id,
-                )
-                .where(
-                    TransactionModel.ledger_id == ledger_id,
-                    TransactionModel.account_id == accounts[spec.account],
-                    TransactionModel.description == spec.name,
-                    TransactionModel.currency == spec.currency,
-                    TransactionModel.date < spec.billing_anchor_date,
-                    JournalEntryModel.entry_kind == "subscription_charge",
-                    JournalEntryModel.source_type == "subscription",
-                    JournalEntryModel.source_id == str(subscription_id),
-                )
-            )
-        ).all()
-        for tx, journal in stale_rows:
-            await session.delete(tx)
-            if journal is not None:
-                await session.delete(journal)
-            updated += 1
-        rows = (
-            await session.execute(
-                select(TransactionModel, JournalEntryModel)
-                .outerjoin(
-                    JournalEntryModel,
-                    TransactionModel.journal_entry_id == JournalEntryModel.id,
-                )
-                .where(
-                    TransactionModel.ledger_id == ledger_id,
-                    TransactionModel.account_id == accounts[spec.account],
-                    TransactionModel.description == spec.name,
-                    TransactionModel.amount == spec.amount,
-                    TransactionModel.currency == spec.currency,
-                    TransactionModel.date >= spec.billing_anchor_date,
-                )
-            )
-        ).all()
-        for tx, journal in rows:
-            external_ref = f"subscription:{subscription_id}:{tx.date.isoformat()}"
-            if tx.external_ref != external_ref:
-                tx.external_ref = external_ref
-                updated += 1
-            if journal is None:
-                continue
-            if journal.entry_kind != "subscription_charge":
-                journal.entry_kind = "subscription_charge"
-                updated += 1
-            if journal.source_type != "subscription":
-                journal.source_type = "subscription"
-                updated += 1
-            if str(journal.source_id or "") != str(subscription_id):
-                journal.source_id = str(subscription_id)
-                updated += 1
-            if journal.external_ref != external_ref:
-                journal.external_ref = external_ref
-                updated += 1
-    return updated
-
-
 def add_row(rows: list[dict[str, object]], **row: object) -> None:
     rows.append(row)
 
@@ -1207,48 +1132,20 @@ async def insert_rows(
             accounts,
             categories,
         )
-        await ensure_subscription_charge_transactions(
-            session,
-            ledger.id,
-            subscriptions,
-            accounts,
-        )
-        writer = TransactionWriteService(
+        transaction_module = LedgerTransactionModule(
             ledger_id=str(ledger.id),
             owner_user_id=user_id,
         )
         existing_refs = set(
             (
                 await session.execute(
-                    select(TransactionModel.external_ref).where(
-                        TransactionModel.ledger_id == ledger.id,
-                        TransactionModel.external_ref.like(f"{REF_PREFIX}:%"),
+                    select(CurrentTransactionModel.external_ref).where(
+                        CurrentTransactionModel.ledger_id == ledger.id,
+                        CurrentTransactionModel.external_ref.is_not(None),
                     )
                 )
             ).scalars()
         )
-        existing_signatures = {
-            (
-                str(account_id),
-                tx_date,
-                str(tx_type),
-                str(description),
-                money(float(amount)),
-                str(currency).upper(),
-            )
-            for account_id, tx_date, tx_type, description, amount, currency in (
-                await session.execute(
-                    select(
-                        TransactionModel.account_id,
-                        TransactionModel.date,
-                        TransactionModel.type,
-                        TransactionModel.description,
-                        TransactionModel.amount,
-                        TransactionModel.currency,
-                    ).where(TransactionModel.ledger_id == ledger.id)
-                )
-            ).all()
-        }
         inserted = 0
         skipped = 0
         for row in rows:
@@ -1258,19 +1155,8 @@ async def insert_rows(
             if row.get("category"):
                 category_id = categories[(str(row["category"]), tx_type)]
             account_id = str(accounts[str(row["account"])])
-            signature = (
-                account_id,
-                row["date"],
-                tx_type,
-                str(row["description"]),
-                money(float(row["amount"])),
-                str(row.get("currency", "HKD")).upper(),
-            )
-            if ref in existing_refs or signature in existing_signatures:
-                skipped += 1
-                continue
             counter_account_id = (
-                str(accounts[str(row["counter_account"])] )
+                str(accounts[str(row["counter_account"])])
                 if row.get("counter_account")
                 else None
             )
@@ -1278,6 +1164,9 @@ async def insert_rows(
             subscription_id = subscriptions.get(subscription_name)
             if subscription_id is not None:
                 ref = f"subscription:{subscription_id}:{row['date'].isoformat()}"
+            if ref in existing_refs:
+                skipped += 1
+                continue
             payload = {
                 "type": tx_type,
                 "amount": money(float(row["amount"])),
@@ -1287,6 +1176,7 @@ async def insert_rows(
                 "description": str(row["description"]),
                 "tags": list(row["tags"]),
                 "external_ref": ref,
+                "idempotency_key": f"demo-seed:{ref}",
                 "category_id": str(category_id) if category_id is not None else None,
                 "source_account_id": account_id if tx_type != "income" else None,
                 "destination_account_id": (
@@ -1301,13 +1191,13 @@ async def insert_rows(
                         "source_id": str(subscription_id),
                     }
                 )
-            await writer.create_transaction(
+            await transaction_module.create(
                 payload,
                 session=session,
                 ledger_id=ledger.id,
             )
             inserted += 1
-            existing_signatures.add(signature)
+            existing_refs.add(ref)
         await session.flush()
     return inserted, skipped, deleted_ledgers
 

@@ -39,7 +39,6 @@ export const ProposalItemPayloadSchema = z.object({
   action_type: z.preprocess(StrOr('create_transaction'), z.string()),
   status: z.preprocess(StrOr('pending'), z.string()),
   execution_result: z.record(z.unknown()).nullable().optional(),
-  legacy_proposal_id: z.string().nullable().optional(),
   current_revision: ProposalRevisionPayloadSchema,
 })
 
@@ -102,21 +101,17 @@ export type {
   AssistantMessageEvent,
   AssistantMessageStartedEvent,
   AnswerDocumentEvent,
-  AnswerPreviewDeltaEvent,
-  AnswerPreviewEvent,
-  AnswerPreviewResetEvent,
-  AnswerPreviewRetractEvent,
   ArtifactEvent,
   ArtifactPayload,
   ProvenanceLocator,
   ProvenanceRecord,
-  RealtimeRuntimeEvent,
   ReasoningDeltaEvent,
   ReasoningWindowCompletedEvent,
   ReasoningWindowStartedEvent,
   RetrievalEvent,
   RetrievalItem,
   RunCompletedEvent,
+  RunInterruptedEvent,
   RunError,
   RunFailedEvent,
   RunOutput,
@@ -137,14 +132,16 @@ export type {
   VerificationEvent,
   WorkUpdateEvent,
   WorkActivityEvent,
-} from './sse'
+  RuntimeEventHandlers,
+} from './runtimeEvents'
 
 // Runtime consumers need these schemas/functions as ESM values, not only their
 // inferred TypeScript types.
 export {
   normalizeToolDisplay,
   parseRuntimeStreamEvent,
+  RuntimeStreamEventSchema,
   safeParseRuntimeStreamEvent,
   ToolDisplayPayloadSchema,
   ToolExecutionGroupSchema,
-} from './sse'
+} from './runtimeEvents'

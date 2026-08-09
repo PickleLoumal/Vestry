@@ -4,6 +4,7 @@ Schemas for budget planning and tracking.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -20,7 +21,10 @@ from vestry.application.services.budget_plan import (
 from vestry.application.services.budget_plan import (
     BudgetPlanTagItem as _BudgetPlanTagItem,
 )
-from vestry.ledger.currencies import normalize_currency_code
+from vestry.ledger.currencies import (
+    normalize_currency_code,
+    validate_currency_amount_precision,
+)
 
 BudgetScopeType = Literal["total", "category", "tag"]
 BudgetPlanSaveScope = Literal["this_month", "from_month"]
@@ -107,11 +111,12 @@ class BudgetUpsertRequest(BaseModel):
         pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
         description="Budget month in YYYY-MM format",
     )
-    amount: float = Field(..., gt=0)
+    amount: Decimal = Field(..., gt=0, allow_inf_nan=False)
     currency: str = Field(..., min_length=3, max_length=3)
-    comparison_amount_base: float | None = Field(
+    comparison_amount_base: Decimal | None = Field(
         default=None,
         gt=0,
+        allow_inf_nan=False,
         description="Optional explicit comparison amount in ledger reporting currency",
     )
     comparison_currency: str | None = Field(
@@ -145,6 +150,12 @@ class BudgetUpsertRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_scope(self) -> BudgetUpsertRequest:
+        validate_currency_amount_precision(self.amount, self.currency)
+        if self.comparison_amount_base is not None and self.comparison_currency:
+            validate_currency_amount_precision(
+                self.comparison_amount_base,
+                self.comparison_currency,
+            )
         return _validate_budget_scope_model(self)
 
 
@@ -243,7 +254,7 @@ class BudgetPlanCategoryAllocation(BaseModel):
     model_config = ConfigDict(strict=False)
 
     category_id: str
-    amount: float = Field(ge=0)
+    amount: Decimal = Field(ge=0, allow_inf_nan=False)
 
 
 class BudgetPlanTagAllocation(BaseModel):
@@ -252,7 +263,7 @@ class BudgetPlanTagAllocation(BaseModel):
     model_config = ConfigDict(strict=False)
 
     tag: str
-    amount: float = Field(ge=0)
+    amount: Decimal = Field(ge=0, allow_inf_nan=False)
 
 
 class BudgetPlanSaveRequest(BaseModel):
@@ -262,7 +273,7 @@ class BudgetPlanSaveRequest(BaseModel):
 
     scope: BudgetPlanSaveScope
     month: str = Field(..., pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-    total_amount: float = Field(gt=0)
+    total_amount: Decimal = Field(gt=0, allow_inf_nan=False)
     currency: str = Field(..., min_length=3, max_length=3)
     allocations: list[BudgetPlanCategoryAllocation] = Field(default_factory=list)
     tag_allocations: list[BudgetPlanTagAllocation] = Field(default_factory=list)
@@ -271,3 +282,12 @@ class BudgetPlanSaveRequest(BaseModel):
     @classmethod
     def validate_currency_code(cls, value: str) -> str:
         return normalize_currency_code(value)
+
+    @model_validator(mode="after")
+    def validate_money_precision(self) -> BudgetPlanSaveRequest:
+        validate_currency_amount_precision(self.total_amount, self.currency)
+        for allocation in self.allocations:
+            validate_currency_amount_precision(allocation.amount, self.currency)
+        for allocation in self.tag_allocations:
+            validate_currency_amount_precision(allocation.amount, self.currency)
+        return self

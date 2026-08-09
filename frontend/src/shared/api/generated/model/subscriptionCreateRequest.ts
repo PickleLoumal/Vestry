@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { SubscriptionCreateRequestSourceUrl } from './subscriptionCreateRequestSourceUrl'
+import type { SubscriptionCreateRequestAmount } from './subscriptionCreateRequestAmount'
 import type { SubscriptionCreateRequestSchedule } from './subscriptionCreateRequestSchedule'
 import type { SubscriptionCreateRequestCategoryId } from './subscriptionCreateRequestCategoryId'
 
@@ -16,8 +17,7 @@ export interface SubscriptionCreateRequest {
    */
   name: string
   source_url?: SubscriptionCreateRequestSourceUrl
-  /** */
-  amount: number
+  amount: SubscriptionCreateRequestAmount
   /**
    * @minLength 3
    * @maxLength 3

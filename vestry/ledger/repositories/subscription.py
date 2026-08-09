@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import exists, select
@@ -12,15 +12,20 @@ from sqlalchemy import exists, select
 from vestry.application.services.recurring_journal import (
     build_subscription_charge_payload,
 )
-from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.application.services.transaction_write import LedgerTransactionModule
+from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.currencies import (
+    normalize_currency_code,
+    validate_currency_amount_precision,
+)
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
+    CurrentTransactionModel,
     SubscriptionModel,
     SubscriptionOccurrenceBindingModel,
     SubscriptionPauseModel,
     SubscriptionScheduleRevisionModel,
-    TransactionModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
@@ -63,11 +68,35 @@ class StaleSubscriptionVersionError(ValueError):
     """The subscription changed after a proposal or edit snapshot was created."""
 
 
+class InvalidSubscriptionMoneyError(ValueError):
+    """Subscription money is not positive canonical ISO 4217 money."""
+
+
+def normalize_subscription_money(
+    amount: Decimal | float | int | str,
+    currency: str,
+) -> tuple[Decimal, str]:
+    """Return the one canonical persisted subscription money representation."""
+    try:
+        normalized_currency = normalize_currency_code(currency)
+        normalized_amount = validate_currency_amount_precision(
+            amount if isinstance(amount, Decimal) else Decimal(str(amount)),
+            normalized_currency,
+        )
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise InvalidSubscriptionMoneyError(str(exc)) from exc
+    if normalized_amount <= 0:
+        raise InvalidSubscriptionMoneyError(
+            "Subscription amount must be greater than zero"
+        )
+    return normalized_amount, normalized_currency
+
+
 class LedgerSubscriptionRepository(LedgerRepositoryBase):
     """Own subscription metadata, revisioned schedules, and posting identity."""
 
-    def _get_write_service(self) -> TransactionWriteService:
-        return TransactionWriteService(
+    def _get_transaction_module(self) -> LedgerTransactionModule:
+        return LedgerTransactionModule(
             self._ledger_id,
             owner_user_id=self._owner_user_id,
         )
@@ -170,7 +199,8 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             subscription_ids = {row.subscription_id for row in rows}
             if len(subscription_ids) != 1:
                 raise ValueError(
-                    "Occurrence transactions are already bound to different subscriptions"
+                    "Occurrence transactions are already bound to different "
+                    "subscriptions"
                 )
             subscription = await session.get(
                 SubscriptionModel, next(iter(subscription_ids))
@@ -334,12 +364,16 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         icon_url: str | None = None,
         occurrence_bindings: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
+        normalized_amount, normalized_currency = normalize_subscription_money(
+            amount,
+            currency,
+        )
         rule, effective_from, timezone = self._parse_schedule(schedule)
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             category_uuid = self._coerce_uuid(category_id)
             if category_uuid is not None:
-                await self._get_write_service().resolve_expense_category_id(
+                await self._get_transaction_module().resolve_expense_category_id(
                     session=session,
                     ledger_id=ledger_id,
                     category_id=self._uuid_str(category_uuid),
@@ -356,8 +390,8 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 icon_source=icon_source,
                 icon_key=icon_key,
                 icon_url=icon_url,
-                amount=amount,
-                currency=currency.upper(),
+                amount=normalized_amount,
+                currency=normalized_currency,
                 category_id=category_uuid,
                 account_id=account_uuid,
                 tags=normalize_transaction_tags_for_write(tags or []),
@@ -513,8 +547,10 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             await session.delete(row)
             return True
 
-    async def run_auto_post(self, *, as_of: date) -> dict[str, Any]:
+    async def run_auto_post(self, *, as_of: date | None = None) -> dict[str, Any]:
+        run_date = as_of or ledger_business_date()
         posted: list[dict[str, Any]] = []
+        failures: list[dict[str, Any]] = []
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             rows = (
@@ -528,10 +564,10 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                                 select(SubscriptionPauseModel.id).where(
                                     SubscriptionPauseModel.subscription_id
                                     == SubscriptionModel.id,
-                                    SubscriptionPauseModel.paused_from <= as_of,
+                                    SubscriptionPauseModel.paused_from <= run_date,
                                     (
                                         SubscriptionPauseModel.resumed_on.is_(None)
-                                        | (SubscriptionPauseModel.resumed_on > as_of)
+                                        | (SubscriptionPauseModel.resumed_on > run_date)
                                     ),
                                 )
                             ),
@@ -543,23 +579,67 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 .scalars()
                 .all()
             )
-            write_service = self._get_write_service()
+            transaction_module = self._get_transaction_module()
             fx_service = self._get_fx_service()
             for row in rows:
+                subscription_id = self._uuid_str(row.id) or ""
+                try:
+                    normalize_subscription_money(row.amount, row.currency)
+                    revisions, bindings, pauses = (
+                        await load_subscription_schedule_state(session, row.id)
+                    )
+                    posted_keys = {binding.occurrence_key for binding in bindings}
+                    projection = project_schedule(
+                        subscription_id=subscription_id,
+                        revisions=revisions,
+                        posted_occurrence_keys=posted_keys,
+                        as_of=run_date,
+                        pauses=pauses,
+                    )
+                except (InvalidSubscriptionMoneyError, ValueError) as exc:
+                    failures.append(
+                        self._auto_post_failure(
+                            row=row,
+                            code="contract_invalid",
+                            message=str(exc),
+                        )
+                    )
+                    logger.warning(
+                        "subscription_auto_post_contract_invalid",
+                        subscription_id=subscription_id,
+                        error=str(exc),
+                    )
+                    continue
+                except Exception as exc:
+                    failures.append(
+                        self._auto_post_failure(
+                            row=row,
+                            code="posting_failed",
+                            message=(
+                                "Posting failed and no changes were committed for "
+                                "this subscription"
+                            ),
+                        )
+                    )
+                    logger.warning(
+                        "subscription_auto_post_subscription_failed",
+                        subscription_id=subscription_id,
+                        error=str(exc),
+                    )
+                    continue
+
                 account = await session.get(AccountModel, row.account_id)
                 if account is None or account.ledger_id != ledger_id:
+                    for occurrence in projection.outstanding:
+                        failures.append(
+                            self._auto_post_failure(
+                                row=row,
+                                occurrence=occurrence,
+                                code="account_unavailable",
+                                message="Subscription account is unavailable",
+                            )
+                        )
                     continue
-                revisions, bindings, pauses = await load_subscription_schedule_state(
-                    session, row.id
-                )
-                posted_keys = {binding.occurrence_key for binding in bindings}
-                projection = project_schedule(
-                    subscription_id=self._uuid_str(row.id) or "",
-                    revisions=revisions,
-                    posted_occurrence_keys=posted_keys,
-                    as_of=as_of,
-                    pauses=pauses,
-                )
                 for occurrence in projection.outstanding:
                     try:
                         async with session.begin_nested():
@@ -569,25 +649,64 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                                 row=row,
                                 account=account,
                                 occurrence=occurrence,
-                                write_service=write_service,
+                                transaction_module=transaction_module,
                                 fx_service=fx_service,
-                                as_of=as_of,
+                                as_of=run_date,
                                 revisions=revisions,
                                 pauses=pauses,
                                 posted_keys=posted_keys,
                             )
                         posted.append(item)
                     except Exception as exc:
+                        failures.append(
+                            self._auto_post_failure(
+                                row=row,
+                                occurrence=occurrence,
+                                code="posting_failed",
+                                message=(
+                                    "Posting failed and no changes were committed for "
+                                    "this occurrence"
+                                ),
+                            )
+                        )
                         logger.warning(
                             "subscription_auto_post_item_failed",
-                            subscription_id=self._uuid_str(row.id),
+                            subscription_id=subscription_id,
                             occurrence_key=occurrence.occurrence_key,
                             error=str(exc),
                         )
+        status = (
+            "available"
+            if not failures
+            else "partial"
+            if posted
+            else "unavailable"
+        )
         return {
-            "as_of": as_of.isoformat(),
+            "as_of": run_date.isoformat(),
+            "status": status,
             "posted_count": len(posted),
             "posted": posted,
+            "failure_count": len(failures),
+            "failures": failures,
+        }
+
+    def _auto_post_failure(
+        self,
+        *,
+        row: SubscriptionModel,
+        code: str,
+        message: str,
+        occurrence: SubscriptionOccurrence | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "subscription_id": self._uuid_str(row.id) or "",
+            "occurrence_key": (
+                occurrence.occurrence_key if occurrence is not None else None
+            ),
+            "name": row.name,
+            "code": code,
+            "message": message,
         }
 
     async def _post_occurrence(
@@ -598,7 +717,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         row: SubscriptionModel,
         account: AccountModel,
         occurrence: SubscriptionOccurrence,
-        write_service: TransactionWriteService,
+        transaction_module: LedgerTransactionModule,
         fx_service: LedgerFxService,
         as_of: date,
         revisions: Sequence[SubscriptionScheduleRevision],
@@ -638,7 +757,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             fx_rate_source="fx_rates",
             tags=normalize_tags_for_api(row.tags),
         )
-        result = await write_service.create_transaction(
+        result = await transaction_module.create(
             payload, session=session, ledger_id=ledger_id
         )
         transaction_id = self._coerce_uuid(result["transaction"]["id"])
@@ -822,19 +941,25 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         row: SubscriptionModel,
         patch: Mapping[str, Any],
     ) -> None:
+        if "amount" in patch or "currency" in patch:
+            amount, currency = normalize_subscription_money(
+                patch.get("amount", row.amount),
+                patch.get("currency", row.currency),
+            )
+            row.amount = amount
+            row.currency = currency
+
         for key, value in patch.items():
             if key in {"name", "icon_source", "icon_key", "icon_url"}:
                 setattr(row, key, str(value).strip() if value is not None else None)
             elif key == "source_url":
                 row.source_url = str(value).strip() if value else None
-            elif key == "amount":
-                row.amount = Decimal(str(value))
-            elif key == "currency":
-                row.currency = str(value).upper()
+            elif key in {"amount", "currency"}:
+                continue
             elif key == "category_id":
                 category_uuid = self._coerce_uuid(value)
                 if category_uuid is not None:
-                    await self._get_write_service().resolve_expense_category_id(
+                    await self._get_transaction_module().resolve_expense_category_id(
                         session=session,
                         ledger_id=ledger_id,
                         category_id=self._uuid_str(category_uuid),
@@ -908,7 +1033,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 raise ValueError(
                     f"{due_date.isoformat()} is not an occurrence of the schedule"
                 )
-            transaction = await session.get(TransactionModel, transaction_id)
+            transaction = await session.get(CurrentTransactionModel, transaction_id)
             if transaction is None or transaction.ledger_id != ledger_id:
                 raise ValueError("occurrence transaction was not found in the ledger")
             session.add(

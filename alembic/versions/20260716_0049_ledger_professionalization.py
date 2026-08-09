@@ -145,7 +145,23 @@ def _replace_foreign_key(
     remote_columns: list[str],
     ondelete: str,
 ) -> None:
-    op.drop_constraint(name, table, type_="foreignkey")
+    matching = [
+        foreign_key
+        for foreign_key in sa.inspect(op.get_bind()).get_foreign_keys(table)
+        if foreign_key.get("constrained_columns") == local_columns
+    ]
+    if len(matching) > 1:
+        raise RuntimeError(
+            f"Cannot replace {table}({', '.join(local_columns)}): "
+            "multiple foreign keys own the same local columns"
+        )
+    if matching:
+        existing_name = matching[0].get("name")
+        if not existing_name:
+            raise RuntimeError(
+                f"Cannot replace unnamed foreign key on {table}"
+            )
+        op.drop_constraint(existing_name, table, type_="foreignkey")
     op.create_foreign_key(
         name,
         table,

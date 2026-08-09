@@ -1,0 +1,2220 @@
+"""Durable Chat turn lifecycle and steer-input queue.
+
+This Module is Vestry's single owner for the Codex-style turn Interface:
+``turn/start`` admission, ``turn/steer`` pending input, exact interruption,
+and terminal status.  The Postgres adapter commits a new turn and its durable
+intent fence in one transaction; the in-memory adapter implements the same
+Interface for isolated runtime tests.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import secrets
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any, Literal, Protocol
+from uuid import UUID
+
+from vestry.runtime.chat_protocol_error import project_codex_turn_error
+from vestry.runtime.chat_run_events import ChatRunEventRecord, ChatRunEventStore
+from vestry.runtime.contracts import (
+    RunCompletedEvent,
+    RunFailedEvent,
+    RunInterruptedEvent,
+)
+from vestry.runtime.durable_intent import (
+    DurableIntentCheckpointStore,
+    IntentFrontierCheckpoint,
+    stable_payload_sha256,
+)
+from vestry.runtime.transcript_items import ModelRolloutItem
+
+TurnKind = Literal["regular", "automation"]
+TurnInputState = Literal["pending", "committed", "cancelled"]
+ProtocolRecordKind = Literal[
+    "turn_started",
+    "turn_completed",
+    "item_started",
+    "item_delta",
+    "item_completed",
+    "error",
+    "sidecar",
+    "context_marker",
+]
+
+TURN_ABORTED_CONTEXT_MARKER = (
+    "<turn_aborted>\n"
+    "The user interrupted the previous turn on purpose. Any running unified "
+    "exec processes may still be running in the background. If any "
+    "tools/commands were aborted, they may have partially executed.\n"
+    "</turn_aborted>"
+)
+
+
+def new_turn_id() -> str:
+    """Generate the UUIDv7 submission identity exposed as a turn id."""
+
+    timestamp_ms = time.time_ns() // 1_000_000
+    if timestamp_ms >= 1 << 48:
+        raise OverflowError("UUIDv7 timestamp exceeds its 48-bit field")
+    value = (
+        (timestamp_ms << 80)
+        | (0x7 << 76)
+        | (secrets.randbits(12) << 64)
+        | (0b10 << 62)
+        | secrets.randbits(62)
+    )
+    return str(UUID(int=value))
+
+
+class ChatTurnStatus(StrEnum):
+    COMPLETED = "completed"
+    INTERRUPTED = "interrupted"
+    FAILED = "failed"
+    IN_PROGRESS = "inProgress"
+
+
+@dataclass(frozen=True, slots=True)
+class ChatTurn:
+    id: str
+    thread_id: str
+    status: ChatTurnStatus
+    kind: TurnKind
+    client_user_message_id: str | None
+    error: dict[str, Any] | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    interrupt_requested: bool = False
+
+    def wire(
+        self,
+        *,
+        items: Sequence[dict[str, Any]] = (),
+        items_view: Literal["notLoaded", "summary", "full"] = "notLoaded",
+    ) -> dict[str, Any]:
+        started_at = int(self.started_at.timestamp()) if self.started_at else None
+        completed_at = int(self.completed_at.timestamp()) if self.completed_at else None
+        duration_ms = (
+            max(0, int((self.completed_at - self.started_at).total_seconds() * 1000))
+            if self.started_at is not None and self.completed_at is not None
+            else None
+        )
+        return {
+            "id": self.id,
+            "items": [dict(item) for item in items],
+            "itemsView": items_view,
+            "error": self.error,
+            "status": self.status.value,
+            "startedAt": started_at,
+            "completedAt": completed_at,
+            "durationMs": duration_ms,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ChatTurnInput:
+    turn_id: str
+    ordinal: int
+    client_user_message_id: str | None
+    input: tuple[dict[str, Any], ...]
+    state: TurnInputState
+
+
+@dataclass(frozen=True, slots=True)
+class ChatTurnInputDrain:
+    """One atomic pending-input commit plus its replayable UI records."""
+
+    inputs: tuple[ChatTurnInput, ...]
+    records: tuple[ChatRunEventRecord, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ChatProtocolRecordWrite:
+    """Thread-neutral canonical record supplied by the runtime projector."""
+
+    source_key: str
+    source_sequence: int
+    record_kind: ProtocolRecordKind
+    payload: dict[str, Any]
+    context_only: bool = False
+    created_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ChatProtocolRecord:
+    """One thread-owned canonical record used identically by live and replay."""
+
+    user_id: str
+    thread_id: str
+    turn_id: str
+    sequence: int
+    source_key: str
+    source_sequence: int
+    record_kind: ProtocolRecordKind
+    payload: dict[str, Any]
+    context_only: bool
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ChatTurnAdmission:
+    """One atomic Turn admission."""
+
+    turn: ChatTurn
+
+
+@dataclass(frozen=True, slots=True)
+class ChatThreadFork:
+    """A Codex thread fork with a stable snapshot of inherited turns."""
+
+    thread_id: str
+    session_id: str
+    forked_from_id: str
+    metadata: dict[str, Any]
+    turns: tuple[ChatTurn, ...]
+    created_at: datetime
+
+    @property
+    def turn_ids(self) -> tuple[str, ...]:
+        return tuple(turn.id for turn in self.turns)
+
+
+class ChatTurnControlError(RuntimeError):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        data: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.data = data
+
+
+class ChatTurnControl(Protocol):
+    async def admit_start(
+        self,
+        *,
+        checkpoint: IntentFrontierCheckpoint,
+        lease_id: str,
+        kind: TurnKind,
+        client_user_message_id: str | None,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> ChatTurnAdmission: ...
+
+    async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None: ...
+
+    async def publish_initial_input(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[ChatRunEventRecord, ...]: ...
+
+    async def get_turn(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> ChatTurn | None: ...
+
+    async def active_tip_turn_id(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> str | None: ...
+
+    async def thread_turn_ids(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> tuple[str, ...]: ...
+
+    async def thread_metadata(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> dict[str, Any] | None: ...
+
+    async def replace_thread_metadata(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]: ...
+
+    async def append_protocol_records(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+        records: Sequence[ChatProtocolRecordWrite],
+    ) -> tuple[ChatProtocolRecord, ...]: ...
+
+    async def protocol_records(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_ids: Sequence[str] | None = None,
+        after_sequence: int | None = None,
+    ) -> tuple[ChatProtocolRecord, ...]: ...
+
+    async def fork_thread(
+        self,
+        *,
+        user_id: str,
+        source_thread_id: str,
+        new_thread_id: str,
+        metadata: dict[str, Any],
+        last_turn_id: str | None,
+        before_turn_id: str | None,
+    ) -> ChatThreadFork: ...
+
+    async def steer(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        expected_turn_id: str,
+        client_user_message_id: str | None,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> str: ...
+
+    async def drain_pending_inputs(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> ChatTurnInputDrain: ...
+
+    async def request_interrupt(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> ChatTurn | None: ...
+
+    async def commit_terminal(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+        items: Sequence[ModelRolloutItem],
+        terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
+    ) -> list[ChatRunEventRecord]: ...
+
+
+def _turn_from_row(row: Any) -> ChatTurn:
+    return ChatTurn(
+        id=str(row["turn_id"]),
+        thread_id=str(row["session_id"]),
+        status=ChatTurnStatus(str(row["status"])),
+        kind=str(row["kind"]),  # type: ignore[arg-type]
+        client_user_message_id=row["client_user_message_id"],
+        error=(_json_object(row["error"]) if row["error"] is not None else None),
+        started_at=row["started_at"],
+        completed_at=row["completed_at"],
+        interrupt_requested=row["interrupt_requested_at"] is not None,
+    )
+
+
+def _protocol_record_from_row(row: Any) -> ChatProtocolRecord:
+    return ChatProtocolRecord(
+        user_id=str(row["user_id"]),
+        thread_id=str(row["thread_id"]),
+        turn_id=str(row["turn_id"]),
+        sequence=int(row["sequence"]),
+        source_key=str(row["source_key"]),
+        source_sequence=int(row["source_sequence"]),
+        record_kind=str(row["record_kind"]),  # type: ignore[arg-type]
+        payload=_json_object(row["payload"]),
+        context_only=bool(row["context_only"]),
+        created_at=row["created_at"],
+    )
+
+
+def _copy_json_object(payload: dict[str, Any]) -> dict[str, Any]:
+    copied = json.loads(json.dumps(payload, ensure_ascii=False))
+    if not isinstance(copied, dict):
+        raise ValueError("value must be a JSON object")
+    return copied
+
+
+def _json_object(value: Any) -> dict[str, Any]:
+    parsed = json.loads(value) if isinstance(value, str) else value
+    if not isinstance(parsed, dict):
+        raise ValueError("stored JSON value must be an object")
+    return _copy_json_object(parsed)
+
+
+def _json_object_array(value: Any) -> tuple[dict[str, Any], ...]:
+    parsed = json.loads(value) if isinstance(value, str) else value
+    if not isinstance(parsed, list):
+        raise ValueError("stored JSON value must be an array")
+    return tuple(_json_object(item) for item in parsed)
+
+
+def _validate_protocol_record_writes(
+    records: Sequence[ChatProtocolRecordWrite],
+) -> list[tuple[str, int]]:
+    source_ids = [(record.source_key, record.source_sequence) for record in records]
+    if any(not source_key for source_key, _ in source_ids):
+        raise ValueError("protocol record source_key must not be empty")
+    if any(source_sequence < 0 for _, source_sequence in source_ids):
+        raise ValueError("protocol record source_sequence must be non-negative")
+    if len(set(source_ids)) != len(source_ids):
+        raise ValueError("protocol record source identities must be unique")
+    if any(
+        (record.record_kind == "context_marker") != record.context_only
+        for record in records
+    ):
+        raise ValueError("only context_marker records may be context-only")
+    return source_ids
+
+
+class PostgresChatTurnControl:
+    """Postgres adapter for the Chat turn-control Interface."""
+
+    def __init__(
+        self,
+        *,
+        memory: Any,
+        event_store: ChatRunEventStore,
+        lease_seconds: float = 180.0,
+    ) -> None:
+        self._memory = memory
+        self._event_store = event_store
+        self._lease_seconds = max(10.0, float(lease_seconds))
+
+    async def admit_start(
+        self,
+        *,
+        checkpoint: IntentFrontierCheckpoint,
+        lease_id: str,
+        kind: TurnKind,
+        client_user_message_id: str | None,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> ChatTurnAdmission:
+        if checkpoint.phase != "admitted" or checkpoint.frontier_index != 0:
+            raise ValueError("turn admission requires admitted frontier zero")
+        serialized = checkpoint.model_dump(mode="json", exclude_none=True)
+        checkpoint_payload = json.dumps(
+            serialized,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        checkpoint_hash = stable_payload_sha256(serialized)
+        input_payload = json.dumps(
+            input_items,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        async with self._memory._connection() as conn, conn.transaction():
+            await self._event_store.lock_run_lifecycle_on_connection(
+                conn,
+                run_id=checkpoint.run_id,
+            )
+            state = await conn.fetchrow(
+                """
+                SELECT active_turn_id
+                FROM chat_session_turn_state
+                WHERE user_id = $1 AND session_id = $2
+                FOR UPDATE
+                """,
+                checkpoint.user_id,
+                checkpoint.session_id,
+            )
+            active_turn_id = state["active_turn_id"] if state is not None else None
+            if active_turn_id is not None:
+                raise ChatTurnControlError(
+                    "ACTIVE_TURN",
+                    "thread already has an active turn",
+                    data={"actualTurnId": str(active_turn_id)},
+                )
+            intent = await conn.fetchrow(
+                """
+                INSERT INTO rag_intent_checkpoints (
+                    user_id, session_id, run_id, status, frontier_index,
+                    checkpoint, checkpoint_hash, lease_id, lease_expires_at
+                )
+                VALUES ($1, $2, $3, 'claimed', 0, $4::jsonb, $5, $6::uuid,
+                        NOW() + make_interval(secs => $7::double precision))
+                ON CONFLICT DO NOTHING
+                RETURNING run_id
+                """,
+                checkpoint.user_id,
+                checkpoint.session_id,
+                checkpoint.run_id,
+                checkpoint_payload,
+                checkpoint_hash,
+                lease_id,
+                self._lease_seconds,
+            )
+            if intent is None:
+                active = await conn.fetchrow(
+                    """
+                    SELECT turn_id FROM chat_turns
+                    WHERE user_id = $1 AND session_id = $2
+                      AND status = 'inProgress'
+                    ORDER BY started_at DESC LIMIT 1
+                    """,
+                    checkpoint.user_id,
+                    checkpoint.session_id,
+                )
+                raise ChatTurnControlError(
+                    "ACTIVE_TURN",
+                    "thread already has an active durable intent",
+                    data={
+                        "actualTurnId": (
+                            str(active["turn_id"]) if active is not None else None
+                        )
+                    },
+                )
+
+            row = await conn.fetchrow(
+                """
+                INSERT INTO chat_turns (
+                    user_id, session_id, turn_id, ordinal, kind, status,
+                    client_user_message_id
+                )
+                VALUES (
+                    $1, $2, $3,
+                    (SELECT COALESCE(MAX(ordinal) + 1, 0) FROM chat_turns
+                     WHERE user_id = $1 AND session_id = $2),
+                    $4, 'inProgress', $5
+                )
+                RETURNING *
+                """,
+                checkpoint.user_id,
+                checkpoint.session_id,
+                checkpoint.run_id,
+                kind,
+                client_user_message_id,
+            )
+            await conn.execute(
+                """
+                INSERT INTO chat_turn_inputs (
+                    user_id, session_id, turn_id, ordinal,
+                    client_user_message_id, input, state, committed_at
+                )
+                VALUES ($1, $2, $3, 0, $4, $5::jsonb, 'committed', NOW())
+                """,
+                checkpoint.user_id,
+                checkpoint.session_id,
+                checkpoint.run_id,
+                client_user_message_id,
+                input_payload,
+            )
+            await conn.execute(
+                """
+                INSERT INTO chat_session_turn_state (
+                    user_id, session_id, active_turn_id
+                )
+                VALUES ($1, $2, $3)
+                ON CONFLICT (user_id, session_id) DO UPDATE
+                SET active_turn_id = EXCLUDED.active_turn_id,
+                    interrupt_requested_at = NULL,
+                    updated_at = NOW()
+                """,
+                checkpoint.user_id,
+                checkpoint.session_id,
+                checkpoint.run_id,
+            )
+        assert row is not None
+        return ChatTurnAdmission(turn=_turn_from_row(row))
+
+    async def publish_initial_input(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[ChatRunEventRecord, ...]:
+        async with self._memory._connection() as conn, conn.transaction():
+            await self._event_store.lock_run_lifecycle_on_connection(
+                conn,
+                run_id=turn_id,
+            )
+            row = await conn.fetchrow(
+                """
+                SELECT client_user_message_id, input
+                FROM chat_turn_inputs
+                WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                  AND ordinal = 0 AND state = 'committed'
+                """,
+                user_id,
+                thread_id,
+                turn_id,
+            )
+            if row is None:
+                raise ChatTurnControlError(
+                    "INITIAL_INPUT_NOT_FOUND",
+                    "turn has no committed initial input",
+                    data={"turnId": turn_id},
+                )
+            content = _json_object_array(row["input"])
+            if not content:
+                return ()
+            records = await self._event_store.append_thread_items_on_connection(
+                conn,
+                run_id=turn_id,
+                session_id=thread_id,
+                user_id=user_id,
+                items=(
+                    {
+                        "type": "userMessage",
+                        "id": f"{turn_id}:user:0",
+                        "clientId": row["client_user_message_id"],
+                        "content": list(content),
+                    },
+                ),
+                seqs=(0,),
+            )
+        return tuple(records)
+
+    async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None:
+        async with self._memory._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT turn.* FROM chat_session_turn_state AS state
+                JOIN chat_turns AS turn
+                  ON turn.user_id = state.user_id
+                 AND turn.session_id = state.session_id
+                 AND turn.turn_id = state.active_turn_id
+                WHERE state.user_id = $1 AND state.session_id = $2
+                """,
+                user_id,
+                thread_id,
+            )
+        return _turn_from_row(row) if row is not None else None
+
+    async def get_turn(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> ChatTurn | None:
+        async with self._memory._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT * FROM chat_turns
+                WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                """,
+                user_id,
+                thread_id,
+                turn_id,
+            )
+        return _turn_from_row(row) if row is not None else None
+
+    async def active_tip_turn_id(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> str | None:
+        turn_ids = await self.thread_turn_ids(user_id=user_id, thread_id=thread_id)
+        return turn_ids[-1] if turn_ids else None
+
+    async def thread_turn_ids(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> tuple[str, ...]:
+        async with self._memory._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT turn_id
+                FROM chat_turns
+                WHERE user_id = $1 AND session_id = $2
+                ORDER BY ordinal
+                """,
+                user_id,
+                thread_id,
+            )
+        return tuple(str(row["turn_id"]) for row in rows)
+
+    async def thread_metadata(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> dict[str, Any] | None:
+        async with self._memory._connection() as conn:
+            metadata = await conn.fetchval(
+                """
+                SELECT metadata
+                FROM chat_thread_metadata
+                WHERE user_id = $1 AND thread_id = $2
+                """,
+                user_id,
+                thread_id,
+            )
+        return _json_object(metadata) if metadata is not None else None
+
+    async def replace_thread_metadata(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        snapshot = _copy_json_object(metadata)
+        async with self._memory._connection() as conn:
+            stored = await conn.fetchval(
+                """
+                INSERT INTO chat_thread_metadata (
+                    user_id, thread_id, metadata, updated_at
+                )
+                VALUES ($1, $2, $3::jsonb, NOW())
+                ON CONFLICT (user_id, thread_id) DO UPDATE
+                SET metadata = EXCLUDED.metadata,
+                    updated_at = EXCLUDED.updated_at
+                RETURNING metadata
+                """,
+                user_id,
+                thread_id,
+                json.dumps(
+                    snapshot,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
+            )
+        return _json_object(stored)
+
+    async def append_protocol_records(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+        records: Sequence[ChatProtocolRecordWrite],
+    ) -> tuple[ChatProtocolRecord, ...]:
+        if not records:
+            return ()
+        source_ids = _validate_protocol_record_writes(records)
+        async with self._memory._connection() as conn, conn.transaction():
+            turn_exists = await conn.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM chat_turns
+                    WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                )
+                """,
+                user_id,
+                thread_id,
+                turn_id,
+            )
+            if not turn_exists:
+                raise ChatTurnControlError(
+                    "TURN_NOT_FOUND",
+                    "protocol record turn does not exist",
+                    data={"turnId": turn_id},
+                )
+            await conn.execute(
+                """
+                INSERT INTO chat_protocol_thread_state (
+                    user_id, thread_id, next_sequence
+                )
+                SELECT $1, $2, COALESCE(MAX(sequence) + 1, 1)
+                FROM chat_protocol_records
+                WHERE user_id = $1 AND thread_id = $2
+                ON CONFLICT (user_id, thread_id) DO NOTHING
+                """,
+                user_id,
+                thread_id,
+            )
+            next_sequence = int(
+                await conn.fetchval(
+                    """
+                    SELECT next_sequence
+                    FROM chat_protocol_thread_state
+                    WHERE user_id = $1 AND thread_id = $2
+                    FOR UPDATE
+                    """,
+                    user_id,
+                    thread_id,
+                )
+            )
+            existing_rows = await conn.fetch(
+                """
+                SELECT record.*
+                FROM chat_protocol_records AS record
+                JOIN UNNEST($3::text[], $4::bigint[])
+                    AS source(source_key, source_sequence)
+                  ON source.source_key = record.source_key
+                 AND source.source_sequence = record.source_sequence
+                WHERE record.user_id = $1 AND record.thread_id = $2
+                """,
+                user_id,
+                thread_id,
+                [source_key for source_key, _ in source_ids],
+                [source_sequence for _, source_sequence in source_ids],
+            )
+            existing = {
+                (record.source_key, record.source_sequence): record
+                for record in (
+                    _protocol_record_from_row(row) for row in existing_rows
+                )
+            }
+            allocated: dict[tuple[str, int], ChatProtocolRecord] = dict(existing)
+            new_rows: list[tuple[Any, ...]] = []
+            for expected in records:
+                source_id = (expected.source_key, expected.source_sequence)
+                stored = existing.get(source_id)
+                if stored is not None and (
+                    stored.turn_id != turn_id
+                    or stored.record_kind != expected.record_kind
+                    or stored.payload != expected.payload
+                    or stored.context_only != expected.context_only
+                ):
+                    raise ChatTurnControlError(
+                        "PROTOCOL_RECORD_CONFLICT",
+                        "protocol record source already owns different content",
+                        data={
+                            "turnId": turn_id,
+                            "sourceKey": expected.source_key,
+                            "sourceSequence": expected.source_sequence,
+                        },
+                    )
+                if stored is not None:
+                    continue
+                sequence = next_sequence + len(new_rows)
+                new_rows.append(
+                    (
+                        user_id,
+                        thread_id,
+                        turn_id,
+                        sequence,
+                        expected.source_key,
+                        expected.source_sequence,
+                        expected.record_kind,
+                        json.dumps(
+                            expected.payload,
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ),
+                        expected.context_only,
+                        expected.created_at,
+                    )
+                )
+            if new_rows:
+                rows = await conn.fetch(
+                    """
+                    INSERT INTO chat_protocol_records (
+                        user_id, thread_id, turn_id, sequence,
+                        source_key, source_sequence, record_kind,
+                        payload, context_only, created_at
+                    )
+                    SELECT batch.user_id, batch.thread_id, batch.turn_id,
+                           batch.sequence, batch.source_key,
+                           batch.source_sequence, batch.record_kind,
+                           batch.payload::jsonb, batch.context_only,
+                           COALESCE(batch.created_at, NOW())
+                    FROM UNNEST(
+                        $1::text[], $2::text[], $3::text[], $4::bigint[],
+                        $5::text[], $6::bigint[], $7::text[], $8::text[],
+                        $9::boolean[], $10::timestamptz[]
+                    ) AS batch(
+                        user_id, thread_id, turn_id, sequence,
+                        source_key, source_sequence, record_kind,
+                        payload, context_only, created_at
+                    )
+                    RETURNING *
+                    """,
+                    *([list(column) for column in zip(*new_rows, strict=True)]),
+                )
+                for row in rows:
+                    record = _protocol_record_from_row(row)
+                    allocated[(record.source_key, record.source_sequence)] = record
+                await conn.execute(
+                    """
+                    UPDATE chat_protocol_thread_state
+                    SET next_sequence = $3, updated_at = NOW()
+                    WHERE user_id = $1 AND thread_id = $2
+                    """,
+                    user_id,
+                    thread_id,
+                    next_sequence + len(new_rows),
+                )
+        return tuple(
+            sorted(
+                (allocated[source_id] for source_id in source_ids),
+                key=lambda record: record.sequence,
+            )
+        )
+
+    async def protocol_records(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_ids: Sequence[str] | None = None,
+        after_sequence: int | None = None,
+    ) -> tuple[ChatProtocolRecord, ...]:
+        async with self._memory._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT record.*
+                FROM chat_protocol_records AS record
+                JOIN chat_turns AS turn
+                  ON turn.user_id = record.user_id
+                 AND turn.session_id = record.thread_id
+                 AND turn.turn_id = record.turn_id
+                WHERE record.user_id = $1 AND record.thread_id = $2
+                  AND ($3::text[] IS NULL OR record.turn_id = ANY($3::text[]))
+                  AND ($4::bigint IS NULL OR record.sequence > $4)
+                ORDER BY record.sequence
+                """,
+                user_id,
+                thread_id,
+                list(turn_ids) if turn_ids is not None else None,
+                after_sequence,
+            )
+        return tuple(_protocol_record_from_row(row) for row in rows)
+
+    async def fork_thread(
+        self,
+        *,
+        user_id: str,
+        source_thread_id: str,
+        new_thread_id: str,
+        metadata: dict[str, Any],
+        last_turn_id: str | None,
+        before_turn_id: str | None,
+    ) -> ChatThreadFork:
+        metadata_snapshot = _copy_json_object(metadata)
+        if last_turn_id is not None and before_turn_id is not None:
+            raise ChatTurnControlError(
+                "INVALID_REQUEST",
+                "`beforeTurnId` cannot be combined with `lastTurnId`",
+            )
+        async with self._memory._connection() as conn, conn.transaction(
+            isolation="repeatable_read"
+        ):
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                f"chat-thread-fork:{user_id}:{source_thread_id}",
+            )
+            source_active = await conn.fetchval(
+                """
+                SELECT active_turn_id FROM chat_session_turn_state
+                WHERE user_id = $1 AND session_id = $2
+                """,
+                user_id,
+                source_thread_id,
+            )
+            rows = await conn.fetch(
+                """
+                SELECT * FROM chat_turns
+                WHERE user_id = $1 AND session_id = $2
+                ORDER BY ordinal
+                """,
+                user_id,
+                source_thread_id,
+            )
+            boundary_id = before_turn_id or last_turn_id
+            if boundary_id is not None:
+                boundary_index = next(
+                    (
+                        index
+                        for index, row in enumerate(rows)
+                        if str(row["turn_id"]) == boundary_id
+                    ),
+                    None,
+                )
+                if boundary_index is None:
+                    boundary_name = (
+                        "beforeTurnId" if before_turn_id is not None else "lastTurnId"
+                    )
+                    raise ChatTurnControlError(
+                        "TURN_NOT_FOUND",
+                        f"{boundary_name} '{boundary_id}' was not found "
+                        "in the source thread",
+                        data={"turnId": boundary_id},
+                    )
+                if (
+                    last_turn_id is not None
+                    and str(rows[boundary_index]["status"]) == "inProgress"
+                ):
+                    raise ChatTurnControlError(
+                        "ACTIVE_TURN",
+                        f"lastTurnId '{boundary_id}' identifies an in-progress turn",
+                        data={"turnId": boundary_id},
+                    )
+                end = (
+                    boundary_index
+                    if before_turn_id is not None
+                    else boundary_index + 1
+                )
+                rows = rows[:end]
+
+            source_exists = await conn.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM rag_session_meta
+                    WHERE user_id = $1 AND session_id = $2
+                )
+                """,
+                user_id,
+                source_thread_id,
+            )
+            if not source_exists:
+                raise ChatTurnControlError(
+                    "THREAD_NOT_FOUND",
+                    f"no rollout found for thread id {source_thread_id}",
+                )
+            created_at = await conn.fetchval(
+                """
+                INSERT INTO chat_thread_forks (
+                    user_id, thread_id, forked_from_id,
+                    last_turn_id, before_turn_id
+                )
+                VALUES ($1, $2, $3, $4, $5)
+                RETURNING created_at
+                """,
+                user_id,
+                new_thread_id,
+                source_thread_id,
+                last_turn_id,
+                before_turn_id,
+            )
+            await conn.execute(
+                """
+                INSERT INTO chat_thread_metadata (
+                    user_id, thread_id, metadata, created_at, updated_at
+                )
+                VALUES ($1, $2, $3::jsonb, $4, $4)
+                """,
+                user_id,
+                new_thread_id,
+                json.dumps(
+                    metadata_snapshot,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
+                created_at,
+            )
+            await conn.execute(
+                """
+                INSERT INTO rag_session_meta (
+                    session_id, user_id, title, title_status, title_source,
+                    title_updated_at, source_kind, updated_at
+                )
+                SELECT $3, user_id, title, title_status, title_source,
+                       title_updated_at, source_kind, NOW()
+                FROM rag_session_meta
+                WHERE user_id = $1 AND session_id = $2
+                """,
+                user_id,
+                source_thread_id,
+                new_thread_id,
+            )
+            copied_turns = tuple(
+                replace(
+                    _turn_from_row(row),
+                    thread_id=new_thread_id,
+                    status=(
+                        ChatTurnStatus.INTERRUPTED
+                        if str(row["turn_id"]) == str(source_active)
+                        else ChatTurnStatus(str(row["status"]))
+                    ),
+                    error=None if str(row["turn_id"]) == str(source_active) else (
+                        _json_object(row["error"])
+                        if row["error"] is not None
+                        else None
+                    ),
+                    completed_at=(
+                        created_at
+                        if str(row["turn_id"]) == str(source_active)
+                        else row["completed_at"]
+                    ),
+                    interrupt_requested=False,
+                )
+                for row in rows
+            )
+            if copied_turns:
+                await conn.executemany(
+                    """
+                    INSERT INTO chat_turns (
+                        user_id, session_id, turn_id, ordinal, kind, status,
+                        client_user_message_id, error, interrupt_requested_at,
+                        started_at, completed_at, created_at, updated_at
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, NULL,
+                            $9, $10, $11, $12)
+                    """,
+                    [
+                        (
+                            user_id,
+                            new_thread_id,
+                            turn.id,
+                            index,
+                            turn.kind,
+                            turn.status.value,
+                            turn.client_user_message_id,
+                            json.dumps(turn.error) if turn.error is not None else None,
+                            turn.started_at,
+                            turn.completed_at,
+                            row["created_at"],
+                            created_at,
+                        )
+                        for index, (row, turn) in enumerate(
+                            zip(rows, copied_turns, strict=True)
+                        )
+                    ],
+                )
+                selected_turn_ids = [turn.id for turn in copied_turns]
+                await conn.execute(
+                    """
+                    INSERT INTO chat_turn_inputs (
+                        user_id, session_id, turn_id, ordinal,
+                        client_user_message_id, input, state,
+                        accepted_at, committed_at
+                    )
+                    SELECT input.user_id, $3, input.turn_id, input.ordinal,
+                           input.client_user_message_id, input.input,
+                           CASE
+                               WHEN input.turn_id = $4 AND input.state = 'pending'
+                                   THEN 'cancelled'
+                               ELSE input.state
+                           END,
+                           input.accepted_at,
+                           CASE
+                               WHEN input.turn_id = $4 AND input.state = 'pending'
+                                   THEN NULL
+                               ELSE input.committed_at
+                           END
+                    FROM chat_turn_inputs AS input
+                    WHERE input.user_id = $1 AND input.session_id = $2
+                      AND input.turn_id = ANY($5::text[])
+                    ORDER BY input.turn_id, input.ordinal
+                    """,
+                    user_id,
+                    source_thread_id,
+                    new_thread_id,
+                    str(source_active) if source_active is not None else None,
+                    selected_turn_ids,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO chat_protocol_records (
+                        user_id, thread_id, turn_id, sequence,
+                        source_key, source_sequence, record_kind,
+                        payload, context_only, created_at
+                    )
+                    SELECT record.user_id, $3, record.turn_id, record.sequence,
+                           record.source_key, record.source_sequence,
+                           record.record_kind, record.payload,
+                           record.context_only, record.created_at
+                    FROM chat_protocol_records AS record
+                    WHERE record.user_id = $1 AND record.thread_id = $2
+                      AND record.turn_id = ANY($4::text[])
+                    ORDER BY record.sequence
+                    """,
+                    user_id,
+                    source_thread_id,
+                    new_thread_id,
+                    selected_turn_ids,
+                )
+                if (
+                    source_active is not None
+                    and str(source_active) in selected_turn_ids
+                ):
+                    await conn.execute(
+                        """
+                        INSERT INTO chat_protocol_records (
+                            user_id, thread_id, turn_id, sequence,
+                            source_key, source_sequence, record_kind,
+                            payload, context_only, created_at
+                        )
+                        SELECT $1, $2, $3, COALESCE(MAX(sequence), 0) + 1,
+                               $4, 0, 'context_marker', $5::jsonb, TRUE, $6
+                        FROM chat_protocol_records
+                        WHERE user_id = $1 AND thread_id = $2
+                        """,
+                        user_id,
+                        new_thread_id,
+                        str(source_active),
+                        (
+                            f"fork:{source_thread_id}:{new_thread_id}:"
+                            f"{source_active}:turn_aborted"
+                        ),
+                        json.dumps(
+                            {
+                                "type": "turn_aborted",
+                                "turnId": str(source_active),
+                                "text": TURN_ABORTED_CONTEXT_MARKER,
+                            },
+                            separators=(",", ":"),
+                        ),
+                        created_at,
+                    )
+            await conn.execute(
+                """
+                INSERT INTO chat_protocol_thread_state (
+                    user_id, thread_id, next_sequence, updated_at
+                )
+                SELECT $1, $2, COALESCE(MAX(sequence) + 1, 1), $3
+                FROM chat_protocol_records
+                WHERE user_id = $1 AND thread_id = $2
+                """,
+                user_id,
+                new_thread_id,
+                created_at,
+            )
+        return ChatThreadFork(
+            thread_id=new_thread_id,
+            session_id=new_thread_id,
+            forked_from_id=source_thread_id,
+            metadata=_copy_json_object(metadata_snapshot),
+            turns=copied_turns,
+            created_at=created_at,
+        )
+
+    async def steer(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        expected_turn_id: str,
+        client_user_message_id: str | None,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> str:
+        if not input_items:
+            raise ChatTurnControlError("EMPTY_INPUT", "input must not be empty")
+        payload = json.dumps(
+            input_items,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        async with self._memory._connection() as conn, conn.transaction():
+            active = await conn.fetchrow(
+                """
+                SELECT turn.* FROM chat_session_turn_state AS state
+                JOIN chat_turns AS turn
+                  ON turn.user_id = state.user_id
+                 AND turn.session_id = state.session_id
+                 AND turn.turn_id = state.active_turn_id
+                WHERE state.user_id = $1 AND state.session_id = $2
+                FOR UPDATE OF turn
+                """,
+                user_id,
+                thread_id,
+            )
+            if active is None:
+                raise ChatTurnControlError("NO_ACTIVE_TURN", "no active turn to steer")
+            actual_turn_id = str(active["turn_id"])
+            if actual_turn_id != expected_turn_id:
+                raise ChatTurnControlError(
+                    "EXPECTED_TURN_MISMATCH",
+                    f"expected active turn id `{expected_turn_id}` but found "
+                    f"`{actual_turn_id}`",
+                    data={"actualTurnId": actual_turn_id},
+                )
+            if str(active["kind"]) != "regular":
+                raise ChatTurnControlError(
+                    "ACTIVE_TURN_NOT_STEERABLE",
+                    f"cannot steer a {active['kind']} turn",
+                    data={"turnKind": str(active["kind"])},
+                )
+            ordinal = int(
+                await conn.fetchval(
+                    """
+                    SELECT COALESCE(MAX(ordinal), -1) + 1
+                    FROM chat_turn_inputs
+                    WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                    """,
+                    user_id,
+                    thread_id,
+                    actual_turn_id,
+                )
+            )
+            await conn.execute(
+                """
+                INSERT INTO chat_turn_inputs (
+                    user_id, session_id, turn_id, ordinal,
+                    client_user_message_id, input, state
+                )
+                VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'pending')
+                """,
+                user_id,
+                thread_id,
+                actual_turn_id,
+                ordinal,
+                client_user_message_id,
+                payload,
+            )
+        return actual_turn_id
+
+    async def drain_pending_inputs(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> ChatTurnInputDrain:
+        async with self._memory._connection() as conn, conn.transaction():
+            await self._event_store.lock_run_lifecycle_on_connection(
+                conn,
+                run_id=turn_id,
+            )
+            active = await conn.fetchrow(
+                """
+                SELECT * FROM chat_turns
+                WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                  AND status = 'inProgress'
+                FOR UPDATE
+                """,
+                user_id,
+                thread_id,
+                turn_id,
+            )
+            if active is None:
+                raise ChatTurnControlError(
+                    "NO_ACTIVE_TURN",
+                    "no active turn to drain",
+                )
+            rows = await conn.fetch(
+                """
+                SELECT turn_id, ordinal, client_user_message_id, input, state
+                FROM chat_turn_inputs
+                WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                  AND state = 'pending'
+                ORDER BY ordinal
+                FOR UPDATE
+                """,
+                user_id,
+                thread_id,
+                turn_id,
+            )
+            if rows:
+                await conn.execute(
+                    """
+                    UPDATE chat_turn_inputs
+                    SET state = 'committed', committed_at = NOW()
+                    WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                      AND state = 'pending'
+                    """,
+                    user_id,
+                    thread_id,
+                    turn_id,
+                )
+                records = await self._event_store.append_thread_items_on_connection(
+                    conn,
+                    run_id=turn_id,
+                    session_id=thread_id,
+                    user_id=user_id,
+                    items=[
+                        {
+                            "type": "userMessage",
+                            "id": f"{turn_id}:user:{int(row['ordinal'])}",
+                            "clientId": row["client_user_message_id"],
+                            "content": list(_json_object_array(row["input"])),
+                        }
+                        for row in rows
+                    ],
+                    seqs=[int(row["ordinal"]) for row in rows],
+                )
+            else:
+                records = []
+        return ChatTurnInputDrain(
+            inputs=tuple(
+                ChatTurnInput(
+                    turn_id=str(row["turn_id"]),
+                    ordinal=int(row["ordinal"]),
+                    client_user_message_id=row["client_user_message_id"],
+                    input=_json_object_array(row["input"]),
+                    state="committed",
+                )
+                for row in rows
+            ),
+            records=tuple(records),
+        )
+
+    async def request_interrupt(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> ChatTurn | None:
+        async with self._memory._connection() as conn, conn.transaction():
+            row = await conn.fetchrow(
+                """
+                SELECT turn.* FROM chat_session_turn_state AS state
+                JOIN chat_turns AS turn
+                  ON turn.user_id = state.user_id
+                 AND turn.session_id = state.session_id
+                 AND turn.turn_id = state.active_turn_id
+                WHERE state.user_id = $1 AND state.session_id = $2
+                FOR UPDATE OF turn
+                """,
+                user_id,
+                thread_id,
+            )
+            if row is None:
+                return None
+            actual_turn_id = str(row["turn_id"])
+            if turn_id and turn_id != actual_turn_id:
+                raise ChatTurnControlError(
+                    "EXPECTED_TURN_MISMATCH",
+                    f"expected active turn id {turn_id} but found {actual_turn_id}",
+                    data={"actualTurnId": actual_turn_id},
+                )
+            await conn.execute(
+                """
+                UPDATE chat_turns
+                SET interrupt_requested_at = COALESCE(interrupt_requested_at, NOW()),
+                    updated_at = NOW()
+                WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                """,
+                user_id,
+                thread_id,
+                actual_turn_id,
+            )
+            await conn.execute(
+                """
+                UPDATE chat_session_turn_state
+                SET interrupt_requested_at = COALESCE(interrupt_requested_at, NOW()),
+                    updated_at = NOW()
+                WHERE user_id = $1 AND session_id = $2
+                """,
+                user_id,
+                thread_id,
+            )
+            row = dict(row)
+            row["interrupt_requested_at"] = datetime.now(UTC)
+        return _turn_from_row(row)
+
+    async def commit_terminal(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+        items: Sequence[ModelRolloutItem],
+        terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
+    ) -> list[ChatRunEventRecord]:
+        if terminal.run_id != turn_id:
+            raise ValueError("terminal run identity must match the turn identity")
+        status: Literal["completed", "interrupted", "failed"]
+        error: dict[str, Any] | None
+        if isinstance(terminal, RunCompletedEvent):
+            status = "completed"
+            error = None
+        elif isinstance(terminal, RunInterruptedEvent):
+            status = "interrupted"
+            error = None
+        else:
+            status = "failed"
+            error = project_codex_turn_error(terminal.error)
+        async with self._memory._connection() as conn, conn.transaction():
+            records = await self._event_store.commit_terminal_on_connection(
+                conn,
+                run_id=turn_id,
+                session_id=thread_id,
+                user_id=user_id,
+                items=items,
+                terminal=terminal,
+            )
+            await self._finish_on_connection(
+                conn,
+                user_id=user_id,
+                thread_id=thread_id,
+                turn_id=turn_id,
+                status=status,
+                error=error,
+            )
+        return records
+
+    async def _finish_on_connection(
+        self,
+        conn: Any,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+        status: Literal["completed", "interrupted", "failed"],
+        error: dict[str, Any] | None,
+    ) -> ChatTurn:
+        if status == "failed" and error is None:
+            raise ValueError("failed turn requires error")
+        if status != "failed" and error is not None:
+            raise ValueError("only failed turns may carry error")
+        error_payload = json.dumps(error) if error is not None else None
+        locked_turn = await conn.fetchrow(
+            """
+            SELECT * FROM chat_turns
+            WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+            FOR UPDATE
+            """,
+            user_id,
+            thread_id,
+            turn_id,
+        )
+        if locked_turn is None:
+            raise ChatTurnControlError(
+                "TURN_NOT_FOUND",
+                "terminal turn does not exist",
+                data={"turnId": turn_id},
+            )
+        if status == "completed":
+            pending = await conn.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM chat_turn_inputs
+                    WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                      AND state = 'pending'
+                )
+                """,
+                user_id,
+                thread_id,
+                turn_id,
+            )
+            if pending:
+                raise ChatTurnControlError(
+                    "PENDING_STEER_INPUT",
+                    "turn cannot complete before accepted steer input is committed",
+                )
+        else:
+            await conn.execute(
+                """
+                UPDATE chat_turn_inputs
+                SET state = 'cancelled'
+                WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                  AND state = 'pending'
+                """,
+                user_id,
+                thread_id,
+                turn_id,
+            )
+        row = await conn.fetchrow(
+            """
+            UPDATE chat_turns
+            SET status = $4, error = $5::jsonb, completed_at = NOW(),
+                updated_at = NOW()
+            WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+              AND status = 'inProgress'
+            RETURNING *
+            """,
+            user_id,
+            thread_id,
+            turn_id,
+            status,
+            error_payload,
+        )
+        if row is None:
+            existing = await conn.fetchrow(
+                """
+                SELECT * FROM chat_turns
+                WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                """,
+                user_id,
+                thread_id,
+                turn_id,
+            )
+            if existing is None or str(existing["status"]) != status:
+                raise ChatTurnControlError(
+                    "TERMINAL_CONFLICT",
+                    "turn already owns a different terminal status",
+                )
+            row = existing
+        await conn.execute(
+            """
+            UPDATE chat_session_turn_state
+            SET active_turn_id = NULL,
+                interrupt_requested_at = NULL,
+                updated_at = NOW()
+            WHERE user_id = $1 AND session_id = $2
+              AND active_turn_id = $3
+            """,
+            user_id,
+            thread_id,
+            turn_id,
+        )
+        return _turn_from_row(row)
+
+
+@dataclass(slots=True)
+class InMemoryChatTurnControl:
+    """In-memory adapter with the same invariants as the Postgres adapter."""
+
+    intent_store: DurableIntentCheckpointStore | Any
+    event_store: ChatRunEventStore | Any
+    _turns: dict[tuple[str, str, str], ChatTurn] = field(default_factory=dict)
+    _active: dict[tuple[str, str], str] = field(default_factory=dict)
+    _thread_turn_ids: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+    _forks: dict[tuple[str, str], ChatThreadFork] = field(default_factory=dict)
+    _thread_metadata: dict[tuple[str, str], dict[str, Any]] = field(
+        default_factory=dict
+    )
+    _inputs: dict[tuple[str, str, str], list[ChatTurnInput]] = field(
+        default_factory=dict
+    )
+    _protocol_records: dict[tuple[str, str], dict[int, ChatProtocolRecord]] = field(
+        default_factory=dict
+    )
+    _protocol_sources: dict[
+        tuple[str, str], dict[tuple[str, int], int]
+    ] = field(default_factory=dict)
+    _protocol_next_sequence: dict[tuple[str, str], int] = field(default_factory=dict)
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    async def admit_start(
+        self,
+        *,
+        checkpoint: IntentFrontierCheckpoint,
+        lease_id: str,
+        kind: TurnKind,
+        client_user_message_id: str | None,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> ChatTurnAdmission:
+        async with self._lock:
+            thread_key = (checkpoint.user_id, checkpoint.session_id)
+            active = self._active.get(thread_key)
+            if active is not None:
+                raise ChatTurnControlError(
+                    "ACTIVE_TURN",
+                    "thread already has an active turn",
+                    data={"actualTurnId": active},
+                )
+            admitted = await self.intent_store.admit(checkpoint, lease_id=lease_id)
+            if not admitted:
+                raise ChatTurnControlError(
+                    "ACTIVE_TURN",
+                    "thread already has an active durable intent",
+                )
+            turn = ChatTurn(
+                id=checkpoint.run_id,
+                thread_id=checkpoint.session_id,
+                status=ChatTurnStatus.IN_PROGRESS,
+                kind=kind,
+                client_user_message_id=client_user_message_id,
+                started_at=datetime.now(UTC),
+            )
+            key = (checkpoint.user_id, checkpoint.session_id, checkpoint.run_id)
+            self._turns[key] = turn
+            self._active[thread_key] = checkpoint.run_id
+            self._thread_turn_ids.setdefault(thread_key, []).append(checkpoint.run_id)
+            self._inputs[key] = [
+                ChatTurnInput(
+                    turn_id=checkpoint.run_id,
+                    ordinal=0,
+                    client_user_message_id=client_user_message_id,
+                    input=input_items,
+                    state="committed",
+                )
+            ]
+            return ChatTurnAdmission(turn=turn)
+
+    async def publish_initial_input(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[ChatRunEventRecord, ...]:
+        async with self._lock:
+            inputs = self._inputs.get((user_id, thread_id, turn_id), ())
+            initial = next(
+                (
+                    item
+                    for item in inputs
+                    if item.ordinal == 0 and item.state == "committed"
+                ),
+                None,
+            )
+            if initial is None:
+                raise ChatTurnControlError(
+                    "INITIAL_INPUT_NOT_FOUND",
+                    "turn has no committed initial input",
+                    data={"turnId": turn_id},
+                )
+            if not initial.input:
+                return ()
+            records = await self.event_store.append_thread_items(
+                run_id=turn_id,
+                session_id=thread_id,
+                user_id=user_id,
+                items=(
+                    {
+                        "type": "userMessage",
+                        "id": f"{turn_id}:user:0",
+                        "clientId": initial.client_user_message_id,
+                        "content": [dict(item) for item in initial.input],
+                    },
+                ),
+                seqs=(0,),
+            )
+            return tuple(records)
+
+    async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None:
+        async with self._lock:
+            turn_id = self._active.get((user_id, thread_id))
+            return self._turns.get((user_id, thread_id, turn_id)) if turn_id else None
+
+    async def get_turn(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> ChatTurn | None:
+        async with self._lock:
+            return self._turns.get((user_id, thread_id, turn_id))
+
+    async def active_tip_turn_id(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> str | None:
+        async with self._lock:
+            turn_ids = self._thread_turn_ids.get((user_id, thread_id), ())
+            return turn_ids[-1] if turn_ids else None
+
+    async def thread_turn_ids(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> tuple[str, ...]:
+        async with self._lock:
+            return tuple(self._thread_turn_ids.get((user_id, thread_id), ()))
+
+    async def thread_metadata(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> dict[str, Any] | None:
+        async with self._lock:
+            metadata = self._thread_metadata.get((user_id, thread_id))
+            return _copy_json_object(metadata) if metadata is not None else None
+
+    async def replace_thread_metadata(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        snapshot = _copy_json_object(metadata)
+        async with self._lock:
+            self._thread_metadata[(user_id, thread_id)] = snapshot
+            return _copy_json_object(snapshot)
+
+    async def append_protocol_records(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+        records: Sequence[ChatProtocolRecordWrite],
+    ) -> tuple[ChatProtocolRecord, ...]:
+        if not records:
+            return ()
+        source_ids = _validate_protocol_record_writes(records)
+        async with self._lock:
+            if (user_id, thread_id, turn_id) not in self._turns:
+                raise ChatTurnControlError(
+                    "TURN_NOT_FOUND",
+                    "protocol record turn does not exist",
+                    data={"turnId": turn_id},
+                )
+            thread_key = (user_id, thread_id)
+            target = self._protocol_records.setdefault(thread_key, {})
+            sources = self._protocol_sources.setdefault(thread_key, {})
+            next_sequence = self._protocol_next_sequence.get(thread_key, 1)
+            staged: dict[int, ChatProtocolRecord] = {}
+            staged_sources: dict[tuple[str, int], int] = {}
+            for record in records:
+                source_id = (record.source_key, record.source_sequence)
+                existing_sequence = sources.get(source_id)
+                existing = (
+                    target.get(existing_sequence)
+                    if existing_sequence is not None
+                    else None
+                )
+                sequence = (
+                    existing_sequence
+                    if existing_sequence is not None
+                    else next_sequence + len(staged)
+                )
+                value = ChatProtocolRecord(
+                    user_id=user_id,
+                    thread_id=thread_id,
+                    turn_id=turn_id,
+                    sequence=sequence,
+                    source_key=record.source_key,
+                    source_sequence=record.source_sequence,
+                    record_kind=record.record_kind,
+                    payload=_copy_json_object(record.payload),
+                    context_only=record.context_only,
+                    created_at=record.created_at or datetime.now(UTC),
+                )
+                if existing is not None and (
+                    existing.turn_id != turn_id
+                    or existing.record_kind != value.record_kind
+                    or existing.payload != value.payload
+                    or existing.context_only != value.context_only
+                ):
+                    raise ChatTurnControlError(
+                        "PROTOCOL_RECORD_CONFLICT",
+                        "protocol record source already owns different content",
+                        data={
+                            "turnId": turn_id,
+                            "sourceKey": record.source_key,
+                            "sourceSequence": record.source_sequence,
+                        },
+                    )
+                if existing is None:
+                    staged[sequence] = value
+                    staged_sources[source_id] = sequence
+            target.update(staged)
+            sources.update(staged_sources)
+            self._protocol_next_sequence[thread_key] = next_sequence + len(staged)
+            return tuple(
+                replace(record, payload=_copy_json_object(record.payload))
+                for record in sorted(
+                    (
+                        target[sources[source_id]]
+                        for source_id in source_ids
+                    ),
+                    key=lambda value: value.sequence,
+                )
+            )
+
+    async def protocol_records(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_ids: Sequence[str] | None = None,
+        after_sequence: int | None = None,
+    ) -> tuple[ChatProtocolRecord, ...]:
+        async with self._lock:
+            selected = set(turn_ids) if turn_ids is not None else None
+            records: list[ChatProtocolRecord] = []
+            for sequence, record in sorted(
+                self._protocol_records.get((user_id, thread_id), {}).items()
+            ):
+                if selected is not None and record.turn_id not in selected:
+                    continue
+                if after_sequence is None or sequence > after_sequence:
+                    records.append(
+                        replace(
+                            record,
+                            payload=_copy_json_object(record.payload),
+                        )
+                    )
+            return tuple(records)
+
+    async def fork_thread(
+        self,
+        *,
+        user_id: str,
+        source_thread_id: str,
+        new_thread_id: str,
+        metadata: dict[str, Any],
+        last_turn_id: str | None,
+        before_turn_id: str | None,
+    ) -> ChatThreadFork:
+        metadata_snapshot = _copy_json_object(metadata)
+        if last_turn_id is not None and before_turn_id is not None:
+            raise ChatTurnControlError(
+                "INVALID_REQUEST",
+                "`beforeTurnId` cannot be combined with `lastTurnId`",
+            )
+        async with self._lock:
+            source_turn_ids = list(
+                self._thread_turn_ids.get((user_id, source_thread_id), ())
+            )
+            boundary_id = before_turn_id or last_turn_id
+            if boundary_id is not None:
+                boundary_index = next(
+                    (
+                        index
+                        for index, turn_id in enumerate(source_turn_ids)
+                        if turn_id == boundary_id
+                    ),
+                    None,
+                )
+                if boundary_index is None:
+                    boundary_name = (
+                        "beforeTurnId" if before_turn_id is not None else "lastTurnId"
+                    )
+                    raise ChatTurnControlError(
+                        "TURN_NOT_FOUND",
+                        f"{boundary_name} '{boundary_id}' was not found "
+                        "in the source thread",
+                        data={"turnId": boundary_id},
+                    )
+                boundary_turn = self._turns[
+                    (user_id, source_thread_id, boundary_id)
+                ]
+                if (
+                    last_turn_id is not None
+                    and boundary_turn.status is ChatTurnStatus.IN_PROGRESS
+                ):
+                    raise ChatTurnControlError(
+                        "ACTIVE_TURN",
+                        f"lastTurnId '{boundary_id}' identifies an in-progress turn",
+                        data={"turnId": boundary_id},
+                    )
+                end = (
+                    boundary_index
+                    if before_turn_id is not None
+                    else boundary_index + 1
+                )
+                source_turn_ids = source_turn_ids[:end]
+            if (
+                not source_turn_ids
+                and (user_id, source_thread_id) not in self._thread_metadata
+            ):
+                raise ChatTurnControlError(
+                    "THREAD_NOT_FOUND",
+                    f"no rollout found for thread id {source_thread_id}",
+                )
+            created_at = datetime.now(UTC)
+            source_active = self._active.get((user_id, source_thread_id))
+            copied_turns: list[ChatTurn] = []
+            for turn_id in source_turn_ids:
+                source_turn = self._turns[(user_id, source_thread_id, turn_id)]
+                copied_turn = replace(
+                    source_turn,
+                    thread_id=new_thread_id,
+                    status=(
+                        ChatTurnStatus.INTERRUPTED
+                        if turn_id == source_active
+                        else source_turn.status
+                    ),
+                    error=None if turn_id == source_active else source_turn.error,
+                    completed_at=(
+                        created_at
+                        if turn_id == source_active
+                        else source_turn.completed_at
+                    ),
+                    interrupt_requested=False,
+                )
+                copied_turns.append(copied_turn)
+                child_key = (user_id, new_thread_id, turn_id)
+                self._turns[child_key] = copied_turn
+                self._inputs[child_key] = [
+                    replace(
+                        item,
+                        state=(
+                            "cancelled"
+                            if turn_id == source_active and item.state == "pending"
+                            else item.state
+                        ),
+                    )
+                    for item in self._inputs.get(
+                        (user_id, source_thread_id, turn_id), ()
+                    )
+                ]
+            child_thread_key = (user_id, new_thread_id)
+            child_records = {
+                sequence: replace(
+                    record,
+                    thread_id=new_thread_id,
+                    payload=_copy_json_object(record.payload),
+                )
+                for sequence, record in self._protocol_records.get(
+                    (user_id, source_thread_id), {}
+                ).items()
+                if record.turn_id in source_turn_ids
+            }
+            child_sources = {
+                (record.source_key, record.source_sequence): sequence
+                for sequence, record in child_records.items()
+            }
+            if source_active is not None and source_active in source_turn_ids:
+                marker_sequence = max(child_records, default=0) + 1
+                marker_source_key = (
+                    f"fork:{source_thread_id}:{new_thread_id}:"
+                    f"{source_active}:turn_aborted"
+                )
+                child_records[marker_sequence] = ChatProtocolRecord(
+                    user_id=user_id,
+                    thread_id=new_thread_id,
+                    turn_id=source_active,
+                    sequence=marker_sequence,
+                    source_key=marker_source_key,
+                    source_sequence=0,
+                    record_kind="context_marker",
+                    payload={
+                        "type": "turn_aborted",
+                        "turnId": source_active,
+                        "text": TURN_ABORTED_CONTEXT_MARKER,
+                    },
+                    context_only=True,
+                    created_at=created_at,
+                )
+                child_sources[(marker_source_key, 0)] = marker_sequence
+            self._protocol_records[child_thread_key] = child_records
+            self._protocol_sources[child_thread_key] = child_sources
+            self._protocol_next_sequence[child_thread_key] = (
+                max(child_records, default=0) + 1
+            )
+            stored_fork = ChatThreadFork(
+                thread_id=new_thread_id,
+                session_id=new_thread_id,
+                forked_from_id=source_thread_id,
+                metadata=_copy_json_object(metadata_snapshot),
+                turns=tuple(copied_turns),
+                created_at=created_at,
+            )
+            self._thread_turn_ids[(user_id, new_thread_id)] = list(source_turn_ids)
+            self._forks[(user_id, new_thread_id)] = stored_fork
+            self._thread_metadata[(user_id, new_thread_id)] = _copy_json_object(
+                metadata_snapshot
+            )
+            return replace(
+                stored_fork,
+                metadata=_copy_json_object(stored_fork.metadata),
+            )
+
+    async def steer(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        expected_turn_id: str,
+        client_user_message_id: str | None,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> str:
+        async with self._lock:
+            actual = self._active.get((user_id, thread_id))
+            if actual is None:
+                raise ChatTurnControlError("NO_ACTIVE_TURN", "no active turn to steer")
+            if actual != expected_turn_id:
+                raise ChatTurnControlError(
+                    "EXPECTED_TURN_MISMATCH",
+                    f"expected active turn id `{expected_turn_id}` but found "
+                    f"`{actual}`",
+                    data={"actualTurnId": actual},
+                )
+            turn = self._turns[(user_id, thread_id, actual)]
+            if turn.kind != "regular":
+                raise ChatTurnControlError(
+                    "ACTIVE_TURN_NOT_STEERABLE",
+                    f"cannot steer a {turn.kind} turn",
+                    data={"turnKind": turn.kind},
+                )
+            inputs = self._inputs[(user_id, thread_id, actual)]
+            inputs.append(
+                ChatTurnInput(
+                    turn_id=actual,
+                    ordinal=len(inputs),
+                    client_user_message_id=client_user_message_id,
+                    input=input_items,
+                    state="pending",
+                )
+            )
+            return actual
+
+    async def drain_pending_inputs(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> ChatTurnInputDrain:
+        async with self._lock:
+            key = (user_id, thread_id, turn_id)
+            drained = tuple(
+                item for item in self._inputs.get(key, ()) if item.state == "pending"
+            )
+            if drained:
+                self._inputs[key] = [
+                    ChatTurnInput(
+                        turn_id=item.turn_id,
+                        ordinal=item.ordinal,
+                        client_user_message_id=item.client_user_message_id,
+                        input=item.input,
+                        state="committed" if item.state == "pending" else item.state,
+                    )
+                    for item in self._inputs[key]
+                ]
+            committed = tuple(
+                ChatTurnInput(
+                    turn_id=item.turn_id,
+                    ordinal=item.ordinal,
+                    client_user_message_id=item.client_user_message_id,
+                    input=item.input,
+                    state="committed",
+                )
+                for item in drained
+            )
+            records = await self.event_store.append_thread_items(
+                run_id=turn_id,
+                session_id=thread_id,
+                user_id=user_id,
+                items=tuple(
+                    {
+                        "type": "userMessage",
+                        "id": f"{turn_id}:user:{item.ordinal}",
+                        "clientId": item.client_user_message_id,
+                        "content": [dict(value) for value in item.input],
+                    }
+                    for item in committed
+                ),
+                seqs=tuple(item.ordinal for item in committed),
+            )
+            return ChatTurnInputDrain(
+                inputs=committed,
+                records=tuple(records),
+            )
+
+    async def request_interrupt(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> ChatTurn | None:
+        async with self._lock:
+            actual = self._active.get((user_id, thread_id))
+            if actual is None:
+                return None
+            if turn_id and turn_id != actual:
+                raise ChatTurnControlError(
+                    "EXPECTED_TURN_MISMATCH",
+                    f"expected active turn id {turn_id} but found {actual}",
+                    data={"actualTurnId": actual},
+                )
+            key = (user_id, thread_id, actual)
+            turn = self._turns[key]
+            turn = ChatTurn(
+                id=turn.id,
+                thread_id=turn.thread_id,
+                status=turn.status,
+                kind=turn.kind,
+                client_user_message_id=turn.client_user_message_id,
+                error=turn.error,
+                started_at=turn.started_at,
+                completed_at=turn.completed_at,
+                interrupt_requested=True,
+            )
+            self._turns[key] = turn
+            return turn
+
+    async def commit_terminal(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+        items: Sequence[ModelRolloutItem],
+        terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
+    ) -> list[ChatRunEventRecord]:
+        if terminal.run_id != turn_id:
+            raise ValueError("terminal run identity must match the turn identity")
+        status: Literal["completed", "interrupted", "failed"]
+        error: dict[str, Any] | None
+        if isinstance(terminal, RunCompletedEvent):
+            status = "completed"
+            error = None
+        elif isinstance(terminal, RunInterruptedEvent):
+            status = "interrupted"
+            error = None
+        else:
+            status = "failed"
+            error = project_codex_turn_error(terminal.error)
+        async with self._lock:
+            key = (user_id, thread_id, turn_id)
+            turn = self._turns.get(key)
+            if turn is None:
+                raise ChatTurnControlError(
+                    "TURN_NOT_FOUND",
+                    "terminal turn does not exist",
+                    data={"turnId": turn_id},
+                )
+            if status == "completed" and any(
+                item.state == "pending" for item in self._inputs.get(key, ())
+            ):
+                raise ChatTurnControlError(
+                    "PENDING_STEER_INPUT",
+                    "turn cannot complete before accepted steer input is committed",
+                )
+        records = await self.event_store.commit_terminal(
+            run_id=turn_id,
+            session_id=thread_id,
+            user_id=user_id,
+            items=items,
+            terminal=terminal,
+        )
+        async with self._lock:
+            key = (user_id, thread_id, turn_id)
+            turn = self._turns[key]
+            if status != "completed":
+                self._inputs[key] = [
+                    ChatTurnInput(
+                        turn_id=item.turn_id,
+                        ordinal=item.ordinal,
+                        client_user_message_id=item.client_user_message_id,
+                        input=item.input,
+                        state="cancelled" if item.state == "pending" else item.state,
+                    )
+                    for item in self._inputs.get(key, ())
+                ]
+            finished = ChatTurn(
+                id=turn.id,
+                thread_id=turn.thread_id,
+                status=ChatTurnStatus(status),
+                kind=turn.kind,
+                client_user_message_id=turn.client_user_message_id,
+                error=error,
+                started_at=turn.started_at,
+                completed_at=datetime.now(UTC),
+                interrupt_requested=turn.interrupt_requested,
+            )
+            self._turns[key] = finished
+            self._active.pop((user_id, thread_id), None)
+        return records
+
+
+__all__ = [
+    "TURN_ABORTED_CONTEXT_MARKER",
+    "ChatProtocolRecord",
+    "ChatProtocolRecordWrite",
+    "ChatThreadFork",
+    "ChatTurn",
+    "ChatTurnAdmission",
+    "ChatTurnControl",
+    "ChatTurnControlError",
+    "ChatTurnInput",
+    "ChatTurnInputDrain",
+    "ChatTurnStatus",
+    "InMemoryChatTurnControl",
+    "PostgresChatTurnControl",
+    "ProtocolRecordKind",
+    "TurnKind",
+    "new_turn_id",
+]

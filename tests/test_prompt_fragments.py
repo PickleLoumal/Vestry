@@ -50,36 +50,92 @@ def test_user_instructions_empty_when_none():
     assert render_user_instructions_fragment(SystemPromptInputs()) is None
 
 
-def test_active_goals_fragment_renders_compact_hard_guardrails():
+def test_active_goals_fragment_renders_compact_factor_health():
     s = render_active_goals_fragment(
         SystemPromptInputs(
             active_goals=(
                 ActiveGoalSummary(
-                    title="Keep runway above 5 months",
-                    priority="critical",
+                    title="Keep liquidity resilient",
+                    importance="essential",
+                    lifecycle_state="paused",
+                    health_status="at_risk",
+                    availability="partial",
+                    weakest_factor_key="liquidity_coverage_months",
                     scope="ledger",
-                    primary_metric="survival_runway.months >= 5 months",
-                    current_status="at_risk",
-                    guardrails=(
-                        "savings_rate >= 20%",
-                        "expense volatility not high",
+                    enabled_factor_keys=(
+                        "liquidity_coverage_months",
+                        "savings_rate_percent",
                     ),
+                    as_of="2026-08-07",
                 ),
             )
         )
     )
 
     assert s is not None
-    assert "## Active Goal Guardrails" in s
-    assert "hard constraints" in s
-    assert "Keep runway above 5 months" in s
-    assert "critical" in s
-    assert "survival_runway.months >= 5 months" in s
-    assert "savings_rate >= 20%" in s
+    assert "## Monitoring Goals" in s
+    assert "both active and paused Goals" in s
+    assert "Keep liquidity resilient" in s
+    assert "importance: essential" in s
+    assert "lifecycle: paused" in s
+    assert "health: at_risk" in s
+    assert "availability: partial" in s
+    assert "liquidity_coverage_months" in s
+    assert "as_of: 2026-08-07" in s
+    assert "healthy_boundary" not in s
+    assert "critical_boundary" not in s
 
 
 def test_active_goals_fragment_empty_when_no_active_goals():
     assert render_active_goals_fragment(SystemPromptInputs()) is None
+
+
+def test_active_goals_fragment_does_not_invent_health_for_funding_only_goal():
+    rendered = render_active_goals_fragment(
+        SystemPromptInputs(
+            active_goals=(
+                ActiveGoalSummary(
+                    title="Emergency fund",
+                    importance="essential",
+                    lifecycle_state="active",
+                    factor_monitoring=False,
+                    funding_status="below_target",
+                    as_of="2026-08-07",
+                ),
+            )
+        )
+    )
+
+    assert rendered is not None
+    assert "factor monitoring: none (funding-only)" in rendered
+    assert "funding status: below_target" in rendered
+    assert "health: unknown" not in rendered
+    assert "availability: unavailable" not in rendered
+
+
+def test_active_goals_fragment_keeps_funding_status_for_combined_goal():
+    rendered = render_active_goals_fragment(
+        SystemPromptInputs(
+            active_goals=(
+                ActiveGoalSummary(
+                    title="Emergency resilience",
+                    importance="essential",
+                    lifecycle_state="active",
+                    factor_monitoring=True,
+                    health_status="healthy",
+                    availability="available",
+                    funding_status="below_target",
+                    enabled_factor_keys=("liquidity_coverage_months",),
+                    as_of="2026-08-07",
+                ),
+            )
+        )
+    )
+
+    assert rendered is not None
+    assert "health: healthy" in rendered
+    assert "availability: available" in rendered
+    assert "funding status: below_target" in rendered
 
 
 def test_assemble_skips_empty_fragments_and_joins_with_blank_line():

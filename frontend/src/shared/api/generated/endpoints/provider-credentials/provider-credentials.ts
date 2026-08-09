@@ -32,37 +32,14 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary Get Provider Credential Status
  */
-export type getProviderCredentialStatusProviderCredentialsGetResponse200 = {
-  data: CredentialStatusResponse
-  status: 200
-}
-
-export type getProviderCredentialStatusProviderCredentialsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getProviderCredentialStatusProviderCredentialsGetResponseSuccess =
-  getProviderCredentialStatusProviderCredentialsGetResponse200 & {
-    headers: Headers
-  }
-export type getProviderCredentialStatusProviderCredentialsGetResponseError =
-  getProviderCredentialStatusProviderCredentialsGetResponse422 & {
-    headers: Headers
-  }
-
-export type getProviderCredentialStatusProviderCredentialsGetResponse =
-  | getProviderCredentialStatusProviderCredentialsGetResponseSuccess
-  | getProviderCredentialStatusProviderCredentialsGetResponseError
-
 export const getGetProviderCredentialStatusProviderCredentialsGetUrl = () => {
   return `/provider-credentials`
 }
 
 export const getProviderCredentialStatusProviderCredentialsGet = async (
   options?: RequestInit
-): Promise<getProviderCredentialStatusProviderCredentialsGetResponse> => {
-  return customFetch<getProviderCredentialStatusProviderCredentialsGetResponse>(
+): Promise<CredentialStatusResponse> => {
+  return customFetch<CredentialStatusResponse>(
     getGetProviderCredentialStatusProviderCredentialsGetUrl(),
     {
       ...options,
@@ -94,7 +71,7 @@ export const getGetProviderCredentialStatusProviderCredentialsGetQueryOptions = 
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getProviderCredentialStatusProviderCredentialsGet>>
-  > = ({ signal }) => getProviderCredentialStatusProviderCredentialsGet(signal)
+  > = () => getProviderCredentialStatusProviderCredentialsGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getProviderCredentialStatusProviderCredentialsGet>>,
@@ -202,29 +179,6 @@ export function useGetProviderCredentialStatusProviderCredentialsGet<
 /**
  * @summary Put Provider Credential
  */
-export type putProviderCredentialProviderCredentialsProviderPutResponse200 = {
-  data: CredentialStatusResponse
-  status: 200
-}
-
-export type putProviderCredentialProviderCredentialsProviderPutResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type putProviderCredentialProviderCredentialsProviderPutResponseSuccess =
-  putProviderCredentialProviderCredentialsProviderPutResponse200 & {
-    headers: Headers
-  }
-export type putProviderCredentialProviderCredentialsProviderPutResponseError =
-  putProviderCredentialProviderCredentialsProviderPutResponse422 & {
-    headers: Headers
-  }
-
-export type putProviderCredentialProviderCredentialsProviderPutResponse =
-  | putProviderCredentialProviderCredentialsProviderPutResponseSuccess
-  | putProviderCredentialProviderCredentialsProviderPutResponseError
-
 export const getPutProviderCredentialProviderCredentialsProviderPutUrl = (provider: string) => {
   return `/provider-credentials/${provider}`
 }
@@ -233,8 +187,8 @@ export const putProviderCredentialProviderCredentialsProviderPut = async (
   provider: string,
   storeCredentialRequest: StoreCredentialRequest,
   options?: RequestInit
-): Promise<putProviderCredentialProviderCredentialsProviderPutResponse> => {
-  return customFetch<putProviderCredentialProviderCredentialsProviderPutResponse>(
+): Promise<CredentialStatusResponse> => {
+  return customFetch<CredentialStatusResponse>(
     getPutProviderCredentialProviderCredentialsProviderPutUrl(provider),
     {
       ...options,
@@ -316,29 +270,6 @@ export const usePutProviderCredentialProviderCredentialsProviderPut = <
 /**
  * @summary Delete Provider Credential
  */
-export type deleteProviderCredentialProviderCredentialsProviderDeleteResponse204 = {
-  data: void
-  status: 204
-}
-
-export type deleteProviderCredentialProviderCredentialsProviderDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteProviderCredentialProviderCredentialsProviderDeleteResponseSuccess =
-  deleteProviderCredentialProviderCredentialsProviderDeleteResponse204 & {
-    headers: Headers
-  }
-export type deleteProviderCredentialProviderCredentialsProviderDeleteResponseError =
-  deleteProviderCredentialProviderCredentialsProviderDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteProviderCredentialProviderCredentialsProviderDeleteResponse =
-  | deleteProviderCredentialProviderCredentialsProviderDeleteResponseSuccess
-  | deleteProviderCredentialProviderCredentialsProviderDeleteResponseError
-
 export const getDeleteProviderCredentialProviderCredentialsProviderDeleteUrl = (
   provider: string
 ) => {
@@ -348,8 +279,8 @@ export const getDeleteProviderCredentialProviderCredentialsProviderDeleteUrl = (
 export const deleteProviderCredentialProviderCredentialsProviderDelete = async (
   provider: string,
   options?: RequestInit
-): Promise<deleteProviderCredentialProviderCredentialsProviderDeleteResponse> => {
-  return customFetch<deleteProviderCredentialProviderCredentialsProviderDeleteResponse>(
+): Promise<void> => {
+  return customFetch<void>(
     getDeleteProviderCredentialProviderCredentialsProviderDeleteUrl(provider),
     {
       ...options,

@@ -23,6215 +23,4282 @@ export interface ChangelogEntry {
   }
 }
 
+const item = (title: string, description: string): ChangeItem => ({ title, description })
+
+const group = (type: ChangeType, items: ChangeItem[]): ChangeGroup => ({ type, items })
+
+const release = (
+  version: string,
+  date: string,
+  tags: string[],
+  title: string,
+  description: string,
+  groups: ChangeGroup[]
+): ChangelogEntry => ({ version, date, tags, title, description, groups })
+
+/**
+ * Product-only release history.
+ *
+ * Every entry is reconstructed from the exact previous-tag-to-current-tag Git
+ * range. Tags without a stable, user-visible product change are intentionally
+ * omitted. Mixed tags include only the product changes that reached users.
+ */
 export const CHANGELOG_DATA: ChangelogEntry[] = [
-  {
-    version: '87ccf92',
-    date: 'Dec 02, 2025',
-    tags: ['Core'],
-    title: 'Add new features and enhancements to Vestry',
-    description: 'Add new features and enhancements to Vestry',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Expanded requirements.txt with...',
-            description:
-              'Expanded `requirements.txt` with additional dependencies: redis, yfinance, openbb, httpx, tenacity, duckduckgo-search, pydantic, and chromadb.',
-          },
-          {
-            title: 'Modified .env.local for...',
-            description:
-              'Modified `.env.local` for local development, including new API keys and updated Firefly API URL.',
-          },
-          {
-            title: 'Enhanced implementation plan documentation for...',
-            description:
-              'Enhanced the implementation plan documentation for clarity on configuration changes.',
-          },
-          {
-            title: 'Introduced a new ChatDemoPage in',
-            description:
-              'Introduced a new ChatDemoPage in the frontend and updated routing in App.tsx.',
-          },
-          {
-            title: 'Improved Icon',
-            description:
-              'Improved Icon component with additional icons and updated HeroSection for better user experience.',
-          },
-          {
-            title: 'Refactored pipeline',
-            description:
-              'Refactored pipeline logic in `pipeline.py` to support asynchronous operations and added new simulation features in `quant/agent.py`.',
-          },
-          {
-            title: 'Implemented new chat analysis',
-            description:
-              'Implemented new chat analysis endpoint in the backend for spending scenario analysis.',
-          },
-          {
-            title: 'Added models for chat analysis requests in ...',
-            description:
-              'Added models for chat analysis requests in `models.py` to support new functionality.',
-          },
-          {
-            title: 'Removed deprecated ScoutAgent implementation to',
-            description: 'Removed deprecated ScoutAgent implementation to streamline the codebase.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Updated docker-compose.yml to...',
-            description: 'Updated `docker-compose.yml` to mount the vestry directory.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'afc8059',
-    date: 'Dec 03, 2025',
-    tags: ['Core'],
-    title: 'Enhance Vestry with new features and refactor existing code',
-    description: 'Enhance Vestry with new features and refactor existing code',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added @tanstack/react-query and...',
-            description: 'Added `@tanstack/react-query` and `zod` dependencies to the frontend.',
-          },
-          {
-            title: 'Refactored API calls in `useApi.ts` and `ChatDem...',
-            description:
-              'Refactored API calls in `useApi.ts` and `ChatDemo.tsx` to use new endpoints.',
-          },
-          {
-            title: 'Modified QuantPage to...',
-            description: 'Modified `QuantPage` to handle new API response structure.',
-          },
-          {
-            title: 'Introduced path aliases in tsconfig.app.json',
-            description: 'Introduced path aliases in `tsconfig.app.json` for cleaner imports.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Updated linting and formatting scripts',
-            description: 'Updated linting and formatting scripts to use `biome`.',
-          },
-          {
-            title: 'Updated Vite',
-            description: 'Updated Vite configuration to support aliasing for source paths.',
-          },
-          {
-            title: 'Removed deprecated firefly_client.py and beanco...',
-            description:
-              'Removed deprecated `firefly_client.py` and `beancount_adapter.py` files, transitioning to a repository pattern for data access.',
-          },
-          {
-            title: 'Enhanced error handling and logging in various',
-            description: 'Enhanced error handling and logging in various components.',
-          },
-          {
-            title: 'Cleaned up unused code and improved overall project...',
-            description: 'Cleaned up unused code and improved overall project structure.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'd3c46eb',
-    date: 'Dec 04, 2025',
-    tags: ['Core'],
-    title: 'Refactor Vestry architecture and enhance functionality',
-    description: 'Refactor Vestry architecture and enhance functionality',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added Google Gemini API keys to `.env.local...',
-            description: 'Added Google Gemini API keys to `.env.local` for enhanced functionality.',
-          },
-          {
-            title: 'Introduced streaming responses in chat analysis',
-            description:
-              'Introduced streaming responses in chat analysis endpoint for real-time updates.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Updated docker-compose.yml and...',
-            description:
-              'Updated `docker-compose.yml` and `Dockerfile.brain` to use `vestry.presentation.app` for the FastAPI service.',
-          },
-          {
-            title: 'Removed deprecated scout_quant.py and convert_j...',
-            description:
-              'Removed deprecated `scout_quant.py` and `convert_jan_oct.py` scripts to streamline the codebase.',
-          },
-          {
-            title: 'Enhanced start.sh with...',
-            description:
-              'Enhanced `start.sh` with Docker status checks and improved frontend startup logic.',
-          },
-          {
-            title: 'Updated HTML structure in test.html',
-            description: 'Updated HTML structure in `test.html` for better design consistency.',
-          },
-          {
-            title: 'Refactored chat analysis',
-            description:
-              'Refactored chat analysis service to utilize an orchestrator-driven pipeline for improved performance and error handling.',
-          },
-          {
-            title: 'Improved logging',
-            description:
-              'Improved logging configuration in `app.py` to suppress verbose third-party logs.',
-          },
-          {
-            title: 'Updated Quant agent and pipeline',
-            description:
-              'Updated Quant agent and pipeline logic for better performance and error handling.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '5645a63',
-    date: 'Dec 05, 2025',
-    tags: ['Logging'],
-    title: 'Enhance Vestry architecture with Dependency Injection and logging improvements',
-    description: 'Enhance Vestry architecture with Dependency Injection and logging improvements',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added structured logging guidelines to',
-            description:
-              'Added structured logging guidelines to the documentation for better observability.',
-          },
-          {
-            title: 'Deprecated legacy pipeline functions in favor of...',
-            description:
-              'Deprecated legacy pipeline functions in favor of the new architecture, ensuring backward compatibility while encouraging new implementations.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Updated requirements.txt to...',
-            description:
-              'Updated `requirements.txt` to include `pydantic-settings` and `structlog` for enhanced configuration and logging capabilities.',
-          },
-          {
-            title: 'Refactored pipeline',
-            description:
-              'Refactored the pipeline architecture to utilize `PipelineService` with Dependency Injection, improving modularity and testability.',
-          },
-          {
-            title: 'Updated AnalysisService to...',
-            description:
-              'Updated `AnalysisService` to inject `PipelineService`, facilitating cleaner service orchestration.',
-          },
-          {
-            title: 'Improved FastAPI application logging',
-            description:
-              'Improved FastAPI application logging middleware for better request tracking and context management.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '5709dc6',
-    date: 'Dec 05, 2025',
-    tags: ['Documentation'],
-    title: 'Update project configuration and dependencies; remove obsolete documentation',
-    description: 'Update project configuration and dependencies; remove obsolete documentation',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added networkx and...',
-            description:
-              'Added `networkx` and `pyvis` to `requirements.txt` for enhanced functionality.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Updated pyproject.toml to...',
-            description:
-              'Updated `pyproject.toml` to include `vestry` as a known first-party package and adjusted section order for clarity.',
-          },
-          {
-            title: 'Removed outdated documentation files related',
-            description:
-              'Removed outdated documentation files related to Firefly and Scout, streamlining the project structure.',
-          },
-          {
-            title: 'Updated binary files including .DS_Store',
-            description:
-              'Updated binary files including `.DS_Store` and SQLite database to reflect recent changes.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '50b5444',
-    date: 'Dec 07, 2025',
-    tags: ['Orchestrator', 'SQL'],
-    title: 'Add SQL direct connection & default Orchestrator search',
-    description: 'Add SQL direct connection & default Orchestrator search',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add FireflySQLRepository for direct MariaDB access...',
-            description: 'Add FireflySQLRepository for direct MariaDB access (aiomysql)',
-          },
-          {
-            title: 'Implement SQL fast path in QuantAgent...',
-            description:
-              'Implement SQL fast path in QuantAgent (perform_deep_scan, simulate_spending_plan)',
-          },
-          {
-            title: 'Add fallback to API/BQL when SQL connection fails',
-            description: 'Add fallback to API/BQL when SQL connection fails',
-          },
-          {
-            title: 'Add generic stream_chat endpoint with RAG support',
-            description: 'Add generic stream_chat endpoint with RAG support',
-          },
-          {
-            title: 'Add memorization of chat interactions',
-            description: 'Add memorization of chat interactions',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Expose MariaDB port 3306 in docker-compose',
-            description: 'Expose MariaDB port 3306 in docker-compose.yml',
-          },
-          {
-            title: 'Default should_search=true for all queries',
-            description: 'Default should_search=true for all queries',
-          },
-          {
-            title: 'Only disable search for pure historical ledger queries',
-            description: 'Only disable search for pure historical ledger queries',
-          },
-          {
-            title: 'Improved prompt guidance for search_topic',
-            description: 'Improved prompt guidance for search_topic generation',
-          },
-          {
-            title: 'Integrate ChromaDB memory retrieval in chat planning',
-            description: 'Integrate ChromaDB memory retrieval in chat planning',
-          },
-          {
-            title: 'Smart target_tickers selection based on query context',
-            description: 'Smart target_tickers selection based on query context',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Fix IndentationError in chat',
-            description: 'Fix IndentationError in chat.py and agent.py',
-          },
-          {
-            title: 'Fix ShockCase validation (all required fields)',
-            description: 'Fix ShockCase validation (all required fields)',
-          },
-          {
-            title: 'Fix ScoutMemory',
-            description: 'Fix ScoutMemory.add() parameter (text= not content=)',
-          },
-          {
-            title: 'TODO',
-            description:
-              'TODO: Fix MariaDB external connection permissions (firefly@172.19.0.1 denied)',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'd232905',
-    date: 'Dec 08, 2025',
-    tags: ['Prompts'],
-    title: '实现原子化 Prompt 设计系统 + 基础设施优化',
-    description: '实现原子化 Prompt 设计系统 + 基础设施优化',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'justfile',
-            description: 'justfile: 新增开发命令',
-          },
-          {
-            title: 'pyproject',
-            description: 'pyproject.toml: 添加 setuptools package discovery',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'vestry/prompts/ 模块：原子化 Prompt 管理',
-            description: 'vestry/prompts/ 模块：原子化 Prompt 管理',
-          },
-          {
-            title: 'shared/persona/',
-            description: 'shared/persona/: CFO 和 Skeptic Auditor 人设',
-          },
-          {
-            title: 'shared/skills/',
-            description: 'shared/skills/: 思维链模板',
-          },
-          {
-            title: 'assembler',
-            description: 'assembler.py: PromptAssembler 运行时组装器',
-          },
-          {
-            title: 'registry',
-            description: 'registry.py: Prompt 名称 -> Fallback 映射',
-          },
-          {
-            title: 'tests/test_prompt_assembler',
-            description: 'tests/test_prompt_assembler.py: 23 个单元测试',
-          },
-          {
-            title: 'scripts/setup_langfuse_prompts',
-            description: 'scripts/setup_langfuse_prompts.py: LangFuse 设置助手',
-          },
-          {
-            title: 'config',
-            description: 'config: langfuse_environment, langfuse_cache_ttl 配置',
-          },
-          {
-            title: 'Dockerfile',
-            description: 'Dockerfile.ledger: Firefly III 数据库容器',
-          },
-          {
-            title: 'opentelemetry',
-            description: 'opentelemetry.ini: OTel 配置文件',
-          },
-          {
-            title: '所有 Agent 使用 PromptAssembler 替代直接 LangFuse 调用',
-            description: '所有 Agent 使用 PromptAssembler 替代直接 LangFuse 调用',
-          },
-          {
-            title: 'strategist/agent',
-            description: 'strategist/agent.py',
-          },
-          {
-            title: 'scout/llm',
-            description: 'scout/llm.py',
-          },
-          {
-            title: 'guardian/auditor',
-            description: 'guardian/auditor.py',
-          },
-          {
-            title: 'langfuse 3',
-            description: 'langfuse 3.x 兼容: `from langfuse import observe`',
-          },
-          {
-            title: 'docker-compose',
-            description: 'docker-compose.yml: 更新服务配置',
-          },
-          {
-            title: 'test_firefly_sql_repo',
-            description: 'test_firefly_sql_repo.py: AsyncMock 对 async context manager 模拟',
-          },
-          {
-            title: 'test_quant_sql_integration',
-            description: 'test_quant_sql_integration.py: QuantReport 属性路径',
-          },
-          {
-            title: 'test_router',
-            description: 'test_router.py: _build_system_prompt 参数签名',
-          },
-          {
-            title: '[ ] MariaDB 外部连接权限 (firefly@172',
-            description: '[ ] MariaDB 外部连接权限 (firefly@172.19.0.1 denied)',
-          },
-          {
-            title: '[ ] OpenTelemetry 集成完善',
-            description: '[ ] OpenTelemetry 集成完善',
-          },
-          {
-            title: '[ ] LangFuse UI 创建 shared/ 原子组件',
-            description: '[ ] LangFuse UI 创建 shared/ 原子组件',
-          },
-          {
-            title: '测试',
-            description: '94 passed ✅',
-          },
-        ],
-      },
-      {
-        type: 'Security',
-        items: [
-          {
-            title: 'shared/rules/',
-            description: 'shared/rules/: JSON 输出、安全红线、引用规则',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '30034da',
-    date: 'Dec 16, 2025',
-    tags: ['Database'],
-    title: 'Update docker-compose.yml and justfile for database configuration and commands',
-    description: 'Update docker-compose.yml and justfile for database configuration and commands',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added init-permissions.sql volume for database',
-            description: 'Added init-permissions.sql volume for database initialization.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Enhanced FireflySQLRepository with improved SQL',
-            description:
-              'Enhanced FireflySQLRepository with improved SQL queries and schema documentation for better data handling.',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Set fixed MYSQL_ROOT_PASSWORD and MYSQL_PASSWORD in...',
-            description:
-              'Set fixed MYSQL_ROOT_PASSWORD and MYSQL_PASSWORD in docker-compose.yml for ledger_db service.',
-          },
-          {
-            title: 'Introduced new database commands in',
-            description:
-              'Introduced new database commands in justfile for fixing permissions, connecting to MariaDB CLI, and resetting the database.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'deb0ae4',
-    date: 'Dec 16, 2025',
-    tags: ['Core', 'Agent'],
-    title: 'migrate LLM infrastructure from Gemini to x.ai Grok + Agent Tools',
-    description:
-      'BREAKING CHANGE: Google Gemini support has been removed. Configure GROK_API_KEY and XAI_API_KEY instead.',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add ISearchClient and IAgenticSearchClient...',
-            description: 'Add ISearchClient and IAgenticSearchClient interfaces (Domain layer)',
-          },
-          {
-            title: 'Add SearchResultDTO and AgentSearchResultDTO data...',
-            description: 'Add SearchResultDTO and AgentSearchResultDTO data contracts',
-          },
-          {
-            title: 'Implement feature gating for x_search, agentic_mode...',
-            description: 'Implement feature gating for x_search, agentic_mode in Orchestrator',
-          },
-          {
-            title: 'Add intelligent routing heuristics...',
-            description:
-              'Add intelligent routing heuristics (should_use_agentic_mode, should_use_x_search)',
-          },
-          {
-            title: 'Add Citation model with web/x source type support',
-            description: 'Add Citation model with web/x source type support',
-          },
-          {
-            title: 'Add tactical_options_enhanced with citation tracking',
-            description: 'Add tactical_options_enhanced with citation tracking',
-          },
-          {
-            title: 'Add advice_citations and citation_metadata fields',
-            description: 'Add advice_citations and citation_metadata fields',
-          },
-          {
-            title: 'Add /market/dashboard endpoint with real-time...',
-            description: 'Add /market/dashboard endpoint with real-time yfinance data',
-          },
-          {
-            title: 'Add',
-            description: 'Add: XAI_API_KEY, xai_search_enabled, xai_x_search_enabled',
-          },
-          {
-            title: 'Add',
-            description: 'Add: xai_agentic_mode, xai_max_turns (1-20)',
-          },
-          {
-            title: 'Add ChatPage route (/chat) with Swiss-style UI',
-            description: 'Add ChatPage route (/chat) with Swiss-style UI',
-          },
-          {
-            title: 'Add slide-up, fade-in, blink animations to index',
-            description: 'Add slide-up, fade-in, blink animations to index.css',
-          },
-          {
-            title: 'Add database backup (52MB)',
-            description: 'Add database backup (52MB)',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Remove Google Gemini client and fallback logic...',
-            description: 'Remove Google Gemini client and fallback logic (-130 LOC)',
-          },
-          {
-            title: 'Consolidate on x',
-            description: 'Consolidate on x.ai Grok API (OpenAI-compatible)',
-          },
-          {
-            title: 'Simplify AsyncLLMClient to single-backend architecture',
-            description: 'Simplify AsyncLLMClient to single-backend architecture',
-          },
-          {
-            title: 'Support parallel fetching for FX, indices, and...',
-            description: 'Support parallel fetching for FX, indices, and crypto quotes',
-          },
-          {
-            title: 'Register market router in FastAPI app',
-            description: 'Register market router in FastAPI app',
-          },
-          {
-            title: 'Remove',
-            description: 'Remove: GOOGLE_API_KEY, TAVILY_API_KEY',
-          },
-          {
-            title: 'Integrate real market data from /market/dashboard API',
-            description: 'Integrate real market data from /market/dashboard API',
-          },
-          {
-            title: 'Update docker-compose',
-            description: 'Update docker-compose.yml for database configuration',
-          },
-          {
-            title: 'vestry/domain/interfaces/clients',
-            description: 'vestry/domain/interfaces/clients.py, vestry/orchestrator/router.py,',
-          },
-          {
-            title: 'vestry/presentation/routers/market',
-            description: 'vestry/presentation/routers/market.py, frontend/src/pages/ChatPage.tsx',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Add MariaDB init-permissions',
-            description: 'Add MariaDB init-permissions.sql and fix script',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'e0f30c2',
-    date: 'Dec 16, 2025',
-    tags: ['Chat', 'SQL'],
-    title: 'enhance ChatPage with SourcesStack component and improve SQL connection handling',
-    description: 'enhance ChatPage with SourcesStack component and improve SQL connection handling',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added SourcesStack',
-            description:
-              'Added SourcesStack component to display unique source citations in ChatPage.',
-          },
-          {
-            title: 'Updated FireflySQLRepository to implement a',
-            description:
-              'Updated FireflySQLRepository to implement a singleton connection pool for improved performance.',
-          },
-          {
-            title: 'Introduced startup and shutdown events',
-            description:
-              'Introduced startup and shutdown events in FastAPI app for pre-warming and cleaning up database connections.',
-          },
-          {
-            title: 'Updated schema documentation for new market data',
-            description:
-              'Updated schema documentation for new market data endpoints and response structures.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Enhanced QuantAgent to log SQL',
-            description:
-              'Enhanced QuantAgent to log SQL query performance and prevent fallback to API mode on SQL failure.',
-          },
-          {
-            title: 'This commit improves user experience by providing...',
-            description:
-              'This commit improves user experience by providing source visibility and optimizes database interactions for better performance.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'ffc0b39',
-    date: 'Dec 18, 2025',
-    tags: ['Orchestrator'],
-    title: 'implement cognitive engine upgrade with LangGraph + semantic routing',
-    description: 'BREAKING CHANGE: Remove legacy router.py in favor of graph-based orchestration',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'financial reasoning engine',
-            description:
-              'financial reasoning engine. Implements three-pillar architecture: modular',
-          },
-          {
-            title: 'Add IntentTaxonomy with 17 financial intents across...',
-            description: 'Add IntentTaxonomy with 17 financial intents across 6 domains',
-          },
-          {
-            title: 'Implement SemanticRouter using voyage-finance-2...',
-            description: 'Implement SemanticRouter using voyage-finance-2 embedding model',
-          },
-          {
-            title: 'Create graphs/ directory with state management...',
-            description: 'Create graphs/ directory with state management (AgentState)',
-          },
-          {
-            title: 'Implement rsu_graph',
-            description: 'Implement rsu_graph.py for RSU vesting decision trees',
-          },
-          {
-            title: 'Implement buyrent_graph',
-            description: 'Implement buyrent_graph.py for Buy vs Rent Monte Carlo simulations',
-          },
-          {
-            title: 'Add rule functions',
-            description: 'Add rule functions: wash_sale, concentration_risk, liquidity_buffer',
-          },
-          {
-            title: 'Implement SEC disclosure requirement checks',
-            description: 'Implement SEC disclosure requirement checks',
-          },
-          {
-            title: 'Add MonetaryAmount, ComplianceAudit, ExecutionStep...',
-            description: 'Add MonetaryAmount, ComplianceAudit, ExecutionStep sub-schemas',
-          },
-          {
-            title: 'Create TacticalActionCard, SimulationMatrixCard,...',
-            description: 'Create TacticalActionCard, SimulationMatrixCard, DeepContextCard',
-          },
-          {
-            title: 'Implement ContractRenderer with type guards for...',
-            description: 'Implement ContractRenderer with type guards for safe routing',
-          },
-          {
-            title: 'Add Badge className prop for styling flexibility',
-            description: 'Add Badge className prop for styling flexibility',
-          },
-          {
-            title: 'Add openapi-export command to justfile',
-            description: 'Add openapi-export command to justfile',
-          },
-          {
-            title: 'frontend/src/components/contracts/',
-            description: 'frontend/src/components/contracts/: 5 new components',
-          },
-          {
-            title: 'Add',
-            description: 'Add: langgraph, voyageai',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Transform Vestry Chat from probabilistic text...',
-            description: 'Transform Vestry Chat from probabilistic text generator to deterministic',
-          },
-          {
-            title: 'structure, decision-tree routing, and structured...',
-            description: 'structure, decision-tree routing, and structured output contracts.',
-          },
-          {
-            title: 'Configure VOYAGE_API_KEY and VOYAGE_MODEL in settings',
-            description: 'Configure VOYAGE_API_KEY and VOYAGE_MODEL in settings',
-          },
-          {
-            title: 'Delete legacy router',
-            description: 'Delete legacy router.py, migrate models.py to state.py',
-          },
-          {
-            title: 'Externalize rules to YAML',
-            description: 'Externalize rules to YAML: tax_rules, risk_rules, regulatory_rules',
-          },
-          {
-            title: 'Define TacticalActionProtocol for execution-type...',
-            description: 'Define TacticalActionProtocol for execution-type outputs',
-          },
-          {
-            title: 'Define StrategicSimulationMatrix for...',
-            description: 'Define StrategicSimulationMatrix for simulation-type outputs',
-          },
-          {
-            title: 'Define DeepContextFramework for educational content',
-            description: 'Define DeepContextFramework for educational content',
-          },
-          {
-            title: 'Remove all Any type annotations across backend codebase',
-            description: 'Remove all `Any` type annotations across backend codebase',
-          },
-          {
-            title: 'Replace with specific Pydantic models, TypedDict,...',
-            description: 'Replace with specific Pydantic models, TypedDict, and Protocols',
-          },
-          {
-            title: 'Files',
-            description: 'Files: chat.py, scout/*.py, quant/*.py, clients.py, citations.py',
-          },
-          {
-            title: 'Configure just codegen-offline for offline type...',
-            description: 'Configure just codegen-offline for offline type generation',
-          },
-          {
-            title: 'Export all contract schemas via...',
-            description: 'Export all contract schemas via /agents/chat/v3/stream endpoint',
-          },
-          {
-            title: 'Centralize types in @/shared/api/types',
-            description: 'Centralize types in @/shared/api/types.ts',
-          },
-          {
-            title: 'Define frontend-only types',
-            description: 'Define frontend-only types: ChatResponse, ExecutionLogEntry, ScoutSignal',
-          },
-          {
-            title: 'Remove manual interface definitions from ChatDemo,...',
-            description:
-              'Remove manual interface definitions from ChatDemo, ChatPage, AgentChatDemo',
-          },
-          {
-            title: 'Replace all as any with proper type guards',
-            description: 'Replace all `as any` with proper type guards',
-          },
-          {
-            title: 'vestry/orchestrator/',
-            description: 'vestry/orchestrator/: taxonomy.py, semantic_router.py, graphs/*',
-          },
-          {
-            title: 'vestry/agents/guardian/',
-            description: 'vestry/agents/guardian/: rules.py, rulesets/*.yaml',
-          },
-          {
-            title: 'vestry/presentation/schemas/',
-            description: 'vestry/presentation/schemas/: contracts.py, agents.py',
-          },
-          {
-            title: 'frontend/src/shared/api/types',
-            description: 'frontend/src/shared/api/types.ts: +150 lines of typed definitions',
-          },
-          {
-            title: 'Configure',
-            description: 'Configure: VOYAGE_API_KEY, VOYAGE_MODEL env vars',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '59b1ac3',
-    date: 'Dec 18, 2025',
-    tags: ['Chat'],
-    title: 'consolidate dual chat services into unified ChatAnalysisServiceV3',
-    description: 'BREAKING CHANGE: ChatAnalysisService (v2) removed, use ChatAnalysisServiceV3',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add backward compatibility alias',
-            description:
-              'Add backward compatibility alias: ChatAnalysisService = ChatAnalysisServiceV3',
-          },
-          {
-            title: 'This eliminates code debt from having two parallel...',
-            description: 'This eliminates code debt from having two parallel chat implementations',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Merge chat',
-            description: 'Merge chat.py (v2.1) into chat_v3.py (now v3.1)',
-          },
-          {
-            title: 'Migrate stream_spending_scenario() for spending...',
-            description: 'Migrate stream_spending_scenario() for spending simulation analysis',
-          },
-          {
-            title: 'Update agents router to use unified service for all...',
-            description: 'Update agents router to use unified service for all endpoints',
-          },
-          {
-            title: 'Remove deprecated vestry/application/services/chat',
-            description: 'Remove deprecated vestry/application/services/chat.py',
-          },
-          {
-            title: 'Remove redundant ChatDemo',
-            description: 'Remove redundant ChatDemo.tsx page (/chat-demo route)',
-          },
-          {
-            title: 'Keep AgentChatDemo',
-            description: 'Keep AgentChatDemo.tsx (landing page demo component)',
-          },
-          {
-            title: 'Update App',
-            description: 'Update App.tsx routes and pages/index.ts exports',
-          },
-          {
-            title: 'POST /agents/chat/stream - now uses...',
-            description: 'POST /agents/chat/stream - now uses ChatAnalysisServiceV3',
-          },
-          {
-            title: 'POST /agents/chat/analyze - now uses...',
-            description: 'POST /agents/chat/analyze - now uses ChatAnalysisServiceV3',
-          },
-          {
-            title: 'POST /agents/chat/v3/stream - unchanged',
-            description: 'POST /agents/chat/v3/stream - unchanged',
-          },
-          {
-            title: 'and establishes a single source of truth for chat...',
-            description: 'and establishes a single source of truth for chat functionality.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'd0d90cc',
-    date: 'Dec 18, 2025',
-    tags: ['Chat', 'Quant'],
-    title: 'consolidate backend services and fix Scout/Quant data flow',
-    description: 'BREAKING CHANGE: Remove chat_v3.py, unify all chat logic into chat.py',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Implement parallel Scout + Quant execution via asyncio',
-            description: 'Implement parallel Scout + Quant execution via asyncio.gather',
-          },
-          {
-            title: 'Add current_position object for frontend...',
-            description: 'Add current_position object for frontend runway/asset display',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Merge ChatAnalysisServiceV3 into ChatAnalysisService',
-            description: 'Merge ChatAnalysisServiceV3 into ChatAnalysisService',
-          },
-          {
-            title: 'Restructure _build_response to expose...',
-            description: 'Restructure _build_response to expose simulation/current_position',
-          },
-          {
-            title: 'Quant',
-            description: 'Quant:',
-          },
-          {
-            title: 'Change simulate_runway to return practical...',
-            description: 'Change simulate_runway to return practical "emergency runway"',
-          },
-          {
-            title: '(months_without_income) instead of theoretical 9999',
-            description: '(months_without_income) instead of theoretical 9999.0 for positive',
-          },
-          {
-            title: 'cash flow scenarios, ensuring Dashboard and Chat...',
-            description: 'cash flow scenarios, ensuring Dashboard and Chat show consistent values',
-          },
-          {
-            title: 'Frontend',
-            description: 'Frontend:',
-          },
-          {
-            title: 'Remove redundant ChatDemo',
-            description: 'Remove redundant ChatDemo.tsx page and route',
-          },
-          {
-            title: 'Preserve AgentChatDemo',
-            description: 'Preserve AgentChatDemo.tsx for landing page',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Fix QuantAgent method call (deep_scan ->...',
-            description: 'Fix QuantAgent method call (deep_scan -> perform_deep_scan)',
-          },
-          {
-            title: 'Fix TooltipItem import type error in NetWorthCard',
-            description: 'Fix TooltipItem import type error in NetWorthCard.tsx',
-          },
-          {
-            title: 'Fixes',
-            description:
-              'Fixes: Scout data not displaying, Runway showing ∞ instead of actual months',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '122dfa5',
-    date: 'Dec 19, 2025',
-    tags: ['Orchestrator'],
-    title: 'migrate to deterministic intent classification architecture',
-    description:
-      'BREAKING CHANGE: SemanticRouter renamed to IntentClassifier, route() renamed to classify()',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added check_income intent...',
-            description: 'Added `check_income` intent for income queries',
-          },
-          {
-            title: 'Added check_expenses intent...',
-            description: 'Added `check_expenses` intent for expense queries',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Replace LLM-based probabilistic routing with...',
-            description:
-              'Replace LLM-based probabilistic routing with deterministic semantic classification.',
-          },
-          {
-            title: 'This eliminates per-request LLM calls for intent...',
-            description:
-              'This eliminates per-request LLM calls for intent detection, improving latency and cost.',
-          },
-          {
-            title: '`semantic_router',
-            description: '`semantic_router.py` → `intent_classifier.py`',
-          },
-          {
-            title: 'SemanticRouter → IntentClassifier',
-            description: '`SemanticRouter` → `IntentClassifier`',
-          },
-          {
-            title: 'RouteResult → ClassificationResult',
-            description: '`RouteResult` → `ClassificationResult`',
-          },
-          {
-            title: 'route() → classify()',
-            description: '`route()` → `classify()`',
-          },
-          {
-            title: 'get_semantic_router() → get_intent_classifier()',
-            description: '`get_semantic_router()` → `get_intent_classifier()`',
-          },
-          {
-            title: '`vestry/orchestrator/orchestrator',
-            description:
-              '`vestry/orchestrator/orchestrator.py`: Main Orchestrator class integrating',
-          },
-          {
-            title: 'IntentClassifier + DirectiveBuilder (deterministic...',
-            description: 'IntentClassifier + DirectiveBuilder (deterministic plan generation)',
-          },
-          {
-            title: 'Updated fallback keyword mapping in',
-            description: 'Updated fallback keyword mapping in IntentClassifier',
-          },
-          {
-            title: 'Orchestrator',
-            description: 'Orchestrator.plan() now uses:',
-          },
-          {
-            title: '1',
-            description: '1. IntentClassifier.classify() - Voyage AI embeddings (~50ms, no LLM)',
-          },
-          {
-            title: '2',
-            description:
-              '2. DirectiveBuilder (inline) - Pure rule-based directive generation (~0ms)',
-          },
-          {
-            title: 'Backward compatibility aliases preserved (marked...',
-            description: 'Backward compatibility aliases preserved (marked DEPRECATED)',
-          },
-          {
-            title: '`vestry/orchestrator/router',
-            description: '`vestry/orchestrator/router.py` (old LLM-based Orchestrator)',
-          },
-          {
-            title: '`vestry/orchestrator/semantic_router',
-            description:
-              '`vestry/orchestrator/semantic_router.py` (renamed to intent_classifier.py)',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'e8669ac',
-    date: 'Dec 19, 2025',
-    tags: ['Orchestrator', 'Scout'],
-    title: 'add LLM-powered QueryAnalyzer for intelligent Scout directives',
-    description:
-      'Replace hardcoded rule-based Scout directive generation with LLM-powered query analysis using x.ai Grok API.',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add QueryAnalyzer module in...',
-            description: 'Add QueryAnalyzer module in vestry/orchestrator/query_analyzer.py',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Previous _build_scout_directives used rigid...',
-            description: 'Previous _build_scout_directives used rigid domain/intent matching',
-          },
-          {
-            title: 'Queries like "recommend travel destination" failed...',
-            description: 'Queries like "recommend travel destination" failed to trigger web search',
-          },
-          {
-            title: "System couldn't handle open-ended questions...",
-            description: "System couldn't handle open-ended questions requiring external data",
-          },
-          {
-            title: 'Solution',
-            description: 'Solution:',
-          },
-          {
-            title: 'Use Grok LLM to semantically analyze queries before...',
-            description: 'Use Grok LLM to semantically analyze queries before agent execution',
-          },
-          {
-            title: 'Determine needs_web_search, search_topic, tickers...',
-            description: 'Determine needs_web_search, search_topic, tickers dynamically',
-          },
-          {
-            title: 'Fallback to keyword heuristics when LLM unavailable',
-            description: 'Fallback to keyword heuristics when LLM unavailable',
-          },
-          {
-            title: 'Architecture',
-            description: 'Architecture:',
-          },
-          {
-            title: 'QueryAnalysisResult',
-            description: 'QueryAnalysisResult: Pydantic schema for structured LLM output',
-          },
-          {
-            title: 'QueryAnalyzer',
-            description: 'QueryAnalyzer.analyze(): async method returning ScoutDirectives',
-          },
-          {
-            title: 'Singleton access via get_query_analyzer()',
-            description: 'Singleton access via get_query_analyzer()',
-          },
-          {
-            title: '~5s timeout with graceful fallback',
-            description: '~5s timeout with graceful fallback',
-          },
-          {
-            title: 'Integration',
-            description: 'Integration:',
-          },
-          {
-            title: 'chat',
-            description: 'chat.py: _execute_general_pipeline now uses QueryAnalyzer',
-          },
-          {
-            title: 'Quant directives remain deterministic (internal...',
-            description: 'Quant directives remain deterministic (internal data only)',
-          },
-          {
-            title: 'Logs query analysis duration and results',
-            description: 'Logs query analysis duration and results',
-          },
-          {
-            title: 'This enables proper handling of',
-            description: 'This enables proper handling of:',
-          },
-          {
-            title: 'Travel/trip planning queries',
-            description: 'Travel/trip planning queries',
-          },
-          {
-            title: 'Product recommendation requests',
-            description: 'Product recommendation requests',
-          },
-          {
-            title: 'Market analysis questions',
-            description: 'Market analysis questions',
-          },
-          {
-            title: 'Any query requiring real-time external information',
-            description: 'Any query requiring real-time external information',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '0e1cbed',
-    date: 'Dec 19, 2025',
-    tags: ['Orchestrator', 'Quant'],
-    title: 'add QueryAnalyzer + fix quant data pipeline',
-    description: 'add QueryAnalyzer + fix quant data pipeline',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add vestry/orchestrator/query_analyzer',
-            description:
-              'Add vestry/orchestrator/query_analyzer.py for LLM-powered Scout directives',
-          },
-          {
-            title: 'Add ticker validation to filter garbage symbols...',
-            description: 'Add ticker validation to filter garbage symbols (BAG, BUY, HERME)',
-          },
-          {
-            title: 'Added _validate_tickers() with blocklist and',
-            description: 'Added _validate_tickers() with blocklist and regex validation',
-          },
-          {
-            title: 'ChatPage',
-            description:
-              'ChatPage.tsx now supports both old (simulation) and new (metrics) structures',
-          },
-          {
-            title: 'vestry/orchestrator/query_analyzer',
-            description: 'vestry/orchestrator/query_analyzer.py (new)',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Intelligently determine search needs based on query...',
-            description: 'Intelligently determine search needs based on query semantics',
-          },
-          {
-            title: 'Increase timeout from 5s to 150s for Grok API calls',
-            description: 'Increase timeout from 5s to 150s for Grok API calls',
-          },
-          {
-            title: 'Improved prompt to clarify tickers',
-            description: 'Improved prompt to clarify tickers are only for financial instruments',
-          },
-          {
-            title: 'Root cause',
-            description: 'Root cause: Double-nested quant_data structure',
-          },
-          {
-            title: 'QuantReport wrapped twice',
-            description: 'QuantReport wrapped twice: {"metrics": {"metrics": QuantMetrics}}',
-          },
-          {
-            title: 'Toggle condition was backwards (theoreticalRunway...',
-            description: 'Toggle condition was backwards (theoreticalRunway >= 9999 check)',
-          },
-          {
-            title: '4',
-            description: '4. Decouple header data from chat response:',
-          },
-          {
-            title: 'Header NET ASSET VALUE and RUNWAY no longer...',
-            description: 'Header NET ASSET VALUE and RUNWAY no longer overwritten by chat',
-          },
-          {
-            title: 'Data comes from initial /quant/deepscan call only',
-            description: 'Data comes from initial /quant/deepscan call only',
-          },
-          {
-            title: 'Updated types.ts with NetWorthData, SurvivalRun...',
-            description: 'Updated types.ts with NetWorthData, SurvivalRunwayData, BurnRateData',
-          },
-          {
-            title: 'Files changed',
-            description: 'Files changed:',
-          },
-          {
-            title: 'vestry/orchestrator/__init__',
-            description: 'vestry/orchestrator/__init__.py',
-          },
-          {
-            title: 'vestry/application/services/chat',
-            description: 'vestry/application/services/chat.py',
-          },
-          {
-            title: 'vestry/agents/strategist/prompts',
-            description: 'vestry/agents/strategist/prompts.py',
-          },
-          {
-            title: 'frontend/src/pages/ChatPage',
-            description: 'frontend/src/pages/ChatPage.tsx',
-          },
-          {
-            title: 'frontend/src/shared/api/types',
-            description: 'frontend/src/shared/api/types.ts',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: '1',
-            description: '1. Fix yfinance garbage ticker requests:',
-          },
-          {
-            title: '2',
-            description: '2. Fix Liquid Assets = 0 display bug:',
-          },
-          {
-            title: 'Fixed _build_final_response to correctly unwrap',
-            description: 'Fixed _build_final_response to correctly unwrap nested structure',
-          },
-          {
-            title: 'Frontend now correctly reads quant_data',
-            description: 'Frontend now correctly reads quant_data.metrics.net_worth.total_assets',
-          },
-          {
-            title: '3',
-            description: '3. Fix runway toggle logic:',
-          },
-          {
-            title: 'Now correctly switches between emergency and...',
-            description: 'Now correctly switches between emergency and theoretical modes',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'ffe5810',
-    date: 'Dec 19, 2025',
-    tags: ['Quant', 'Chat'],
-    title: 'Enhance chat.py quant data handling',
-    description: 'Enhance chat.py quant data handling',
-    groups: [
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Improved quant data extraction',
-            description:
-              'Improved quant data extraction logic in ChatAnalysisService to handle both direct and wrapped QuantReport structures, ensuring accurate retrieval of metrics.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '0c9e997',
-    date: 'Dec 20, 2025',
-    tags: ['SDUI', 'UI'],
-    title: 'implement Server-Driven UI architecture with atomic widgets',
-    description: 'BREAKING CHANGE: Replaces streaming chat with structured SDUI responses',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Introduces a complete Server-Driven UI (SDUI)...',
-            description: 'Introduces a complete Server-Driven UI (SDUI) system that eliminates',
-          },
-          {
-            title: 'Add run_sdui() method returning structured...',
-            description: 'Add `run_sdui()` method returning structured `WidgetResponse`',
-          },
-          {
-            title: 'Implement health-based routing',
-            description: 'Implement health-based routing: CRITICAL → error, EMPTY → onboarding',
-          },
-          {
-            title: 'New EntityExtractor',
-            description: 'New `EntityExtractor`: LLM-powered entity extraction with CoT reasoning',
-          },
-          {
-            title: 'New EntityValidator',
-            description: 'New `EntityValidator`: Cross-validation and disambiguation',
-          },
-          {
-            title: 'New DirectiveBuilder',
-            description: 'New `DirectiveBuilder`: Intent-to-directive mapping for Quant/Scout',
-          },
-          {
-            title: 'Add investment_decision intent for...',
-            description: 'Add `investment_decision` intent for investment-related queries',
-          },
-          {
-            title: 'Add few-shot examples for S&P500, travel...',
-            description: 'Add few-shot examples for S&P500, travel recommendations',
-          },
-          {
-            title: 'Add StrategistOutputV2 with semantic display_intent...',
-            description: 'Add `StrategistOutputV2` with semantic `display_intent` field',
-          },
-          {
-            title: 'Add synthesize_sdui() method with simplified prompt',
-            description: 'Add `synthesize_sdui()` method with simplified prompt',
-          },
-          {
-            title: 'Add citation support (source_citations, source_urls)',
-            description: 'Add citation support (`source_citations`, `source_urls`)',
-          },
-          {
-            title: 'Add execute_with_health() returning...',
-            description: 'Add `execute_with_health()` returning `QuantResultWithHealth`',
-          },
-          {
-            title: 'New DataHealthReport with...',
-            description: 'New `DataHealthReport` with HEALTHY/PARTIAL/EMPTY/UNAVAILABLE states',
-          },
-          {
-            title: 'New BasePresenter ABC with helper methods...',
-            description: 'New `BasePresenter` ABC with helper methods (`_sources_section()`, etc.)',
-          },
-          {
-            title: 'New Endpoint (`vestry/presentation/routers/agents.py`)',
-            description: 'POST `/agents/sdui/analyze` returning `WidgetResponse`',
-          },
-          {
-            title: 'New `orval',
-            description: 'New `orval.config.ts` for OpenAPI codegen',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: '"Zero-Data Hallucination" and enables dynamic,...',
-            description: '"Zero-Data Hallucination" and enables dynamic, context-aware rendering',
-          },
-          {
-            title: 'based on user query intent',
-            description: 'based on user query intent.',
-          },
-          {
-            title: 'Integrate DataHealthReport for nuanced data...',
-            description: 'Integrate DataHealthReport for nuanced data integrity checks',
-          },
-          {
-            title: 'Extract and pass Scout signals/source_urls to LLM...',
-            description: 'Extract and pass Scout signals/source_urls to LLM context',
-          },
-          {
-            title: 'Graceful degradation for SQL failures',
-            description: 'Graceful degradation for SQL failures',
-          },
-          {
-            title: 'PresenterRouter',
-            description: '`PresenterRouter`: Maps display_intent → Presenter class',
-          },
-          {
-            title: 'Atomic presenters',
-            description:
-              'Atomic presenters: Metric, Expense, Simulation, Tactical, Error, Onboarding',
-          },
-          {
-            title: 'Recursive layout protocol',
-            description: 'Recursive layout protocol: Section → Group → Widget',
-          },
-          {
-            title: '11 atomic widgets',
-            description: '11 atomic widgets: StatCard, PieChart, BarChart, LineChart, Table,',
-          },
-          {
-            title: 'Markdown, TacticalOptions, SystemError, Onboarding,...',
-            description:
-              'Markdown, TacticalOptions, SystemError, Onboarding, WarningBanner, SourceLinks',
-          },
-          {
-            title: '11 atomic React components matching backend schemas',
-            description: '11 atomic React components matching backend schemas',
-          },
-          {
-            title: 'Swiss International Typographic Style aesthetic',
-            description: 'Swiss International Typographic Style aesthetic',
-          },
-          {
-            title: 'SectionRenderer',
-            description: '`SectionRenderer`: Recursive layout with row/column/grid modes',
-          },
-          {
-            title: 'SourceLinks',
-            description: '`SourceLinks`: Stacked favicon icons with "X sources" display',
-          },
-          {
-            title: 'Switch from streaming to SDUI endpoint',
-            description: 'Switch from streaming to SDUI endpoint',
-          },
-          {
-            title: 'Use LayoutRenderer for structured widget display',
-            description: 'Use `LayoutRenderer` for structured widget display',
-          },
-          {
-            title: 'Reduce layout width, vertical spacing per Swiss Style',
-            description: 'Reduce layout width, vertical spacing per Swiss Style',
-          },
-          {
-            title: 'Generated types and Zod schemas in generated/',
-            description: 'Generated types and Zod schemas in `generated/`',
-          },
-          {
-            title: '`streaming',
-            description: '`streaming.ts` for NDJSON validation',
-          },
-          {
-            title: 'Remove card-like layouts, heavy shadows',
-            description: 'Remove card-like layouts, heavy shadows',
-          },
-          {
-            title: 'Black/white/gray palette with minimal signal colors',
-            description: 'Black/white/gray palette with minimal signal colors',
-          },
-          {
-            title: 'Conditional top_expenses check based on metrics...',
-            description: 'Conditional `top_expenses` check based on metrics presence',
-          },
-          {
-            title: 'Compatible with both QuantReport and...',
-            description: 'Compatible with both QuantReport and SpendingSimulationReport',
-          },
-          {
-            title: 'vestry/domain/health',
-            description: 'vestry/domain/health.py',
-          },
-          {
-            title: 'vestry/orchestrator/directive_builder',
-            description: 'vestry/orchestrator/directive_builder.py',
-          },
-          {
-            title: 'vestry/orchestrator/entity_extractor',
-            description: 'vestry/orchestrator/entity_extractor.py',
-          },
-          {
-            title: 'vestry/orchestrator/entity_validator',
-            description: 'vestry/orchestrator/entity_validator.py',
-          },
-          {
-            title: 'vestry/presentation/presenters/*',
-            description: 'vestry/presentation/presenters/*.py (7 files)',
-          },
-          {
-            title: 'vestry/presentation/schemas/widgets',
-            description: 'vestry/presentation/schemas/widgets.py',
-          },
-          {
-            title: 'frontend/src/components/widgets/*',
-            description: 'frontend/src/components/widgets/*.tsx (13 files)',
-          },
-          {
-            title: 'frontend/orval',
-            description: 'frontend/orval.config.ts',
-          },
-          {
-            title: 'vestry/agents/strategist/{agent,models}',
-            description: 'vestry/agents/strategist/{agent,models}.py',
-          },
-          {
-            title: 'vestry/agents/quant/{agent,models}',
-            description: 'vestry/agents/quant/{agent,models}.py',
-          },
-          {
-            title: 'vestry/application/services/pipeline',
-            description: 'vestry/application/services/pipeline.py',
-          },
-          {
-            title: 'vestry/orchestrator/taxonomy',
-            description: 'vestry/orchestrator/taxonomy.py',
-          },
-          {
-            title: 'vestry/prompts/strategist/synthesis',
-            description: 'vestry/prompts/strategist/synthesis.py',
-          },
-          {
-            title: 'frontend/src/pages/ChatPage',
-            description: 'frontend/src/pages/ChatPage.tsx',
-          },
-          {
-            title: 'And more',
-            description: 'And more...',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'WidgetRenderer',
-            description: '`WidgetRenderer`: Dynamic component dispatch with error boundary',
-          },
-          {
-            title: 'Typography hierarchy fixes (TacticalOptions, Markdown)',
-            description: 'Typography hierarchy fixes (TacticalOptions, Markdown)',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'cd2ca75',
-    date: 'Dec 20, 2025',
-    tags: ['Documentation'],
-    title: 'enhance documentation across modules with detailed architecture and usage examples',
-    description:
-      'enhance documentation across modules with detailed architecture and usage examples',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added key',
-            description:
-              'Added key features and examples for agents, application services, and orchestrator modules.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Updated module docstrings to provide comprehe...',
-            description:
-              'Updated module docstrings to provide comprehensive descriptions of architecture, components, and usage patterns.',
-          },
-          {
-            title: 'Improved clarity on dependency rules',
-            description:
-              'Improved clarity on dependency rules and design principles for each layer of the application.',
-          },
-          {
-            title: 'Enhanced prompt management documentation with ...',
-            description:
-              'Enhanced prompt management documentation with atomic design principles and reusable components.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '13b6e27',
-    date: 'Dec 21, 2025',
-    tags: ['Logging', 'Agent'],
-    title: 'enhance logging and error handling across agents and services',
-    description: 'enhance logging and error handling across agents and services',
-    groups: [
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Replaced print statements with structured logging...',
-            description:
-              'Replaced print statements with structured logging in various agents (Scout, Quant, Strategist, Guardian) to improve observability.',
-          },
-          {
-            title: 'Updated error handling to log',
-            description:
-              'Updated error handling to log exceptions with detailed context, including error types and relevant parameters.',
-          },
-          {
-            title: 'Refactored agent execution methods to',
-            description:
-              'Refactored agent execution methods to utilize logging for start, completion, and failure events, enhancing traceability.',
-          },
-          {
-            title: 'Improved documentation in the LLM',
-            description:
-              'Improved documentation in the LLM client and Firefly transaction repository for better clarity on initialization and error states.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '9d677e0',
-    date: 'Dec 21, 2025',
-    tags: ['Observability'],
-    title: 'integrate OpenTelemetry for enhanced observability',
-    description: 'integrate OpenTelemetry for enhanced observability',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added Jaeger',
-            description: 'Added Jaeger service to docker-compose for distributed tracing.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Configured OpenTelemetry settings in the',
-            description:
-              'Configured OpenTelemetry settings in the application, including OTLP endpoint and service name.',
-          },
-          {
-            title: 'Enhanced logging to include OpenTelemetry',
-            description:
-              'Enhanced logging to include OpenTelemetry trace context, allowing correlation between logs and traces.',
-          },
-          {
-            title: 'Updated documentation to guide users',
-            description:
-              'Updated documentation to guide users on configuring OpenTelemetry for local development.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '052ebc7',
-    date: 'Dec 21, 2025',
-    tags: ['Chat', 'SDUI'],
-    title: 'enhance logging, add SDUI streaming, and decouple ChatPage',
-    description: 'Major changes across frontend and backend:',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add structured JSON logs for production (vestry/logging',
-            description: 'Add structured JSON logs for production (vestry/logging.py)',
-          },
-          {
-            title: 'Add SDUI streaming endpoint...',
-            description: 'Add SDUI streaming endpoint (/agents/sdui/analyze/stream)',
-          },
-          {
-            title: 'Implement run_sdui_stream() in PipelineService with...',
-            description: 'Implement run_sdui_stream() in PipelineService with NDJSON events',
-          },
-          {
-            title: 'Add progress tracking (0',
-            description: 'Add progress tracking (0.0-1.0) and duration metrics',
-          },
-          {
-            title: 'Add supporting files',
-            description: 'Add supporting files: types.ts, constants.ts, utils.tsx, index.tsx',
-          },
-          {
-            title: 'Add shimmer animations and agent color bars (index',
-            description: 'Add shimmer animations and agent color bars (index.css)',
-          },
-          {
-            title: 'Update imports to use new ChatPage structure',
-            description: 'Update imports to use new ChatPage structure',
-          },
-          {
-            title: 'Add streaming endpoint types',
-            description: 'Add streaming endpoint types',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Enhance logging configuration with JSON formatting...',
-            description:
-              'Enhance logging configuration with JSON formatting and dev mode filtering',
-          },
-          {
-            title: 'Filter noisy fields (trace_id, span_id) in...',
-            description: 'Filter noisy fields (trace_id, span_id) in development console',
-          },
-          {
-            title: 'Shorten logger names for cleaner output',
-            description: 'Shorten logger names for cleaner output',
-          },
-          {
-            title: 'Stream real-time agent execution updates',
-            description: 'Stream real-time agent execution updates',
-          },
-          {
-            title: 'Refactor _deep_scan_with_health() to use...',
-            description: 'Refactor _deep_scan_with_health() to use perform_deep_scan()',
-          },
-          {
-            title: 'Ensure chat analysis and sidebar use identical...',
-            description: 'Ensure chat analysis and sidebar use identical parameters',
-          },
-          {
-            title: 'Force time_window_months=12 for consistency',
-            description: 'Force time_window_months=12 for consistency',
-          },
-          {
-            title: 'Optimize Strategist prompt building',
-            description: 'Optimize Strategist prompt building',
-          },
-          {
-            title: 'Simplify SDUI prompt construction logic',
-            description: 'Simplify SDUI prompt construction logic',
-          },
-          {
-            title: 'Remove redundant financial data formatting',
-            description: 'Remove redundant financial data formatting',
-          },
-          {
-            title: 'Frontend',
-            description: 'Frontend:',
-          },
-          {
-            title: 'Decouple ChatPage',
-            description: 'Decouple ChatPage.tsx (959 lines) into modular structure',
-          },
-          {
-            title: 'Extract 8 UI components',
-            description: 'Extract 8 UI components: ChatPage, TranscriptRow, ChatInput,',
-          },
-          {
-            title: 'LeftNavigation, MarketIntelligenceStrip, WealthSidebar,',
-            description: 'LeftNavigation, MarketIntelligenceStrip, WealthSidebar,',
-          },
-          {
-            title: 'SourcesStack, NavIcon',
-            description: 'SourcesStack, NavIcon',
-          },
-          {
-            title: 'API',
-            description: 'API:',
-          },
-          {
-            title: 'Regenerate OpenAPI types and Zod schemas',
-            description: 'Regenerate OpenAPI types and Zod schemas',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Fix Quant data consistency (single source of truth)',
-            description: 'Fix Quant data consistency (single source of truth)',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'f78105c',
-    date: 'Dec 21, 2025',
-    tags: ['Core'],
-    title: 'Implement SSOT architecture and enhance product price discovery',
-    description:
-      'Major architectural refactoring to enforce Single Source of Truth (SSOT) for financial metrics and improve product affordability simulation with intelligent price discovery.',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add IMPACT analysis sidebar that only displays when...',
-            description:
-              'Add IMPACT analysis sidebar that only displays when simulation data exists',
-          },
-          {
-            title: 'Create shared _execute_scout_and_prepare_quant()...',
-            description: 'Create shared `_execute_scout_and_prepare_quant()` method to ensure',
-          },
-          {
-            title: 'Add _extract_price_from_scout() method using LLM...',
-            description: 'Add `_extract_price_from_scout()` method using LLM (xAI Grok) for',
-          },
-          {
-            title: 'Add _extract_product_from_query() helper for...',
-            description: 'Add `_extract_product_from_query()` helper for product name extraction',
-          },
-          {
-            title: 'Add search queries for product pricing if amount is 0',
-            description: 'Add search queries for product pricing if amount is 0',
-          },
-          {
-            title: '**base',
-            description: '**base.py**: Add `quant_data` to `WidgetResponse.metadata` for frontend',
-          },
-          {
-            title: 'Add savings_rate calculation to QuantMetrics model',
-            description: 'Add `savings_rate` calculation to `QuantMetrics` model',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Replace individual state (netAssetValue,...',
-            description:
-              'Replace individual state (`netAssetValue`, `liquidityRunway`) with unified',
-          },
-          {
-            title: 'quantMetrics state holding complete `QuantReport',
-            description:
-              '`quantMetrics` state holding complete `QuantReport.metrics` object (SSOT)',
-          },
-          {
-            title: 'Remove logic that overwrites sidebar data from SDUI...',
-            description: 'Remove logic that overwrites sidebar data from SDUI responses',
-          },
-          {
-            title: 'Sidebar now completely independent of chat content,...',
-            description: 'Sidebar now completely independent of chat content, only populated from',
-          },
-          {
-            title: 'initial /quant/deepscan call',
-            description: 'initial `/quant/deepscan` call',
-          },
-          {
-            title: 'Increase max content width from max-w-4xl to...',
-            description:
-              'Increase max content width from `max-w-4xl` to `max-w-6xl` for better layout',
-          },
-          {
-            title: 'Remove income toggle functionality (no more...',
-            description: 'Remove income toggle functionality (no more `includeFutureIncome` state)',
-          },
-          {
-            title: 'Remove emoji-based verdict indicators, replace with...',
-            description: 'Remove emoji-based verdict indicators, replace with minimal color dots',
-          },
-          {
-            title: 'Remove lightning bolt icon (Zap) for professional...',
-            description: 'Remove lightning bolt icon (Zap) for professional appearance',
-          },
-          {
-            title: 'Refactor SDUI rendering into two-column layout...',
-            description: 'Refactor SDUI rendering into two-column layout (content + IMPACT box)',
-          },
-          {
-            title: 'IMPACT box shows',
-            description: 'IMPACT box shows:',
-          },
-          {
-            title: 'Net Worth Impact (before → after)',
-            description: 'Net Worth Impact (before → after)',
-          },
-          {
-            title: 'Income-Stable Runway Impact (before → after)',
-            description: 'Income-Stable Runway Impact (before → after)',
-          },
-          {
-            title: 'Expense details and post-impact cash flow',
-            description: 'Expense details and post-impact cash flow',
-          },
-          {
-            title: 'Simplify runway calculation to use...',
-            description:
-              'Simplify runway calculation to use `runway_pre_months`/`runway_post_months`',
-          },
-          {
-            title: 'directly (emergency runway only, no theoretical...',
-            description: 'directly (emergency runway only, no theoretical runway toggle)',
-          },
-          {
-            title: 'Refactor to receive full QuantMetrics object...',
-            description:
-              'Refactor to receive full `QuantMetrics` object instead of individual values',
-          },
-          {
-            title: 'Dynamically calculate all financial metrics from SSOT',
-            description: 'Dynamically calculate all financial metrics from SSOT:',
-          },
-          {
-            title: 'Net Worth, Total Assets, Liabilities',
-            description: 'Net Worth, Total Assets, Liabilities',
-          },
-          {
-            title: 'Monthly Burn, Savings Rate',
-            description: 'Monthly Burn, Savings Rate',
-          },
-          {
-            title: 'Runway, Risk Score',
-            description: 'Runway, Risk Score',
-          },
-          {
-            title: 'Remove all hardcoded values',
-            description: 'Remove all hardcoded values',
-          },
-          {
-            title: 'consistent Scout → Price Extraction → Quant flow...',
-            description: 'consistent Scout → Price Extraction → Quant flow across both endpoints',
-          },
-          {
-            title: 'Reorder execution',
-            description:
-              'Reorder execution: Scout now runs BEFORE Quant when price discovery needed',
-          },
-          {
-            title: 'intelligent price extraction from search results',
-            description: 'intelligent price extraction from search results',
-          },
-          {
-            title: 'Support automatic currency conversion (USD/EUR/CNY...',
-            description: 'Support automatic currency conversion (USD/EUR/CNY → HKD)',
-          },
-          {
-            title: 'Both run_sdui() and run_sdui_stream() now use...',
-            description: 'Both `run_sdui()` and `run_sdui_stream()` now use shared logic',
-          },
-          {
-            title: 'Modify _build_quant_directives() to preserve...',
-            description: 'Modify `_build_quant_directives()` to preserve `simulation_params` even',
-          },
-          {
-            title: 'when amount=0 (allows Pipeline to discover price...',
-            description: 'when `amount=0` (allows Pipeline to discover price via Scout)',
-          },
-          {
-            title: 'Enhance _build_simulation_params() to extract...',
-            description: 'Enhance `_build_simulation_params()` to extract `product_name` from',
-          },
-          {
-            title: 'validated entities',
-            description: 'validated entities',
-          },
-          {
-            title: 'from user queries (supports Apple products, luxury...',
-            description:
-              'from user queries (supports Apple products, luxury brands, gaming consoles)',
-          },
-          {
-            title: 'Update prompt to explicitly instruct LLM to',
-            description: 'Update prompt to explicitly instruct LLM to:',
-          },
-          {
-            title: 'Set intent_type="simulation" even when amount not...',
-            description: 'Set `intent_type="simulation"` even when amount not specified',
-          },
-          {
-            title: 'Include product_name in simulation_params when...',
-            description: 'Include `product_name` in `simulation_params` when product mentioned',
-          },
-          {
-            title: 'consumption',
-            description: 'consumption',
-          },
-          {
-            title: '**simulation_presenter',
-            description:
-              '**simulation_presenter.py**: Remove redundant stat cards (Verdict, Assets,',
-          },
-          {
-            title: 'Runway, Expense) - now displayed in IMPACT sidebar only',
-            description: 'Runway, Expense) - now displayed in IMPACT sidebar only',
-          },
-          {
-            title: '**tactical_presenter',
-            description:
-              '**tactical_presenter.py**: Remove Net Worth/Runway/Monthly Burn stat cards',
-          },
-          {
-            title: 'to avoid duplication with sidebar',
-            description: 'to avoid duplication with sidebar',
-          },
-          {
-            title: '**fallback_presenter',
-            description: '**fallback_presenter.py**: Remove key metrics display (now in sidebar)',
-          },
-          {
-            title: 'Calculate savings rate as (avg_net_flow /...',
-            description:
-              'Calculate savings rate as `(avg_net_flow / avg_income) * 100` in reports.py',
-          },
-          {
-            title: '`firefly_db',
-            description: '`firefly_db.py` (liability accounts breakdown logs)',
-          },
-          {
-            title: '`strategist/agent',
-            description: '`strategist/agent.py` (net worth logging)',
-          },
-          {
-            title: '`quant/agent',
-            description: '`quant/agent.py` (deep scan logging)',
-          },
-          {
-            title: '1',
-            description:
-              '1. **SSOT Enforcement**: All financial metrics originate from Quant module,',
-          },
-          {
-            title: 'ensuring consistency across sidebar and SDUI displays',
-            description: 'ensuring consistency across sidebar and SDUI displays',
-          },
-          {
-            title: '2',
-            description:
-              '2. **Price Discovery**: System now automatically searches for product prices',
-          },
-          {
-            title: 'when user mentions product name without explicit...',
-            description:
-              'when user mentions product name without explicit amount (e.g., "Apple Vision',
-          },
-          {
-            title: 'Pro", "Chanel bag")',
-            description: 'Pro", "Chanel bag")',
-          },
-          {
-            title: '3',
-            description: '3. **UI/UX Refinement**: Professional investment bank report aesthetic:',
-          },
-          {
-            title: 'No emojis',
-            description: 'No emojis',
-          },
-          {
-            title: 'Minimal color dot indicators',
-            description: 'Minimal color dot indicators',
-          },
-          {
-            title: 'Removed toggle buttons',
-            description: 'Removed toggle buttons',
-          },
-          {
-            title: 'Clean separation between static sidebar and dynamic...',
-            description: 'Clean separation between static sidebar and dynamic IMPACT analysis',
-          },
-          {
-            title: 'consistency, improved error handling',
-            description: 'consistency, improved error handling',
-          },
-          {
-            title: 'WealthSidebar prop changed from netAssetValue to...',
-            description: '`WealthSidebar` prop changed from `netAssetValue` to `quantMetrics`',
-          },
-          {
-            title: 'TranscriptRow no longer accepts...',
-            description:
-              '`TranscriptRow` no longer accepts `globalNetAssetValue`/`globalLiquidityRunway`',
-          },
-          {
-            title: 'SDUI presenters no longer render key metrics stat...',
-            description:
-              'SDUI presenters no longer render key metrics stat cards (moved to sidebar)',
-          },
-          {
-            title: 'Confirmed sidebar remains independent of chat queries',
-            description: 'Confirmed sidebar remains independent of chat queries',
-          },
-          {
-            title: 'Tested product price discovery for "Apple Vision...',
-            description: 'Tested product price discovery for "Apple Vision Pro" and "Chanel bag"',
-          },
-          {
-            title: 'Validated IMPACT box only appears when simulation...',
-            description: 'Validated IMPACT box only appears when simulation data exists',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Asset Allocation (Cash/Invest/Fixed breakdown)',
-            description: 'Asset Allocation (Cash/Invest/Fixed breakdown)',
-          },
-          {
-            title: 'Remove all debug instrumentation logs',
-            description: 'Remove all debug instrumentation logs',
-          },
-          {
-            title: 'Remove all debug logging from',
-            description: 'Remove all debug logging from:',
-          },
-          {
-            title: '4',
-            description: '4. **Code Quality**: Removed all debug instrumentation, shared logic for',
-          },
-          {
-            title: 'Verified sidebar displays correct data from initial...',
-            description:
-              'Verified sidebar displays correct data from initial `/quant/deepscan` call',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '587aef9',
-    date: 'Dec 22, 2025',
-    tags: ['Core'],
-    title: 'Enhance financial analysis with dynamic profile detection and currency handling',
-    description: 'Enhance financial analysis with dynamic profile detection and currency handling',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Introduced dynamic financial profile analysis',
-            description:
-              'Introduced dynamic financial profile analysis in the Quant agent, allowing for tailored financial advice based on user data.',
-          },
-          {
-            title: 'Added functionality to detect primary',
-            description:
-              'Added functionality to detect primary currency from accounts, improving consistency in financial reporting.',
-          },
-          {
-            title: 'Refactored various methods to utilize',
-            description:
-              'Refactored various methods to utilize the new financial structure and profile data, ensuring accurate and context-aware financial insights.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Updated net worth calculations to',
-            description:
-              'Updated net worth calculations to include average monthly expenses for liquidity coverage.',
-          },
-          {
-            title: 'Enhanced the financial structure model',
-            description:
-              'Enhanced the financial structure model to include operational net worth, liquidity coverage months, and debt quality score.',
-          },
-          {
-            title: 'Updated API responses to include',
-            description:
-              'Updated API responses to include financial structure and profile information, facilitating better user understanding of their financial health.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '72d3198',
-    date: 'Dec 22, 2025',
-    tags: ['Core'],
-    title: 'Add financial engineering libraries and remove deprecated pipeline module',
-    description: 'Add financial engineering libraries and remove deprecated pipeline module',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Introduced new dependencies for financial',
-            description:
-              'Introduced new dependencies for financial engineering: `scipy`, `numpy-financial`, `mortgage`, `riskfolio-lib`, and `cashflower` to enhance financial analysis capabilities.',
-          },
-          {
-            title: 'Updated various',
-            description:
-              'Updated various components to ensure compatibility with the new financial engines and removed legacy code.',
-          },
-          {
-            title: 'Enhanced `QuantAgent` to utilize new engines f...',
-            description:
-              'Enhanced the `QuantAgent` to utilize new engines for calculations, delegating all mathematical operations to specialized modules.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Removed deprecated `pipeline.py`',
-            description:
-              'Removed the deprecated `pipeline.py` module, consolidating functionality into the `PipelineService` for improved architecture and maintainability.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '99104b0',
-    date: 'Dec 22, 2025',
-    tags: ['Strategist'],
-    title:
-      'implement CFO-level decision memo with inline citations and enhanced risk visualization',
-    description:
-      'BREAKING CHANGE: Strategist output format now requires detailed_analysis for all CFO queries',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add SpendingRiskAssessment model aggregating',
-            description: 'Add `SpendingRiskAssessment` model aggregating:',
-          },
-          {
-            title: 'Add Inline Citation System',
-            description: 'Add Inline Citation System: `[[label:value:source]]` format',
-          },
-          {
-            title: 'Add TradeoffWidget schema (unused, kept for future use)',
-            description: 'Add `TradeoffWidget` schema (unused, kept for future use)',
-          },
-          {
-            title: 'Add TradeoffWidget to widget union type',
-            description: 'Add `TradeoffWidget` to widget union type',
-          },
-          {
-            title: 'Update test assertions to match new model formats',
-            description: 'Update test assertions to match new model formats',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Refactor simulate_spending_plan() to lightweight...',
-            description: 'Refactor `simulate_spending_plan()` to lightweight coordinator pattern',
-          },
-          {
-            title: 'Delegate data retrieval to `analytics',
-            description: 'Delegate data retrieval to `analytics.get_financial_snapshot()`',
-          },
-          {
-            title: 'Delegate risk calculations to `CashFlowEngine',
-            description:
-              'Delegate risk calculations to `CashFlowEngine.simulate_spending_with_risk()`',
-          },
-          {
-            title: 'Concentration risk, opportunity cost, liquidity...',
-            description: 'Concentration risk, opportunity cost, liquidity coverage',
-          },
-          {
-            title: 'Stress test results, Monte Carlo bankruptcy probability',
-            description: 'Stress test results, Monte Carlo bankruptcy probability',
-          },
-          {
-            title: 'Bull/Bear factors for decision analysis',
-            description: 'Bull/Bear factors for decision analysis',
-          },
-          {
-            title: 'SimulationPresenter',
-            description:
-              '`SimulationPresenter`: Remove TradeoffWidget, render professional CFO memo format',
-          },
-          {
-            title: 'TacticalPresenter',
-            description:
-              '`TacticalPresenter`: Reorder sections (Summary → Memo → Options), ensure detailed_analysis always visible',
-          },
-          {
-            title: 'Both presenters now output structured Markdown...',
-            description: 'Both presenters now output structured Markdown instead of card-based UI',
-          },
-          {
-            title: 'Complete rewrite of STRATEGIST_SDUI_V3',
-            description: 'Complete rewrite of `STRATEGIST_SDUI_V3`:',
-          },
-          {
-            title: 'Identity shift',
-            description: 'Identity shift: "Data Analyst" → "Virtual CFO"',
-          },
-          {
-            title: 'quant = Real ledger data (green badge)',
-            description: '`quant` = Real ledger data (green badge)',
-          },
-          {
-            title: 'scout = Market intelligence (blue badge)',
-            description: '`scout` = Market intelligence (blue badge)',
-          },
-          {
-            title: 'calc = Derived calculations (amber badge)',
-            description: '`calc` = Derived calculations (amber badge)',
-          },
-          {
-            title: 'Enforce CFO Decision Memo structure',
-            description: 'Enforce CFO Decision Memo structure:',
-          },
-          {
-            title: 'I',
-            description: 'I. Strategic Context',
-          },
-          {
-            title: 'II',
-            description: 'II. Decision Rationale (Bull Case)',
-          },
-          {
-            title: 'III',
-            description: 'III. Risk Analysis (Bear Case)',
-          },
-          {
-            title: 'IV',
-            description: 'IV. CFO Verdict',
-          },
-          {
-            title: 'Remove word count limits for simulation queries',
-            description: 'Remove word count limits for simulation queries',
-          },
-          {
-            title: 'Explicitly prohibit Emojis',
-            description: 'Explicitly prohibit Emojis',
-          },
-          {
-            title: '`Markdown',
-            description: '`Markdown.tsx`: Parse and render inline citations as colored badges',
-          },
-          {
-            title: '`TranscriptRow',
-            description: '`TranscriptRow.tsx`: Enhance Impact Analysis sidebar:',
-          },
-          {
-            title: 'Display comprehensive Risk Metrics (concentration,...',
-            description:
-              'Display comprehensive Risk Metrics (concentration, opportunity cost, debt quality)',
-          },
-          {
-            title: 'Show recommendation verdict with color coding',
-            description: 'Show recommendation verdict with color coding',
-          },
-          {
-            title: 'Preserve simulation before/after comparison',
-            description: 'Preserve simulation before/after comparison',
-          },
-          {
-            title: 'Update `MonteCarloResult',
-            description:
-              'Update `MonteCarloResult.success_rate` to percentage (0-100) instead of decimal',
-          },
-          {
-            title: 'Update BurnRate and SurvivalRunway models for...',
-            description: 'Update `BurnRate` and `SurvivalRunway` models for consistency',
-          },
-          {
-            title: 'Relax precision requirements for edge cases',
-            description: 'Relax precision requirements for edge cases',
-          },
-          {
-            title: 'All financial data points are now traceable via...',
-            description: 'All financial data points are now traceable via inline citations',
-          },
-          {
-            title: 'Decision memos follow institutional-grade structure',
-            description: 'Decision memos follow institutional-grade structure',
-          },
-          {
-            title: 'Risk metrics are comprehensively displayed in...',
-            description: 'Risk metrics are comprehensively displayed in Impact Analysis sidebar',
-          },
-          {
-            title: 'Users can distinguish between ledger data, market...',
-            description: 'Users can distinguish between ledger data, market data, and calculations',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '48fe615',
-    date: 'Dec 22, 2025',
-    tags: ['Core'],
-    title: 'Update font usage and add variable font support',
-    description: 'Update font usage and add variable font support',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Introduced @fontsource-variable/inter to...',
-            description:
-              'Introduced `@fontsource-variable/inter` to enhance typography across the frontend.',
-          },
-          {
-            title: 'Updated various',
-            description:
-              'Updated various components to reflect the new font settings, ensuring a cohesive design throughout the application.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Replaced instances of "JetBrains Mono" and...',
-            description:
-              'Replaced instances of "JetBrains Mono" and "Playfair Display" with "Inter Variable" and "ui-monospace" for a more consistent and modern font experience.',
-          },
-          {
-            title: 'Modified the database file chroma.sqlite3,',
-            description:
-              'Modified the database file `chroma.sqlite3`, indicating a change in the underlying data structure or content.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '3832fae',
-    date: 'Dec 23, 2025',
-    tags: ['Scout', 'Agent'],
-    title: 'Enable agentic mode for all affordability checks to fix price extraction',
-    description:
-      'This commit fixes a critical issue where affordability queries for non-product items (e.g., trips, experiences) failed to trigger Quant simulation mode, preventing the IMPACT Card from displaying in the frontend.',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Enhance Scout price extraction',
-            description: 'Enhance Scout price extraction: Add extracted_price and price_breakdown',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'directive_builder',
-            description: 'directive_builder.py, enabling agentic mode for ALL affordability_check',
-          },
-          {
-            title: 'intents regardless of entity extraction results',
-            description: 'intents regardless of entity extraction results',
-          },
-          {
-            title: 'fields to IntelligencePayload model and...',
-            description: 'fields to IntelligencePayload model and SCOUT_SYNTHESIZER prompt',
-          },
-          {
-            title: 'Improve Pipeline price extraction',
-            description:
-              "Improve Pipeline price extraction: Prioritize Scout's direct price field,",
-          },
-          {
-            title: 'fallback to LLM extraction from search results with...',
-            description:
-              'fallback to LLM extraction from search results with better product context',
-          },
-          {
-            title: 'Remove TradeoffWidget',
-            description: 'Remove TradeoffWidget: Remove TradeoffWidget rendering from',
-          },
-          {
-            title: 'SimulationPresenter (replaced by existing IMPACT...',
-            description: 'SimulationPresenter (replaced by existing IMPACT Card in frontend)',
-          },
-          {
-            title: 'Strengthen Strategist prompt',
-            description:
-              'Strengthen Strategist prompt: Ensure tactical options are always provided',
-          },
-          {
-            title: 'for show_simulation_result and show_tactical_advice...',
-            description: 'for show_simulation_result and show_tactical_advice intents',
-          },
-          {
-            title: 'Frontend',
-            description: 'Frontend:',
-          },
-          {
-            title: 'Remove TradeoffWidget component',
-            description: 'Remove TradeoffWidget component: Delete Tradeoff.tsx and remove from',
-          },
-          {
-            title: 'WidgetRenderer mapping (user explicitly rejected...',
-            description: 'WidgetRenderer mapping (user explicitly rejected this widget)',
-          },
-          {
-            title: 'citation parsing in TacticalOptions to properly...',
-            description: 'citation parsing in TacticalOptions to properly render [[N]](url) format',
-          },
-          {
-            title: 'Refactor Markdown widget',
-            description:
-              'Refactor Markdown widget: Use shared CitationText component for consistent',
-          },
-          {
-            title: 'citation rendering across widgets',
-            description: 'citation rendering across widgets',
-          },
-          {
-            title: 'Root Cause',
-            description: 'Root Cause:',
-          },
-          {
-            title: 'Agentic mode was only enabled when validated',
-            description: 'Agentic mode was only enabled when validated.products existed, but',
-          },
-          {
-            title: 'EntityExtractor doesn\'t recognize "trip" as a product',
-            description: 'EntityExtractor doesn\'t recognize "trip" as a product. This caused:',
-          },
-          {
-            title: '1',
-            description: '1. x.ai search to return only summaries (no full price data)',
-          },
-          {
-            title: '2',
-            description: '2. Scout price extraction to fail',
-          },
-          {
-            title: '3',
-            description: '3. Pipeline fallback extraction to fail',
-          },
-          {
-            title: '4',
-            description: '4. Quant to use deep_scan instead of simulation mode',
-          },
-          {
-            title: '5',
-            description: '5. Frontend IMPACT Card to not display',
-          },
-          {
-            title: 'Impact',
-            description: 'Impact:',
-          },
-          {
-            title: 'Price extraction works for trips, experiences, and...',
-            description:
-              'Price extraction works for trips, experiences, and other non-product queries',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Fix agentic mode activation',
-            description:
-              'Fix agentic mode activation: Remove requirement for validated.products in',
-          },
-          {
-            title: 'Fix citation rendering',
-            description: 'Fix citation rendering: Extract CitationText component for reuse, fix',
-          },
-          {
-            title: 'Affordability queries now correctly trigger Quant...',
-            description: 'Affordability queries now correctly trigger Quant simulation mode',
-          },
-          {
-            title: 'IMPACT Card displays correctly with simulation...',
-            description:
-              'IMPACT Card displays correctly with simulation results (runway, risk, etc.)',
-          },
-          {
-            title: 'Citation rendering fixed in Recommended Actions section',
-            description: 'Citation rendering fixed in Recommended Actions section',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '95e5124',
-    date: 'Jan 10, 2026',
-    tags: ['Chat UI', 'Chat'],
-    title: 'implement liquid glass design system with dynamic floating components',
-    description: 'BREAKING CHANGE: Chat interface layout restructured with new component hierarchy',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added TypeScript declarations (GlassSurface.d.ts)',
-            description: 'Added TypeScript declarations (`GlassSurface.d.ts`)',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Complete UI overhaul of ChatPage with premium...',
-            description:
-              'Complete UI overhaul of ChatPage with premium "Liquid Glass" aesthetic inspired by',
-          },
-          {
-            title: 'modern design systems (Apple VisionOS, React Bits)',
-            description: 'modern design systems (Apple VisionOS, React Bits).',
-          },
-          {
-            title: 'FloatingStatusPill',
-            description: '`FloatingStatusPill`: Unified top bar with market ticker + agent status',
-          },
-          {
-            title: 'Dynamic width animation (squeeze on process start,...',
-            description: 'Dynamic width animation (squeeze on process start, expand on idle)',
-          },
-          {
-            title: 'Cubic-bezier easing for premium motion feel',
-            description: 'Cubic-bezier easing for premium motion feel',
-          },
-          {
-            title: 'Breathing LED indicator with CSS animations',
-            description: 'Breathing LED indicator with CSS animations',
-          },
-          {
-            title: 'GradualBlur',
-            description: '`GradualBlur`: Top/bottom content masks for smooth scroll fade effects',
-          },
-          {
-            title: 'Exponential blur distribution',
-            description: 'Exponential blur distribution',
-          },
-          {
-            title: 'Configurable strength and opacity',
-            description: 'Configurable strength and opacity',
-          },
-          {
-            title: 'LeftNavigation',
-            description: '`LeftNavigation`: Transformed from floating pill to full-height sidebar',
-          },
-          {
-            title: 'Expandable/collapsible (60px ↔ 260px)',
-            description: 'Expandable/collapsible (60px ↔ 260px)',
-          },
-          {
-            title: 'User profile section migrated from WealthSidebar',
-            description: 'User profile section migrated from WealthSidebar',
-          },
-          {
-            title: 'Sectioned layout',
-            description: 'Sectioned layout: Primary Actions → Workspace Nav → User Profile',
-          },
-          {
-            title: 'NavIcon',
-            description: '`NavIcon`: Extended with `expanded` prop for inline labels',
-          },
-          {
-            title: 'Installed GlassSurface from react-bits',
-            description: 'Installed `GlassSurface` from react-bits.dev registry',
-          },
-          {
-            title: 'CSS animations',
-            description: 'CSS animations: `led-breath-idle`, `led-breath-active`, `ticker-scroll`',
-          },
-          {
-            title: 'MarketIntelligenceStrip (replaced by...',
-            description: '`MarketIntelligenceStrip` (replaced by FloatingStatusPill)',
-          },
-          {
-            title: 'Redundant user profile section in WealthSidebar',
-            description: 'Redundant user profile section in WealthSidebar',
-          },
-          {
-            title: 'All glass components share unified parameters for...',
-            description: 'All glass components share unified parameters for visual consistency',
-          },
-          {
-            title: 'Animations use `cubic-bezier(0',
-            description: 'Animations use `cubic-bezier(0.23, 1, 0.32, 1)` for organic motion',
-          },
-          {
-            title: 'GlassSurface leverages SVG filters for chromatic...',
-            description: 'GlassSurface leverages SVG filters for chromatic aberration effects',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '7ee0506',
-    date: 'Jan 10, 2026',
-    tags: ['Chat UI', 'Chat'],
-    title: 'update GradualBlur properties and enhance LeftNavigation layout',
-    description: 'update GradualBlur properties and enhance LeftNavigation layout',
-    groups: [
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Adjusted GradualBlur component properties for...',
-            description:
-              'Adjusted GradualBlur component properties for improved visual effects: height set to 3rem, exponential blur enabled, strength increased to 5, divCount reduced to 4, and opacity lowered to 0.6.',
-          },
-          {
-            title: 'Refactored LeftNavigation',
-            description:
-              'Refactored LeftNavigation component to streamline layout and user experience: reduced collapsed and expanded widths, simplified toggle button functionality, and improved navigation item presentation.',
-          },
-          {
-            title: 'Updated NavIcon',
-            description:
-              'Updated NavIcon component styles for better alignment and interaction feedback.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'cb75a56',
-    date: 'Jan 10, 2026',
-    tags: ['UI'],
-    title: 'update dependencies and enhance UI components',
-    description: 'update dependencies and enhance UI components',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Updated package-lock.json and...',
-            description:
-              'Updated `package-lock.json` and `package.json` to include new dependencies: `@react-three/fiber`, `@react-three/postprocessing`, `postprocessing`, and `three` for improved 3D rendering capabilities.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Refactored SectionRenderer to...',
-            description:
-              'Refactored `SectionRenderer` to support delayed visibility for sections, enhancing user experience with staggered animations.',
-          },
-          {
-            title: 'Improved ChatInput component...',
-            description:
-              'Improved `ChatInput` component with dynamic width handling and a refined input design using `GlassSurface`.',
-          },
-          {
-            title: 'Enhanced FloatingStatusPill with...',
-            description:
-              'Enhanced `FloatingStatusPill` with color-coded agent status indicators and improved layout for better visibility.',
-          },
-          {
-            title: 'Adjusted LeftNavigation and WealthSidebar for a...',
-            description:
-              'Adjusted `LeftNavigation` and `WealthSidebar` for a more cohesive design and user-friendly navigation experience.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '8d2f515',
-    date: 'Jan 10, 2026',
-    tags: ['Wealth Sidebar'],
-    title: 'enhance financial metrics visualization and add monthly snapshots',
-    description: 'enhance financial metrics visualization and add monthly snapshots',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added month-over-month change in net',
-            description:
-              'Added month-over-month change in net worth and historical monthly snapshots for trend visualization.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Integrated Chart.js for a doughnut',
-            description: 'Integrated Chart.js for a doughnut chart displaying asset allocation.',
-          },
-          {
-            title: 'Refactored UI',
-            description:
-              'Refactored UI components for improved layout and user experience, including updated asset vs. debt ratio display and detailed asset breakdown by category.',
-          },
-          {
-            title: 'Enhanced styling for better readability',
-            description:
-              'Enhanced styling for better readability and consistency across financial metrics.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '907e881',
-    date: 'Jan 10, 2026',
-    tags: ['Chat UI', 'Chat'],
-    title: 'adjust animation durations and typewriter speeds for improved user experience',
-    description: 'adjust animation durations and typewriter speeds for improved user experience',
-    groups: [
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Increased animation duration for FloatingStatusPill...',
-            description:
-              'Increased animation duration for FloatingStatusPill and Liquid Glass Agent Status Button from 700ms to 1200ms for smoother transitions.',
-          },
-          {
-            title: 'Slowed down TypewriterText speed from 15 to 35 for...',
-            description:
-              'Slowed down TypewriterText speed from 15 to 35 for a more natural reading pace.',
-          },
-          {
-            title: 'Adjusted TypewriterLines lineDelay from 300ms to...',
-            description:
-              'Adjusted TypewriterLines lineDelay from 300ms to 400ms and charSpeed from 10 to 25 for enhanced readability.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'a56b5a8',
-    date: 'Jan 11, 2026',
-    tags: ['API', 'Chat'],
-    title: 'remove deprecated chat analysis and deep scan functionalities',
-    description: 'remove deprecated chat analysis and deep scan functionalities',
-    groups: [
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Eliminated the deepScan and chatAnalyze methods...',
-            description:
-              'Eliminated the `deepScan` and `chatAnalyze` methods from the `ApiClient` class, streamlining the API client interface.',
-          },
-          {
-            title: 'Removed associated types and schemas',
-            description:
-              'Removed associated types and schemas related to chat analysis and deep scan from the codebase.',
-          },
-          {
-            title: 'Updated API hooks to reflect',
-            description:
-              'Updated API hooks to reflect the removal of these functionalities, ensuring cleaner and more maintainable code.',
-          },
-          {
-            title: 'Adjusted related documentation and comments to...',
-            description:
-              'Adjusted related documentation and comments to align with the current API structure.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'fcf705b',
-    date: 'Jan 11, 2026',
-    tags: ['API', 'Chat'],
-    title: 'remove deprecated endpoints and streamline chat streaming functionality',
-    description: 'remove deprecated endpoints and streamline chat streaming functionality',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Adjusted related components and types to align with...',
-            description:
-              'Adjusted related components and types to align with the new API structure, improving overall code quality and reducing technical debt.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Eliminated outdated endpoints related to deep scan...',
-            description:
-              'Eliminated outdated endpoints related to deep scan and chat streaming from the API schema, enhancing clarity and maintainability.',
-          },
-          {
-            title: 'Updated request and response schemas to refle...',
-            description:
-              'Updated request and response schemas to reflect the removal of deprecated features, ensuring a cleaner API interface.',
-          },
-          {
-            title: 'Enhanced documentation to accurately represent',
-            description:
-              'Enhanced documentation to accurately represent the current state of the API.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'e8d15a3',
-    date: 'Jan 11, 2026',
-    tags: ['Core'],
-    title: 'implement intent-driven architecture and optimize citation system',
-    description:
-      'BREAKING CHANGE: Remove SDUI architecture, migrate to Intent -> Taxonomy -> OutputSchema flow',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add RESPONSE_TYPE_WIDGETS mapping to contracts',
-            description: 'Add RESPONSE_TYPE_WIDGETS mapping to contracts.py',
-          },
-          {
-            title: 'Add get_widget_spec() helper to taxonomy',
-            description: 'Add get_widget_spec() helper to taxonomy.py',
-          },
-          {
-            title: 'Frontend updated to use new endpoint path',
-            description: 'Frontend updated to use new endpoint path',
-          },
-          {
-            title: 'Add explicit WHAT TO CITE vs WHAT NOT TO CITE...',
-            description: 'Add explicit WHAT TO CITE vs WHAT NOT TO CITE guidelines',
-          },
-          {
-            title: 'Frontend must use new endpoint',
-            description: 'Frontend must use new endpoint: /agents/analyze/stream',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Remove dual LLM decision layer (IntentClassifier +...',
-            description:
-              'Remove dual LLM decision layer (IntentClassifier + Strategist display_intent)',
-          },
-          {
-            title: 'Establish single-source Intent -> Taxonomy ->...',
-            description:
-              'Establish single-source Intent -> Taxonomy -> OutputSchema -> Strategist -> Presenter flow',
-          },
-          {
-            title: 'Strategist now generates content only, no UI decisions',
-            description: 'Strategist now generates content only, no UI decisions',
-          },
-          {
-            title: 'Presenter routing based on ResponseType enum...',
-            description:
-              'Presenter routing based on ResponseType enum instead of display_intent strings',
-          },
-          {
-            title: 'Taxonomy now drives widget selection via output_schema',
-            description: 'Taxonomy now drives widget selection via output_schema',
-          },
-          {
-            title: 'Merge deep_scan_sdui() into deep_scan() with...',
-            description: 'Merge deep_scan_sdui() into deep_scan() with required_agents support',
-          },
-          {
-            title: 'Update ExecutionPlan to include full Intent object',
-            description: 'Update ExecutionPlan to include full Intent object',
-          },
-          {
-            title: 'Pipeline now conditionally calls agents based on...',
-            description: 'Pipeline now conditionally calls agents based on required_agents',
-          },
-          {
-            title: 'Pass output_schema directly to Strategist',
-            description: 'Pass output_schema directly to Strategist',
-          },
-          {
-            title: 'Remove DisplayIntent type and display_intent field...',
-            description: 'Remove DisplayIntent type and display_intent field from StrategistOutput',
-          },
-          {
-            title: 'Rename StrategistOutputV2 -> StrategistOutput',
-            description: 'Rename StrategistOutputV2 -> StrategistOutput',
-          },
-          {
-            title: 'Update synthesize() to accept output_schema',
-            description: 'Update synthesize() to accept output_schema: ResponseType parameter',
-          },
-          {
-            title: 'Remove synthesize_sdui() and related fallback methods',
-            description: 'Remove synthesize_sdui() and related fallback methods',
-          },
-          {
-            title: 'Remove display_intent from Strategist prompt system',
-            description: 'Remove display_intent from Strategist prompt system',
-          },
-          {
-            title: 'Update PresenterRouter to use route_by_schema() method',
-            description: 'Update PresenterRouter to use route_by_schema() method',
-          },
-          {
-            title: 'Consolidate metric/expense/cashflow/fallback...',
-            description:
-              'Consolidate metric/expense/cashflow/fallback presenters into GeneralPresenter',
-          },
-          {
-            title: 'Presenter routing now uses ResponseType enum mapping',
-            description: 'Presenter routing now uses ResponseType enum mapping',
-          },
-          {
-            title: 'Delete legacy SDUI files and code',
-            description: 'Delete legacy SDUI files and code',
-          },
-          {
-            title: 'Remove widget_registry',
-            description: 'Remove widget_registry.py (replaced by RESPONSE_TYPE_WIDGETS)',
-          },
-          {
-            title: 'Clean up unused display_intent references',
-            description: 'Clean up unused display_intent references',
-          },
-          {
-            title: 'Update API endpoints',
-            description: 'Update API endpoints: /agents/sdui/analyze -> /agents/analyze',
-          },
-          {
-            title: 'Remove SDUI naming conventions',
-            description: 'Remove SDUI naming conventions',
-          },
-          {
-            title: 'Strict citation format enforcement',
-            description:
-              'Strict citation format enforcement: only match [[label:value:quant|calc|scout]]',
-          },
-          {
-            title: 'Remove 2-part citation support ([[value',
-            description:
-              'Remove 2-part citation support ([[value:source]]) to prevent false positives',
-          },
-          {
-            title: 'Only numeric values are highlighted as citations',
-            description: 'Only numeric values are highlighted as citations',
-          },
-          {
-            title: 'Emphasize only numeric values require citation format',
-            description: 'Emphasize only numeric values require citation format',
-          },
-          {
-            title: 'Prohibit parenthetical source notes like "(source',
-            description: 'Prohibit parenthetical source notes like "(source: HKD100000)"',
-          },
-          {
-            title: 'Require strict 3-part format',
-            description: 'Require strict 3-part format: [[label:value:source]]',
-          },
-          {
-            title: 'Update synthesis',
-            description: 'Update synthesis.py prompt registry to match agent.py instructions',
-          },
-          {
-            title: 'Mandate markdown formatting with bold section...',
-            description: 'Mandate markdown formatting with bold section headers on separate lines',
-          },
-          {
-            title: 'Require 2-4 substantive sentences per section (I-IV)',
-            description: 'Require 2-4 substantive sentences per section (I-IV)',
-          },
-          {
-            title: 'Increase max_tokens from 2048 to 4096 for detailed...',
-            description: 'Increase max_tokens from 2048 to 4096 for detailed responses',
-          },
-          {
-            title: 'Ensure consistent formatting across agent',
-            description: 'Ensure consistent formatting across agent.py and synthesis.py',
-          },
-          {
-            title: 'Remove X-Trace-Id header (conflicts with Firefly...',
-            description:
-              'Remove X-Trace-Id header (conflicts with Firefly III UUID format requirements)',
-          },
-          {
-            title: 'Rely on standard W3C traceparent header via...',
-            description:
-              'Rely on standard W3C traceparent header via OpenTelemetry auto-instrumentation',
-          },
-          {
-            title: 'Estimated time savings',
-            description: 'Estimated time savings:',
-          },
-          {
-            title: 'Simple queries',
-            description: 'Simple queries: ~45s (64% reduction) - no Strategist display_intent call',
-          },
-          {
-            title: 'Complex queries',
-            description: 'Complex queries: ~40s (33% reduction) - conditional agent execution',
-          },
-          {
-            title: 'Citation format now strictly enforced',
-            description:
-              'Citation format now strictly enforced: only [[label:value:quant|calc|scout]]',
-          },
-          {
-            title: 'Non-numeric text will not be highlighted as citations',
-            description: 'Non-numeric text will not be highlighted as citations',
-          },
-          {
-            title: 'All presenters consolidated into GeneralPresenter...',
-            description:
-              'All presenters consolidated into GeneralPresenter for non-tactical responses',
-          },
-          {
-            title: 'vestry/presentation/presenters/metric_presenter',
-            description: 'vestry/presentation/presenters/metric_presenter.py',
-          },
-          {
-            title: 'vestry/presentation/presenters/expense_presenter',
-            description: 'vestry/presentation/presenters/expense_presenter.py',
-          },
-          {
-            title: 'vestry/presentation/presenters/cashflow_presenter',
-            description: 'vestry/presentation/presenters/cashflow_presenter.py',
-          },
-          {
-            title: 'vestry/presentation/presenters/fallback_presenter',
-            description: 'vestry/presentation/presenters/fallback_presenter.py',
-          },
-          {
-            title: 'vestry/presentation/schemas/widget_registry',
-            description: 'vestry/presentation/schemas/widget_registry.py',
-          },
-          {
-            title: 'vestry/agents/strategist/agent',
-            description: 'vestry/agents/strategist/agent.py',
-          },
-          {
-            title: 'vestry/agents/strategist/models',
-            description: 'vestry/agents/strategist/models.py',
-          },
-          {
-            title: 'vestry/prompts/strategist/synthesis',
-            description: 'vestry/prompts/strategist/synthesis.py',
-          },
-          {
-            title: 'vestry/application/services/pipeline',
-            description: 'vestry/application/services/pipeline.py',
-          },
-          {
-            title: 'vestry/presentation/presenters/router',
-            description: 'vestry/presentation/presenters/router.py',
-          },
-          {
-            title: 'vestry/presentation/routers/agents',
-            description: 'vestry/presentation/routers/agents.py',
-          },
-          {
-            title: 'frontend/src/pages/ChatPage/ChatPage',
-            description: 'frontend/src/pages/ChatPage/ChatPage.tsx',
-          },
-          {
-            title: 'frontend/src/components/widgets/CitationText',
-            description: 'frontend/src/components/widgets/CitationText.tsx',
-          },
-          {
-            title: 'vestry/infrastructure/repositories/firefly',
-            description: 'vestry/infrastructure/repositories/firefly.py',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Non-numeric text no longer incorrectly highlighted',
-            description: 'Non-numeric text no longer incorrectly highlighted',
-          },
-          {
-            title: 'Fix account_type parameter',
-            description: 'Fix account_type parameter: liabilities -> liability (singular)',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'ae10d9b',
-    date: 'Jan 26, 2026',
-    tags: ['Frontend', 'Performance'],
-    title: 'improve accessibility, performance, and UX compliance',
-    description: 'CRITICAL: Performance Optimizations',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add aria-labels to all icon-only buttons (ChatInput...',
-            description: 'Add aria-labels to all icon-only buttons (ChatInput send button)',
-          },
-          {
-            title: 'Add aria-label to form inputs without visible labels',
-            description: 'Add aria-label to form inputs without visible labels',
-          },
-          {
-            title: 'Add aria-hidden="true" to decorative icons (Check,...',
-            description: 'Add aria-hidden="true" to decorative icons (Check, Globe, ArrowUp)',
-          },
-          {
-            title: 'Implement focus-visible styles for all interactive...',
-            description: 'Implement focus-visible styles for all interactive elements',
-          },
-          {
-            title: 'Add autocomplete="off" to prevent password manager...',
-            description: 'Add autocomplete="off" to prevent password manager interference',
-          },
-          {
-            title: 'Add try-catch wrappers for localStorage access',
-            description: 'Add try-catch wrappers for localStorage access',
-          },
-          {
-            title: 'Create getStorageItem/setStorageItem helper functions',
-            description: 'Create getStorageItem/setStorageItem helper functions',
-          },
-          {
-            title: 'Add prefers-reduced-motion media query support',
-            description: 'Add prefers-reduced-motion media query support',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Combine fetchInitialMetrics and fetchMarketData...',
-            description: 'Combine fetchInitialMetrics and fetchMarketData into single useEffect',
-          },
-          {
-            title: 'Use Promise',
-            description: 'Use Promise.allSettled for parallel execution',
-          },
-          {
-            title: 'Reduces initial load time by ~50%',
-            description: 'Reduces initial load time by ~50%',
-          },
-          {
-            title: 'HIGH',
-            description: 'HIGH: Accessibility Improvements',
-          },
-          {
-            title: 'Button and Input components now have visible focus...',
-            description: 'Button and Input components now have visible focus rings',
-          },
-          {
-            title: 'MEDIUM',
-            description: 'MEDIUM: Error Handling & User Preferences',
-          },
-          {
-            title: 'Prevents crashes in incognito/private browsing mode',
-            description: 'Prevents crashes in incognito/private browsing mode',
-          },
-          {
-            title: "Respects user's motion preferences",
-            description: "Respects user's motion preferences",
-          },
-          {
-            title: 'Disables animations when reduced motion is preferred',
-            description: 'Disables animations when reduced motion is preferred',
-          },
-          {
-            title: 'Maintains content visibility without animation',
-            description: 'Maintains content visibility without animation',
-          },
-          {
-            title: 'LOW',
-            description: 'LOW: Typography & Polish',
-          },
-          {
-            title: 'Replace "',
-            description: 'Replace "..." with proper ellipsis "…" in all user-facing text',
-          },
-          {
-            title: 'Loading states, placeholders, and agent action messages',
-            description: 'Loading states, placeholders, and agent action messages',
-          },
-          {
-            title: 'Improves typographic consistency',
-            description: 'Improves typographic consistency',
-          },
-          {
-            title: 'Files changed',
-            description: 'Files changed:',
-          },
-          {
-            title: 'pages/ChatPage/ChatInput',
-            description: 'pages/ChatPage/ChatInput.tsx (accessibility, typography)',
-          },
-          {
-            title: 'pages/ChatPage/TranscriptRow',
-            description: 'pages/ChatPage/TranscriptRow.tsx (aria-hidden, typography)',
-          },
-          {
-            title: 'components/ui/Button',
-            description: 'components/ui/Button.tsx (focus styles)',
-          },
-          {
-            title: 'components/ui/Input',
-            description: 'components/ui/Input.tsx (focus styles, autocomplete)',
-          },
-          {
-            title: 'hooks/useApi',
-            description: 'hooks/useApi.ts (localStorage error handling)',
-          },
-          {
-            title: 'index',
-            description: 'index.css (prefers-reduced-motion support)',
-          },
-          {
-            title: 'Complies with',
-            description: 'Complies with:',
-          },
-          {
-            title: 'Web Interface Guidelines (Vercel)',
-            description: 'Web Interface Guidelines (Vercel)',
-          },
-          {
-            title: 'React Best Practices (Vercel Engineering)',
-            description: 'React Best Practices (Vercel Engineering)',
-          },
-          {
-            title: 'WCAG 2',
-            description: 'WCAG 2.1 accessibility standards',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Fix API waterfall in ChatPage by parallelizing...',
-            description: 'Fix API waterfall in ChatPage by parallelizing initial data fetches',
-          },
-          {
-            title: 'Fix keyboard navigation (Enter key handling with...',
-            description: 'Fix keyboard navigation (Enter key handling with Shift support)',
-          },
-          {
-            title: 'pages/ChatPage/ChatPage',
-            description: 'pages/ChatPage/ChatPage.tsx (API waterfall fix)',
-          },
-          {
-            title: 'Multiple component files (typography fixes)',
-            description: 'Multiple component files (typography fixes)',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '27bc776',
-    date: 'Jan 26, 2026',
-    tags: ['Core'],
-    title: 'update financial metrics handling and improve CSV import logic',
-    description: 'update financial metrics handling and improve CSV import logic',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Updated the Firefly importer to',
-            description:
-              'Updated the Firefly importer to create accounts with opening balances and streamline transaction imports.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Adjusted the handling of monthly burn rates in the...',
-            description:
-              'Adjusted the handling of monthly burn rates in the WealthSidebar and QuantPage to use actual values from runway calculations instead of historical averages.',
-          },
-          {
-            title: 'Enhanced the CSV importer to',
-            description:
-              'Enhanced the CSV importer to parse and process transactions more effectively, including improved error handling and metadata parsing.',
-          },
-          {
-            title: 'Refactored the CashFlowEngine to include',
-            description:
-              'Refactored the CashFlowEngine to include yearly paths for Monte Carlo simulations, providing better insights into financial projections.',
-          },
-          {
-            title: 'Files changed',
-            description: 'Files changed:',
-          },
-          {
-            title: 'Updated .cursorignore to exclude unnecessary',
-            description: 'Updated .cursorignore to exclude unnecessary data files.',
-          },
-          {
-            title: 'Modified frontend',
-            description: 'Modified frontend components for better financial metric accuracy.',
-          },
-          {
-            title: 'Enhanced CSV import',
-            description: 'Enhanced CSV import logic in scripts/firefly/csv_importer.py.',
-          },
-          {
-            title: 'Improved transaction processing and account',
-            description:
-              'Improved transaction processing and account creation in the Firefly importer.',
-          },
-          {
-            title: 'This refactor aims to enhance the accuracy of...',
-            description:
-              'This refactor aims to enhance the accuracy of financial metrics and streamline the import process for better user experience and data integrity.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '63a183f',
-    date: 'Jan 27, 2026',
-    tags: ['Transactions', 'UI'],
-    title: 'add full CRUD transaction management with React UI',
-    description: 'Implement complete transaction management feature for daily bookkeeping:',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add create, update, delete operations to...',
-            description: 'Add create, update, delete operations to FireflyTransactionRepository',
-          },
-          {
-            title: 'Add accounts retrieval by transaction type (asset,...',
-            description: 'Add accounts retrieval by transaction type (asset, expense, revenue)',
-          },
-          {
-            title: 'Create categories router with CRUD endpoints',
-            description: 'Create categories router with CRUD endpoints',
-          },
-          {
-            title: 'Add Pydantic schemas for transaction requests/responses',
-            description: 'Add Pydantic schemas for transaction requests/responses',
-          },
-          {
-            title: 'Create TransactionsPage with period selector and...',
-            description: 'Create TransactionsPage with period selector and transaction list',
-          },
-          {
-            title: 'Add TransactionCard, TransactionList, and...',
-            description: 'Add TransactionCard, TransactionList, and QuickAddForm components',
-          },
-          {
-            title: 'Implement API layer with TanStack Query hooks for...',
-            description: 'Implement API layer with TanStack Query hooks for transactions',
-          },
-          {
-            title: 'Add DatePicker and Select UI components',
-            description: 'Add DatePicker and Select UI components',
-          },
-          {
-            title: 'Add dev token fallback in API fetcher for...',
-            description: 'Add dev token fallback in API fetcher for development mode',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Extend transactions router with POST, PUT, DELETE...',
-            description: 'Extend transactions router with POST, PUT, DELETE endpoints',
-          },
-          {
-            title: 'Frontend',
-            description: 'Frontend:',
-          },
-          {
-            title: 'Configure QueryClientProvider in App',
-            description: 'Configure QueryClientProvider in App.tsx with default options',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'a3cc302',
-    date: 'Jan 27, 2026',
-    tags: ['Firefly'],
-    title: 'enhance transaction fetching with pagination support',
-    description: 'enhance transaction fetching with pagination support',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added pagination parameters (limit and',
-            description:
-              'Added pagination parameters (limit and max_pages) to the transaction fetching method in FireflyTransactionRepository.',
-          },
-          {
-            title: 'Implemented loop to handle multiple',
-            description:
-              'Implemented a loop to handle multiple pages of results, improving data retrieval efficiency.',
-          },
-          {
-            title: 'Added error logging for failed',
-            description:
-              'Added error logging for failed fetch attempts and checks for empty data responses to ensure robustness.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'e5cab6f',
-    date: 'Jan 27, 2026',
-    tags: ['Transactions', 'Backend'],
-    title: 'increase backend limit and enhance transaction list handling',
-    description: 'increase backend limit and enhance transaction list handling',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Adjusted frontend components to reflect the new...',
-            description:
-              'Adjusted frontend components to reflect the new limit, ensuring proper pagination and data retrieval for monthly views.',
-          },
-          {
-            title: 'Enhanced the QuickAddForm to allow',
-            description:
-              'Enhanced the QuickAddForm to allow decimal input for transaction amounts, improving user experience.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Updated the backend limit for',
-            description:
-              'Updated the backend limit for transaction fetching from 100 to 500 to accommodate larger datasets.',
-          },
-          {
-            title: 'Refactored date handling in TransactionList',
-            description:
-              'Refactored date handling in TransactionList to format dates in local timezone, avoiding UTC conversion issues.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'd58879b',
-    date: 'Jan 27, 2026',
-    tags: ['Frontend'],
-    title: 'enhance layout and improve date handling in forms',
-    description: 'enhance layout and improve date handling in forms',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added GlobalNav',
-            description:
-              'Added GlobalNav component to App.tsx for consistent navigation across pages.',
-          },
-          {
-            title: 'Updated QuickAddForm to use local',
-            description:
-              'Updated QuickAddForm to use local date formatting, improving accuracy in date handling.',
-          },
-          {
-            title: 'Adjusted padding in various pages to accommodate...',
-            description:
-              'Adjusted padding in various pages to accommodate the new navigation layout, ensuring a cohesive design.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Changed tags input to a',
-            description:
-              'Changed tags input to a dropdown selector for better user experience and consistency.',
-          },
-          {
-            title: 'Refactored category selection to prevent',
-            description:
-              'Refactored category selection to prevent layout shifts and improve accessibility.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'ea4d27a',
-    date: 'Jan 28, 2026',
-    tags: ['Quant', 'API'],
-    title: 'piggy banks API + dashboard UI overhaul + quant enhancements',
-    description: 'piggy banks API + dashboard UI overhaul + quant enhancements',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add PiggyBank and PiggyBankEvent domain entities',
-            description: 'Add PiggyBank and PiggyBankEvent domain entities',
-          },
-          {
-            title: 'Implement FireflyPiggyBankRepository with Firefly...',
-            description: 'Implement FireflyPiggyBankRepository with Firefly III API integration',
-          },
-          {
-            title: 'Create REST endpoints',
-            description: 'Create REST endpoints: CRUD + money add/remove operations',
-          },
-          {
-            title: 'Add new NetWorthTrendChart component',
-            description: 'Add new NetWorthTrendChart component',
-          },
-          {
-            title: 'Add categories endpoints',
-            description: 'Add categories endpoints',
-          },
-          {
-            title: 'Add Zod validation schemas for runtime safety',
-            description: 'Add Zod validation schemas for runtime safety',
-          },
-          {
-            title: 'Quant Agent',
-            description: 'Enhance reports.py with additional metrics',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Follow Clean Architecture',
-            description: 'Follow Clean Architecture: Domain → Infrastructure → Presentation',
-          },
-          {
-            title: 'Refactor all dashboard components with improved styling',
-            description: 'Refactor all dashboard components with improved styling:',
-          },
-          {
-            title: 'BreakdownPanel, CashFlowChart, InsightsPanel',
-            description: 'BreakdownPanel, CashFlowChart, InsightsPanel',
-          },
-          {
-            title: 'MonteCarloChart, NetWorthCard, StressTestChart',
-            description: 'MonteCarloChart, NetWorthCard, StressTestChart',
-          },
-          {
-            title: 'Enhance Quant page layout and data visualization',
-            description: 'Enhance Quant page layout and data visualization',
-          },
-          {
-            title: 'Update Card component styling',
-            description: 'Update Card component styling',
-          },
-          {
-            title: 'Regenerate TypeScript types from OpenAPI spec',
-            description: 'Regenerate TypeScript types from OpenAPI spec',
-          },
-          {
-            title: 'Expand transaction model types',
-            description: 'Expand transaction model types',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Minor Fixes',
-            description: 'Update SystemError, ChatInput, TransactionsPage components',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'b3623fe',
-    date: 'Jan 29, 2026',
-    tags: ['Savings', 'Firefly'],
-    title: 'add piggy bank management with Firefly III v2 integration',
-    description: 'add piggy bank management with Firefly III v2 integration',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add SavingsPage route with navigation in GlobalNav',
-            description: 'Add SavingsPage route with navigation in GlobalNav',
-          },
-          {
-            title: 'Implement full CRUD operations for piggy banks in...',
-            description: 'Implement full CRUD operations for piggy banks in backend repository',
-          },
-          {
-            title: 'Parse event dates from multiple possible fields...',
-            description: 'Parse event dates from multiple possible fields (date, created_at)',
-          },
-          {
-            title: 'Add framer-motion dependency and TextShimmer...',
-            description: 'Add framer-motion dependency and TextShimmer component for chat UI',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Handle accounts array structure for...',
-            description: 'Handle accounts array structure for account_id/account_name extraction',
-          },
-          {
-            title: 'Update current_amount via accounts payload (not...',
-            description: 'Update current_amount via accounts payload (not direct field)',
-          },
-          {
-            title: 'Generate frontend API types and Zod schemas for...',
-            description: 'Generate frontend API types and Zod schemas for piggy bank endpoints',
-          },
-          {
-            title: 'Remove global custom scrollbar styles to prevent...',
-            description:
-              'Remove global custom scrollbar styles to prevent layout shift on page navigation',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Fix Firefly III v2 API compatibility',
-            description: 'Fix Firefly III v2 API compatibility:',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '9124688',
-    date: 'Jan 30, 2026',
-    tags: ['Orchestrator', 'RAG'],
-    title: 'migrate to RAG + MCP tool-driven architecture',
-    description:
-      'BREAKING CHANGE: Replace static Intent-Directive orchestrator with dynamic RAG-based tool selection. Convert Quant and Scout from service pattern to MCP server pattern.',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Implement PostgreSQL + pgvector for tool...',
-            description: 'Implement PostgreSQL + pgvector for tool description retrieval',
-          },
-          {
-            title: 'scripts/sql/001_create_rag_tables',
-            description: 'scripts/sql/001_create_rag_tables.sql: pgvector schema migration',
-          },
-          {
-            title: 'Add',
-            description: 'Add: asyncpg, pgvector, langchain, langchain-openai',
-          },
-          {
-            title: 'Implements Phase 1-3 of RAG-MCP architecture...',
-            description: 'Implements Phase 1-3 of RAG-MCP architecture transformation.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Replace IntentClassifier + DirectiveBuilder with...',
-            description: 'Replace IntentClassifier + DirectiveBuilder with LangChain Agent',
-          },
-          {
-            title: 'Convert Quant Agent to MCP server (17+ tools exposed)',
-            description: 'Convert Quant Agent to MCP server (17+ tools exposed)',
-          },
-          {
-            title: 'Convert Scout Agent to MCP server (5 tools exposed)',
-            description: 'Convert Scout Agent to MCP server (5 tools exposed)',
-          },
-          {
-            title: 'Simplify PipelineService',
-            description: 'Simplify PipelineService: Orchestrator -> Guardian -> Strategist',
-          },
-          {
-            title: 'vestry/infrastructure/rag/',
-            description:
-              'vestry/infrastructure/rag/: Async pgvector RAG store (Voyage AI embeddings)',
-          },
-          {
-            title: 'vestry/infrastructure/clients/langchain_llm',
-            description: 'vestry/infrastructure/clients/langchain_llm.py: x.ai LangChain adapter',
-          },
-          {
-            title: 'vestry/mcp_servers/quant/',
-            description: 'vestry/mcp_servers/quant/: Quant MCP server wrapping QuantAgent',
-          },
-          {
-            title: 'vestry/mcp_servers/scout/',
-            description: 'vestry/mcp_servers/scout/: Scout MCP server wrapping ScoutAgent',
-          },
-          {
-            title: 'vestry/orchestrator/rag_retriever',
-            description: 'vestry/orchestrator/rag_retriever.py: Tool retrieval from pgvector',
-          },
-          {
-            title: 'vestry/orchestrator/tools',
-            description: 'vestry/orchestrator/tools.py: MCP tool router',
-          },
-          {
-            title: 'Query -> RAG retrieves tools -> LLM plans calls ->...',
-            description: 'Query -> RAG retrieves tools -> LLM plans calls -> MCP tools execute',
-          },
-          {
-            title: '-> Guardian validates -> Strategist synthesizes ->...',
-            description: '-> Guardian validates -> Strategist synthesizes -> Response',
-          },
-          {
-            title: 'orchestrator',
-            description: 'orchestrator.py, taxonomy.py, intent_classifier.py, directive_builder.py',
-          },
-          {
-            title: 'entity_extractor',
-            description: 'entity_extractor.py, entity_validator.py, quick_reply.py',
-          },
-          {
-            title: 'graphs/ (rsu_graph, buyrent_graph, state)',
-            description: 'graphs/ (rsu_graph, buyrent_graph, state)',
-          },
-          {
-            title: 'Remove',
-            description: 'Remove: chromadb',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '4dd0273',
-    date: 'Jan 30, 2026',
-    tags: ['Memory'],
-    title: 'implement conversation history memory system',
-    description:
-      'Phase 4: Add session-based conversation memory and success case learning to enable context continuity across multi-turn conversations.',
-    groups: [
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'MemoryService',
-            description: 'MemoryService: Session-based + semantic retrieval from rag_conversations',
-          },
-          {
-            title: 'Interaction/MemoryContext models for memory data...',
-            description: 'Interaction/MemoryContext models for memory data structures',
-          },
-          {
-            title: 'rag_conversations table with session_id index and...',
-            description: 'rag_conversations table with session_id index and vector search',
-          },
-          {
-            title: 'Key features',
-            description: 'Key features:',
-          },
-          {
-            title: 'Session history retrieval (exact match on session_id)',
-            description: 'Session history retrieval (exact match on session_id)',
-          },
-          {
-            title: 'Cross-session semantic search for similar past queries',
-            description: 'Cross-session semantic search for similar past queries',
-          },
-          {
-            title: 'Automatic success case storage (confidence >= 0',
-            description: 'Automatic success case storage (confidence >= 0.8) to rag_documents',
-          },
-          {
-            title: 'Memory context injection into Orchestrator prompts',
-            description: 'Memory context injection into Orchestrator prompts',
-          },
-          {
-            title: 'Integration points',
-            description: 'Integration points:',
-          },
-          {
-            title: 'PipelineService',
-            description: 'PipelineService: Memory retrieval before orchestration, storage after',
-          },
-          {
-            title: 'ChatStreamRequest',
-            description: 'ChatStreamRequest: session_id field with UUID default',
-          },
-          {
-            title: 'DI wiring',
-            description: 'DI wiring: MemoryService + RagStore singletons in providers',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'ffdc2a3',
-    date: 'Jan 31, 2026',
-    tags: ['Memory', 'Strategist'],
-    title: 'integrate conversation context into Strategist for follow-up handling',
-    description: 'integrate conversation context into Strategist for follow-up handling',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add conversation history section to Strategist user...',
-            description: 'Add conversation history section to Strategist user prompt',
-          },
-          {
-            title: 'Add CRITICAL section requiring quant_deep_scan for...',
-            description: 'Add CRITICAL section requiring quant_deep_scan for money questions',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Pass memory_context to Strategist',
-            description:
-              'Pass memory_context to Strategist.synthesize() enabling contextual responses',
-          },
-          {
-            title: 'Update IStrategistAgent interface with...',
-            description: 'Update IStrategistAgent interface with memory_context parameter',
-          },
-          {
-            title: 'Frontend',
-            description: 'Frontend: persist session_id across requests for memory continuity',
-          },
-          {
-            title: 'refactor(orchestrator)',
-            description:
-              'refactor(orchestrator): remove automatic tool calls for cleaner architecture',
-          },
-          {
-            title: 'Remove default quant_get_accounts call on every request',
-            description: 'Remove default quant_get_accounts call on every request',
-          },
-          {
-            title: 'Remove fallback to quant_deep_scan when no tools...',
-            description: 'Remove fallback to quant_deep_scan when no tools planned',
-          },
-          {
-            title: 'Tools now only execute when LLM explicitly decides...',
-            description: "Tools now only execute when LLM explicitly decides they're needed",
-          },
-          {
-            title: 'Aligns behavior with Scout MCP (no implicit tool calls)',
-            description: 'Aligns behavior with Scout MCP (no implicit tool calls)',
-          },
-          {
-            title: 'Use or fallback instead of `',
-            description: 'Use `or` fallback instead of `.get(key, default)` for tactical_options',
-          },
-          {
-            title: 'Prevents ValidationError when LLM returns...',
-            description: 'Prevents ValidationError when LLM returns {"tactical_options": null}',
-          },
-          {
-            title: 'docs(prompts)',
-            description: 'docs(prompts): improve tool selection guidance for financial queries',
-          },
-          {
-            title: 'Clarify quant_get_accounts returns names only, not...',
-            description: 'Clarify quant_get_accounts returns names only, not amounts',
-          },
-          {
-            title: 'Escape JSON braces in schema template to prevent...',
-            description: 'Escape JSON braces in schema template to prevent prompt injection',
-          },
-          {
-            title: 'Simplify memory context instructions to avoid...',
-            description: 'Simplify memory context instructions to avoid skipping necessary tools',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'fix(strategist)',
-            description: 'fix(strategist): handle explicit null values from LLM responses',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '8efd8ed',
-    date: 'Jan 31, 2026',
-    tags: ['Chat', 'UI'],
-    title: 'enhance chat session management and UI improvements',
-    description: 'enhance chat session management and UI improvements',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added session management',
-            description:
-              'Added session management features in ChatPage, allowing users to select and create new chat sessions.',
-          },
-          {
-            title: 'Refactored layout structure in ChatPage',
-            description:
-              'Refactored layout structure in ChatPage to accommodate new session sidebar and enhance overall user experience.',
-          },
-          {
-            title: 'Introduced a new method in',
-            description:
-              'Introduced a new method in AnalysisService to retrieve active session IDs, enhancing backend capabilities.',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Updated ChatInput',
-            description: 'Updated ChatInput component for improved layout and responsiveness.',
-          },
-          {
-            title: 'Improved styling consistency across TranscriptRow',
-            description:
-              'Improved styling consistency across TranscriptRow for better readability.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '95bb248',
-    date: 'Jan 31, 2026',
-    tags: ['Chat'],
-    title: 'refactor triptych layout with independent scrolling columns',
-    description: 'LAYOUT ARCHITECTURE',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Implement three-column triptych layout with...',
-            description: 'Implement three-column triptych layout with independent scroll contexts',
-          },
-          {
-            title: 'Add GradualBlur effect at top of chat transcript area',
-            description: 'Add GradualBlur effect at top of chat transcript area',
-          },
-          {
-            title: 'Maintain bottom-aligned messages for new sessions...',
-            description: 'Maintain bottom-aligned messages for new sessions (flex spacer)',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Each column (sessions, chat, wealth sidebar) now...',
-            description: 'Each column (sessions, chat, wealth sidebar) now scrolls independently',
-          },
-          {
-            title: 'UI/UX IMPROVEMENTS',
-            description: 'UI/UX IMPROVEMENTS',
-          },
-          {
-            title: 'Restore floating pill input with gradient...',
-            description: 'Restore floating pill input with gradient transparency overlay',
-          },
-          {
-            title: 'TYPOGRAPHY CONSISTENCY',
-            description: 'TYPOGRAPHY CONSISTENCY',
-          },
-          {
-            title: 'Align chat page typography with Transactions page...',
-            description: 'Align chat page typography with Transactions page (Swiss Style)',
-          },
-          {
-            title: 'Replace font-bold with font-mono for labels and...',
-            description: 'Replace font-bold with font-mono for labels and metadata',
-          },
-          {
-            title: 'Standardize uppercase tracking and zinc-400 color...',
-            description: 'Standardize uppercase tracking and zinc-400 color scheme',
-          },
-          {
-            title: 'Remove conflicting sticky positioning from...',
-            description: 'Remove conflicting sticky positioning from MarketIntelligenceStrip',
-          },
-          {
-            title: 'Delete unused FloatingStatusPill component',
-            description: 'Delete unused FloatingStatusPill component',
-          },
-          {
-            title: 'BACKEND (RAG/Memory)',
-            description: 'BACKEND (RAG/Memory)',
-          },
-          {
-            title: 'Enhance conversation context handling in pipeline',
-            description: 'Enhance conversation context handling in pipeline',
-          },
-          {
-            title: 'Update agent interfaces and memory models',
-            description: 'Update agent interfaces and memory models',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Fix page height overflow issue when loading long...',
-            description: 'Fix page height overflow issue when loading long conversation history',
-          },
-          {
-            title: 'Resolve input box displacement bug during content...',
-            description: 'Resolve input box displacement bug during content expansion',
-          },
-          {
-            title: 'Account for fixed GlobalNav (48px) with proper padding',
-            description: 'Account for fixed GlobalNav (48px) with proper padding',
-          },
-          {
-            title: 'BUG FIXES',
-            description: 'BUG FIXES',
-          },
-          {
-            title: 'Fix currency symbol display (¥ → $) in...',
-            description: 'Fix currency symbol display (¥ → $) in WealthSidebar tooltips',
-          },
-          {
-            title: 'Simplify ChatSessionSidebar layout (remove internal...',
-            description: 'Simplify ChatSessionSidebar layout (remove internal fixed height)',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '22c19cf',
-    date: 'Jan 31, 2026',
-    tags: ['UI'],
-    title: 'unify typography system and add custom SF-style icon library',
-    description: 'TYPOGRAPHY UNIFICATION',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Create `Icons',
-            description: 'Create `Icons.tsx` with SF Symbols-inspired SVG components',
-          },
-          {
-            title: 'Implement consistent 1',
-            description: 'Implement consistent 1.5px stroke weight matching Apple design language',
-          },
-          {
-            title: 'ChatSessionSidebar',
-            description: 'ChatSessionSidebar: Add search filter, improve session list UX with',
-          },
-          {
-            title: 'WealthSidebar',
-            description: 'WealthSidebar: Add icons to all metric labels (Net Worth, Burn, Savings,',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Remove all-caps styling from labels and headings...',
-            description: 'Remove all-caps styling from labels and headings across ChatPage',
-          },
-          {
-            title: 'Normalize letter-spacing by replacing...',
-            description:
-              'Normalize letter-spacing by replacing `tracking-widest`/`tracking-[0.2em]`',
-          },
-          {
-            title: 'with standard tracking-normal',
-            description: 'with standard `tracking-normal`',
-          },
-          {
-            title: 'Improve color contrast',
-            description: 'Improve color contrast: upgrade from zinc-300/400 to zinc-500/600 for',
-          },
-          {
-            title: 'better readability on light backgrounds',
-            description: 'better readability on light backgrounds',
-          },
-          {
-            title: 'Standardize font sizes to 11px/12px/13px scale for...',
-            description: 'Standardize font sizes to 11px/12px/13px scale for UI elements',
-          },
-          {
-            title: 'Replace font-mono with font-medium for cleaner,...',
-            description:
-              'Replace `font-mono` with `font-medium` for cleaner, more modern aesthetic',
-          },
-          {
-            title: 'CUSTOM ICON LIBRARY',
-            description: 'CUSTOM ICON LIBRARY',
-          },
-          {
-            title: 'Icons',
-            description:
-              'Icons: Plus, Search, Clock, Check, ShieldCheck, TrendingUp, TrendingDown,',
-          },
-          {
-            title: 'NetWorth, Burn, Savings, Runway, Risk, Allocation',
-            description: 'NetWorth, Burn, Savings, Runway, Risk, Allocation',
-          },
-          {
-            title: 'Replace lucide-react imports with custom icons in',
-            description: 'Replace lucide-react imports with custom icons in:',
-          },
-          {
-            title: 'ChatSessionSidebar (Plus, Search, Clock)',
-            description: 'ChatSessionSidebar (Plus, Search, Clock)',
-          },
-          {
-            title: 'TranscriptRow (Check, ShieldCheck)',
-            description: 'TranscriptRow (Check, ShieldCheck)',
-          },
-          {
-            title: 'MarketIntelligenceStrip (TrendingUp, TrendingDown)',
-            description: 'MarketIntelligenceStrip (TrendingUp, TrendingDown)',
-          },
-          {
-            title: 'WealthSidebar (all metric icons)',
-            description: 'WealthSidebar (all metric icons)',
-          },
-          {
-            title: 'COMPONENT REFINEMENTS',
-            description: 'COMPONENT REFINEMENTS',
-          },
-          {
-            title: 'animated active indicator, update button styling',
-            description: 'animated active indicator, update button styling',
-          },
-          {
-            title: 'Runway, Risk, Allocation) for visual hierarchy',
-            description: 'Runway, Risk, Allocation) for visual hierarchy',
-          },
-          {
-            title: 'TranscriptRow',
-            description: 'TranscriptRow: Simplify loading state, improve verified badge styling',
-          },
-          {
-            title: 'MarketIntelligenceStrip',
-            description:
-              'MarketIntelligenceStrip: Remove status indicator, clean up ticker styling',
-          },
-          {
-            title: 'GlobalNav',
-            description: 'GlobalNav: Update mobile menu section title styling',
-          },
-          {
-            title: 'with improved accessibility and visual consistency...',
-            description:
-              'with improved accessibility and visual consistency across the application.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'a0a331c',
-    date: 'Jan 31, 2026',
-    tags: ['Orchestrator', 'RAG'],
-    title: 'implement two-phase RAG-driven tool orchestration',
-    description: 'Refactor orchestrator from linear pipeline to two-phase architecture:',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add ToolScheduler for parallel execution with...',
-            description: 'Add ToolScheduler for parallel execution with dependency resolution',
-          },
-          {
-            title: 'Implement tool chaining via depends_on/inject_from...',
-            description: 'Implement tool chaining via depends_on/inject_from patterns',
-          },
-          {
-            title: 'Add StrategistMcpServer for output generation tools',
-            description: 'Add StrategistMcpServer for output generation tools',
-          },
-          {
-            title: 'Add SimulationContractBuilder for typed contract...',
-            description: 'Add SimulationContractBuilder for typed contract generation',
-          },
-          {
-            title: 'Add contract_response field for simulation_matrix...',
-            description: 'Add contract_response field for simulation_matrix responses',
-          },
-          {
-            title: 'Add dual-path rendering (SDUI via data, Contract...',
-            description: 'Add dual-path rendering (SDUI via data, Contract via contract_response)',
-          },
-          {
-            title: 'Regenerate API types for new response structure',
-            description: 'Regenerate API types for new response structure',
-          },
-          {
-            title: 'Add OUTPUT_PLANNER_SYSTEM/SCHEMA for strategist...',
-            description: 'Add OUTPUT_PLANNER_SYSTEM/SCHEMA for strategist tool selection',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Phase 1',
-            description: 'Phase 1: Data tool selection (RAG → LLM → parallel execution)',
-          },
-          {
-            title: 'Phase 2',
-            description: 'Phase 2: Output tool selection (RAG → LLM → strategist rendering)',
-          },
-          {
-            title: 'Key changes',
-            description: 'Key changes:',
-          },
-          {
-            title: 'Backend Orchestration',
-            description: 'Backend Orchestration:',
-          },
-          {
-            title: 'Split tool planning into DataToolPlan and...',
-            description: 'Split tool planning into DataToolPlan and OutputToolPlan',
-          },
-          {
-            title: 'Update RagToolRetriever with separate data/output...',
-            description: 'Update RagToolRetriever with separate data/output tool retrieval',
-          },
-          {
-            title: 'Pipeline Architecture',
-            description: 'Pipeline Architecture:',
-          },
-          {
-            title: 'Migrate PipelineService to return ResultChunk...',
-            description: 'Migrate PipelineService to return ResultChunk (dual-path response)',
-          },
-          {
-            title: 'Remove direct Strategist',
-            description: 'Remove direct Strategist.synthesize() - now via MCP tools',
-          },
-          {
-            title: 'Strategist Agent',
-            description: 'Strategist Agent:',
-          },
-          {
-            title: 'Extract output mode instructions to dedicated modes',
-            description: 'Extract output mode instructions to dedicated modes.py',
-          },
-          {
-            title: 'Simplify agent by delegating schema logic to output...',
-            description: 'Simplify agent by delegating schema logic to output modes',
-          },
-          {
-            title: 'Frontend Streaming',
-            description: 'Frontend Streaming:',
-          },
-          {
-            title: 'Update ResultChunk schema with contract_response...',
-            description: 'Update ResultChunk schema with contract_response support',
-          },
-          {
-            title: 'Update ChatPage/TranscriptRow for contract response...',
-            description: 'Update ChatPage/TranscriptRow for contract response handling',
-          },
-          {
-            title: 'Prompts',
-            description: 'Prompts:',
-          },
-          {
-            title: 'Update TOOL_PLANNER_SYSTEM with tool chaining...',
-            description: 'Update TOOL_PLANNER_SYSTEM with tool chaining documentation',
-          },
-          {
-            title: 'Simplify memory context instructions',
-            description: 'Simplify memory context instructions',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '1d6d578',
-    date: 'Feb 01, 2026',
-    tags: ['Frontend'],
-    title: 'add Grok XML citation support and unify widget typography',
-    description: 'add Grok XML citation support and unify widget typography',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add parser for <grok',
-            description: 'Add parser for <grok:render type="render_inline_citation"> XML tags',
-          },
-          {
-            title: 'CitationText',
-            description: 'CitationText: new Grok XML citation regex pattern',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: "in CitationText to handle Grok API's internal...",
-            description: "in CitationText to handle Grok API's internal citation format",
-          },
-          {
-            title: 'Unify all SDUI widget titles to match contract...',
-            description: 'Unify all SDUI widget titles to match contract component style:',
-          },
-          {
-            title: 'Change from text-[9px] uppercase tracking-[0',
-            description: 'Change from text-[9px] uppercase tracking-[0.2em] to text-[11px]',
-          },
-          {
-            title: 'Remove forced uppercase and wide letter-spacing',
-            description: 'Remove forced uppercase and wide letter-spacing',
-          },
-          {
-            title: 'Standardize on text-zinc-500 color across all...',
-            description: 'Standardize on text-zinc-500 color across all components',
-          },
-          {
-            title: 'Affected components',
-            description: 'Affected components:',
-          },
-          {
-            title: 'SectionRenderer, StatCard, PieChart, BarChart,...',
-            description: 'SectionRenderer, StatCard, PieChart, BarChart, LineChart,',
-          },
-          {
-            title: 'Table, TacticalOptions, WarningBanner, Markdown',
-            description: 'Table, TacticalOptions, WarningBanner, Markdown: title styling',
-          },
-          {
-            title: 'TacticalActionCard',
-            description: 'TacticalActionCard: metric labels and section headers',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'abd0054',
-    date: 'Feb 01, 2026',
-    tags: ['Streaming'],
-    title: 'implement fine-grained event streaming through tool execution pipeline',
-    description:
-      'Add on_event callback propagation from Orchestrator through ToolScheduler, McpToolRouter, and MCP servers to enable real-time UI updates during tool execution. Scout agent now emits granular events for search, market data, and synthesis phases.',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add OpenAI-style ThinkingBlock component with...',
-            description: 'Add OpenAI-style ThinkingBlock component with collapsible step display',
-          },
-          {
-            title: 'Add fine-grained events in Scout, Quant, and...',
-            description: 'Add fine-grained events in Scout, Quant, and Strategist MCP servers',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Preserve thinking chain in final response (persists...',
-            description: 'Preserve thinking chain in final response (persists after completion)',
-          },
-          {
-            title: 'Simplify TranscriptRow layout by removing metadata...',
-            description: 'Simplify TranscriptRow layout by removing metadata column',
-          },
-          {
-            title: 'Position thinking block above response content',
-            description: 'Position thinking block above response content',
-          },
-          {
-            title: 'Backend changes',
-            description: 'Backend changes:',
-          },
-          {
-            title: 'Extend BaseMcpServer',
-            description: 'Extend BaseMcpServer.call_tool() with on_event callback parameter',
-          },
-          {
-            title: 'Propagate callback through McpToolRouter and...',
-            description: 'Propagate callback through McpToolRouter and ToolScheduler',
-          },
-          {
-            title: 'Update ScoutAgent',
-            description: 'Update ScoutAgent.execute() and internal methods to emit step events',
-          },
-          {
-            title: 'This enables users to see detailed progress like...',
-            description: 'This enables users to see detailed progress like "Querying x.ai",',
-          },
-          {
-            title: '"Found 8 results", "Synthesizing 3 sources" during...',
-            description: '"Found 8 results", "Synthesizing 3 sources" during analysis.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '5fd4a8a',
-    date: 'Feb 01, 2026',
-    tags: ['Streaming'],
-    title: 'resolve event loop blocking in real-time thinking updates',
-    description:
-      'The frontend thinking block was not updating in real-time because synchronous I/O operations were blocking the asyncio event loop, preventing events from being yielded to the client until external API calls completed.',
-    groups: [
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'x',
-            description:
-              'x.ai SDK chat.stream() is a synchronous generator that blocked for 20-55s',
-          },
-          {
-            title: 'Voyage AI embedding calls were synchronous blocking I/O',
-            description: 'Voyage AI embedding calls were synchronous blocking I/O',
-          },
-          {
-            title: 'Changes',
-            description: 'Changes:',
-          },
-          {
-            title: 'Wrap x',
-            description: 'Wrap x.ai streaming methods with asyncio.to_thread() (xai_agent.py)',
-          },
-          {
-            title: '_stream_search, _stream_social, _stream_agentic now...',
-            description: '_stream_search, _stream_social, _stream_agentic now run in thread pool',
-          },
-          {
-            title: 'Wrap embedding calls with asyncio',
-            description: 'Wrap embedding calls with asyncio.to_thread() (store.py, memory.py)',
-          },
-          {
-            title: 'Refactor frontend throttle to batch streaming...',
-            description: 'Refactor frontend throttle to batch streaming updates (ChatPage.tsx)',
-          },
-          {
-            title: 'Improve ThinkingBlock UI with grouped agent steps...',
-            description: 'Improve ThinkingBlock UI with grouped agent steps and visual timeline',
-          },
-          {
-            title: 'Store thinking_steps in session history for replay...',
-            description:
-              'Store thinking_steps in session history for replay (pipeline.py, models.py)',
-          },
-          {
-            title: 'Increase RAG retrieval_k from 6 to 20 for better...',
-            description: 'Increase RAG retrieval_k from 6 to 20 for better tool coverage',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Fix strategist prompt to use actual data values...',
-            description: 'Fix strategist prompt to use actual data values instead of placeholders',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '8feb5ff',
-    date: 'Feb 02, 2026',
-    tags: ['UI'],
-    title: 'implement Swiss minimalist typography system for ThinkingBlock',
-    description: 'BREAKING CHANGE: ThinkingBlock visual design completely overhauled',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add timeline component with dot-line design and...',
-            description: 'Add timeline component with dot-line design and embedded gap effect',
-          },
-          {
-            title: 'Implement 25+ action pattern matchers for semantic...',
-            description: 'Implement 25+ action pattern matchers for semantic text formatting:',
-          },
-          {
-            title: 'Add ticker price display with change_percent...',
-            description: 'Add ticker price display with change_percent (red/green at 60% opacity)',
-          },
-          {
-            title: 'Add change_percent to MarketDataSnapshot in sources',
-            description: 'Add change_percent to MarketDataSnapshot in sources.py',
-          },
-          {
-            title: 'Documentation',
-            description: 'Add .cursor/skills/minimalist-typography/SKILL.md',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Replace colored agent badges with pure typography...',
-            description: 'Replace colored agent badges with pure typography hierarchy',
-          },
-          {
-            title: 'Tool lifecycle',
-            description: 'Tool lifecycle: Starting/Completed/Failed with monospace tool names',
-          },
-          {
-            title: 'Data operations',
-            description: 'Data operations: Found/Fetched/Searching with count emphasis',
-          },
-          {
-            title: 'Planning',
-            description: 'Planning: Planned N tools with inline tool list (· separator)',
-          },
-          {
-            title: 'Status',
-            description: 'Status: Analysis complete, Response ready, synthesis patterns',
-          },
-          {
-            title: 'Apply formatting to active steps (TextShimmer wraps...',
-            description: 'Apply formatting to active steps (TextShimmer wraps formatted content)',
-          },
-          {
-            title: 'Remove hover-only metadata display, always visible now',
-            description: 'Remove hover-only metadata display, always visible now',
-          },
-          {
-            title: 'Numbers',
-            description: 'Numbers: text-zinc-700 (emphasized)',
-          },
-          {
-            title: 'Tool names',
-            description: 'Tool names: font-mono text-zinc-700 (technical)',
-          },
-          {
-            title: 'Descriptions',
-            description: 'Descriptions: text-zinc-500 (medium gray)',
-          },
-          {
-            title: 'Remove all bold from data values',
-            description: 'Remove all bold from data values',
-          },
-          {
-            title: 'Fetch regularMarketChangePercent from yfinance full...',
-            description: 'Fetch regularMarketChangePercent from yfinance full info',
-          },
-          {
-            title: 'Support multiple column names in OpenBB fallback',
-            description: 'Support multiple column names in OpenBB fallback',
-          },
-          {
-            title: 'Remove bold styling from non-header text (minimalist)',
-            description: 'Remove bold styling from non-header text (minimalist)',
-          },
-          {
-            title: 'Pre-process Grok XML citations to [N] format before...',
-            description: 'Pre-process Grok XML citations to [N] format before parsing',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Verb prefixes',
-            description: 'Verb prefixes: text-zinc-400 (muted)',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '5c8b505',
-    date: 'Feb 02, 2026',
-    tags: ['Quant'],
-    title: 'enhance get_expenses with advanced filtering and analysis',
-    description:
-      'Significantly expand quant_get_expenses tool capabilities to support sophisticated financial analysis queries with 8 new parameters.',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Extended firefly_db',
-            description: 'Extended firefly_db.get_expenses_by_period() with 9 new parameters',
-          },
-          {
-            title: 'Added _build_comparison_period() helper for MoM...',
-            description: 'Added _build_comparison_period() helper for MoM/YoY calculations',
-          },
-          {
-            title: 'None (all new parameters are optional, backward...',
-            description: 'None (all new parameters are optional, backward compatible)',
-          },
-          {
-            title: 'Existing calls without new parameters continue to work',
-            description: 'Existing calls without new parameters continue to work',
-          },
-          {
-            title: 'New parameters can be added incrementally',
-            description: 'New parameters can be added incrementally',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Custom date range',
-            description: 'Custom date range: start_date, end_date (overrides period preset)',
-          },
-          {
-            title: 'Comparison modes',
-            description: 'Comparison modes: compare_to (prev_period, yoy) with change percentage',
-          },
-          {
-            title: 'Multi-category filtering',
-            description: 'Multi-category filtering: categories[], exclude_categories[]',
-          },
-          {
-            title: 'Amount range filters',
-            description: 'Amount range filters: min_amount, max_amount',
-          },
-          {
-            title: 'Aggregation granularity',
-            description: 'Aggregation granularity: group_by (day, week, month, category)',
-          },
-          {
-            title: 'Sorting options',
-            description: 'Sorting options: sort_by (amount, percentage, name)',
-          },
-          {
-            title: 'Transaction details',
-            description: 'Transaction details: include_transactions boolean',
-          },
-          {
-            title: 'Enhanced Response Schema:',
-            description: 'Enhanced Response Schema:',
-          },
-          {
-            title: 'comparison',
-            description: 'comparison: {compare_to, prev_total, change_pct, change_amount}',
-          },
-          {
-            title: 'trend',
-            description: 'trend: [{period, amount, percentage}] when group_by is time-based',
-          },
-          {
-            title: 'transactions',
-            description: 'transactions: [{date, description, category, amount}] when requested',
-          },
-          {
-            title: 'filters',
-            description: 'filters: metadata about applied filters',
-          },
-          {
-            title: 'Technical Changes',
-            description: 'Technical Changes:',
-          },
-          {
-            title: 'Enhanced SQL queries with dynamic',
-            description: 'Enhanced SQL queries with dynamic WHERE/HAVING clauses',
-          },
-          {
-            title: 'Support for time-based grouping (DATE_FORMAT) and...',
-            description: 'Support for time-based grouping (DATE_FORMAT) and category aggregation',
-          },
-          {
-            title: 'Currency conversion and rate handling preserved',
-            description: 'Currency conversion and rate handling preserved',
-          },
-          {
-            title: 'RAG Optimization',
-            description: 'RAG Optimization:',
-          },
-          {
-            title: 'Reduced rag_retrieval_k default from 20 → 12',
-            description: 'Reduced rag_retrieval_k default from 20 → 12',
-          },
-          {
-            title: 'Improves semantic filtering (43% coverage vs 71%)',
-            description: 'Improves semantic filtering (43% coverage vs 71%)',
-          },
-          {
-            title: 'Better balance between relevance and complex query...',
-            description: 'Better balance between relevance and complex query support',
-          },
-          {
-            title: 'Breaking Changes',
-            description: 'Breaking Changes:',
-          },
-          {
-            title: 'Migration',
-            description: 'Migration:',
-          },
-          {
-            title: 'Examples',
-            description: 'Examples:',
-          },
-          {
-            title: '"Compare my Food expenses to last month" →...',
-            description: '"Compare my Food expenses to last month" → compare_to="prev_period"',
-          },
-          {
-            title: '"Show daily expense trend for January" → group_by="day"',
-            description: '"Show daily expense trend for January" → group_by="day"',
-          },
-          {
-            title: '"Expenses from 2024-01-01 to 2024-03-31" →...',
-            description: '"Expenses from 2024-01-01 to 2024-03-31" → start_date/end_date',
-          },
-          {
-            title: '"Large expenses over 1000 HKD" → min_amount=1000',
-            description: '"Large expenses over 1000 HKD" → min_amount=1000',
-          },
-          {
-            title: 'Files Changed',
-            description: 'Files Changed:',
-          },
-          {
-            title: 'vestry/mcp_servers/quant/tools',
-            description: 'vestry/mcp_servers/quant/tools.py: Extended ToolSpec schema',
-          },
-          {
-            title: 'vestry/mcp_servers/quant/server',
-            description: 'vestry/mcp_servers/quant/server.py: Parameter pass-through',
-          },
-          {
-            title: 'vestry/infrastructure/repositories/firefly_db',
-            description: 'vestry/infrastructure/repositories/firefly_db.py: SQL query enhancements',
-          },
-          {
-            title: 'vestry/config',
-            description: 'vestry/config.py: RAG retrieval k optimization',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '952db2e',
-    date: 'Feb 02, 2026',
-    tags: ['Frontend', 'UI'],
-    title: 'remove Audit Report UI component from TranscriptRow',
-    description:
-      'Remove the Impact Card (Audit Report) UI component that displayed financial metrics inline above chat content. This component showed Assets comparison, Runway comparison, and Risk Profile metrics but was determined to be redundant with the main SDUI widget system.',
-    groups: [
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Impact Card section with "Audit Report" header',
-            description: 'Impact Card section with "Audit Report" header',
-          },
-          {
-            title: 'Assets before/after comparison display',
-            description: 'Assets before/after comparison display',
-          },
-          {
-            title: 'Runway before/after comparison display',
-            description: 'Runway before/after comparison display',
-          },
-          {
-            title: 'Risk Profile section (Concentration, Emergency,...',
-            description: 'Risk Profile section (Concentration, Emergency, Equity metrics)',
-          },
-          {
-            title: 'Status indicator (Safe/Warning/Critical) with color...',
-            description: 'Status indicator (Safe/Warning/Critical) with color coding',
-          },
-          {
-            title: 'Cleanup',
-            description: 'Cleanup:',
-          },
-          {
-            title: 'Removed unused imports: formatRunway, motion',
-            description: 'Removed unused imports: formatRunway, motion (framer-motion)',
-          },
-          {
-            title: 'Removed 28+ unused variables from',
-            description: 'Removed 28+ unused variables from SDUI widget response parsing:',
-          },
-          {
-            title: 'metadata, quantData, simulation, riskAssessment',
-            description: 'metadata, quantData, simulation, riskAssessment',
-          },
-          {
-            title: 'liquidAssetsPre/Post, runwayPre/Post',
-            description: 'liquidAssetsPre/Post, runwayPre/Post',
-          },
-          {
-            title: 'concentrationRatio, liquidityCoverage,...',
-            description: 'concentrationRatio, liquidityCoverage, recommendation, netWorth',
-          },
-          {
-            title: 'Simplified TranscriptRow component logic',
-            description: 'Simplified TranscriptRow component logic',
-          },
-          {
-            title: 'Rationale',
-            description: 'Rationale:',
-          },
-          {
-            title: 'Audit Report data is already available in SDUI...',
-            description: 'Audit Report data is already available in SDUI widget responses',
-          },
-          {
-            title: 'Reduces component complexity and maintenance burden',
-            description: 'Reduces component complexity and maintenance burden',
-          },
-          {
-            title: 'Eliminates duplicate data display',
-            description: 'Eliminates duplicate data display',
-          },
-          {
-            title: 'Improves code clarity by removing dead code paths',
-            description: 'Improves code clarity by removing dead code paths',
-          },
-          {
-            title: 'Breaking Changes',
-            description: 'Breaking Changes:',
-          },
-          {
-            title: 'Audit Report UI no longer displayed in chat interface',
-            description: 'Audit Report UI no longer displayed in chat interface',
-          },
-          {
-            title: 'Users should rely on SDUI widgets for financial metrics',
-            description: 'Users should rely on SDUI widgets for financial metrics',
-          },
-          {
-            title: 'Migration',
-            description: 'Migration:',
-          },
-          {
-            title: 'No API changes required',
-            description: 'No API changes required',
-          },
-          {
-            title: 'Frontend consumers should use SDUI widget system...',
-            description: 'Frontend consumers should use SDUI widget system for metrics',
-          },
-          {
-            title: 'Files Changed',
-            description: 'Files Changed:',
-          },
-          {
-            title: 'frontend/src/pages/ChatPage/TranscriptRow',
-            description:
-              'frontend/src/pages/ChatPage/TranscriptRow.tsx: Removed Impact Card (~100 lines)',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '6ca8792',
-    date: 'Feb 02, 2026',
-    tags: ['Agent', 'Identity'],
-    title: 'implement identity management system with manual skills',
-    description:
-      'Introduce a comprehensive agent identity system that enables persistent persona, preferences, and project knowledge. Replaces automatic hooks with manual skill-based triggers for controlled identity evolution.',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Files Added',
-            description: 'Files Added:',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'SOUL',
-            description: 'SOUL.md: Core behavioral directives and operational modes',
-          },
-          {
-            title: 'IDENTITY',
-            description: 'IDENTITY.md: User preferences and learned patterns',
-          },
-          {
-            title: 'CHRONICLE',
-            description: 'CHRONICLE.md: Session memory log with SUCCESS/FAILURE/PATTERN entries',
-          },
-          {
-            title: 'PROJECT_STRUCTURE',
-            description: 'PROJECT_STRUCTURE.md: Current project architecture map',
-          },
-          {
-            title: 'TOC',
-            description: 'TOC.md: Identity file index and navigation',
-          },
-          {
-            title: 'Reference Library',
-            description: 'Reference Library:',
-          },
-          {
-            title: 'reference/vestry-architecture',
-            description: 'reference/vestry-architecture.md: Clean Architecture + FSD rules',
-          },
-          {
-            title: 'reference/MCP_manul',
-            description: 'reference/MCP_manul.md: MCP tool architecture documentation',
-          },
-          {
-            title: 'Migrated from',
-            description: 'Migrated from .cursor/rules/vestry-architecture.mdc (deprecated)',
-          },
-          {
-            title: 'Manual Skills',
-            description: 'Manual Skills:',
-          },
-          {
-            title: '/reflection',
-            description: '/reflection: Trigger self-reflection and update CHRONICLE/IDENTITY/SOUL',
-          },
-          {
-            title: '/vestry',
-            description: '/vestry: Scan project structure and update PROJECT_STRUCTURE.md',
-          },
-          {
-            title: 'Always Apply Rule',
-            description: 'Always Apply Rule:',
-          },
-          {
-            title: 'agent-soul',
-            description: 'agent-soul.mdc: Auto-injects identity context at session start',
-          },
-          {
-            title: 'References TOC',
-            description: 'References TOC.md for identity file navigation',
-          },
-          {
-            title: 'Loads core identity files (SOUL, IDENTITY,...',
-            description: 'Loads core identity files (SOUL, IDENTITY, CHRONICLE, PROJECT_STRUCTURE)',
-          },
-          {
-            title: 'Reference docs loaded on-demand',
-            description: 'Reference docs loaded on-demand',
-          },
-          {
-            title: 'Hook System Changes',
-            description: 'Hook System Changes:',
-          },
-          {
-            title: 'Removed automatic hooks: sessionStart, stop,',
-            description: 'Removed automatic hooks: sessionStart, stop, afterFileEdit',
-          },
-          {
-            title: 'Empty hooks',
-            description: 'Empty hooks.json configuration',
-          },
-          {
-            title: 'Hook scripts preserved as utility tools (not...',
-            description: 'Hook scripts preserved as utility tools (not auto-triggered)',
-          },
-          {
-            title: 'Architecture Migration',
-            description: 'Architecture Migration:',
-          },
-          {
-            title: 'Moved vestry-architecture',
-            description:
-              'Moved vestry-architecture.mdc → identity/reference/vestry-architecture.md',
-          },
-          {
-            title: 'Removed always-applied',
-            description: 'Removed always-applied architecture rule',
-          },
-          {
-            title: 'Architecture knowledge now on-demand reference, not...',
-            description: 'Architecture knowledge now on-demand reference, not forced context',
-          },
-          {
-            title: 'Benefits',
-            description: 'Benefits:',
-          },
-          {
-            title: 'Controlled identity evolution (manual triggers vs...',
-            description: 'Controlled identity evolution (manual triggers vs automatic)',
-          },
-          {
-            title: 'Session-start context injection via rules (not hooks)',
-            description: 'Session-start context injection via rules (not hooks)',
-          },
-          {
-            title: 'Complex identity structure with TOC and reference...',
-            description: 'Complex identity structure with TOC and reference library',
-          },
-          {
-            title: 'Project structure kept fresh via /vestry scans',
-            description: 'Project structure kept fresh via /vestry scans',
-          },
-          {
-            title: 'Better separation',
-            description: 'Better separation: rules for context, hooks for side effects',
-          },
-          {
-            title: 'Breaking Changes',
-            description: 'Breaking Changes:',
-          },
-          {
-            title: 'Automatic hooks no longer trigger',
-            description: 'Automatic hooks no longer trigger',
-          },
-          {
-            title: 'Architecture rules no longer always-applied',
-            description: 'Architecture rules no longer always-applied',
-          },
-          {
-            title: 'Identity updates require manual /reflection trigger',
-            description: 'Identity updates require manual /reflection trigger',
-          },
-          {
-            title: 'Migration',
-            description: 'Migration:',
-          },
-          {
-            title: 'Use /reflection to update identity files',
-            description: 'Use /reflection to update identity files',
-          },
-          {
-            title: 'Use /vestry to refresh project structure',
-            description: 'Use /vestry to refresh project structure',
-          },
-          {
-            title: 'Identity auto-loaded at session start (no action...',
-            description: 'Identity auto-loaded at session start (no action needed)',
-          },
-          {
-            title: '',
-            description: '.cursor/identity/SOUL.md',
-          },
-          {
-            title: '',
-            description: '.cursor/identity/IDENTITY.md',
-          },
-          {
-            title: '',
-            description: '.cursor/identity/CHRONICLE.md',
-          },
-          {
-            title: '',
-            description: '.cursor/identity/PROJECT_STRUCTURE.md',
-          },
-          {
-            title: '',
-            description: '.cursor/identity/TOC.md',
-          },
-          {
-            title: '',
-            description: '.cursor/identity/reference/vestry-architecture.md',
-          },
-          {
-            title: '',
-            description: '.cursor/identity/reference/MCP_manul.md',
-          },
-          {
-            title: '',
-            description: '.cursor/skills/reflection/SKILL.md',
-          },
-          {
-            title: '',
-            description: '.cursor/skills/vestry-structure/SKILL.md',
-          },
-          {
-            title: '',
-            description: '.cursor/rules/agent-soul.mdc',
-          },
-          {
-            title: 'Files Modified',
-            description: 'Files Modified:',
-          },
-          {
-            title: '',
-            description: '.cursor/hooks.json: Removed all automatic triggers',
-          },
-          {
-            title: 'Files Deleted',
-            description: 'Files Deleted:',
-          },
-          {
-            title: '',
-            description: '.cursor/rules/vestry-architecture.mdc: Migrated to identity/reference/',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '749b4b3',
-    date: 'Feb 02, 2026',
-    tags: ['Orchestrator'],
-    title: 'pass account schema to LLM planner for accurate category matching',
-    description: 'Problem:',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added get_expense_category_names() method to Fi...',
-            description: 'Added get_expense_category_names() method to FireflySQLRepository',
-          },
-          {
-            title: 'vestry/infrastructure/repositories/firefly_db',
-            description: 'vestry/infrastructure/repositories/firefly_db.py: +15 lines (new method)',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'LLM planner was guessing category names (e',
-            description: 'LLM planner was guessing category names (e.g., ["Subscriptions", "App"])',
-          },
-          {
-            title: "Guessed names didn't match actual database account...",
-            description:
-              'Guessed names didn\'t match actual database account names (e.g., "App 订阅", "App 订阅/效率")',
-          },
-          {
-            title: 'SQL queries returned 0 results (categories_count',
-            description: 'SQL queries returned 0 results (categories_count: 0, total_expense: 0)',
-          },
-          {
-            title: "Users couldn't get category-filtered expense breakdowns",
-            description: "Users couldn't get category-filtered expense breakdowns",
-          },
-          {
-            title: 'Root Cause',
-            description: 'Root Cause:',
-          },
-          {
-            title: 'PipelineService',
-            description:
-              "PipelineService.run() and run_stream() didn't pass account_schema to orchestrator.run()",
-          },
-          {
-            title: 'LLM planner had no reference to actual account...',
-            description:
-              'LLM planner had no reference to actual account names, leading to mismatched category filters',
-          },
-          {
-            title: 'Solution',
-            description: 'Solution:',
-          },
-          {
-            title: 'Returns list of all expense account names from database',
-            description: 'Returns list of all expense account names from database',
-          },
-          {
-            title: 'Modified PipelineService to initialize sql_repo',
-            description: 'Modified PipelineService to initialize sql_repo and fetch account schema',
-          },
-          {
-            title: 'Updated both run() and run_stream()',
-            description:
-              'Updated both run() and run_stream() methods to pass account_schema to orchestrator',
-          },
-          {
-            title: 'Impact',
-            description: 'Impact:',
-          },
-          {
-            title: 'LLM planner now receives actual account names (74...',
-            description: 'LLM planner now receives actual account names (74 categories)',
-          },
-          {
-            title: 'Categories parameter matches database exactly (e',
-            description:
-              'Categories parameter matches database exactly (e.g., ["App 订阅", "App 订阅/AI"])',
-          },
-          {
-            title: 'Files Changed',
-            description: 'Files Changed:',
-          },
-          {
-            title: 'vestry/application/services/pipeline',
-            description:
-              'vestry/application/services/pipeline.py: +9 lines (schema fetching + 2 call sites)',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'SQL queries return correct filtered results...',
-            description: 'SQL queries return correct filtered results (total_expense: 1584.89)',
-          },
-          {
-            title: 'Category-filtered expense queries now work correctly',
-            description: 'Category-filtered expense queries now work correctly',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '80d1c4e',
-    date: 'Feb 02, 2026',
-    tags: ['Frontend'],
-    title: 'update GlobalNav layout and styling',
-    description: 'Changes:',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Added date section and market',
-            description: 'Added date section and market data display',
-          },
-          {
-            title: 'Added custom logo font (UnifrakturMaguntia)',
-            description: 'Added custom logo font (UnifrakturMaguntia)',
-          },
-          {
-            title: 'Removed backdrop blur, added border-bottom',
-            description: 'Removed backdrop blur, added border-bottom',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Increased nav height to 140px for 2-row layout',
-            description: 'Increased nav height to 140px for 2-row layout',
-          },
-          {
-            title: 'Updated font stack to match',
-            description: 'Updated font stack to match ChatPage (system fonts)',
-          },
-          {
-            title: 'Improved spacing and layout structure',
-            description: 'Improved spacing and layout structure',
-          },
-          {
-            title: 'Files Changed',
-            description: 'Files Changed:',
-          },
-          {
-            title: 'frontend/src/components/ui/GlobalNav',
-            description: 'frontend/src/components/ui/GlobalNav.css',
-          },
-          {
-            title: 'frontend/src/components/ui/GlobalNav',
-            description: 'frontend/src/components/ui/GlobalNav.tsx',
-          },
-          {
-            title: 'frontend/src/pages/ChatPage/ChatPage',
-            description: 'frontend/src/pages/ChatPage/ChatPage.tsx',
-          },
-          {
-            title: 'frontend/src/pages/ChatPage/ChatSessionSidebar',
-            description: 'frontend/src/pages/ChatPage/ChatSessionSidebar.tsx',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '1f3ab16',
-    date: 'Feb 02, 2026',
-    tags: ['Frontend', 'Market'],
-    title: 'typography refinement & market data integration',
-    description: 'typography refinement & market data integration',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: '**Market Data Integration**',
-            description:
-              '**Market Data Integration**: Added live market ticker display with NYT-style rotation',
-          },
-          {
-            title: 'Added overflow count indicator (+N)',
-            description:
-              'Added overflow count indicator (+N) when total sources exceed displayed items',
-          },
-          {
-            title: '**Layout Integration**',
-            description:
-              '**Layout Integration**: Updated padding-top from 48px to 140px to accommodate taller GlobalNav',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Overview',
-            description:
-              'Refined frontend UI components with improved typography consistency, integrated live market data into GlobalNav, and streamlined visual animations for a cleaner Swiss-style design aesthetic.',
-          },
-          {
-            title: 'Rotates through indices, crypto, and FX rates every...',
-            description: 'Rotates through indices, crypto, and FX rates every 5 seconds',
-          },
-          {
-            title: 'Color-coded trend indicators (green for up, red for...',
-            description: 'Color-coded trend indicators (green for up, red for down)',
-          },
-          {
-            title: 'Loading state handling for market data fetch',
-            description: 'Loading state handling for market data fetch',
-          },
-          {
-            title: 'Tabular-nums font for consistent number alignment',
-            description: 'Tabular-nums font for consistent number alignment',
-          },
-          {
-            title: '**Typography Refinement**',
-            description: '**Typography Refinement**:',
-          },
-          {
-            title: 'Updated color palette to zinc',
-            description: 'Updated color palette to zinc scale (zinc-900, zinc-500, zinc-400)',
-          },
-          {
-            title: 'Font stack aligned with ChatPage (Inter Variable +...',
-            description: 'Font stack aligned with ChatPage (Inter Variable + system fallback)',
-          },
-          {
-            title: 'Reduced font weights for date section (500/400...',
-            description: 'Reduced font weights for date section (500/400 instead of 700/600)',
-          },
-          {
-            title: 'Improved visual hierarchy with muted',
-            description: 'Improved visual hierarchy with muted secondary text',
-          },
-          {
-            title: '**Layout Adjustments**',
-            description: '**Layout Adjustments**:',
-          },
-          {
-            title: 'Increased height to 140px to accommodate two-row layout',
-            description: 'Increased height to 140px to accommodate two-row layout',
-          },
-          {
-            title: 'Better spacing and alignment for market section',
-            description: 'Better spacing and alignment for market section',
-          },
-          {
-            title: 'Removed navigation link underlines per',
-            description: 'Removed navigation link underlines per design requirements',
-          },
-          {
-            title: '**Removed TextShimmer**',
-            description:
-              '**Removed TextShimmer**: Replaced animated shimmer effect with static text for cleaner, more professional appearance',
-          },
-          {
-            title: '**Source Display Logic**',
-            description: '**Source Display Logic**:',
-          },
-          {
-            title: 'Prioritize source_urls (with clickable links) over...',
-            description:
-              'Prioritize `source_urls` (with clickable links) over `sources` (domain-only)',
-          },
-          {
-            title: 'Prevent duplicate source display when both fields...',
-            description: 'Prevent duplicate source display when both fields contain same domains',
-          },
-          {
-            title: 'Improved alignment with items-center for',
-            description: 'Improved alignment with `items-center` for source badges',
-          },
-          {
-            title: 'Consistent currency formatting across asset...',
-            description: 'Consistent currency formatting across asset breakdown sections',
-          },
-          {
-            title: '**Animation Cleanup**',
-            description:
-              '**Animation Cleanup**: Removed fade-in/slide-in animations for immediate content rendering',
-          },
-          {
-            title: 'Simplified rendering logic without animation delays',
-            description: 'Simplified rendering logic without animation delays',
-          },
-          {
-            title: '**Market Data Flow**',
-            description:
-              '**Market Data Flow**: Integrated market data and loading state into GlobalNav component',
-          },
-          {
-            title: 'Removed MarketIntelligenceStrip',
-            description:
-              'Removed MarketIntelligenceStrip component (functionality consolidated into GlobalNav)',
-          },
-          {
-            title: 'Removed Components',
-            description:
-              '**text-shimmer.tsx**: Deleted unused shimmer animation component (57 lines removed)',
-          },
-          {
-            title: 'Market ticker rotation uses stable ref-based...',
-            description:
-              'Market ticker rotation uses stable ref-based counting to prevent index out-of-bounds',
-          },
-          {
-            title: 'Memoized ticker items array to prevent unnecessary...',
-            description: 'Memoized ticker items array to prevent unnecessary re-renders',
-          },
-          {
-            title: 'Source overflow calculation uses `Math',
-            description:
-              'Source overflow calculation uses `Math.max()` of both total fields for accuracy',
-          },
-          {
-            title: 'All color values standardized to Tailwind zinc...',
-            description: 'All color values standardized to Tailwind zinc palette for consistency',
-          },
-          {
-            title: 'Maintains Swiss International Typographic Style...',
-            description: 'Maintains Swiss International Typographic Style principles:',
-          },
-          {
-            title: 'Clean, purposeful whitespace',
-            description: 'Clean, purposeful whitespace',
-          },
-          {
-            title: 'Structured visual hierarchy',
-            description: 'Structured visual hierarchy',
-          },
-          {
-            title: 'Muted secondary information',
-            description: 'Muted secondary information',
-          },
-          {
-            title: 'Emphasis on readability over decoration',
-            description: 'Emphasis on readability over decoration',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: '**Currency Display Fix**',
-            description:
-              '**Currency Display Fix**: Changed currency symbol from `$` to `HK$` for accurate financial representation',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: 'e6e7923',
-    date: 'Feb 02, 2026',
-    tags: ['Arch', 'SDUI'],
-    title: 'migrate from SDUI to markdown-first response architecture',
-    description: 'migrate from SDUI to markdown-first response architecture',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'scripts/sql/002_create_knowledge_table',
-            description: 'scripts/sql/002_create_knowledge_table.sql: Knowledge table schema',
-          },
-          {
-            title: '1',
-            description: '1. SDUI added complexity without proportional UX benefit',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Major architectural simplification removing...',
-            description:
-              'Major architectural simplification removing Server-Driven UI (SDUI) widget system',
-          },
-          {
-            title: 'in favor of markdown-first responses with inline...',
-            description:
-              'in favor of markdown-first responses with inline [[citations]]. This reduces',
-          },
-          {
-            title: 'frontend-backend coupling and eliminates ~2500...',
-            description:
-              'frontend-backend coupling and eliminates ~2500 lines of presentation layer code.',
-          },
-          {
-            title: 'ResultChunk schema',
-            description:
-              '`ResultChunk` schema: `{response_type, data, contract_response}` → `{markdown, source_urls}`',
-          },
-          {
-            title: 'StrategistOutput',
-            description: '`StrategistOutput`: Multi-field structure → single `markdown` field',
-          },
-          {
-            title: 'Removed PresenterRouter',
-            description: 'Removed `PresenterRouter`, all presenters, and widget schemas',
-          },
-          {
-            title: 'Removed 14 SDUI widget',
-            description:
-              'Removed 14 SDUI widget components (BarChart, PieChart, StatCard, Table, etc.)',
-          },
-          {
-            title: 'TranscriptRow now renders markdown directly instead...',
-            description: '`TranscriptRow` now renders markdown directly instead of widget tree',
-          },
-          {
-            title: 'vestry/presentation/presenters/ (6 files, ~800 LOC)',
-            description: 'vestry/presentation/presenters/ (6 files, ~800 LOC)',
-          },
-          {
-            title: 'vestry/presentation/builders/ (2 files, ~200 LOC)',
-            description: 'vestry/presentation/builders/ (2 files, ~200 LOC)',
-          },
-          {
-            title: 'vestry/presentation/schemas/widgets',
-            description: 'vestry/presentation/schemas/widgets.py (~340 LOC)',
-          },
-          {
-            title: 'vestry/presentation/schemas/widget_registry',
-            description: 'vestry/presentation/schemas/widget_registry.py (~200 LOC)',
-          },
-          {
-            title: 'vestry/presentation/schemas/contracts',
-            description: 'vestry/presentation/schemas/contracts.py (500+ LOC → 16 LOC)',
-          },
-          {
-            title: 'frontend/src/components/widgets/ (14 TSX files,...',
-            description: 'frontend/src/components/widgets/ (14 TSX files, ~1200 LOC)',
-          },
-          {
-            title: 'vestry/agents/strategist/models',
-            description:
-              'vestry/agents/strategist/models.py: v4→v5 StrategistOutput (markdown-first)',
-          },
-          {
-            title: 'vestry/agents/strategist/agent',
-            description: 'vestry/agents/strategist/agent.py: Removed SDUI output formatting',
-          },
-          {
-            title: 'vestry/application/services/pipeline',
-            description:
-              'vestry/application/services/pipeline.py: Inline markdown error/onboarding',
-          },
-          {
-            title: 'Deleted vestry/agents/strategist/modes',
-            description: 'Deleted vestry/agents/strategist/modes.py (ResponseType instructions)',
-          },
-          {
-            title: 'vestry/infrastructure/rag/knowledge_store',
-            description:
-              'vestry/infrastructure/rag/knowledge_store.py: KnowledgeStore for rag_knowledge',
-          },
-          {
-            title: 'Updated rag/models.py with KnowledgeEntry',
-            description: 'Updated rag/models.py with KnowledgeEntry',
-          },
-          {
-            title: 'GlobalNav',
-            description: 'GlobalNav: Height 140px→100px, logo 52px→38px, removed border-top',
-          },
-          {
-            title: 'PROJECT_STRUCTURE',
-            description: 'PROJECT_STRUCTURE.md: Updated RAG architecture documentation',
-          },
-          {
-            title: '2',
-            description:
-              '2. Markdown with [[citations]] provides sufficient structure for CFO responses',
-          },
-          {
-            title: '3',
-            description: '3. Enables faster iteration on response formatting',
-          },
-          {
-            title: '4',
-            description: '4. Reduces frontend bundle size (~15KB widget code removed)',
-          },
-          {
-            title: '5',
-            description: '5. Prepares architecture for Charlie CFO knowledge retrieval',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '80395ca',
-    date: 'Feb 02, 2026',
-    tags: ['Strategist', 'Prompts'],
-    title: 'refactor agent architecture with prompt separation & enhance CoT UX',
-    description: 'refactor agent architecture with prompt separation & enhance CoT UX',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add reasoning metadata to chain-of-thought emit calls',
-            description: 'Add `reasoning` metadata to chain-of-thought emit calls',
-          },
-          {
-            title: 'Add cursor-pointer for clickable affordance',
-            description: 'Add `cursor-pointer` for clickable affordance',
-          },
-          {
-            title: 'Add auto-resize up to 200px max height',
-            description: 'Add auto-resize up to 200px max height',
-          },
-          {
-            title: 'Add favicon stack for source URLs (max 5 visible)',
-            description: 'Add favicon stack for source URLs (max 5 visible)',
-          },
-          {
-            title: 'Update IDENTITY',
-            description: 'Update IDENTITY.md with new preferences',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Extract system prompt to...',
-            description: 'Extract system prompt to `vestry/prompts/strategist/system.py`',
-          },
-          {
-            title: 'STRATEGIST_IDENTITY, CITATION_SYSTEM, OUTPUT_FORMAT...',
-            description: '`STRATEGIST_IDENTITY`, `CITATION_SYSTEM`, `OUTPUT_FORMAT` constants',
-          },
-          {
-            title: 'build_system_prompt(),...',
-            description: '`build_system_prompt()`, `build_cfo_knowledge_section()` builders',
-          },
-          {
-            title: 'Extract data formatters to...',
-            description: 'Extract data formatters to `vestry/agents/strategist/formatters.py`',
-          },
-          {
-            title: 'format_quant_data(), format_scout_data(),...',
-            description: '`format_quant_data()`, `format_scout_data()`, `format_memory_context()`',
-          },
-          {
-            title: 'Number precision formatting (runway',
-            description: 'Number precision formatting (runway :.1f, debt score 0-1 → 0-100)',
-          },
-          {
-            title: 'Refactor agent',
-            description: 'Refactor agent.py: ~650 → ~250 lines (orchestration only)',
-          },
-          {
-            title: '`synthesis',
-            description:
-              '`synthesis.py` now imports `CITATION_SYSTEM` from system.py (single source of truth)',
-          },
-          {
-            title: 'Update tool planning emit format',
-            description: 'Update tool planning emit format: "Planned N tools:" (simplified)',
-          },
-          {
-            title: 'Chevron arrow now hover-only (`opacity-0 group-hover',
-            description: 'Chevron arrow now hover-only (`opacity-0 group-hover:opacity-100`)',
-          },
-          {
-            title: 'Display reasoning metadata row when available',
-            description: 'Display `reasoning` metadata row when available',
-          },
-          {
-            title: 'Replace GlassSurface with minimal white textarea',
-            description: 'Replace GlassSurface with minimal white textarea',
-          },
-          {
-            title: 'Remove separate send button (return key only)',
-            description: 'Remove separate send button (return key only)',
-          },
-          {
-            title: 'Simplified status indicator',
-            description: 'Simplified status indicator: "processing" / "return"',
-          },
-          {
-            title: 'Hover scale effect on favicon icons',
-            description: 'Hover scale effect on favicon icons',
-          },
-          {
-            title: 'Overflow count badge for >5 sources',
-            description: 'Overflow count badge for >5 sources',
-          },
-          {
-            title: 'Adjust list styling',
-            description: 'Adjust list styling: `list-disc pl-5` (standard bullets)',
-          },
-          {
-            title: 'h5 → h3 with larger font (15px semibold)',
-            description: 'h5 → h3 with larger font (15px semibold)',
-          },
-          {
-            title: 'Simplify regex with negative lookbehind (?<!\\[)',
-            description: 'Simplify regex with negative lookbehind `(?<!\\[)`',
-          },
-          {
-            title: 'Remove Grok XML handling (pre-processed upstream)',
-            description: 'Remove Grok XML handling (pre-processed upstream)',
-          },
-          {
-            title: 'Layout',
-            description: 'ChatPage sidebar: 240px → 380px',
-          },
-          {
-            title: 'Update CHRONICLE',
-            description: 'Update CHRONICLE.md with session learnings',
-          },
-          {
-            title: 'Update PROJECT_STRUCTURE',
-            description: 'Update PROJECT_STRUCTURE.md for v5.0 markdown-first architecture',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Fix regex',
-            description: 'Fix regex: support both "Planned N tools:" and "Planned N data tools:"',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '67c3d85',
-    date: 'Feb 02, 2026',
-    tags: ['Scout'],
-    title: 'align action string with metadata for accurate source overflow display',
-    description: 'align action string with metadata for accurate source overflow display',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add regex pattern for new format',
-            description:
-              'Add regex pattern for new format: `/Found\\s+\\d+\\s+results\\s+from\\s+(\\d+)\\s+sources/`',
-          },
-          {
-            title: 'ThinkingBlock',
-            description: 'ThinkingBlock: Add `cursor-pointer` for clickable affordance',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: '"Found 30 results from web + X" but displayed 6...',
-            description:
-              '"Found 30 results from web + X" but displayed 6 badges + "+13" = 19, not 30.',
-          },
-          {
-            title: 'Root cause',
-            description: 'Root cause: semantic mismatch between action string and metadata:',
-          },
-          {
-            title: 'Action',
-            description: 'Action: "Found 23 results" (total search items)',
-          },
-          {
-            title: 'Metadata',
-            description: 'Metadata: `sources_total: 12` (unique domains)',
-          },
-          {
-            title: 'Users expected +N to match the number in the action...',
-            description: 'Users expected +N to match the number in the action string.',
-          },
-          {
-            title: 'Change emit format from "Found {N} results" to...',
-            description:
-              'Change emit format from `"Found {N} results"` to `"Found {N} results from {M} sources"`',
-          },
-          {
-            title: 'Change emit format from "Found {N} results from web...',
-            description:
-              'Change emit format from `"Found {N} results from web + X"` to same unified format',
-          },
-          {
-            title: 'Both results count AND sources count now visible in...',
-            description: 'Both results count AND sources count now visible in action string',
-          },
-          {
-            title: 'Extract sources count (M) for overflow calculation,...',
-            description:
-              'Extract sources count (M) for overflow calculation, not results count (N)',
-          },
-          {
-            title: 'Render with minimalist-typography',
-            description:
-              'Render with minimalist-typography: Found (muted) **23** results from (muted) **12** sources',
-          },
-          {
-            title: "Fallback to metadata totals when action doesn't...",
-            description: "Fallback to metadata totals when action doesn't match pattern",
-          },
-          {
-            title: 'ThinkingBlock',
-            description:
-              'ThinkingBlock: Chevron arrow now hover-only (`opacity-0 group-hover:opacity-100`)',
-          },
-          {
-            title: 'ChatInput',
-            description: 'ChatInput: Reduce shadow intensity, remove borders for cleaner look',
-          },
-          {
-            title: 'TranscriptRow',
-            description:
-              'TranscriptRow: Remove redundant source overflow badge (count shown in text)',
-          },
-          {
-            title: 'Before',
-            description:
-              'Before: `action: "Found 23 results from web + X", sourcesTotal: 12, overflow: 6`',
-          },
-          {
-            title: 'After',
-            description:
-              'After: `action: "Found 23 results from 12 sources", actionCount: 12, overflow: 6`',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'ThinkingBlock Sources row showed incorrect +N...',
-            description:
-              'ThinkingBlock Sources row showed incorrect `+N` overflow count. Action said',
-          },
-          {
-            title: 'Verified via Debug Mode runtime logs',
-            description: 'Verified via Debug Mode runtime logs:',
-          },
-          {
-            title: 'Overflow now correctly shows +6 (12 sources - 6...',
-            description:
-              'Overflow now correctly shows `+6` (12 sources - 6 displayed = 6 remaining).',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    version: '0cc19d1',
-    date: 'Feb 03, 2026',
-    tags: ['Quant', 'MCP'],
-    title: 'consolidate MCP tools and add configurable shock analysis',
-    description: 'consolidate MCP tools and add configurable shock analysis',
-    groups: [
-      {
-        type: 'Added',
-        items: [
-          {
-            title: 'Add shock_profile enum to quant_deep_scan',
-            description: 'Add `shock_profile` enum to quant_deep_scan: mild/standard/severe',
-          },
-          {
-            title: 'New QuantDirectives fields',
-            description: 'New QuantDirectives fields: shock_profile, shock_income_drop_pct,',
-          },
-        ],
-      },
-      {
-        type: 'Changed',
-        items: [
-          {
-            title: 'Remove cashflow_simulate_discrete_expense tool (22...',
-            description: 'Remove `cashflow_simulate_discrete_expense` tool (22 → 21 tools)',
-          },
-          {
-            title: 'Retain quant_simulate_spending as single spending...',
-            description: 'Retain `quant_simulate_spending` as single spending simulation endpoint',
-          },
-          {
-            title: 'Auto-fetches financial snapshot (no manual param...',
-            description: 'Auto-fetches financial snapshot (no manual param passing)',
-          },
-          {
-            title: 'Provides full risk assessment (opportunity cost,...',
-            description: 'Provides full risk assessment (opportunity cost, liquidity coverage)',
-          },
-          {
-            title: 'Emits rich indicator_values for UI transparency',
-            description: 'Emits rich indicator_values for UI transparency',
-          },
-          {
-            title: 'mild',
-            description: 'mild: income -10%, expense +5%',
-          },
-          {
-            title: 'standard',
-            description: 'standard: income -20%, expense +15% (default)',
-          },
-          {
-            title: 'severe',
-            description: 'severe: income -30%, expense +20%',
-          },
-          {
-            title: '"conservative/safe/保守" → severe shock',
-            description: '"conservative/safe/保守" → severe shock',
-          },
-          {
-            title: '"aggressive/激进" → mild shock',
-            description: '"aggressive/激进" → mild shock',
-          },
-          {
-            title: 'shock_expense_increase_pct',
-            description: 'shock_expense_increase_pct',
-          },
-          {
-            title: 'Emit indicator_values on tool completion for',
-            description: 'Emit `indicator_values` on tool completion for:',
-          },
-          {
-            title: 'quant_simulate_spending',
-            description: 'quant_simulate_spending: runway change, recommendation, concentration,',
-          },
-          {
-            title: 'emergency fund, opportunity cost',
-            description: 'emergency fund, opportunity cost',
-          },
-          {
-            title: 'quant_get_expenses',
-            description: 'quant_get_expenses: total, categories, top category, vs prev period',
-          },
-          {
-            title: 'quant_get_income',
-            description: 'quant_get_income: total, sources, top source',
-          },
-          {
-            title: 'quant_get_cashflow',
-            description: 'quant_get_cashflow: avg income/expense/net per month',
-          },
-          {
-            title: 'quant_deep_scan',
-            description: 'quant_deep_scan: net worth, runway, burn rate',
-          },
-          {
-            title: 'Surface...',
-            description: 'Surface shock_profile/income_drop_pct/expense_increase_pct in metadata',
-          },
-          {
-            title: 'ThinkingBlock',
-            description: 'ThinkingBlock: display shock parameters (profile, income %, expense %)',
-          },
-          {
-            title: 'with minimalist typography compliance',
-            description: 'with minimalist typography compliance',
-          },
-        ],
-      },
-      {
-        type: 'Fixed',
-        items: [
-          {
-            title: 'Orchestrator auto-resolves profile from query sentiment',
-            description: 'Orchestrator auto-resolves profile from query sentiment:',
-          },
-          {
-            title: 'Bug Fix',
-            description: 'Fix `get_income_by_period` date filter tuple unpacking in firefly_db.py',
-          },
-        ],
-      },
-    ],
-  },
+  release(
+    '0.1.0',
+    'May 27, 2026',
+    ['Core', 'Chat UI', 'Quant', 'Memory'],
+    'The first complete Vestry workspace',
+    'Personal finance is usually split between transaction records, spreadsheets, calculators, and disconnected AI conversations. Vestry brings these parts into one workspace: a multi-currency ledger for what happened, planning tools for what comes next, and Chat for working through both with evidence you can inspect.',
+    [
+      group('Highlights', [
+        item(
+          'One financial system of record',
+          'Accounts, transactions, categories, subscriptions, installments, goals, and budgets now share one multi-currency journal. Balances, FX, transfers, and reconciliation follow the same accounting rules wherever they appear.'
+        ),
+        item(
+          'Chat over live financial data',
+          'Ask about the financial data already in your workspace, compare scenarios, or bring in current web research when it is enabled. When an answer leads to a change, Vestry can prepare it for review without taking you out of the conversation.'
+        ),
+        item(
+          'Answers with inspectable evidence',
+          'Important figures stay connected to the facts, sources, and calculations behind them. You can inspect that evidence from the answer, and Vestry checks the connections again before the final response is published.'
+        ),
+        item(
+          'A personal financial memory',
+          'Memory and Dream profiles preserve preferences, goals, and useful personal context between conversations. These records remain private to the signed-in workspace and can be reviewed or changed as your situation evolves.'
+        ),
+        item(
+          'Quant analysis built from the ledger',
+          'Quant turns the same journal into net-worth, cash-flow, runway, spending, resilience, and account-activity views. Formula details and cited inputs make the analysis inspectable instead of presenting a number without its construction.'
+        ),
+        item(
+          'Review before Vestry changes your finances',
+          'Chat can prepare transactions, subscriptions, budgets, installments, and other ledger changes, but it cannot silently apply them. Each write becomes a proposal with the affected records and values visible before approval.'
+        ),
+        item(
+          'A workspace for every recurring commitment',
+          'Subscriptions, installment plans, credit-card statements, budgets, and savings goals each have a dedicated workspace while remaining connected to the journal entries that fund or settle them.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Accounts hub and account activity',
+          'Accounts are grouped by financial role and open into a detail workspace with balances, recent activity, trend periods, editable identity, and a direct path into AI-assisted bookkeeping.'
+        ),
+        item(
+          'Manual and AI-assisted transaction entry',
+          'Create ordinary income, expenses, and transfers through a focused form, or describe a transaction in one sentence and review the parsed amount, account, category, date, and direction before saving.'
+        ),
+        item(
+          'Full transaction editing',
+          'Transaction details can update the date, amount, description, account, category, tags, and other supported fields. Future-dated entries remain visible in the period where they belong.'
+        ),
+        item(
+          'Hierarchical categories',
+          'Categories support ordered parent and leaf relationships instead of one flat list. Transaction and budget workflows use stable category identity, allowing the same leaf name under different parents without mixing their financial history.'
+        ),
+        item(
+          'Tag-scoped journal views',
+          'Business and personal activity can be separated with normalized tags and inclusion rules, while journal views and Quant analysis keep the requested scope intact.'
+        ),
+        item(
+          'Subscription management and calendar',
+          'Create and edit recurring charges with cadence, amount, account, category, tags, icon, and auto-post behavior. A calendar view shows upcoming charges and currency totals alongside the subscription list.'
+        ),
+        item(
+          'Installment schedules and settlement',
+          'Installment plans include frequency-aware schedules, fees, remaining obligations, previews, and confirmation snapshots. Settlement proposals show what will post before the plan is marked paid.'
+        ),
+        item(
+          'Credit-card profiles and statement facts',
+          'Credit cards carry network identity, statement settings, installment exposure, and account-specific metadata. Statement reads derive charges and payment context from the ledger instead of a separate card balance model.'
+        ),
+        item(
+          'Scoped monthly budgets',
+          'Budget plans allocate monthly amounts to categories or tags and derive weekly and daily guidance from the editable month. Diagnostics can identify pressure points and prepare a reallocation for review.'
+        ),
+        item(
+          'Account-backed savings goals',
+          'Savings goals link to real accounts and progress through ledger transfers rather than synthetic earmarks. Goal views can compare the target with actual linked balances and prepare funding actions.'
+        ),
+        item(
+          'Account mentions in Chat',
+          'Type @ to bring a specific account into a question. Mentions preserve their position in the message and scope the relevant account preview and Quant analysis to that account.'
+        ),
+        item(
+          'Conversation history and branches',
+          'Chat sessions persist messages, tool activity, approvals, titles, and the active branch. You can return to earlier work, regenerate from a previous point, and continue from the selected branch without merging incompatible histories.'
+        ),
+        item(
+          'Automatic conversation titles',
+          'New conversations receive a short generated title in the sidebar, with a deterministic fallback and a visible pending-to-ready transition while the title is being prepared.'
+        ),
+        item(
+          'Ask-user-question cards',
+          'When Vestry needs one missing decision, it can pause the active response and ask a focused question in the transcript. The answer resumes the same strategist message instead of creating a disconnected run.'
+        ),
+        item(
+          'Approval-based financial actions',
+          'Related ledger writes are grouped into one reviewable proposal with editable values and explicit approve or reject actions. Approval state persists across reconnects and failed continuation attempts.'
+        ),
+        item(
+          'Answer, Facts, and Sources views',
+          'Completed responses separate the narrative from extracted financial facts and external sources. You can inspect the evidence without losing your reading position in the answer.'
+        ),
+        item(
+          'Formula transparency',
+          'Quant can attach readable formulas and input values to calculated metrics. Calendar-aware periods, month-to-date comparisons, and quarter budget comparisons make it clear which dates a result covers.'
+        ),
+        item(
+          'Runway and spending guidance',
+          'Runway distinguishes stable income from net burn, while spending guidance exposes the inputs used for daily allowance and risk. Shock percentages and deep-scan windows are normalized before results reach the interface.'
+        ),
+        item(
+          'Account-specific Quant analysis',
+          'Open an account to see activity derived from its journal postings, including selected-period movement and comparison context, rather than statistics reconstructed from the currently loaded transaction rows.'
+        ),
+        item(
+          'Professional skills and travel analysis',
+          'A discoverable Skills page extends Chat with structured financial, investing, budgeting, citation, and affordability workflows. Travel tools compare budget, recovery, and scenario trade-offs using assumptions you can inspect.'
+        ),
+        item(
+          'Personal skill controls',
+          'The Skills workspace lists the protocols available to Chat and lets each signed-in user control which optional capabilities can be loaded for their conversations.'
+        ),
+        item(
+          'Read-only Tool Playground',
+          'Configuration includes an authenticated playground for inspecting financial tool schemas, entering arguments, running eligible read-only tools, and reviewing their summary, facts, and raw result. Write, destructive, interactive, and session-bound tools remain blocked with an explicit reason.'
+        ),
+        item(
+          'Provider and model choice',
+          'Choose between supported Gemini, DeepSeek, xAI, and Grok profiles from the composer. Each integration preserves streaming reasoning, tool calls, continuation, and model-specific usage behavior.'
+        ),
+        item(
+          'Optional web search',
+          'Web search can be enabled when a question needs current information. Gemini search, Scout grounding, and ordinary web results enter the same source and citation presentation as financial facts.'
+        ),
+        item(
+          'Feedback tied to real outcomes',
+          'Thumbs feedback records the answer and validated success context needed to improve retrieval and future responses, rather than storing an isolated rating with no conversation context.'
+        ),
+        item(
+          'Memory Manager',
+          'Review, edit, and remove saved memories from a dedicated workspace. Memory combines short-lived conversation context, retrieved personal facts, and opt-in curated narratives without treating remembered text as verified financial evidence.'
+        ),
+        item(
+          'Dream profiles and revision history',
+          'Dream synthesizes a user-owned financial profile from approved personal context and supporting transaction evidence. Manual runs show progress, can be canceled, and preserve evidence and merge details for later review.'
+        ),
+        item(
+          'Profile, reporting currency, and avatar settings',
+          'A signed-in user can manage profile details, avatar, and reporting currency. The selected currency flows into ledger responses, account views, and Overview metrics instead of changing only a frontend label.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Ledger-native calculations',
+          'Net worth, cash flow, runway, spending summaries, and account activity now derive from journal postings instead of browser-side reconstruction or legacy finance adapters.'
+        ),
+        item(
+          'One multi-currency journal',
+          'The product moved away from split legacy ledgers to one durable journal. Transfers keep both sides of the movement, FX writes capture reporting values, and settlement differences can be represented instead of silently discarded.'
+        ),
+        item(
+          'Reconciliation and system accounts',
+          'Ledger reconciliation uses explicit targets and rejects invalid matches. System accounts and exclusion flags keep balancing entries and out-of-scope balances from being mistaken for ordinary spending.'
+        ),
+        item(
+          'Streaming from question to final answer',
+          'Questions now stream reasoning, tool activity, facts, references, and answer text as they happen. Stopping a response cancels the active request instead of leaving an unseen run writing into the session.'
+        ),
+        item(
+          'One verification path',
+          'Financial facts from tools, Quant, market snapshots, and generated formulas use the same extraction and citation checks. The verifier checks number-to-fact binding before the answer is presented as complete.'
+        ),
+        item(
+          'Persistent tool results and continuation',
+          'Tool results and permission decisions remain attached to the conversation so a reconnect or approval does not require Vestry to repeat completed work. Deferred tools can be discovered when needed without loading every capability into every prompt.'
+        ),
+        item(
+          'A desktop-first workspace shell',
+          'Navigation, account views, Chat history, settings, and financial pages were consolidated into a consistent desktop workspace. The collapsible rail keeps account access and session search available while leaving more room for the active financial view.'
+        ),
+        item(
+          'Consistent financial presentation',
+          'Money, currency totals, account identity, category icons, charts, tabs, loading states, and empty states now follow shared patterns across Accounts, Transactions, Subscriptions, Installments, Budgeting, and Quant.'
+        ),
+        item(
+          'A calmer Chat reading model',
+          'The composer, transcript, Thinking activity, facts, sources, and tool results use coordinated scrolling. New activity follows the run when appropriate without repeatedly pulling the reader away from an earlier part of the answer.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Stale streams stop cleanly',
+          'Starting a new request or leaving an active session cancels the previous stream so late events cannot overwrite the current conversation.'
+        ),
+        item(
+          'Approvals resume the full conversation',
+          'A tool permission decision resumes with the complete Chat turn and persisted history, preventing approved work from losing its question, tool output, or answer continuation.'
+        ),
+        item(
+          'Proposal conflicts recover safely',
+          'When a proposal changes before approval, Chat refreshes the latest version and preserves an actionable card instead of treating every conflict as an unrecoverable failure.'
+        ),
+        item(
+          'Gemini financial tools stay available',
+          'Vestry adapts supported financial tool inputs to the forms Gemini accepts, preventing otherwise valid capabilities from disappearing or failing before they run.'
+        ),
+        item(
+          'Reasoning activity remains readable',
+          'Thinking rows deduplicate repeated events, preserve elapsed time, and complete with the correct label and shimmer state instead of stalling or exposing raw internal fragments.'
+        ),
+        item(
+          'Reporting currency stays consistent',
+          'Overview cards, transaction responses, account totals, and Quant requests use the saved reporting currency instead of silently falling back to a different display basis.'
+        ),
+        item(
+          'Budget scope and category depth agree',
+          'Budget calculations normalize business tags and accept the intended category depth, preventing valid recurring charges or scoped plans from being omitted.'
+        ),
+        item(
+          'Transaction dates persist correctly',
+          'Edited dates are saved to the ledger and future-dated rows appear in the correct period instead of vanishing after an edit.'
+        ),
+        item(
+          'Quant periods use calendar boundaries',
+          'Deep scans, month-over-month comparisons, month-to-date metrics, and quarterly budget views use calendar-aware windows rather than approximate day counts.'
+        ),
+        item(
+          'Travel tables render as native results',
+          'Affordability and scenario tables appear as structured Chat artifacts instead of broken Markdown or unformatted tool output.'
+        ),
+        item(
+          'Account mentions survive restoration',
+          'Inline account mentions preserve their identity and exact placement after session replay, regeneration, and permission continuation.'
+        ),
+        item(
+          'Session titles and history recover',
+          'Automatic titles, selected sessions, branch history, and pending question cards restore without duplicating stale activity or returning to the wrong conversation.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'User-scoped data boundaries',
+          'Authentication, ledger access, Memory, profiles, avatars, sessions, and proposals are isolated by signed-in owner so one user cannot read or change another user’s workspace.'
+        ),
+        item(
+          'Cookie-based signed-in sessions',
+          'The product uses server-managed sessions for authenticated workspace access, with profile and ledger ownership checked again on protected reads and writes.'
+        ),
+        item(
+          'Private Memory and Dream evidence',
+          'Memory records, Dream profiles, supporting evidence, and model-generated revisions require the current user and cannot be retrieved through another workspace identity.'
+        ),
+        item(
+          'Authenticated financial tools',
+          'Tool permissions, proposal resumes, market reads, and account access carry the current user identity through execution instead of trusting identifiers supplied by the interface.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.1',
+    'May 27, 2026',
+    ['Transactions', 'Frontend'],
+    'Subscription calendars follow the ledger',
+    'Billing schedules and status now come from recurrence rules and actual ledger history.',
+    [
+      group('Changed', [
+        item(
+          'Recurrence-anchored schedules',
+          'Subscription calendar dates are anchored to each subscription’s real recurrence instead of an editable next-date guess. Auto-post can backfill missed anchored occurrences while deduplicating charges already represented by the subscription reference.'
+        ),
+        item(
+          'Ledger-derived status',
+          'Paid, upcoming, and overdue states are derived from matching ledger activity by source reference, merchant description, amount, currency, account, and subscription charge identity, so the calendar agrees with recorded transactions even for older entries.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.5',
+    'May 27, 2026',
+    ['Frontend', 'Transactions'],
+    'Clearer subscription identity',
+    'Subscription cards and pickers became easier to recognize and navigate.',
+    [
+      group('Added', [
+        item(
+          'Persistent source icons',
+          'Subscription records retain source URLs and resolved App Store artwork or favicon identity so forms, cards, lists, details, timelines, and calendar cells show the same service across sessions.'
+        ),
+        item(
+          'Calendar-first service icons',
+          'Busy billing days use a stack of recognizable service marks, with deterministic initials when no curated or source icon is available.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Better icon matching and picker scrolling',
+          'Domain-first and token-bounded matching recognizes more AI, collaboration, streaming, education, gaming, and VPN services without broad substring false positives. Long shared selection lists now scroll within the available viewport.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.6',
+    'May 28, 2026',
+    ['Core', 'API'],
+    'Faster data access across local and hosted workspaces',
+    'Database access was consolidated to reduce unnecessary network round trips without changing financial results.',
+    [
+      group('Changed', [
+        item(
+          'Faster Quant category analysis',
+          'Deep scans load the ledger’s category set once instead of performing one hosted database lookup for every returned row, removing the dominant high-latency step from category-based analysis.'
+        ),
+        item(
+          'Database profiles match their environment',
+          'Ledger and Memory connections now share explicit local, hosted, and custom profiles. Local connections keep prepared-statement caching, while hosted transaction poolers use compatible settings.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Duplicate session checks are collapsed',
+          'Concurrent authentication refreshes share one in-flight profile request, avoiding repeated account lookups and stale updates during application startup.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.7',
+    'May 29, 2026',
+    ['Chat UI', 'Transactions'],
+    'Edit subscriptions from Chat',
+    'Vestry can find subscriptions, propose precise changes, and present them in a reviewable approval card.',
+    [
+      group('Added', [
+        item(
+          'Subscription search and change tools',
+          'Chat can locate subscriptions with Unicode, Chinese, Latin-token, and fuzzy matching, then group up to ten create, update, pause, resume, or delete actions behind one approval.'
+        ),
+        item(
+          'Subscription proposal cards',
+          'Before applying a change, Chat shows the affected subscription, action type, before-and-after values, and editable fields in the permission flow. Partial edits accumulate without discarding an earlier change.'
+        ),
+        item(
+          'Names resolve to ledger records',
+          'A proposed subscription can refer to an account or category by its visible name; Vestry resolves it to the correct ledger record before constructing the change.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Stable subscription names and deduplication',
+          'Active records no longer appear twice, and proposal cards consistently show user-facing names instead of internal identifiers.'
+        ),
+        item(
+          'Pause and resume own subscription status',
+          'Subscription updates no longer expose a second active toggle. Pause and resume are explicit actions, keeping approval copy and resulting state unambiguous.'
+        ),
+        item(
+          'Invalid references fail clearly',
+          'Blank accounts, categories, malformed subscription identifiers, unsupported fields, and invalid amounts or dates are rejected with actionable feedback before approval.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.8',
+    'May 29, 2026',
+    ['Architecture', 'Strategist'],
+    'More consistent financial answers',
+    'Financial figures are checked with one set of citation rules, and Chat receives the complete set of intended financial capabilities.',
+    [
+      group('Changed', [
+        item(
+          'Shared number verification',
+          'Financial quantities use the same extraction and comparison rules across tool output, verification, and final answers.'
+        ),
+        item(
+          'Complete financial capabilities',
+          'Chat receives consistent definitions for the full intended financial toolset instead of an incomplete or mismatched selection.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.9',
+    'May 29, 2026',
+    ['Chat UI', 'Transactions'],
+    'A cleaner subscription approval card',
+    'Subscription changes now read like a compact job card with a clearer review and decision hierarchy.',
+    [
+      group('Changed', [
+        item(
+          'Focused proposal presentation',
+          'A branded service card places the next due date, subscription name, amount and cadence, account, category, and tags in one scan path. Changed values appear inline, including struck previous amounts and before-to-after facts, while group status sits beside the final decision controls.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.10',
+    'May 30, 2026',
+    ['Chat UI', 'Streaming'],
+    'Chat sessions stay connected',
+    'WebSocket session ownership now survives reconnects and navigation without silently switching the active conversation.',
+    [
+      group('Fixed', [
+        item(
+          'Session continuity',
+          'Streaming now stays with a resident session actor, so route changes no longer interrupt an active turn or orphan its tool and proposal events.'
+        ),
+        item(
+          'Running turns cannot attach to another session',
+          'Replay cursors and in-flight buffers are scoped by conversation, preventing a history selection from receiving the events or follow-up intended for another active Chat.'
+        ),
+        item(
+          'Active conversations appear immediately',
+          'A session is registered when its turn begins, allowing the history sidebar to show running work before the final answer has completed.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.11',
+    'May 30, 2026',
+    ['Strategist', 'Quant'],
+    'Citation checks cover every financial answer path',
+    'Citation and number-binding rules are enforced across Quant, Scout, widgets, tools, and final answer generation.',
+    [
+      group('Changed', [
+        item(
+          'End-to-end citation enforcement',
+          'Derived financial claims must retain the facts and calculation context required for verification and display. Quant tools give the model a facts-only view while the interface retains the complete result.'
+        ),
+        item(
+          'Financial facts use complete units and scope',
+          'Net worth, assets, liabilities, liquidity, runway, spending simulations, market change, valuation, volatility, exchange rates, and research price breakdowns carry the unit, currency, and scenario identity needed to bind the right number.'
+        ),
+        item(
+          'Evidence lists group related facts',
+          'The Chat evidence panel groups facts by their financial scope and aligns numeric values for comparison, while preserving a simple list when only one scope exists.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Repeated facts no longer multiply',
+          'Equivalent facts are canonicalized before they enter the answer context, preventing repeated tool calls from creating duplicate evidence rows.'
+        ),
+        item(
+          'Uncited financial numbers are flagged',
+          'The verifier identifies fact-backed numbers written without a citation marker so the answer can expose the attribution issue instead of presenting the value as fully supported.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.12',
+    'May 30, 2026',
+    ['Chat UI', 'Foundation', 'LLM'],
+    'A broader professional skill catalog',
+    'Chat can discover a larger set of finance and investing workflows while preserving conversation history and provider behavior.',
+    [
+      group('Added', [
+        item(
+          'Finance and investing skills',
+          'The skill catalog now includes professional analysis, valuation, portfolio, market, and personal-finance workflows.'
+        ),
+        item(
+          'Adaptive skill discovery',
+          'Relevant skills remain discoverable without shrinking the available tool set or overloading every prompt.'
+        ),
+        item(
+          'Visible skill activation',
+          'The Thinking timeline reports how many relevant skills were loaded for the turn, making specialized finance and investing guidance visible without exposing its internal protocol text.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Saved activity as conversation context',
+          'Longer sessions rebuild model context from the saved Chat activity stream, keeping prior tool work and answers available without relying on a separate transcript representation.'
+        ),
+        item(
+          'Flexible cash-flow range requests',
+          'Quant accepts the supported cash-flow month naming used by Chat and the interface, preventing a valid requested range from falling back to the default window.'
+        ),
+        item(
+          'Skills advise rather than restrict tools',
+          'A loaded skill can recommend the capabilities appropriate to its workflow without removing other tools the conversation may still need, and skill activation does not leak into unrelated later turns.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Cleaner restored sessions',
+          'Chat history no longer flashes the welcome state, and fact markers tolerate the Markdown variations produced by supported models.'
+        ),
+        item(
+          'Updated Gemini streaming defaults',
+          'Gemini streaming uses the current Flash profile and preserves tool-compatible output behavior.'
+        ),
+        item(
+          'Fact markers tolerate model formatting',
+          'Cited facts remain attached when a supported model wraps or spaces the reference token differently in Markdown.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.16',
+    'May 31, 2026',
+    ['Chat UI', 'Transactions'],
+    'More reliable restored work',
+    'Long conversations, active branches, replayed events, and subscription surfaces now restore together.',
+    [
+      group('Fixed', [
+        item(
+          'Active conversation recovery',
+          'Restored history keeps the active branch and avoids duplicating replayed events after reconnect or reload.'
+        ),
+        item(
+          'Replay events appear only once',
+          'Restoring a saved session reconciles live and persisted activity before rendering it, so an answer, tool result, or approval does not appear twice when Chat reconnects.'
+        ),
+        item(
+          'Long-session context',
+          'Extended conversations retain the context needed to continue subscription and ledger workflows.'
+        ),
+        item(
+          'Subscription interface consistency',
+          'Subscription cards and detail flows stay aligned with the latest stored record after a Chat-driven change.'
+        ),
+        item(
+          'Active branch survives history restoration',
+          'Returning to a branched conversation restores the selected continuation rather than silently placing the user on a superseded answer path.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.17',
+    'May 31, 2026',
+    ['Core', 'Memory', 'Security'],
+    'Stronger workspace isolation',
+    'Proposal, Memory, ledger, profile, and file operations now enforce the same signed-in owner boundary.',
+    [
+      group('Security', [
+        item(
+          'Private proposals',
+          'Proposal reads and writes are rejected before execution when they do not belong to the signed-in user.'
+        ),
+        item(
+          'User-owned ledger and profile operations',
+          'Ledger mutations, product authentication, profiles, avatars, Memory, and Dream data share one user-owned service boundary.'
+        ),
+        item(
+          'Private Memory reads and writes',
+          'Memory search, creation, updates, and deletion require the current workspace identity rather than accepting a user supplied by the request body.'
+        ),
+        item(
+          'Protected files and profile media',
+          'Profile and avatar operations validate ownership and constrain file access before reading or replacing user media.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.18',
+    'Jun 03, 2026',
+    ['Transactions', 'Frontend', 'Quant'],
+    'Credit-card statements and budget pace',
+    'Credit-card balances and monthly budgets are difficult to trust when the interface only shows today’s total. This release adds statement lifecycle tracking and calendar-aware budget pace, so both views explain how the current position was reached and what is likely to happen next.',
+    [
+      group('Highlights', [
+        item(
+          'Credit-card statement lifecycle',
+          'Statements now derive charges, payments, carried balances, minimum payments, due state, and the open cycle from ledger activity. A payment changes the statement it actually belongs to instead of only reducing a surface-level balance.'
+        ),
+        item(
+          'Budget pace and run-out risk',
+          'Budgeting now shows a daily allowance, days remaining, current pace, and estimated run-out timing based on actual spending. This makes it easier to distinguish a temporarily high day from a plan that is genuinely at risk.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Statement payment flow',
+          'Users can review and pay an open or closed statement through a funding-to-card transfer without double-counting prior payments.'
+        ),
+        item(
+          'Subscription preview',
+          'Calendar and list interactions open a compact preview with cadence, next charge, linked account, paid totals, and recent matches.'
+        ),
+        item(
+          'Statement amount breakdown',
+          'Each cycle explains the previous balance, new charges, payments and credits, carried amount, and remaining balance. Charges and payments are grouped with their own counts and subtotals for easier review.'
+        ),
+        item(
+          'Minimum-payment rules',
+          'Credit-card profiles can use a fixed minimum or the issuer-default remaining amount. The statement exposes the applicable minimum alongside the full amount still owed.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Statement status follows ledger facts',
+          'Statement progress, timeline nodes, subtotals, and payment state come from the recorded ledger lifecycle instead of amount guesses made in the interface.'
+        ),
+        item(
+          'Open-cycle payments use the statement flow',
+          'The current open cycle is represented as a payable statement instead of a separate headline balance. Vestry refreshes the live cycle before payment and refuses reconciliation while the cycle is still open.'
+        ),
+        item(
+          'Dynamic daily allowance',
+          'Today’s budget compares actual spend with the amount remaining per calendar day, not the original monthly total divided by a fixed number of days.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'No double payment after credits or late transfers',
+          'Statement payment uses the larger of dated inflows and explicit statement payments as the paid baseline, preventing an open or late-paid cycle from being settled twice.'
+        ),
+        item(
+          'Fixed expenses no longer repeat every day',
+          'Monthly pace and run-out estimates treat front-loaded fixed expenses consistently instead of projecting the same fixed charge as recurring daily spend.'
+        ),
+        item(
+          'Statement activity matches ledger totals',
+          'Reconciliation transfers are excluded from charge rows, and statement views refresh after transaction changes so subtotals and status agree with the latest ledger.'
+        ),
+        item(
+          'Curated subscription icons win',
+          'Recognized services such as Apple Music and OpenAI use the intended app identity even when an older stored icon would otherwise override the match.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.19',
+    'Jun 10, 2026',
+    ['Savings', 'Chat UI', 'Transactions'],
+    'Quantified goals and replayable conversations',
+    'Goals and budget changes now carry the financial context needed to review what is being proposed, not just a target label or amount. Chat also restores from its saved activity, so completed work, approval state, and the active conversation branch survive navigation and reload.',
+    [
+      group('Added', [
+        item(
+          'AI-assisted quantified goals',
+          'Goal proposals capture the current metric, target, progress, and supporting account context before approval.'
+        ),
+        item(
+          'Account category matrix',
+          'Account views can drill into category composition with ratios and a layout designed for comparison.'
+        ),
+        item(
+          'Event-based transcript replay',
+          'Chat sessions rebuild from saved activity so completed work and approval state survive navigation and reload.'
+        ),
+        item(
+          'Current values captured with goal proposals',
+          'A proposed target includes a snapshot of the metric at proposal time, making the displayed progress and current-versus-target comparison stable during review.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Richer budget-plan review',
+          'Budget proposals expose diagnostics, guardrails, and editable allocation details before a plan is accepted.'
+        ),
+        item(
+          'Clearer transaction entry',
+          'Quick-add controls and ledger rows use a denser hierarchy with more predictable actions.'
+        ),
+        item(
+          'Better transaction matching defaults',
+          'AI-assisted bookkeeping uses stronger defaults when matching descriptions and amounts, reducing unnecessary questions while still pausing when confidence is insufficient.'
+        ),
+        item(
+          'Simpler subscription workspace',
+          'Subscription lists and details reduce decorative structure and emphasize the schedule, payment identity, and actions users need most often.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Reconcile dialog opens without a render loop',
+          'Opening balance reconciliation on a non-credit-card account no longer repeatedly resets its internal state or destabilizes dialog focus.'
+        ),
+        item(
+          'Stable history filters and financial tables',
+          'Session-history filtering and generated table layouts remain usable when there are many results or wider financial values.'
+        ),
+        item(
+          'Reliable session hydration',
+          'Restoring a conversation no longer leaves the session in a permanent loading state.'
+        ),
+        item(
+          'Statement timeline progression',
+          'Settled credit-card statements advance to the correct lifecycle state.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Per-user sessions and ledgers',
+          'Every read, write, session-history request, and financial-data request enforces the signed-in owner.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.20',
+    'Jun 14, 2026',
+    ['Chat UI', 'Quant', 'Frontend'],
+    'Richer financial reads and model choice',
+    'Chat can now read each major part of the ledger through a dedicated financial capability instead of relying on a generic data path. You can also choose GLM for supported reasoning workflows and see which skills ran, along with token usage and cost for the conversation.',
+    [
+      group('Highlights', [
+        item(
+          'Dedicated ledger read tools',
+          'Chat can retrieve recent spending, account summaries, subscription summaries, card statement previews, and upcoming payments through dedicated read paths. Amounts become cited facts so the final answer can point back to the exact ledger result.'
+        ),
+        item(
+          'GLM reasoning support',
+          'GLM joins the model picker with supported thinking controls and correct continuation through tool calls.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Skill and usage visibility',
+          'The working timeline identifies activated skills and reports the cost and token usage of a run.'
+        ),
+        item(
+          'Financial psychology skills',
+          'The Skills catalog adds structured workflows for behavioral and decision-making questions alongside accounting, planning, and investing capabilities.'
+        ),
+        item(
+          'Standalone installment approvals',
+          'Installment schedule proposals render as focused approval cards instead of being mixed into unrelated tool output.'
+        ),
+        item(
+          'Credit-card carry-forward controls',
+          'Account settings expose card identity, statement carry behavior, and the balances used by the next statement.'
+        ),
+        item(
+          'Budget allocation mix',
+          'Budget planning includes a clearer allocation table for comparing category amounts and shares.'
+        ),
+        item(
+          'Statement timeline markers',
+          'Credit-card account views gain a reusable timeline marker that distinguishes the current point, due date, completed payment, and upcoming statement stages.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'A calmer login experience',
+          'Authentication uses a focused, step-based layout with consistent restoration and error states.'
+        ),
+        item(
+          'Readable financial evidence',
+          'Cited facts, per-currency subtotals, Markdown tables, lists, and inline generated tables have more stable spacing and metadata.'
+        ),
+        item(
+          'Monthly budget pace as a focused card',
+          'Budgeting separates pace, daily allowance, remaining days, and run-out context into one reusable summary instead of scattering the same calculation across several surfaces.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Longer questions and stable auth refresh',
+          'Chat accepts longer user requests, and a delayed session refresh can no longer overwrite the current signed-in user.'
+        ),
+        item(
+          'Merchant follow-ups use bookkeeping matches',
+          'Questions about a merchant or item, such as a restaurant or purchase description, reuse the transaction matcher instead of requiring an exact ledger label.'
+        ),
+        item(
+          'Recent spending keeps its evidence',
+          'Spending facts retain category, period, currency, and source metadata when they pass through Chat, so the hover detail can explain the displayed total.'
+        ),
+        item(
+          'Financial tables do not overlap',
+          'Markdown lists, wide tables, and inline generated tables calculate more stable widths so long labels and currency amounts remain readable.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.21',
+    'Jun 16, 2026',
+    ['Frontend', 'Transactions'],
+    'Editable card identity everywhere it matters',
+    'Credit-card metadata and brand identity now remain consistent across account settings and Chat proposals.',
+    [
+      group('Changed', [
+        item(
+          'Editable card network details',
+          'Users can update supported card identity fields even when some optional metadata is unavailable.'
+        ),
+        item(
+          'Card identity in proposals',
+          'Transaction and account proposal cards show the same network mark and masked account identity as the rest of the workspace.'
+        ),
+        item(
+          'Recognizable GLM provider identity',
+          'The model picker uses the Z.ai identity for GLM so the selected provider remains clear in the composer and active-run surfaces.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Optional card metadata can be cleared',
+          'Editing card identity no longer fails when an optional network or display field is intentionally left empty.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.22',
+    'Jun 20, 2026',
+    ['Chat UI', 'Frontend', 'Memory'],
+    'Evidence, mentions, and activity stay in context',
+    'Evidence is most useful when it stays readable and attached to the right financial object. This release aligns fact details, account mentions, reporting currency, recent activity, and net-worth presentation so the same identity and context survive regeneration, restoration, and navigation.',
+    [
+      group('Added', [
+        item(
+          'Overview activity timeline',
+          'Recent ledger activity appears in the Overview workspace with the same transaction identity used elsewhere.'
+        ),
+        item(
+          'Improved reporting-currency control',
+          'Profile settings provide a compact searchable currency picker that drives financial presentation across the workspace.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'More legible evidence facts',
+          'Fact hover cards, source metadata, expense tables, and cited values use a consistent, readable hierarchy.'
+        ),
+        item(
+          'Unified Vestry identity',
+          'Product logos, account pills, proposal statuses, navigation marks, and subscription icons use the same visual language.'
+        ),
+        item(
+          'Net-worth trend presentation',
+          'Overview uses a responsive area chart and preserves account and currency context in the plotted series.'
+        ),
+        item(
+          'Full Thinking history after tools',
+          'The working timeline retains the complete supported reasoning summary when a model returns from tool use instead of replacing it with only the latest fragment.'
+        ),
+        item(
+          'Structured expense tables',
+          'Expense breakdowns render as readable financial tables while internal reasoning remains hidden from the final answer.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Reasoning continuity after tools',
+          'Supported models retain the correct reasoning context across tool calls without leaking internal reasoning into the final transcript.'
+        ),
+        item(
+          'Mentions survive regeneration',
+          'Account mentions keep their identity and placement when an answer is regenerated or a session is restored.'
+        ),
+        item(
+          'Stable transcript anchoring',
+          'New content no longer pulls the transcript away from the user’s current reading position.'
+        ),
+        item(
+          'Correct installment adjustments and exclusions',
+          'Installment postings apply adjustments and ledger-exclusion rules to the intended entries instead of distorting the plan balance or account totals.'
+        ),
+        item(
+          'Subscription charges keep their icons',
+          'Ledger activity created from a subscription hydrates the same service identity shown in the subscription workspace.'
+        ),
+        item(
+          'Authentication failures stay recoverable',
+          'Token-verification errors are contained and presented through the signed-in flow instead of crashing the surrounding application state.'
+        ),
+        item(
+          'Canceled reads remain canceled',
+          'Abort signals now reach generated requests correctly, preventing navigation or filter changes from allowing an obsolete response to update the screen.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Closed ownership gaps',
+          'Memory mutations, account access, and authenticated model contracts require the current user boundary.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.23',
+    'Jun 20, 2026',
+    ['Frontend', 'Transactions', 'Strategist'],
+    'More precise dates, icons, and proposal identity',
+    'Small but visible inconsistencies in charts, subscriptions, and Chat proposals were corrected.',
+    [
+      group('Changed', [
+        item(
+          'Date-aware chart formatting',
+          'Financial charts can format dates for the selected range instead of relying on one fixed label pattern.'
+        ),
+        item(
+          'Native subscription icon handling',
+          'Subscription tiles recognize and preserve app-style icons without forcing them into a generic treatment.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Consistent account identity in proposals',
+          'Chat approval cards use the correct network mark, account label, and compact spacing.'
+        ),
+        item(
+          'Isolated answer auditing',
+          'The answer critic reads its inputs as structured data so quoted user or tool text cannot alter the audit instructions.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.45',
+    'Jun 28, 2026',
+    ['Chat UI', 'Transactions', 'Foundation'],
+    'Pinned evidence and safer financial edits',
+    'Evidence inspection, skills, foreign-currency edits, and manual statement closing became more dependable.',
+    [
+      group('Added', [
+        item(
+          'Pinned citation details',
+          'Evidence hover cards can stay open while users inspect source metadata and related values.'
+        ),
+        item(
+          'Manual statement-close allocation',
+          'Credit-card statement closing can allocate eligible charges explicitly and carry later charges into the next cycle.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Context-aware skill availability',
+          'Skill discovery and execution respect the current route, ledger, and role context, keeping workflow-specific capabilities out of unrelated conversations without hiding the general catalog.'
+        ),
+        item(
+          'One money renderer in approval cards',
+          'Original and proposed amounts use the same currency, alignment, and struck-value treatment throughout tool-permission review.'
+        ),
+        item(
+          'Native request body handling',
+          'Frontend requests preserve their intended content type, allowing file, form, and non-JSON operations to reach the product API without being rewritten as JSON.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Foreign transaction identity',
+          'Editing a foreign-currency transaction preserves its original amount, original currency, source-linked subscription or installment identity, and valid settlement context. Changing the original money also clears settlement FX values that are no longer applicable.'
+        ),
+        item(
+          'Later charges remain in the next statement',
+          'Closing a credit-card statement manually freezes the eligible charge set at that point, while subsequent purchases remain assigned to the next cycle.'
+        ),
+        item(
+          'Manual statements can be reopened',
+          'A prematurely closed statement can return to the open cycle without replacing the issuer-date allocation used by statements that were never manually closed.'
+        ),
+        item(
+          'Budget period controls reject invalid ranges',
+          'Budget tools validate the requested period before reading or changing a plan, preventing an unsupported range from producing a misleading comparison.'
+        ),
+        item(
+          'Interrupted requests stop at the API boundary',
+          'Navigation and filter changes propagate cancellation through generated requests so an obsolete response cannot overwrite the current view.'
+        ),
+        item(
+          'Protected market and profile reads',
+          'Market requests require authentication, application URLs are validated, and avatar reads are constrained to the current workspace.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.46',
+    'Jul 05, 2026',
+    ['Frontend', 'Quant', 'Architecture'],
+    'The local desktop app and a unified finance shell',
+    'Vestry can now run as an installed desktop workspace with its core services on the same machine. The new shell also brings Accounts, Transactions, Budgeting, and Quant into one navigation system, so moving between financial views feels like one product rather than a collection of pages.',
+    [
+      group('Highlights', [
+        item(
+          'Local desktop workspace',
+          'The installed app starts the local services it needs and connects the workspace when they are ready. You can use the same Chat and financial workflows without managing a separate backend process.'
+        ),
+        item(
+          'A redesigned Overview',
+          'Quant uses a split workspace with clearer cash-flow, subscription, resilience, and trend context.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Resizable navigation',
+          'The left workspace rail can be resized while preserving Chat history, account access, and collapsed navigation behavior.'
+        ),
+        item(
+          'Resilience floor',
+          'Quant calculates and displays a financial resilience floor alongside the wealth trajectory.'
+        ),
+        item(
+          'Auto-post timing in proposals',
+          'Scheduled financial proposals show when an approved action will post automatically.'
+        ),
+        item(
+          'Local provider-key management',
+          'The desktop workspace includes a dedicated place to inspect and manage the model credentials used by its local runtime.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Shared financial components',
+          'Accounts, Transactions, Budgeting, and Quant now reuse the same money, chart, card, and workspace primitives.'
+        ),
+        item(
+          'Transactions use the split workspace',
+          'The journal aligns its list, filters, details, and actions with the same two-pane structure used across the finance shell.'
+        ),
+        item(
+          'Denser account cards',
+          'Account identity, balance, card details, and primary actions use one compact hierarchy across the Accounts workspace.'
+        ),
+        item(
+          'Budget pace stays current through midnight',
+          'Daily allowance, elapsed days, and month progress refresh when the local calendar day changes without requiring a full page reload.'
+        ),
+        item(
+          'Smoother Chat reading',
+          'The transcript, empty state, composer, and fact presentation use coordinated scrolling and a quieter layout.'
+        ),
+        item(
+          'Local app sessions keep financial data local',
+          'The public site and installed workspace use separate data planes. Desktop sessions route ledger, Memory, Dream, streaming, and Chat traffic to the local runtime while preserving the signed-in profile boundary.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Safer permissions and reconciliation',
+          'Permission state is isolated by user, resolved actions cannot run again, and invalid reconciliation targets are rejected.'
+        ),
+        item(
+          'Cash-flow simulations validate every horizon',
+          'Quant applies the same simulation and horizon guardrails whether a forecast starts from Chat or the analysis engine, including month-length horizons shorter than one year.'
+        ),
+        item(
+          'Installment fees cannot become non-finite debt',
+          'Negative or invalid total and per-period fees are rejected before Vestry derives an installment schedule or ledger posting amount.'
+        ),
+        item(
+          'Facts are deduplicated before verification',
+          'Repeated facts from one tool result are collapsed by identity before provenance is assembled, preventing an otherwise valid answer from failing because the same evidence row arrived twice.'
+        ),
+        item(
+          'Resolved budget scenarios stay resolved',
+          'Approve and reject controls become inert as soon as a budget scenario item is no longer pending, preventing a stale card from applying the same decision twice.'
+        ),
+        item(
+          'Correct subscription matching in Overview',
+          'Overview recognizes subscription payments consistently when calculating recurring cash-flow context.'
+        ),
+        item(
+          'Desktop database startup is portable',
+          'The local runtime tolerates desktop PostgreSQL installations without the optional pgcrypto extension and still applies the product schema safely.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Actor-isolated permission waits',
+          'Pending approvals are keyed by user, session, and tool call so two signed-in users cannot overwrite or resolve one another’s permission request.'
+        ),
+        item(
+          'Safer configured-token comparison',
+          'Bearer tokens configured for protected runtime access are compared without exposing ordinary early-exit timing differences.'
+        ),
+        item(
+          'Desktop secrets stay in the system keychain',
+          'Provider credentials are passed through the Electron bridge and stored with the operating system’s credential service instead of being written into the renderer or repository.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.49',
+    'Jul 07, 2026',
+    ['Chat UI', 'Memory', 'Frontend'],
+    'Actionable approvals and inspectable skills',
+    'Detached approvals, Memory proposals, skill previews, and shared calendar surfaces now survive real navigation and streaming states.',
+    [
+      group('Added', [
+        item(
+          'Memory previews in Markdown',
+          'Remember proposals and curated memories show their full authored content before users accept or edit them.'
+        ),
+        item(
+          'Inspectable skill sources',
+          'The Skills page can inspect a skill and its companion files without exposing internal activity rows in Chat.'
+        ),
+        item(
+          'Curated Memory detail cards',
+          'Memory Manager opens saved context into a focused detail preview with its fact, rationale, and intended use instead of placing edit and delete controls on every list row.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'One compact calendar language',
+          'Subscriptions and Overview share the same calendar structure and preview-dialog surface.'
+        ),
+        item(
+          'Memory approval copy describes the outcome',
+          'Remember requests preview the fact, why it matters, and how it may be used; completed rows report the saved memory by title instead of exposing an internal tool name.'
+        ),
+        item(
+          'Skills are inspected rather than toggled',
+          'The Skills workspace focuses on what each available capability does and the Markdown files that define it, while internal system skills remain outside the user-facing catalog.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Approvals remain actionable',
+          'Tool permissions can resume after detachment, execute the saved tool call, persist its output, and continue the original Chat turn. They also remain usable while the surrounding run is still streaming.'
+        ),
+        item(
+          'Backdated subscriptions remain discoverable',
+          'Recent billing anchors are included even when a subscription was recorded after its effective date, and the same schedule floor now drives the calendar, paid matching, auto-posting, and upcoming-payment reads.'
+        ),
+        item(
+          'Older Memory proposals keep their type',
+          'Session history reads proposal kinds from durable conversation metadata, so an older Memory approval remains identifiable after short-lived retrieval records expire.'
+        ),
+        item(
+          'Travel budgets reject invalid numbers',
+          'Travel affordability and recovery calculations stop before producing a result when a budget input is infinite, missing, or otherwise non-finite.'
+        ),
+        item(
+          'Upcoming payments stay owner-scoped',
+          'Chat resolves upcoming-payment reads against the current ledger owner before constructing the financial service request.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Skill source previews stay inside the skill',
+          'The source viewer resolves real Markdown files only within the selected skill directory, preventing a crafted preview path from reading arbitrary local files.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.50',
+    'Jul 12, 2026',
+    ['Architecture', 'Chat UI', 'Memory', 'Transactions'],
+    'Automations, onboarding, and CSV review become real workspaces',
+    'Several workflows that previously ended at a dialog or a single Chat turn now have a durable place in the product. Automations keep their run history, onboarding preserves progress, CSV imports can be left and resumed, and hierarchical categories carry the same identity from setup through the ledger.',
+    [
+      group('Highlights', [
+        item(
+          'Chat-driven Automations',
+          'Describe recurring work in Chat, configure when it should run, and follow each attempt from the Automation workspace. Instructions, Memory, permissions, and outcomes stay attached to the Automation instead of disappearing with one conversation.'
+        ),
+        item(
+          'Guided financial onboarding',
+          'New users can complete a conversational setup journey that persists progress and reuses the same Chat workspace as the finished product.'
+        ),
+        item(
+          'Resumable CSV imports',
+          'Import review now keeps parsing, mapping, and row decisions as durable progress. You can navigate away, return to the same import, and continue from the last confirmed step.'
+        ),
+        item(
+          'Hierarchical category management',
+          'Categories gained ordered parent and leaf relationships, tree management, bulk actions, and consistent navigation.'
+        ),
+        item(
+          'Plan-aware budget pace and run-out risk',
+          'Budgeting separates fixed and variable spend, weights completed history, and combines it with current ledger facts to project month-end spend, available daily pace, headroom, ETA, and the risk of running out.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Historical budget forecasting',
+          'Budgeting builds a plan-aware expected curve from complete historical months and projects month-end outcomes from the current plan and actual spend.'
+        ),
+        item(
+          'Budget projection ranges',
+          'The pace card shows the likely month-end value, P25–P75 range, dynamic expected-spend marker, daily amount available, coverage headroom, exhaustion ETA, and smoothed run-out risk when enough history exists.'
+        ),
+        item(
+          'Inspectable nested skill sources',
+          'Skill previews can browse companion Markdown files in subfolders, with SKILL.md first and a navigable folder/file tree for the complete protocol.'
+        ),
+        item(
+          'Instruction-defined Dream profiles',
+          'Dream profiles are editable documents built from a user-owned instruction and linked back to the Chat answers that revised them.'
+        ),
+        item(
+          'Background-run attention',
+          'Chat and Automation sessions show active work, unread results, and manual runs as soon as they begin.'
+        ),
+        item(
+          'Automation definitions, attempts, and reviews',
+          'The Automation workspace includes owner-scoped definitions, runs, attempts, review state, run history, permissions, skills, capability grants, and pause or resume controls.'
+        ),
+        item(
+          'Attempt-specific Chat sessions',
+          'Every Automation attempt receives a fresh Chat session with its own title, provenance, permissions, continuation, retries, and recursion guard.'
+        ),
+        item(
+          'Automation Memory controls',
+          'Each Automation can append, inspect, reset, rename, and archive its own idempotent memory document without mixing that context into unrelated runs.'
+        ),
+        item(
+          'Flexible Automation triggers',
+          'Automations can run manually, on an interval, or from a supported event expression. Trigger configuration remains visible and editable beside the Automation instruction.'
+        ),
+        item(
+          'Natural-language trigger previews',
+          'Trigger descriptions compile into a validated expression preview before saving, including nested windows, event aggregation, matching facts, and deterministic coalescing.'
+        ),
+        item(
+          'Automation Memory and attempt history',
+          'Each Automation keeps the context it is allowed to reuse and a durable record of attempts, status, output, and failure state.'
+        ),
+        item(
+          'Editable Dream profile documents',
+          'Dream profiles use a user-owned instruction as their template and can be edited as rich Markdown. Revisions link back to the Chat answers that proposed the change.'
+        ),
+        item(
+          'Ordered category tree management',
+          'The Categories workspace supports parent and leaf creation, ordering, selection, and bulk actions while preserving the category path used by transactions and budgets.'
+        ),
+        item(
+          'Category usage and drill-down',
+          'Category rows expose transaction usage metadata and link directly into filtered transaction activity and summaries.'
+        ),
+        item(
+          'Durable conversational setup',
+          'A four-stage, owner-scoped onboarding state machine persists profile, account, category, and budget drafts, supports pause and resume, and applies confirmed entities with leases and idempotency.'
+        ),
+        item(
+          'Conversational CSV import workspace',
+          'Users can upload a transaction file from Chat, follow background parsing, clarify mappings, review paginated rows, include or exclude versions, approve, retry, and remove retained raw data from a dedicated import page.'
+        ),
+        item(
+          'Multilingual CSV reconstruction',
+          'Import sessions preserve raw files, normalized rows, mapping profiles, audits, duplicate detection, ledger entity resolution, recurring proposals, and structured AI mapping when deterministic inference is incomplete.'
+        ),
+        item(
+          'Dream revision links in Chat',
+          'A profile revision returned in an answer links directly to the Dream workspace in both structured and fallback Markdown rendering.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Unified app navigation',
+          'Settings, Chat, Goals, Accounts, Categories, and Automations share one navigation and restoration model.'
+        ),
+        item(
+          'Settings becomes an independent workspace',
+          'Configuration routes move out of secondary Chat navigation, while grouped conversations and live “Needs input” attention move into the primary sidebar.'
+        ),
+        item(
+          'A focused Chat launchpad',
+          'Empty sessions, long messages, evidence views, history width, and session selection were redesigned for a resident desktop workspace.'
+        ),
+        item(
+          'Long transcript content expands on demand',
+          'Oversized user and tool messages collapse behind Show more and Show less controls, with overflow recalculated safely around sidebar resizing.'
+        ),
+        item(
+          'Persistent Chat history width',
+          'The session panel remembers its width, long transcript messages can be collapsed, and submitted line breaks remain intact after the message enters history.'
+        ),
+        item(
+          'Native titlebar and sidebar peek',
+          'Desktop window controls, the resizable rail, and the collapsed peek strip coordinate their click and resize regions instead of competing for the same edge of the window.'
+        ),
+        item(
+          'Projected month-end budget pace',
+          'Budgeting combines historical pace with the current month to estimate the likely month-end position and visually distinguish spending beyond plan.'
+        ),
+        item(
+          'Automation Instruction is the complete prompt',
+          'The visible instruction owns the work the Automation should perform; implementation-only tool mechanics are rejected from create and update payloads.'
+        ),
+        item(
+          'Dream becomes one instruction-defined document',
+          'The profile is no longer split into fixed sections or a standalone run channel. One user-owned instruction defines an arbitrary Markdown document and its revision history.'
+        ),
+        item(
+          'Dream Markdown edits as rich text',
+          'Headings, lists, links, quotes, code, and inline formatting render directly in an editable document and serialize back to revision-safe Markdown without rebuilding the cursor on every autosave.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Immediate Automation visibility',
+          'Manual runs refresh both Automation and Chat history without waiting for a page reload.'
+        ),
+        item(
+          'Run now wakes queued and delayed work',
+          'Manual execution reserves its Chat session before returning, wakes the resident scheduler, and promotes retry-backoff work to immediate availability without creating duplicate attempts.'
+        ),
+        item(
+          'Stable desktop and session state',
+          'Sidebar resizing, titlebar controls, selected sessions, and user-owned cached state survive navigation and sign-in transitions.'
+        ),
+        item(
+          'Manual runs appear as soon as they start',
+          'Starting an Automation immediately creates visible activity in both Automation and Chat history instead of waiting for the first later refresh.'
+        ),
+        item(
+          'Selected conversations survive product navigation',
+          'Moving between financial pages no longer causes Chat to forget the session the user explicitly selected.'
+        ),
+        item(
+          'Confirmed statements cannot accept invalid changes',
+          'Credit-card statement actions validate the confirmed lifecycle state before applying a close or reconciliation decision.'
+        ),
+        item(
+          'Invalid confirmed statement values are rejected',
+          'Negative balances, negative minimum payments, and due dates before statement close cannot enter the confirmed credit-card ledger.'
+        ),
+        item(
+          'Empty reconciliation targets remain intentional',
+          'Clearing an optional reconciliation target is preserved as an explicit empty value instead of being replaced by stale data.'
+        ),
+        item(
+          'User-owned feedback stays isolated',
+          'Validated feedback examples and cached product state remount with the signed-in session so one user’s data cannot carry into another session.'
+        ),
+        item(
+          'Navigation fallbacks cannot replace financial data',
+          'A cached app page can no longer be mistaken for a successful financial-data response, preventing blank or malformed account views after navigation.'
+        ),
+        item(
+          'Desktop session exchange is explicit',
+          'Desktop obtains its signed local session through a dedicated Supabase-authenticated exchange, while ordinary identity reads remain side-effect free and do not roll cookies.'
+        ),
+        item(
+          'Actionable sessions appear before answer persistence',
+          'Live pending proposal groups and first-turn titles join the session summary as soon as the work is registered, so “Needs input” does not wait for the final answer.'
+        ),
+        item(
+          'Background runs suppress conflicting session actions',
+          'An active session shows an accessible progress ring and temporarily disables row actions that would conflict with the resident run.'
+        ),
+        item(
+          'Skill source paths reject traversal',
+          'Nested preview paths are normalized and reject absolute paths, dot segments, backslashes, and directory traversal before any Markdown file is read.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Authentication inputs are bounded',
+          'Oversized admin or Supabase tokens are rejected before parsing or key lookup, keeping malformed login input away from expensive authentication work.'
+        ),
+        item(
+          'External avatars require HTTPS',
+          'User and profile avatar normalization rejects insecure remote URLs instead of loading identity images over an unencrypted connection.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.51',
+    'Jul 16, 2026',
+    ['Core', 'Chat UI', 'Transactions', 'Frontend'],
+    'Professional ledger workflows and live setup',
+    'This release connects initial setup to the same ledger used by the rest of Vestry. The profile, accounts, categories, transactions, savings, installments, and statements created during onboarding no longer live in a parallel setup model; they become the financial workspace you continue using.',
+    [
+      group('Highlights', [
+        item(
+          'A complete financial intake journey',
+          'Onboarding captures a live profile, reviews financial foundations, and helps tailor the starting category structure. Nothing is partially applied: the confirmed setup is created as one coherent workspace.'
+        ),
+        item(
+          'Professional journal semantics',
+          'Accounts and journal postings now consistently drive FX settlement, reconciliation, budgeting, statement repayment, installments, and account-backed savings.'
+        ),
+        item(
+          'Durable run activity',
+          'Chat persists ordered work, interactions, tool continuations, answer anchors, and collapsed completed timelines across reconnects.'
+        ),
+        item(
+          'Savings Goals become real accounts',
+          'Goals are backed by actual asset accounts and journal movements instead of virtual earmarks, so contributions, releases, foreign exchange, balances, and net worth all describe the same money once.'
+        ),
+        item(
+          'Every financial write follows one journal contract',
+          'Manual transactions, transfers, onboarding, proposals, statements, installments, budgets, reconciliation, and Goals now share tenant scope, idempotency, provenance, currency precision, and correction rules.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Manual transaction composer',
+          'You can now add a transaction without importing a file or asking Chat. The composer handles ordinary expenses and income as well as transfers, with safe defaults and a final review before submission.'
+        ),
+        item(
+          'Smart bookkeeping defaults',
+          'A bounded GLM reranker can suggest canonical accounts, leaf categories, and tags, while deterministic historical matches remain the fallback when the model is unavailable or returns an invalid choice.'
+        ),
+        item(
+          'Actual FX settlement',
+          'Cross-currency transfers record the received amount and resulting gain or loss instead of treating the market quote as settlement truth.'
+        ),
+        item(
+          'Sent, received, and realized FX details',
+          'Account activity and proposal surfaces show the source amount, actual destination receipt, reference rate, executed rate context, fees, and resulting gain or loss for a cross-currency transfer.'
+        ),
+        item(
+          'Savings goals align with the professional ledger',
+          'Existing account-backed goals now use the same account identity, transfer, and balance rules as the rest of the rebuilt journal.'
+        ),
+        item(
+          'Beta feedback and privacy controls',
+          'Users can send structured feedback, opt into scrubbed diagnostics, and review product privacy settings from the desktop app.'
+        ),
+        item(
+          'Guided profile workspace',
+          'The setup journey maintains a live financial profile with confirmed and still-missing information, allowing users to review the foundation before accounts and plans are created.'
+        ),
+        item(
+          'Persistent onboarding stage state',
+          'Locale, welcome progress, profile focus, financial baseline, accounts, categories, budget, review, and completion survive navigation and resume under the signed-in owner.'
+        ),
+        item(
+          'Financial baseline and health preview',
+          'Onboarding can capture off-ledger assets, household and employment context, account and card terms, installments, and budget foundations, then preview an initial health snapshot before anything is written.'
+        ),
+        item(
+          'Atomic reviewed setup',
+          'Confirmed cash accounts, cards, installments, category hierarchy, and budgets are applied in dependency order with version checks and idempotency, leaving no partially created financial workspace.'
+        ),
+        item(
+          'Tailored starting categories',
+          'Onboarding proposes a category structure from confirmed financial facts and applies the reviewed hierarchy with the rest of the setup.'
+        ),
+        item(
+          'Resident session sidebar',
+          'Chat history shows active work, unread results, and conversations awaiting approval in a persistent sidebar designed for ongoing financial work.'
+        ),
+        item(
+          'Pinned and archived conversations',
+          'Session organization, read cursors, unread attention, Automation titles, pinning, and archiving persist per owner across restart and cleanup.'
+        ),
+        item(
+          'Layered CSV reconstruction',
+          'Imports can reconstruct bank exports through file structure, column meaning, transaction semantics, and ledger readiness before any rows are committed.'
+        ),
+        item(
+          'Bounded deep review for uncertain CSV rows',
+          'AI-selected header boundaries and field relationships compile into deterministic parsing rules; only uncertain rows enter bounded retryable analysis, and ambiguous amount direction fails closed.'
+        ),
+        item(
+          'Secure beta feedback',
+          'Authenticated users can send structured feedback with owner isolation, idempotency, rate limits, offline retry, retention controls, and a metadata-only notification path.'
+        ),
+        item(
+          'Diagnostic preview and consent controls',
+          'Privacy settings show what scrubbed diagnostics may be sent, keep crash reporting and allowlisted analytics off until consent, and let users change those choices later.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Leaf-owned budgets and categories',
+          'Budget plans and transaction writes use stable category identities and enforce leaf-level accounting where required.'
+        ),
+        item(
+          'Hierarchical budgets preserve untouched allocations',
+          'Parent totals aggregate their leaves without double counting, duplicate leaf names remain valid under different parents, sibling conflicts are rejected, and relative edits keep allocations the user did not target.'
+        ),
+        item(
+          'Category selection understands the tree',
+          'Selecting a group cascades to its children, partial selection is visible, drag ordering preserves the two-level hierarchy, and a focused bulk menu handles regroup, delete, and clear actions.'
+        ),
+        item(
+          'Contractual installments and statements',
+          'Installment schedules, fees, credit-card billing, repayment, and overdue state follow explicit ledger history.'
+        ),
+        item(
+          'Installment amounts and fees come from one policy',
+          'Principal, per-period fees, contractual total, remaining exposure, schedule dates, partial payment, next-period settlement, and full payoff are derived consistently and explained before confirmation.'
+        ),
+        item(
+          'Card payments settle assets against liabilities',
+          'Minimum, partial, and full payments use row locks and idempotency, distinguish statement credits, and compute due dates strictly after close without assuming a universal 21-day grace period.'
+        ),
+        item(
+          'Unified workspace surfaces',
+          'Settings, KPI cards, tabs, account activity, transaction history, goals, and commitment pages now share the same compact interaction language.'
+        ),
+        item(
+          'Ordered Chat activity',
+          'Reasoning, tool calls, user interactions, approvals, and answer anchors appear in the order they occurred. Completed work can collapse without losing its place in the run.'
+        ),
+        item(
+          'Questions and permissions resume the same row',
+          'Stable question IDs, complete permission snapshots, continuation leases, tool budgets, and original turn context survive warm and cold recovery without duplicating deferred tool batches.'
+        ),
+        item(
+          'Consistent rules across every entry path',
+          'Manual entry, transfers, smart defaults, AI proposals, and onboarding-created transactions now follow the same validation and journal rules.'
+        ),
+        item(
+          'Financial proposals use one approval card',
+          'Proposal tools can prepare a structured action without an extra generic permission prompt; the resulting server-owned proposal card remains the explicit gate before any ledger write.'
+        ),
+        item(
+          'Account identity follows financial role',
+          'Balances, account type, transfer behavior, credit-card obligations, and account previews use the same role semantics across account and transaction surfaces.'
+        ),
+        item(
+          'Balances stop at the business date',
+          'Default account balances exclude future-dated journal entries, preventing a scheduled or mistakenly future-posted transaction from changing today’s financial position.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Late statement payments reconcile correctly',
+          'Payments posted after a due date are reflected in the correct statement lifecycle and account status.'
+        ),
+        item(
+          'Statement due dates follow configured policy',
+          'A due day must occur after statement close and changes apply to future cycles only, without imposing a regional minimum gap that the account never configured.'
+        ),
+        item(
+          'Session attention survives restoration',
+          'Awaiting-approval, active-run, and unread states remain accurate after session restore.'
+        ),
+        item(
+          'Overdue statements remain migratable',
+          'Existing overdue card cycles can move onto the corrected statement model without losing repayment or due-state history.'
+        ),
+        item(
+          'Realized FX differences post correctly',
+          'After a cross-currency transfer records the amount that actually arrived, the resulting gain or loss is posted once and remains tied to that settlement.'
+        ),
+        item(
+          'Journal corrections preserve history',
+          'Corrections void or supersede an existing posting with immutable provenance instead of editing committed accounting history in place.'
+        ),
+        item(
+          'Minor-unit precision is enforced',
+          'Money writes respect the ISO 4217 precision of each currency, preventing unsupported fractional values from drifting between account, transfer, and journal paths.'
+        ),
+        item(
+          'Reconciliation corrections respect tenancy',
+          'Balance corrections and reconciliation writes are scoped to the current ledger owner and reject targets outside the selected account context.'
+        ),
+        item(
+          'Workspace restore shows deliberate loading state',
+          'Returning users see the workspace skeleton while authentication and user-owned state restore instead of a flash of empty or another user’s cached content.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.52',
+    'Jul 20, 2026',
+    ['Transactions', 'Frontend', 'LLM', 'Quant'],
+    'Deep CSV review, model settings, and period-aware finance',
+    'CSV import is now a review workflow rather than a one-shot upload. Vestry guides the file from column mapping through duplicates, recurring activity, AI suggestions, and commit readiness, while preserving enough state to stop and continue later.',
+    [
+      group('Highlights', [
+        item(
+          'A resumable CSV review journey',
+          'Each import moves through parsing, column mapping, account and category confirmation, row review, duplicate decisions, recurring candidates, AI resolution, and commit readiness. The workspace shows which decisions are complete and which still require attention.'
+        ),
+        item(
+          'Model routing and AI usage',
+          'Model settings now bring provider credentials, model preferences, and reasoning effort into one place. Usage views add period filters, pagination, token totals, and cached-token visibility so you can understand how each model is being used.'
+        ),
+        item(
+          'Period-scoped Overview',
+          'Overview charts and money values use a selected date range, current FX where required, animated values, and a shared period selector.'
+        ),
+        item(
+          'CSV work continues safely after interruption',
+          'Parsing, analysis, review, and commit run under one durable generation claim, so retries can resume the active import without starting a second analysis or applying rows twice.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'AI-assisted row resolution',
+          'CSV review can run durable, non-mutating resolution attempts for selected rows, show their state, and accept or reject each proposed fix through version-checked review actions.'
+        ),
+        item(
+          'Resolution capacity and facet counts',
+          'AI-assisted review reports how many descriptions, accounts, categories, transfers, and recurring fields it can address, and prevents overlapping resolution runs from competing for the same rows.'
+        ),
+        item(
+          'Recurring transaction review',
+          'Potential subscriptions and installments receive a stable candidate identity, pending or confirmed state, and field-level readiness before import.'
+        ),
+        item(
+          'Account transaction review sidebar',
+          'Account detail uses a transaction queue and persistent property sidebar shared with CSV review.'
+        ),
+        item(
+          'Advanced transaction filters',
+          'Tag and category filters support multiple values, include or exclude operators, clearable chips, and a distinct filtered-empty state.'
+        ),
+        item(
+          'Amex and JCB identity',
+          'Account and transaction surfaces recognize additional card networks through the same normalized account identity system.'
+        ),
+        item(
+          'Profile time zone',
+          'Saved time zones drive business dates, transaction presets, and other calendar-sensitive product behavior.'
+        ),
+        item(
+          'Account and category confirmation before import',
+          'CSV review pauses to confirm the destination accounts, category hierarchy, and any new entities before row-level decisions can be committed.'
+        ),
+        item(
+          'Import history and journey progress',
+          'The Imports page includes an upload dropzone, owner-scoped session history, current journey stage, receipt state, and a direct return path into unfinished review work.'
+        ),
+        item(
+          'Bulk row edits and duplicate decisions',
+          'Reviewers can update multiple rows, hydrate suspected duplicates, and explicitly keep or reject them without losing the surrounding import state.'
+        ),
+        item(
+          'Field readiness for recurring activity',
+          'Recurring candidates show which fields are confirmed and which still block creation, preventing an incomplete series from becoming a subscription.'
+        ),
+        item(
+          'Historical title suggestions',
+          'Transaction review can suggest a concise line-item title from prior matches while leaving the imported source description intact for audit.'
+        ),
+        item(
+          'Onboarding can finish in Chat',
+          'Guided setup can skip questions that do not apply, continue through the remaining profile and subscription decisions, and complete inside the same conversation instead of leaving the workspace in a partial setup state.'
+        ),
+        item(
+          'Installment progress in approval cards',
+          'Installment permission cards show how many payments have already been made alongside the remaining schedule, so a proposed action can be reviewed against the plan’s actual progress.'
+        ),
+        item(
+          'Reasoning effort controls',
+          'Supported models expose their available reasoning effort levels in Settings and the composer, with the chosen effort recorded in usage history.'
+        ),
+        item(
+          'Market quote history',
+          'Quant can retrieve historical market quotes for analysis that needs a dated price rather than today’s value.'
+        ),
+        item(
+          'Cross-currency card funding defaults',
+          'A credit card can use a default funding account in another currency, matching the existing repayment flow’s explicit FX settlement support.'
+        ),
+        item(
+          'Encrypted provider credentials',
+          'API keys move from device-only UI storage into actor-scoped encrypted credentials that Chat, imports, Scout, and Desktop resolve for the signed-in user.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Consistent account and category pickers',
+          'Transaction, import, mention, and workspace forms share searchable account identity, category hierarchy, currency, and selection components.'
+        ),
+        item(
+          'Consistent money and empty states',
+          'Accounts, Quant, Goals, Transactions, and review workspaces use shared money formatting, loading, error, and empty-state semantics.'
+        ),
+        item(
+          'CSV review as a persistent queue',
+          'Rows, filters, selected items, property details, and account assignment remain in one review workspace, making large files usable without reopening a dialog for every decision.'
+        ),
+        item(
+          'Parsed transaction direction remains authoritative',
+          'AI suggestions can refine fields but cannot flip an imported expense into income—or the reverse—to force a preferred category match.'
+        ),
+        item(
+          'Recurring candidates count as unresolved work',
+          'Pending subscription and installment fields contribute to the public “to review” count, and final approval remains blocked until every required field is confirmed.'
+        ),
+        item(
+          'Shared period controls',
+          'Overview, AI usage, and date-sensitive financial views reuse the same period model so a selected start and end date mean the same thing across pages.'
+        ),
+        item(
+          'Denser financial selection menus',
+          'Account, category, tag, and currency selectors share searchable rows, active values, icons, nested choices, and clear empty states.'
+        ),
+        item(
+          'A steadier handoff from work to answer',
+          'Chat paces the transition from live activity into the completed response, avoiding an abrupt transcript jump while preserving the final answer’s reading position.'
+        ),
+        item(
+          'Derived financial math uses the formula tool',
+          'Averages, ratios, and other derived values are calculated through the deterministic Quant formula capability instead of model mental arithmetic.'
+        ),
+        item(
+          'Profile timezone owns preset boundaries',
+          'Month-to-date and other transaction presets recompute their dates in the saved business timezone, including when the profile timezone changes.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Safer import inference',
+          'Currency provenance, transfer direction, account creation, category type, duplicates, FX settlement, and commit preconditions are validated before writes.'
+        ),
+        item(
+          'Historical FX never falls back to today’s quote',
+          'An imported transfer dated in the past must preflight the quote for that date; a missing historical rate cannot be silently replaced by a current market value.'
+        ),
+        item(
+          'Settled amounts do not invent gain or loss',
+          'When an import provides the actual source and destination amounts, Vestry posts that settlement directly and does not manufacture an FX gain or loss without the required basis.'
+        ),
+        item(
+          'Stable model and desktop behavior',
+          'Concurrent model preferences remain isolated, disabled critics stay hidden, and the desktop app connects only after its local services are healthy.'
+        ),
+        item(
+          'Desktop attaches only to a matching sidecar',
+          'Hot reload reuses a healthy local backend only when its Desktop protocol, build identity, and API route hash match; otherwise Vestry restarts the sidecar instead of attaching to incompatible routes.'
+        ),
+        item(
+          'Bank CSV dialects parse reliably',
+          'Delimiter and quoting detection handles a wider range of real bank exports before Vestry asks the user to map columns.'
+        ),
+        item(
+          'Category type mismatches block commit',
+          'An income row cannot silently post into an incompatible expense category, and parent-category handling remains explicit during review.'
+        ),
+        item(
+          'FX transfers retain funding amounts',
+          'Reconciliation and card-payment flows keep the entered funding amount and current FX context when the source and destination currencies differ.'
+        ),
+        item(
+          'Future projections use current FX',
+          'Quant uses the current available exchange rate for future dates rather than requesting a historical quote that cannot exist yet.'
+        ),
+        item(
+          'Currency amounts render as money, not math',
+          'Dollar-prefixed values are normalized before Markdown math processing in both structured and fallback renderers, preventing ordinary currency prose from becoming broken KaTeX.'
+        ),
+        item(
+          'Cross-turn citation tokens stay private',
+          'Persisted internal FACT markers are converted to the supported reference form before replay, known markers are canonicalized, and orphaned markers are removed from final answers.'
+        ),
+        item(
+          'Prior-run evidence remains available without token leakage',
+          'Cross-turn continuity rebuilds usable fact rows from stored session evidence instead of exposing private authoring tokens to the model or user.'
+        ),
+        item(
+          'Sessions survive routine key rotation',
+          'When the authentication service rotates its signing keys, Vestry refreshes the trusted key set before deciding that an otherwise valid session has ended.'
+        ),
+        item(
+          'Closed desktop windows reopen',
+          'Closing the main desktop window no longer leaves the application running without a way to recreate its workspace.'
+        ),
+        item(
+          'Imported foreign subscriptions do not double-post',
+          'A recurring charge already represented by a foreign-currency import is excluded from automatic posting for the same occurrence.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'User-owned provider credentials',
+          'API keys are stored as user credentials and are resolved only for the signed-in workspace.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.53',
+    'Jul 25, 2026',
+    ['Architecture', 'Strategist', 'Frontend', 'LLM'],
+    'Resumable Chat, connected evidence, and secure desktop updates',
+    'Long financial questions often cross several tools, permissions, and calculations. Chat now keeps that work attached to one durable run, while the evidence system carries figures and formulas from their source through verification and the final answer. Desktop updates add recovery points and clearer failure states around the same workspace.',
+    [
+      group('Highlights', [
+        item(
+          'Resumable long-running Chat',
+          'Chat keeps durable progress through tool use, permissions, reconnects, and longer objectives. If the connection is interrupted, Vestry resumes the active work instead of starting a second copy, and publishes one final answer when the run is complete.'
+        ),
+        item(
+          'Connected evidence from calculation to answer',
+          'Claims, quantities, formulas, tool results, financial scopes, and sources now share stable references. That lets a restored answer show the same evidence as the live answer and prevents a repeated amount from being attached to the wrong fact.'
+        ),
+        item(
+          'Secure desktop updates and data controls',
+          'The desktop app gained signed updates, startup and migration snapshots, native history controls, privacy disclosures, and recovery-aware update states.'
+        ),
+        item(
+          'One native Vestry Loop owns every Chat run',
+          'A typed runtime now owns context, model turns, tools, permissions, evidence, final verification, persistence, and completion as one durable intent instead of handing work between parallel graph and fallback pipelines.'
+        ),
+        item(
+          'Evidence can be inspected without rewriting the answer',
+          'Sentence citations, canonical values, source details, formulas, confidence, and post-hoc checks render in place on the answer that was actually delivered.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Explicit financial analysis scopes',
+          'Quant and ledger reads name date, currency, account, and availability boundaries so runway, savings, obligations, and comparisons cannot silently change scope.'
+        ),
+        item(
+          'Canonical AnswerDocument and evidence graph',
+          'Every completed response carries typed document blocks, claims, sources, quantities, derivations, evidence edges, and assessments under one deterministic answer contract.'
+        ),
+        item(
+          'Scoped financial diagnostics',
+          'Quant publishes typed liquidity, runway, duplicate-review, expense-spike, and category-summary diagnostics with explicit availability and replayable scope metadata.'
+        ),
+        item(
+          'Duplicate review groups',
+          'Possible duplicate transactions are organized into stable ledger-scoped review groups rather than loose pairwise matches, making one suspected economic event reviewable as a whole.'
+        ),
+        item(
+          'Qwen and DeepSeek models',
+          'Qwen and DeepSeek profiles are available in product selectors with provider-native streaming, reasoning, tool use, and usage accounting.'
+        ),
+        item(
+          'Verified answer hydration',
+          'Restored conversations can hydrate the same evidence and verification state shown when the answer was first produced.'
+        ),
+        item(
+          'Sentence-level evidence details',
+          'Attributed answers can show grouped citations, canonical value formatting, source and method properties, aggregate inputs, and confidence for the sentence being inspected.'
+        ),
+        item(
+          'In-place source verification',
+          'A completed interaction can run deterministic post-hoc checks against its captured source snapshot and display the result without asking the model to rewrite the answer.'
+        ),
+        item(
+          'Auditable Dream revisions',
+          'Dream consolidations preserve structured evidence, merge details, and revision history that users can inspect.'
+        ),
+        item(
+          'Dream update, no-change, and blocked outcomes',
+          'Profile consolidation records whether it committed an atomic update, found no material change, or was blocked by conflicts, with hashed block operations and evidence retained for each outcome.'
+        ),
+        item(
+          'Unseen Dream revision attention',
+          'The app shell can surface a newly committed profile revision without confusing an auditable no-change evaluation for new Dream content.'
+        ),
+        item(
+          'Trigger evidence for Automations',
+          'Automation attempts snapshot their trigger evidence, business time, and verified outcome context.'
+        ),
+        item(
+          'Statement reminder lifecycle',
+          'Statement reminders preserve whether they are pending, handled, dismissed, or superseded. Dismissing a reminder remains auditable, and neither carry-forward nor manual close is mistaken for a card payment.'
+        ),
+        item(
+          'Business time across financial workflows',
+          'The profile time zone supplies one business date to transactions, statements, Quant, and Automations so overnight work does not cross dates differently between tools.'
+        ),
+        item(
+          'Inline CSV row classification',
+          'Import rows can be edited and classified directly inside the review table while keeping the original source and current decision visible together.'
+        ),
+        item(
+          'Live intent progress',
+          'Long Chat runs expose resumable progress for the active objective, allowing the interface to show what Vestry is working toward rather than only a sequence of raw tool calls.'
+        ),
+        item(
+          'Replayable tool evidence',
+          'Tool results are captured with the query, scope, and source identity needed to verify or restore the answer later.'
+        ),
+        item(
+          'Verifiable transaction queries',
+          'Transaction reads retain their filters, date range, account scope, result boundaries, and stable record identity so figures cited in an answer can be traced back to the exact ledger rows queried.'
+        ),
+        item(
+          'Explicit payment obligations',
+          'Credit-card statements, installments, and other commitments expose the amount, due state, and account identity through a shared obligation model.'
+        ),
+        item(
+          'AI usage by credential source',
+          'Usage history shows GLM, DeepSeek, and Voyage credit totals, shadow cost, request type, billing scope, and provider request identity. It also distinguishes calls made with user-provided credentials from model access supplied by Vestry.'
+        ),
+        item(
+          'Native desktop history controls',
+          'Desktop back and forward navigation, menu preferences, and live workspace context are available from the native menu bar.'
+        ),
+        item(
+          'Native menu bar preference',
+          'A Desktop-only setting enables or disables the macOS menu bar integration, with the preference stored in the protected local application directory.'
+        ),
+        item(
+          'Encrypted backup export and restore',
+          'Privacy & diagnostics can create and restore portable encrypted workspace backups through the trusted Desktop bridge.'
+        ),
+        item(
+          'Public product learning guides',
+          'A navigable documentation shell now covers onboarding, accounts, categories, budgeting, imports, commitments, transactions, Chat sessions, and evidence workflows.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'One product surface system',
+          'Financial headers, KPIs, trends, compact forms, account identity, selections, filters, settings, proposals, Memory, and Automation states use the same interaction patterns and meanings.'
+        ),
+        item(
+          'One terminal answer replaces parallel fallbacks',
+          'Preview text remains transient, while persistence, branching, permission continuation, history, and reconnects converge on one validated AnswerDocument and attribution graph.'
+        ),
+        item(
+          'Native context assembly replaces graph state',
+          'Turn context, Memory retrieval, evidence prefetch, compaction, provider input, and post-turn extraction are explicit services with source provenance rather than hidden graph-node state.'
+        ),
+        item(
+          'SessionActor remains the single run owner',
+          'Turn coordination, durable tool intents, permission continuation, usage accounting, interruption, and terminal barriers remain under one resident session owner through restart and replay.'
+        ),
+        item(
+          'Tool owners decide the model projection',
+          'Each capability supplies the compact, evidence-aware view the model needs while the complete source snapshot stays available for verification and inspection.'
+        ),
+        item(
+          'Primary credit-card identity',
+          'Credit cards use a first-class account type, normalized network marks, explicit payment obligations, and consistent account previews.'
+        ),
+        item(
+          'Faster route and Chat rendering',
+          'Pages open on demand, typing remains responsive, model setup happens outside the critical path, and transcript scrolling stays stable.'
+        ),
+        item(
+          'Routes load on demand',
+          'Retired dashboard and console pages are removed, and active workspaces split into lazy route bundles so opening one area does not initialize the entire product.'
+        ),
+        item(
+          'Composer and answer preview update independently',
+          'Typing, live preview, transcript scrolling, and settled messages have separate render ownership, keeping the composer responsive during a long streamed answer.'
+        ),
+        item(
+          'Availability-aware financial metrics',
+          'Runway, savings, budget plans, and account positions now distinguish an unavailable result from a real zero, avoiding confident conclusions from missing data.'
+        ),
+        item(
+          'Consistent decisions across proposals',
+          'Permission cards and ledger proposals share item-level approve, reject, status, and identity presentation across transactions, subscriptions, installments, and budgets.'
+        ),
+        item(
+          'One runtime event language reaches the client',
+          'Chat projects work activity, reasoning windows, previews, final answers, provider attempts, and cursor replay without exposing obsolete graph node or phase fields.'
+        ),
+        item(
+          'Provider-funded and user-funded models stay distinct',
+          'AI settings and usage separate Vestry-funded GLM, DeepSeek, and Voyage accounting from credentials the user supplies directly for other providers.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Durable recovery without duplicate work',
+          'Interrupted work resumes from the correct objective, reconnects restore the right activity, and completed actions are not repeated.'
+        ),
+        item(
+          'Checkpoints stay bound to their run',
+          'A recovered provider or permission frontier cannot attach to another interaction in the same session, and exactly-once write journals prevent completed mutations from repeating.'
+        ),
+        item(
+          'Frozen runtime state restores as ordinary JSON',
+          'Nested Automation metadata, provider options, account mentions, Dream identities, and committed continuation state are thawed before event construction and provider dispatch.'
+        ),
+        item(
+          'Evidence verifies against its original tool call',
+          'Cross-turn proof resolution follows the evidence item’s origin run and call instead of assuming every cited fact was produced by the current answer interaction.'
+        ),
+        item(
+          'Deterministic quantity binding',
+          'Repeated amounts, formula arguments, explicit failed markers, and provider-written quantities bind to the correct fact instead of a textually similar value.'
+        ),
+        item(
+          'Recoverable product startup',
+          'Render failures, desktop startup problems, update backups, and workspace loading now lead to explicit recovery states instead of a blank or frozen app.'
+        ),
+        item(
+          'Root render failures expose recovery',
+          'An application-level render error reaches the canonical recovery surface and shared controls instead of leaving the entire renderer blank.'
+        ),
+        item(
+          'Chat scroll has one owner',
+          'Composer growth, streamed previews, activity rows, and user navigation no longer compete to reposition the transcript or steal the current reading position.'
+        ),
+        item(
+          'Formula inputs keep their exact identity',
+          'A value used inside a formula remains linked to that formula argument through persistence and restoration instead of being rebound to a similar number elsewhere.'
+        ),
+        item(
+          'GLM modes recover consistently',
+          'GLM model names, reasoning modes, and stream continuation use the same profile across clients, preventing a reconnect from changing the selected behavior.'
+        ),
+        item(
+          'CSV row numbers reject boolean values',
+          'Import review no longer treats true or false as numeric row identifiers, which could attach a decision to the wrong row.'
+        ),
+        item(
+          'Category colors validate before save',
+          'Malformed color values are rejected rather than leaving category icons unreadable or breaking their presentation.'
+        ),
+        item(
+          'Installment FX is explicit',
+          'Installment conversion rules and displayed foreign-currency amounts agree from schedule creation through payment.'
+        ),
+        item(
+          'Transaction queries replay the same source frontier',
+          'Filters, text match, account scope, stable cursor, result count, subscription cadence totals, and source locators remain attached to the immutable query that produced the answer.'
+        ),
+        item(
+          'Runway and savings never disguise missing inputs',
+          'Non-depleting, already depleted, and missing-baseline states are represented explicitly instead of sentinel month counts or confident metrics derived from unavailable data.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Consented desktop telemetry',
+          'Renderer metrics and diagnostic events follow the disclosed opt-in boundary and omit private financial content.'
+        ),
+        item(
+          'Desktop permissions deny by default',
+          'Every IPC sender is validated, Chromium permissions are denied unless explicitly required, and navigation is limited to the exact renderer and local API origins.'
+        ),
+        item(
+          'Updates never install silently',
+          'Beta and stable channels check explicitly and do not download or install on quit without the user-visible update flow.'
+        ),
+        item(
+          'Provider data use is disclosed by purpose',
+          'Privacy surfaces describe what each external provider receives, why it is processed, region and retention expectations, and deletion controls instead of making an absolute local-only claim.'
+        ),
+        item(
+          'Signed updates with recoverable snapshots',
+          'Desktop updates verify the published release and create startup and migration recovery points before changing the installed workspace.'
+        ),
+        item(
+          'Exact local trust origins',
+          'The desktop renderer accepts local service communication only from the intended origins rather than trusting an arbitrary local web page.'
+        ),
+        item(
+          'Bounded evidence persistence',
+          'Verification snapshots retain the proof needed for an answer while placing limits on persisted payloads and preserving the original query scope.'
+        ),
+        item(
+          'Provider usage receipts are idempotent and tenant-scoped',
+          'GLM and Voyage accounting stores fixed-point pricing facts, provider request identity, billing scope, and immutable receipts before a billed result is returned.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.55',
+    'Jul 25, 2026',
+    ['Frontend'],
+    'Stable routing across the app',
+    'Direct links, nested workspaces, and restored navigation now behave consistently across the app.',
+    [
+      group('Fixed', [
+        item(
+          'Reliable route restoration',
+          'Direct routes, nested workspaces, lazy pages, tests, and restored navigation now use the supported React Router runtime instead of a removed compatibility package.'
+        ),
+        item(
+          'Router and renderer versions agree',
+          'React and React DOM now satisfy the router’s supported peer contract, preventing navigation behavior from depending on permissive package resolution.'
+        ),
+        item(
+          'Dependency refreshes cannot reopen the routing regression',
+          'The shipped router and renderer versions are pinned exactly so a later lockfile update cannot silently return Desktop to the incompatible range.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.59',
+    'Jul 25, 2026',
+    ['Models', 'Chat', 'Memory', 'Transactions'],
+    'Local model credentials and cleaner financial conversations',
+    'Vestry now prefers the signed-in user’s encrypted GLM, DeepSeek, and Voyage credentials before any deployment fallback. DeepSeek can complete long reasoning runs without losing the final response, while stricter transaction pagination, compact financial projections, and calmer Memory and Chat surfaces keep the conversation accurate and readable.',
+    [
+      group('Highlights', [
+        item(
+          'Your provider keys take priority',
+          'GLM, DeepSeek, and Voyage resolve encrypted actor-scoped credentials first, keeping bring-your-own-provider usage attached to the signed-in workspace rather than a shared deployment configuration.'
+        ),
+        item(
+          'DeepSeek reasoning always has a closeout path',
+          'Thinking runs receive a substantially larger output budget. If reasoning still reaches its limit before an answer, Vestry starts the shared final-synthesis step with thinking disabled so the result does not end inside private analysis.'
+        ),
+        item(
+          'Transaction detail stays with the ledger query',
+          'Quant aggregates return scoped totals and projections, while source rows remain in the canonical transaction query with its own filters, cursor, and evidence identities.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Local provider credentials first',
+          'GLM, DeepSeek, and Voyage prefer the user’s locally configured credentials before falling back to hosted configuration, on both Desktop and web provider surfaces.'
+        ),
+        item(
+          'DeepSeek API-key settings',
+          'DeepSeek joins GLM and Voyage in the API keys workspace, and missing-key errors point directly to the setting where the credential can be added.'
+        ),
+        item(
+          'Dedicated DeepSeek thinking budget',
+          'Reasoning-enabled DeepSeek turns can use up to 32,768 output tokens instead of the generic short-response ceiling.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Domain-neutral follow-up questions',
+          'Chat can pause for one precise user decision in any workflow instead of relying on finance-specific question rules.'
+        ),
+        item(
+          'Atomic decisions may include contextual amounts',
+          'A question can compare two contextual figures such as income and current budget, while bundled lists of unrelated charges are still rejected as multiple decisions.'
+        ),
+        item(
+          'Unified Memory dialogs',
+          'Viewing, editing, and deleting Memory records use one consistent interaction model with compact controls, no internal record IDs, and no warning copy that merely repeats the action.'
+        ),
+        item(
+          'Budget approvals keep financial hierarchy',
+          'Compact proposal cards still distinguish the plan total, category amounts, current values, and proposed values instead of flattening every number into the same emphasis.'
+        ),
+        item(
+          'Aggregate tools return aggregate meaning',
+          'Income and expense tools no longer include sampled transaction rows, and account, snapshot, and goal projections omit activity dumps that belong to source-detail queries.'
+        ),
+        item(
+          'Three reference types keep separate jobs',
+          'Evidence references cite facts, persisted result references reopen stored tool output, and opaque cursors continue a transaction query. One reference can no longer be substituted for another.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'DeepSeek reasoning completion',
+          'DeepSeek has enough output budget for thinking and reliably exits reasoning when producing the final response.'
+        ),
+        item(
+          'Reasoning-only truncation still returns an answer',
+          'If the provider stops at its reasoning budget, Vestry records the finish reason and performs one bounded non-thinking synthesis instead of publishing no user-facing result.'
+        ),
+        item(
+          'Commentary keeps paragraphs without blank timeline rows',
+          'Provider-owned leading and trailing whitespace is removed while intentional paragraph breaks remain; empty commentary never becomes a durable work item.'
+        ),
+        item(
+          'Stable Qwen session titles',
+          'Streaming title generation now waits for the complete Qwen output and persists one stable conversation label instead of a partial title fragment.'
+        ),
+        item(
+          'Transaction searches stay within the requested result set',
+          'Pagination continues only through the returned opaque cursor with unchanged filters, and evidence references cannot drift beyond the transactions included in the original query.'
+        ),
+        item(
+          'Stored-result fetch cannot impersonate pagination',
+          'The result hydration tool rejects evidence references and cannot be used to fetch the next transaction page; the canonical transaction query owns continuation.'
+        ),
+        item(
+          'Cross-currency sorting stays meaningful',
+          'Amount sorting and filtering require one selected currency, while multi-currency result sets retain transaction-date ordering instead of comparing unconverted amounts.'
+        ),
+        item(
+          'Clearer working-state spacing',
+          'The transcript reserves enough bottom space for the active work pill and composer, preventing the newest response from sitting under absolutely positioned processing chrome.'
+        ),
+        item(
+          'Account goal projections stay bounded',
+          'Quant no longer pulls full transaction payloads into account-goal projections when dedicated account, position, and goal fields are sufficient.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.63',
+    'Jul 27, 2026',
+    ['Architecture', 'Frontend', 'Transactions'],
+    'Resilient long runs, opt-in setup, and dependable installments',
+    'Long conversations can now reduce older model context without losing the objective or pending work that still matters. This release also makes onboarding explicitly opt-in, completes the installment lifecycle, and turns several silent Automation and desktop failures into visible recovery states.',
+    [
+      group('Highlights', [
+        item(
+          'Compaction that preserves active work',
+          'When a conversation approaches a model’s context limit, Vestry condenses older material while preserving the active objective, completed work, pending tools, and continuation path. The conversation can keep moving without asking you to restate the task.'
+        ),
+        item(
+          'Contractual installment lifecycle',
+          'Installment creation, imported plans, schedules, fees, proposals, confirmation, payment, and automatic posting now follow one lifecycle. Amount and fee bases are explicit, repeated payment requests are idempotent, and older plans surface a repair state when they cannot be normalized safely.'
+        ),
+        item(
+          'Automation events arrive once and remain visible',
+          'Scheduled and event-driven attempts use an atomic delivery lease, durable result relay, and explicit unread state. A completed event cannot disappear before the workspace receives it or execute twice after a retry.'
+        ),
+        item(
+          'Searchable tools follow one calling path',
+          'Capabilities outside the direct tool set are found by exact name and then invoked through their returned versioned reference. Undiscovered or stale names fail clearly instead of bypassing the catalogue.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Explicitly opt-in onboarding',
+          'Users choose when to begin guided setup instead of being forced into an unfinished workspace flow.'
+        ),
+        item(
+          'Advanced Automation triggers',
+          'Complex trigger definitions remain editable and visible in the Automation workspace.'
+        ),
+        item(
+          'Canonical installment preview',
+          'Creating an installment begins with a preview of amount basis, fee basis, schedule, payment count, and account impact before the plan is confirmed.'
+        ),
+        item(
+          'Idempotent installment payments',
+          'Each payment request carries a stable identity, so retrying a delayed or interrupted request cannot post the same installment twice.'
+        ),
+        item(
+          'Repair state for legacy installment plans',
+          'Older plans that cannot be safely normalized are marked as needing repair instead of being silently interpreted under the new schedule and fee rules.'
+        ),
+        item(
+          'Server-authored trigger summaries',
+          'Automation schedule, event, and compound-trigger descriptions come from the server-owned trigger contract, keeping list and detail views consistent.'
+        ),
+        item(
+          'Compact Automation unread counts',
+          'The workspace reads a dedicated unread-count endpoint and adapts polling to active work instead of hydrating every unread run just to show attention state.'
+        ),
+        item(
+          'Completion before entering the workspace',
+          'When guided setup is enabled, its completion sequence finishes before the user enters the main product, avoiding a half-transition between onboarding and the financial workspace.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Compound triggers carry matching access',
+          'An Automation with multiple trigger conditions now derives and enforces the capabilities required by the complete trigger definition, including after editing or resuming a run.'
+        ),
+        item(
+          'Installment inputs converge on one contract',
+          'Manual creation, onboarding, CSV imports, legacy imports, and Chat proposals normalize into the same amount, fee, schedule, linkage, and lifecycle fields.'
+        ),
+        item(
+          'One create path replaces legacy settlement forms',
+          'Installment creation, editing, confirmation, cards, statistics, and page state now follow the preview-first lifecycle instead of separate create and settle interpretations.'
+        ),
+        item(
+          'Ordinary installment setup hides source internals',
+          'Statement and import-source linkage remain available to the system but stay out of the standard creation form unless the workflow actually needs them.'
+        ),
+        item(
+          'Compaction retains completed tools and active skills',
+          'The replacement context carries exact completed capability names and currently active skills, allowing the model to continue without rediscovering work or reloading an already active protocol.'
+        ),
+        item(
+          'Tool catalogue lookups are reused',
+          'Immutable name and reference indexes plus a cached catalogue revision reduce repeated registry scans during long model-tool loops without changing capability admission.'
+        ),
+        item(
+          'Historical tools keep readable labels',
+          'Restored conversations retain human-readable display metadata even when a historical tool has since been retired or is no longer present in the active catalogue.'
+        ),
+        item(
+          'Onboarding stays dormant unless selected',
+          'Disabled setup routes redirect without loading profile or setup state, and the ordinary authentication shell leads directly into the product.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Reliable Automation delivery',
+          'Automation events are leased and delivered once, while progress, unread state, and results remain visible throughout execution instead of disappearing before they reach the workspace.'
+        ),
+        item(
+          'Automation edits preserve advanced triggers',
+          'Changing an unrelated name, instruction, or expert setting no longer downgrades an event or compound trigger to a simpler schedule.'
+        ),
+        item(
+          'Automation Memory stays outside user turns',
+          'Attempt Memory and unread bookkeeping no longer leak into ordinary Chat turn persistence or make a background event look like a new user-authored request.'
+        ),
+        item(
+          'Tolerant authentication clocks',
+          'A small, bounded difference in token issuance, not-before, or expiry clocks no longer invalidates an otherwise valid signed-in session; expired or materially future-dated tokens remain rejected.'
+        ),
+        item(
+          'Discovered tools run consistently',
+          'Tools found during a conversation resolve to the versioned catalogue entry and follow the same reliable path from selection through execution and visible result.'
+        ),
+        item(
+          'Bare discovered names resolve only after discovery',
+          'A canonical or alias name can be accepted after a matching search grant, while the same undiscovered name receives a precise capability-not-discovered result.'
+        ),
+        item(
+          'Desktop startup recovery',
+          'Database, settings, environment, and installed-app checks now fail visibly instead of leaving a frozen or unresponsive process.'
+        ),
+        item(
+          'Pre-ready Desktop failures exit cleanly',
+          'Main-process failures before Electron is ready are written to the startup channel and terminate the app instead of leaving a windowless process running indefinitely.'
+        ),
+        item(
+          'Packaged desktop sign-in',
+          'Installed builds now receive the authentication service configuration required to exchange a signed-in session with the local sidecar instead of failing with an unavailable-authentication error.'
+        ),
+        item(
+          'Settings no longer freeze before local services are ready',
+          'Desktop exports its embedded database and service environment before application Settings can materialize, preventing startup from connecting to a development database and locking the page in an unfinished load.'
+        ),
+        item(
+          'Environment-order regressions fail clearly',
+          'If configuration loads before the Desktop environment is exported, startup now identifies the environment stage immediately instead of surfacing a misleading database connection error.'
+        ),
+        item(
+          'Complete installment creation and confirmation',
+          'Imported and manually created installment plans converge on the same fee, schedule, proposal, confirmation, and result flow.'
+        ),
+        item(
+          'Installment proposals carry structured permission context',
+          'Chat-created plans enter the same canonical create operation with explicit permission fields, rather than a separate proposal path with different accounting behavior.'
+        ),
+        item(
+          'Installment analytics read canonical schedules',
+          'Ledger reads, health calculations, onboarding projections, and automatic posting use the normalized schedule and fee bases instead of legacy settle fields.'
+        ),
+        item(
+          'Removed inactive credit grace behavior',
+          'The product no longer exposes a grace-period field that had no effect on provider accounting or balances. Statement remainder now comes from the signed, currency-aware ledger calculation used by payment workflows.'
+        ),
+        item(
+          'Statement remainder stays signed and currency-aware',
+          'Card payment views consume the backend’s canonical remaining amount, preserving whether the balance is owed or overpaid and the currency in which that state exists.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.64',
+    'Jul 28, 2026',
+    ['Chat', 'Automations', 'Overview', 'Evidence'],
+    'Long conversations recover cleanly and verified experts reach Overview',
+    'Vestry can compact a long-running conversation without losing its active objective, committed evidence, or pending continuation. Verification now preserves useful answers through localized attribution faults, while Overview gains Automation experts with durable identity, exact attempt state, and the latest verified result.',
+    [
+      group('Highlights', [
+        item(
+          'Long-run context recovery',
+          'When a run approaches its model context limit, Vestry replaces older context with a bounded summary while retaining the active objective, completed steps, pending tools, committed evidence references, and the exact continuation needed to resume.'
+        ),
+        item(
+          'Answers survive attribution faults',
+          'When one claim has incomplete or conflicting evidence, verification records the problem on that claim without discarding an otherwise complete answer. You can still read the result and see exactly what needs caution.'
+        ),
+        item(
+          'Automation experts in Overview',
+          'Quant includes an Automation-driven expert workspace with validated expert names, roles, deterministic avatars, latest verified result previews, and the exact state of the active or most recent attempt.'
+        ),
+        item(
+          'One streaming tool-call contract across providers',
+          'DeepSeek, GLM, and Qwen now assemble streamed tool names and arguments through the same validated accumulator, reducing provider-specific duplicate or partial execution behavior.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Durable Automation expert identity',
+          'Expert name, role, and deterministic avatar metadata persist with the Automation and remain stable across Overview, editing, attempts, and restored sessions.'
+        ),
+        item(
+          'Latest verified result previews',
+          'Each expert can surface a compact preview of its most recent verified answer above the financial workspace without treating an unverified or still-running attempt as complete.'
+        ),
+        item(
+          'Exact active-attempt state',
+          'Processing, completed, and failed states are derived from the specific active or latest attempt rather than a broad Automation flag, preserving terminal failures instead of repainting them as idle.'
+        ),
+        item(
+          'Distinct ledger activity dates',
+          'Transaction queries expose the unique calendar dates found across the complete matched frontier, allowing answers to count documented activity days without inferring events the ledger did not record.'
+        ),
+        item(
+          'Atomic context checkpoints',
+          'The compacted conversation and its durable intent frontier commit in one database transaction, preventing a restart from seeing a new summary with an old continuation—or the reverse.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Runway replaces duplicate savings statistics',
+          'Overview uses the expert workspace alongside runway and the core financial position instead of repeating the same savings statistic in multiple regions.'
+        ),
+        item(
+          'Automation results lead the financial workspace',
+          'Expert identities and their latest verified work sit above the core financial view, while the obsolete Overview Chat dock has been removed.'
+        ),
+        item(
+          'Pinned compact summaries use a bounded UTF-8 budget',
+          'Context replacement follows one deterministic summary instruction and preserves valid character boundaries when retaining recent conversation history.'
+        ),
+        item(
+          'Only committed evidence references replay',
+          'A resumed run receives references from the last successfully committed frontier; partial compaction attempts cannot leak unfinished aliases or duplicate consumed tool output.'
+        ),
+        item(
+          'Question and Thinking surfaces settle together',
+          'Follow-up questions, controls, composer spacing, and the work timeline use one compact presentation and collapse completed work as soon as the canonical answer arrives.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Complete streaming tool calls',
+          'Tool calls from supported models retain complete inputs and execute only once. Late or repeated argument fragments cannot mutate a call that was already emitted into the continuation.'
+        ),
+        item(
+          'DeepSeek duplicate argument fragments',
+          'Repeated streamed fragments from DeepSeek no longer concatenate into malformed JSON or cause a previously valid tool request to run with corrupted arguments.'
+        ),
+        item(
+          'Reporting scope and activity dates',
+          'Ledger activity and financial summaries bind to the requested date, selected ledger, and reporting-currency scope instead of relying on context inferred later.'
+        ),
+        item(
+          'Missing ledgers fail closed',
+          'An explicitly requested ledger that is missing or mismatched no longer creates fallback financial context from another available workspace.'
+        ),
+        item(
+          'Usable restored backups',
+          'PostgreSQL backup and restore preserve global privileges, and repaired least-privilege grants keep Credit accounting available to both its runtime and administrative roles.'
+        ),
+        item(
+          'Finished Chat question states',
+          'Follow-up questions and Thinking presentation settle into the correct completed state and no longer leave the work timeline expanded or animated after the answer arrives.'
+        ),
+        item(
+          'Unique broken references can be repaired',
+          'A malformed value reference is repaired only when one canonical current-run candidate satisfies its value and scope; ambiguous references remain visibly unverified.'
+        ),
+        item(
+          'Verification degrades without retracting the answer',
+          'If compilation or attribution fails after nonblank provider output exists, Vestry publishes the answer with zero-confidence verification flags instead of returning an empty response.'
+        ),
+        item(
+          'Proposal anchors survive answer verification',
+          'Approval and proposal references remain attached to their intended answer position while numeric and source claims are compiled around them.'
+        ),
+        item(
+          'Counts and financial quantities stay distinct',
+          'Count semantics, money quantities, and structural table cells use their own binding rules, preventing a table layout or equal-looking number from changing the evidence type.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Crash reporting remains consent-gated',
+          'The desktop diagnostic client can initialize early enough to protect startup, but its outbound filter keeps every event on the device until the user has explicitly enabled crash reporting.'
+        ),
+        item(
+          'Restored database privileges stay least-privilege',
+          'Backup recovery restores the grants required by the Credit service without broadening ordinary runtime access beyond its intended database role.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.65',
+    'Jul 28, 2026',
+    ['Memory', 'Evidence', 'Chat', 'Desktop'],
+    'Memory that initializes itself and evidence that survives recovery',
+    'Fresh Desktop workspaces can initialize their local Memory store on the first real read, while restored conversations recover strict verification events and the exact tool snapshots behind their answers. Quantity binding now respects entity, period, scenario, measure, and unit together, preventing a familiar-looking number from borrowing the wrong financial meaning.',
+    [
+      group('Highlights', [
+        item(
+          'Fresh local Memory works on first use',
+          'The first public Memory read can create the required local RAG schema and continue normally, removing the setup dead end that previously appeared only after a user opened Memory or restored a session.'
+        ),
+        item(
+          'Restored answers keep their proof frontier',
+          'Canonical events, durable run state, verification issues, and generation-time tool snapshots survive PostgreSQL persistence together, so a restored answer can be inspected against the same proof as the live response.'
+        ),
+        item(
+          'Financial values bind by meaning, not resemblance',
+          'A quantity must match the structured entity, time period, scenario, measure, unit, and source context that produced it. Vestry no longer ranks partial matches across those facets simply because their visible numbers are equal.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Lazy local RAG bootstrap',
+          'Desktop initializes missing local Memory tables and indexes at the read boundary, while hosted or cloud-backed RAG connections remain read-only and never attempt local schema creation.'
+        ),
+        item(
+          'Strict persisted verification events',
+          'Verification issues now round-trip through the durable JSON event contract, preserving their structured codes, claim identity, evidence identity, and user-visible caution state.'
+        ),
+        item(
+          'Canonical tool proof in restored runs',
+          'The stored run frontier retains the exact tool call and source snapshot needed to reconstruct the visible evidence rather than relying on a later live query.'
+        ),
+        item(
+          'Recoverable release guidance',
+          'When a Desktop update cannot continue safely, the startup surface explains the recoverable state and the next available action instead of ending at a generic failure.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Quiet Desktop startup',
+          'The splash screen uses a restrained gray Vestry shimmer while local services and recovery checks complete, keeping startup status visible without competing with the workspace.'
+        ),
+        item(
+          'Packaged workspace shell stays local',
+          'Desktop caches its packaged SPA shell so temporary sidecar restarts can continue serving the installed interface rather than falling through to a blank network-style response.'
+        ),
+        item(
+          'Memory follows current evidence-authoring rules',
+          'Memory prompts distinguish durable narrative context from live numbers and temporary evidence references, reducing the chance that a recalled value is presented as fresh ledger truth.'
+        ),
+        item(
+          'Domain skills use the same evidence contract',
+          'Goal, market, travel, reasoning, and citation workflows now share the same source-preserving rules for numeric claims instead of reintroducing skill-specific shortcuts.'
+        ),
+        item(
+          'Evidence catalogues retain all scope facets',
+          'The bounded model view keeps the entity, period, scenario, measure, and unit needed to select a value while the full canonical proof remains outside the prompt.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Unitless counts bind as counts',
+          'A producer-labeled count can verify a count written without a currency symbol, while an ordinary unitless number cannot reuse an established money binding.'
+        ),
+        item(
+          'Unknown scope cannot inherit a money value',
+          'A later quantity with no compatible account, category, entity, or period no longer borrows a previous currency binding simply because the amount matches.'
+        ),
+        item(
+          'Every explicit scope facet must agree',
+          'Single-candidate and repeated-value recovery reject conflicts in entity, time, scenario, measure, or unit instead of treating one matching facet as sufficient proof.'
+        ),
+        item(
+          'Formula measures disambiguate equal values',
+          'When multiple evidence items share a number, the declared financial measure identifies the valid input rather than a textual nearest-match rule.'
+        ),
+        item(
+          'Natural calendar expressions stay dates',
+          'Calendar years in month phrases, fiscal-year labels, slash-formatted dates, and spelled-out quarter/year combinations are no longer mistaken for unsupported financial quantities.'
+        ),
+        item(
+          'Qwen-style budget values verify by scope',
+          'Budget answers produced through Qwen can bind their values against the canonical plan, entity, and period instead of losing verification because of provider-specific sentence structure.'
+        ),
+        item(
+          'Verified answers restore completely',
+          'Restored sessions keep the same evidence, financial scopes, tool results, verification issues, and source snapshots shown in the original answer.'
+        ),
+        item(
+          'Registered tools reach the visible answer',
+          'A capability that executes successfully now carries its canonical evidence through projection, answer compilation, and publication instead of stopping at an internal tool result.'
+        ),
+        item(
+          'Visible-number authoring stays authoritative',
+          'Memory and domain prompts no longer override the active citation protocol or reintroduce private evidence aliases into user-facing prose.'
+        ),
+        item(
+          'Recoverable desktop guidance',
+          'The splash and update experience use a quiet loading state and explain what users can do after a recoverable release failure.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Scrubbed diagnostics are labeled at the source',
+          'Desktop diagnostic events identify privacy-scrubbed log content before it enters error reporting, preserving the product’s opt-in disclosure boundary.'
+        ),
+        item(
+          'Hosted Memory never runs local schema DDL',
+          'Automatic schema bootstrap is restricted to the local Desktop store; cloud Memory reads cannot mutate hosted infrastructure as a side effect.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.66',
+    'Jul 29, 2026',
+    ['Accounts', 'Automations', 'Memory', 'Overview'],
+    'Guided account creation and Automations that finish the job',
+    'Every account type now starts in one staged creation flow with the currency, balance, and card controls it actually needs. Automations must return the requested deliverable after saving Memory, while stronger startup, provider, evidence, and session-recovery contracts keep Desktop and Chat from getting stranded halfway through the work.',
+    [
+      group('Highlights', [
+        item(
+          'One staged account journey',
+          'Bank, cash, investment, and credit-card accounts move through account type, account details, and review in one morphing flow. Card-only settings appear only when they apply, without sending users into a separate setup product.'
+        ),
+        item(
+          'Automations must deliver a complete result',
+          'Saving an Automation memory or reporting that a tool succeeded can no longer count as the requested outcome. The run completes only after it produces a standalone final answer containing the actual deliverable.'
+        ),
+        item(
+          'Desktop waits for a usable workspace',
+          'Electron attaches only after the ledger, Memory schema, packaged resources, and startup lifecycle are ready. Update phases and download progress remain visible instead of revealing a partially initialized app.'
+        ),
+        item(
+          'Evidence problems stay local to the affected claim',
+          'Dates, ranges, formulas, repeated amounts, and failed value markers are resolved inside their own claim. An invalid marker can lower that claim’s verification state without deleting its visible value or damaging the rest of the answer.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Account type, details, and review stages',
+          'The creation flow preserves context while moving between account choice, currency and opening balance, card configuration, and a final review rather than opening a succession of unrelated dialogs.'
+        ),
+        item(
+          'Credit-card controls inside account setup',
+          'Network, limit, statement dates, repayment settings, and funding account controls live inside the shared account journey while remaining absent from ordinary bank, cash, and investment accounts.'
+        ),
+        item(
+          'Packaged currency catalogue',
+          'Desktop carries a self-contained currency catalogue so account setup can show supported currencies even before an external service or network resource is available.'
+        ),
+        item(
+          'Desktop update progress',
+          'Checking, downloading, downloaded, and installation-ready updater phases flow through trusted Desktop IPC into a compact progress surface.'
+        ),
+        item(
+          'Download progress in the Dock',
+          'On macOS, the Dock indicator follows the same updater progress as the in-app surface and clears when the download or update lifecycle ends.'
+        ),
+        item(
+          'Runtime capability-aware Memory navigation',
+          'The account menu and Memory workspace read the capabilities advertised by the active runtime before offering Dream, curated Memory, or session-history surfaces.'
+        ),
+        item(
+          'Claim-scoped date and range evidence',
+          'Natural-language dates and date ranges can bind to the structured financial period of the claim that contains them, including frozen dates used when the answer is later verified.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Refined Quant expert workspace',
+          'Automation experts use compact identity, relative run time, recent verified results, and quieter card surfaces that fit the surrounding financial workspace.'
+        ),
+        item(
+          'One card system across Overview',
+          'KPIs, trends, recent activity, subscriptions, and sidebar panels use shared MetricCard and VestryCard geometry instead of carrying separate padding and elevation rules.'
+        ),
+        item(
+          'Period selection moves into the workspace header',
+          'Overview’s date control now sits with the page-level financial context, leaving Profile, expert team, financial position, quick actions, and upcoming payments to form a clearer reading order.'
+        ),
+        item(
+          'Memory initializes before first use',
+          'Required Memory and RAG schemas are prepared during startup so an unsupported or damaged service is detected before users open Chat history or Dream.'
+        ),
+        item(
+          'Automation completion follows Memory persistence',
+          'The final deliverable is authored only after the Automation’s allowed Memory write has completed, ensuring the saved context and the user-facing result describe the same finished attempt.'
+        ),
+        item(
+          'Fresh capability discovery governs tool execution',
+          'A tool found during the current run must still exist in the active catalogue when it executes or resumes. Stale or directly injected grants cannot bypass the current product capability set.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Claim-level quantities bind locally',
+          'Repeated numbers and explicit failure markers stay attached to the claim and evidence record that produced them instead of matching a similar value elsewhere in the answer.'
+        ),
+        item(
+          'Dates and ranges verify against their financial period',
+          'Natural-language dates, date ranges, formula outputs, and frozen evidence dates are checked against the structured period of the claim instead of being matched only by nearby text.'
+        ),
+        item(
+          'Complete Automation deliverables',
+          'An Automation cannot finish with only “saved” or “completed” status text after a Memory tool call; the requested report, plan, or other output must still be present.'
+        ),
+        item(
+          'Invalid value markers do not erase numbers',
+          'When a model emits a broken evidence marker, Vestry removes the unusable reference but preserves the explicitly written amount and marks only the smallest affected claim for caution.'
+        ),
+        item(
+          'Preview and final verification agree',
+          'The live answer preview and the canonical final answer follow the same failed-marker and unsupported-value behavior, preventing numbers from disappearing only when the run settles.'
+        ),
+        item(
+          'Memory startup and recovery',
+          'Memory surfaces expose real capability failures, hide unsupported Dream navigation, and restore persisted state safely instead of presenting a blank but apparently healthy workspace.'
+        ),
+        item(
+          'Session-history failure remains visible',
+          'When the durable interaction store cannot be trusted, the API reports service unavailability. Legacy summaries may still be used where safe, but they no longer conceal failure of the authoritative history.'
+        ),
+        item(
+          'Persisted answers recover canonical tuple fields',
+          'Completed JSON events are revalidated through the typed answer contract, preserving structured spans and tuple-backed fields when a conversation is restored.'
+        ),
+        item(
+          'Unsupported Dream stops polling',
+          'Runtimes without Dream no longer keep requesting its status or leave a navigation entry that opens an unavailable product surface.'
+        ),
+        item(
+          'Provider connection recovery',
+          'Opaque HTTP connection failures are recognized as retryable even when the provider hides the underlying network message. Desktop also applies the bounded compatibility required by affected Qwen endpoints.'
+        ),
+        item(
+          'Sent drafts stay sent',
+          'Chat clears both local and parent draft state before dispatch, so rapid state synchronization cannot echo the submitted message back into the composer.'
+        ),
+        item(
+          'Initialization-only cards can be removed',
+          'A temporary credit-card account created during setup can be deleted before it accumulates real history. Opening balance scaffolding and unconfirmed derived statements no longer make an abandoned setup record permanent.'
+        ),
+        item(
+          'Confirmed card history remains protected',
+          'Deleting a setup-only card does not weaken financial safeguards: confirmed statements, posted entries, and genuine dependencies continue to block destructive removal.'
+        ),
+        item(
+          'Permission resumes keep resource ordering',
+          'A tool that pauses for permission retains deterministic resource scheduling when it resumes, avoiding duplicate or reordered execution around the approval boundary.'
+        ),
+        item(
+          'Account creation resolves on case-sensitive systems',
+          'The shared Button import now uses its repository-canonical casing, so the staged form loads consistently in Linux previews as well as macOS Desktop development.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.67',
+    'Jul 30, 2026',
+    ['Accounts', 'Overview', 'Evidence', 'Chat'],
+    'Account history with exact boundaries and answers you can trace',
+    'Opening balances now enter account history at an explicit date and recording time, preventing later snapshots from rewriting an earlier view. Accounts gain a reversible archive lifecycle, Overview separates point-in-time positions from period activity, and financial answers retain the records, periods, and calculations needed to verify them after a live response is restored.',
+    [
+      group('Highlights', [
+        item(
+          'Account history respects when an opening balance became known',
+          'An opening balance now carries both its effective date and the time it was recorded. Historical balances include only the snapshot and journal activity that existed at that boundary, so entering an older opening date later cannot rewrite an earlier as-of view.'
+        ),
+        item(
+          'Archive accounts without erasing their history',
+          'Bank, cash, investment, and credit-card accounts can leave the active workspace without losing their ledger identity. Archived accounts move into a dedicated workspace where they can be restored or, when safe, permanently removed.'
+        ),
+        item(
+          'Overview distinguishes positions from period activity',
+          'Net wealth and liquid cash are read at the selected end date, while income and expenses are summed across the selected range. Prior-period comparisons use an adjacent range with the same exact length.'
+        ),
+        item(
+          'Financial answers carry record-level proof',
+          'Transaction rows, totals, dates, comparisons, and formulas retain typed identities and source scope. Vestry can bind a number to the exact ledger record or Quant calculation that produced it instead of matching nearby text that happens to look similar.'
+        ),
+        item(
+          'Completed answers survive failure and restore',
+          'A finished answer remains available if a later provider, tool, persistence, or attribution step fails. Reopening the conversation reconstructs the same answer document, evidence graph, and unsupported-value warnings shown during the live run.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Effective and recorded dates for opening balances',
+          'Account creation records when the opening position applies and when it entered Vestry. These two boundaries keep historical position calculations deterministic even when an account is added retroactively.'
+        ),
+        item(
+          'Archived accounts workspace',
+          'A dedicated view lists inactive accounts separately from the everyday account list, with the lifecycle state and available recovery actions kept in one place.'
+        ),
+        item(
+          'One-step account restore',
+          'Restoring an archived account returns it to active balances, account selectors, and its existing detail timeline without recreating the account or its history.'
+        ),
+        item(
+          'Protected permanent account removal',
+          'Permanent deletion is now a distinct action with explicit safeguards. Posted financial history and active dependencies continue to protect the account, while removable setup-only or voided history no longer leaves an abandoned account trapped forever.'
+        ),
+        item(
+          'Exact as-of positions for Overview',
+          'A dedicated position read returns net wealth, liquid assets, and reporting currency at a requested date, giving Overview a single source for end-of-period holdings.'
+        ),
+        item(
+          'Explicit previous-period bounds',
+          'Every comparison carries the start and end dates of both the current and previous periods, making month-over-month and trailing-period changes inspectable rather than implied.'
+        ),
+        item(
+          'Transaction record evidence',
+          'Transaction date, description, and amount are published together under the source record that owns them. Tables can therefore preserve row identity while keeping each displayed field independently verifiable.'
+        ),
+        item(
+          'Complete returned-period totals',
+          'Transaction searches now publish deterministic totals and counts by month and currency for the complete returned set, with the same query scope and source revision used to verify the result.'
+        ),
+        item(
+          'Distinct transaction activity dates',
+          'Ledger searches expose both the exact activity dates and their distinct count. Vestry describes these as transaction activity—not inferred meetings or events the ledger did not prove.'
+        ),
+        item(
+          'Typed evidence for dates and text',
+          'Dates, descriptions, and other literal fields now have their own canonical identity instead of being forced into a numeric evidence shape or inferred from their display label.'
+        ),
+        item(
+          'Typed comparison and change evidence',
+          'Quant income and expense comparisons include the prior total, absolute change, percentage change, exact period bounds, and the formula relationship connecting them.'
+        ),
+        item(
+          'Discoverable formula calculator',
+          'The exact Quant formula capability can now be found through tool search when a financial answer needs arithmetic beyond the totals already published by Ledger or Quant.'
+        ),
+        item(
+          'First budget plan from an empty workspace',
+          'Budget proposals can establish the first complete monthly plan when no effective plan exists, while retaining an explicit empty baseline for later review and revision.'
+        ),
+        item(
+          'Frontend-compatible reconciliation dates',
+          'Reconciliation accepts the ISO date shape sent by the app, removing a wire-format mismatch between the account workflow and the ledger service.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Archived accounts leave active financial views',
+          'Once archived, an account is excluded from active balances and account selectors until it is restored. Its historical ledger records remain intact for past reporting and audit.'
+        ),
+        item(
+          'Positions and flows follow different time semantics',
+          'Overview no longer treats holdings and activity as if they were the same kind of metric: net wealth and cash use the range endpoint, while income and expenses use the full inclusive interval.'
+        ),
+        item(
+          'Canonical trailing-period selection',
+          'Six- and twelve-month views use one shared period grammar across Overview and Quant. Unsupported period tokens are rejected instead of silently producing a differently scoped result.'
+        ),
+        item(
+          'Daily detail for shorter ranges',
+          'Short selected ranges pin the wealth series to the requested start and end dates with daily detail, while longer views retain a readable monthly cadence.'
+        ),
+        item(
+          'Automation previews share one request per session',
+          'Overview deduplicates preview reads for the same Automation session and polls only work that is queued or running, reducing repeated requests and stale updates.'
+        ),
+        item(
+          'Cleaner expert cards',
+          'Quant expert cards give more space to the result and recent work by removing redundant skill pills and tightening the surrounding Overview presentation.'
+        ),
+        item(
+          'Edge-safe chart inspection',
+          'Chart tooltips keep their date label inside the plotting area, and dense series use discrete interaction so inspecting more than sixty observations remains predictable.'
+        ),
+        item(
+          'Memory and Dream enabled for the local app',
+          'The signed Desktop runtime now explicitly enables tiered Memory, curated Memory, and Dream instead of inheriting a server default that could leave those local capabilities unavailable.'
+        ),
+        item(
+          'Document navigation returns the app shell',
+          'Opening or refreshing an application route in Desktop returns the SPA for browser document requests, while JSON requests on the same path continue to reach the API and startup protection remains in force.'
+        ),
+        item(
+          'Live ledger evidence outranks remembered values',
+          'When a current ledger result and an older Memory or Dream value describe the same metric, the live financial record is treated as authoritative for the current answer.'
+        ),
+        item(
+          'Scope follows Chinese headings and report structure',
+          'Evidence binding now understands the temporal and subject scope established by Chinese headings, report titles, tables, and surrounding sections instead of depending on English lexical aliases.'
+        ),
+        item(
+          'Comparison tables retain their formulas',
+          'A table can present current value, previous value, change, and growth rate while preserving exact decimal inputs and the declared rounded presentation for every derived cell.'
+        ),
+        item(
+          'Transaction views expose only referenced fields',
+          'The model-facing transaction view groups date, description, and amount under their record identity and removes unreferenced raw duplicates, reducing the chance that an answer cites the right value from the wrong row.'
+        ),
+        item(
+          'Short evidence references stay inside one run',
+          'Compact value and record references are derived from an immutable run snapshot for answer authoring. Canonical evidence identities remain server-owned, and the short forms are neither persisted nor replayed into later turns.'
+        ),
+        item(
+          'Formula inputs resolve to canonical evidence',
+          'Calculations can accept current-run evidence references, resolve them back to canonical source values, and retain the exact tool arguments needed to replay the formula.'
+        ),
+        item(
+          'Structured tool arguments follow their schema',
+          'JSON-encoded objects and arrays are decoded only where the declared tool schema permits them. Nested structures are normalized recursively without coercing unrelated scalar text.'
+        ),
+        item(
+          'Live previews converge on one canonical answer',
+          'Chat can show the model draft while work is in progress without requiring a second hidden answer-submission pass. Finalization still publishes one verified AnswerDocument as the durable result.'
+        ),
+        item(
+          'One attribution contract from backend to UI',
+          'Literal identity, quantity identity, presentations, source spans, and graph fields now use the same generated wire shape in the API, frontend parser, live stream, and completed-run payload.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Future opening snapshots cannot alter the past',
+          'Opening dates in the future are rejected, and a snapshot recorded later is excluded from earlier as-of balances even when its effective date is older.'
+        ),
+        item(
+          'Account deletion respects real financial history',
+          'Confirmed statements, posted entries, and active dependencies continue to block destructive deletion; unconfirmed derived statements and voided history are handled according to their actual ledger effect.'
+        ),
+        item(
+          'Disabled Memory stops retrying',
+          'An explicit feature-disabled response ends Memory, Dream, and profile polling immediately instead of entering a retry loop that can keep the local workspace busy.'
+        ),
+        item(
+          'One malformed Memory row no longer breaks retrieval',
+          'Similarity search skips a corrupted stored snapshot and continues returning the remaining valid memories instead of failing the entire result set.'
+        ),
+        item(
+          'Equal values from different sources stay distinct',
+          'Two evidence records with the same numeric value are no longer collapsed when they came from different calls, records, periods, or authorities.'
+        ),
+        item(
+          'Evidence retries remain stable',
+          'Repeating the same source call yields the same evidence identity, while a retry that changes the underlying result is treated as a conflict rather than silently replacing the earlier proof.'
+        ),
+        item(
+          'Imported evidence retains its origin',
+          'When evidence is reused across turns, its original run and call remain attached so a restored answer does not misrepresent historical proof as a new live observation.'
+        ),
+        item(
+          'Evidence graphs authenticate semantic fields',
+          'Graph hashes now include typed literal, quantity, authority, and presentation semantics while still reading older saved graphs that predate those fields.'
+        ),
+        item(
+          'Explicit ledger selection fails closed',
+          'If a requested ledger does not exist or is inaccessible, Vestry no longer falls back to another available ledger. Automatic singleton selection remains limited to requests that did not name a ledger.'
+        ),
+        item(
+          'Evidence cannot cross ledger boundaries',
+          'A stored source snapshot is rejected when its query scope names a different ledger, preventing a value from one financial workspace from verifying a claim about another.'
+        ),
+        item(
+          'Zero-baseline comparisons do not invent growth',
+          'When the previous-period total is zero, the absolute change remains available but the percentage change is omitted instead of displaying a misleading zero or infinite rate.'
+        ),
+        item(
+          'Formula conversions use deterministic units',
+          'Ratio-to-percentage and month-to-year conversion inputs receive their canonical unit only when the declared conversion permits it, and conflicting dimensions are rejected before the calculation runs.'
+        ),
+        item(
+          'Rounded values bind only through declared presentations',
+          'A displayed rounded amount verifies only when the producer declared that presentation transform. Approximate or nearest-value matching cannot attach an unsupported copy to a source number.'
+        ),
+        item(
+          'Unsupported numbers remain readable',
+          'An explicit numeric statement without sufficient evidence stays visible and receives a claim-local unsupported marker rather than being replaced with an ellipsis or hidden from the answer.'
+        ),
+        item(
+          'Numbered headings are not mistaken for quantities',
+          'Structural labels such as “1.” in a report heading are recognized as document structure, preventing false bare-number warnings in otherwise verified answers.'
+        ),
+        item(
+          'Historical Dream values require their own proof',
+          'A number remembered from Dream or profile history cannot inherit the authority of a current ledger value merely because the text or amount matches; it needs an explicit historical evidence link.'
+        ),
+        item(
+          'Unknown evidence handles are never guessed',
+          'Malformed or unknown opaque references are left unbound and flagged locally instead of being repaired to the nearest-looking current-run value.'
+        ),
+        item(
+          'Tool failures hide validation internals',
+          'Failed tool rows show a bounded product error without replaying raw model arguments, validation traces, schema dumps, or provider implementation details into the conversation.'
+        ),
+        item(
+          'Incomplete provider tool calls fail safely',
+          'Qwen and DeepSeek structured calls are completed only when a valid tool name and argument object are present. Truncated or ambiguous calls cannot be executed as if they were complete.'
+        ),
+        item(
+          'Final answers remain live across downstream failures',
+          'Once a complete answer has been produced, a later provider, tool, attribution, or terminal-persistence failure no longer retracts it or turns the visible response back into thinking.'
+        ),
+        item(
+          'Live and restored evidence render identically',
+          'Bound values, explicit unsupported values, evidence spans, assessments, and graph hashes survive transcript hydration without losing text or creating false bindings.'
+        ),
+        item(
+          'Transaction tables bind every source-owned field',
+          'Dates, descriptions, and amounts in a transaction row bind through their producer-owned record identity, including natural-language and Markdown table layouts.'
+        ),
+        item(
+          'Stopped runs clear durable pending work',
+          'Stopping an active or replayed response abandons its pending intent, repairs persisted permission continuations, emits a terminal state, and clears processing even when no live task survived a Desktop restart.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.68',
+    'Jul 30, 2026',
+    ['Overview', 'Search', 'Evidence', 'Transactions'],
+    'One financial timeline, search across Vestry, and traceable comparisons',
+    'Overview now reads positions, cash flow, totals, and comparisons from one inclusive period, so every number on the page describes the same dates. Global search reaches the records and settings you use across Vestry, while stronger evidence and transaction contracts keep detailed financial answers inspectable from source value to final response.',
+    [
+      group('Highlights', [
+        item(
+          'One financial timeline across Overview',
+          'Net worth, liquid cash, income, expenses, KPI comparisons, charts, and spending panels now share one inclusive date range. Changing the period updates the whole workspace without combining differently scoped reads.'
+        ),
+        item(
+          'Search across Vestry',
+          'A new command palette finds conversations, transactions, accounts, goals, subscriptions, installments, Memory, Dream, and settings from anywhere in the app. Results stay grouped by type and open directly into the relevant workspace.'
+        ),
+        item(
+          'Financial comparisons with their proof intact',
+          'Ledger and Quant results now publish dated, scope-aware observations for period totals, monthly trends, category changes, and individual transactions. Vestry can explain a comparison without detaching the displayed number from the record or calculation that produced it.'
+        ),
+        item(
+          'Transactions open where you find them',
+          'Search results and the Transactions journal now open the same complete editor. The detail read includes the editable journal fields, reporting-currency value, and available foreign-exchange context before you make a change.'
+        ),
+        item(
+          'Account setup keeps its place',
+          'The three-step account flow now morphs between card details, account details, and review while preserving the surrounding card preview. The layout follows the content instead of jumping between disconnected forms.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Grouped search for eight product record types',
+          'Search covers conversations, transactions, accounts, goals, subscriptions, installments, Memory entries, and Dream content through one authenticated, actor-scoped result set.'
+        ),
+        item(
+          'Recent work before you type',
+          'Opening search with an empty query shows recently changed records, making it useful as a quick switcher as well as a text search.'
+        ),
+        item(
+          'A clear empty-search state',
+          'Queries with no matching records keep an explicit No results found message in the result area instead of leaving the palette blank.'
+        ),
+        item(
+          'Searchable settings',
+          'Profile, privacy, categories, CSV imports, AI models, provider keys, usage, skills, Memory, archived chats, Desktop settings, and eligible developer tools can be found by their names and related terms.'
+        ),
+        item(
+          'Direct transaction editing from search',
+          'Selecting a transaction result loads that exact record and opens it in the shared editor without sending you through the journal first.'
+        ),
+        item(
+          'Global create shortcuts',
+          'New transaction and New chat appear as suggested search commands and are available directly with Command/Ctrl–T and Command/Ctrl–N. Command/Ctrl–K opens search.'
+        ),
+        item(
+          'Financial context inside search results',
+          'Account results can carry their current balance, subscriptions retain cadence details, and installments show paid-versus-remaining amounts with progress.'
+        ),
+        item(
+          'Server-ranked fuzzy matching',
+          'Titles and relevant record text are ranked together, including close spellings, while result limits are applied independently to each group.'
+        ),
+        item(
+          'Desktop search support',
+          'The packaged Desktop data runtime now includes and verifies the fuzzy-matching capability required by global search before the app starts.'
+        ),
+        item(
+          'Actual position series for wealth',
+          'Overview receives dated net-worth and liquid-cash positions taken from the ledger at each chart boundary instead of reconstructing wealth from income and spending.'
+        ),
+        item(
+          'Date-clipped cash-flow buckets',
+          'Income and expense charts receive exact inclusive buckets, including partial first and last months when the selected range begins or ends mid-month.'
+        ),
+        item(
+          'Equal-length prior-period comparisons',
+          'Income and expense comparisons use the immediately preceding range with the same number of calendar days as the selected period.'
+        ),
+        item(
+          'A starter structure for the first Dream profile',
+          'New Dream workspaces begin with editable sections for cash flow, spending patterns, risk and constraints, goals and upcoming events, and the evidence boundary.'
+        ),
+        item(
+          'Canonical single-transaction details',
+          'A dedicated transaction read returns the same editable projection used by the journal, including source and destination accounts, category, tags, exclusions, original and settled amounts, and available FX rates, fees, and gain or loss.'
+        ),
+        item(
+          'Budgeting in primary navigation',
+          'Budgeting moves into the main Core Ledger navigation so it is reachable alongside the other everyday financial workspaces rather than through settings.'
+        ),
+        item(
+          'Card brands in account setup',
+          'Credit-card setup adds a visual network selector for Visa, Mastercard, UnionPay, American Express, and JCB, reflected immediately on the card preview.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Overview KPIs use canonical totals',
+          'The headline net worth, liquid assets, income, and expense values now come from the same period response as the charts beneath them.'
+        ),
+        item(
+          'Stock and flow metrics keep different meanings',
+          'Net worth and liquid cash compare actual positions at range boundaries, while income and expenses compare accumulated activity across the selected and prior periods.'
+        ),
+        item(
+          'Daily detail for short periods, monthly context for longer ones',
+          'Overview receives an explicit daily or monthly granularity from the period service, so chart spacing and labels no longer infer cadence from formatted dates.'
+        ),
+        item(
+          'Honest comparisons across zero',
+          'When net worth or another position crosses zero, Overview shows the absolute change and a clear crossed-zero state instead of manufacturing a misleading percentage.'
+        ),
+        item(
+          'Spending categories follow the page period',
+          'The spending total and category breakdown now request the same start and end dates as the rest of Overview.'
+        ),
+        item(
+          'Budget and Automation context follows the selected period',
+          'Budget usage and Automation previews stay attached to the same Overview date selection as the KPI and spending surfaces around them.'
+        ),
+        item(
+          'Unavailable changes stay unavailable',
+          'A zero baseline or cross-zero comparison is represented as unavailable with a reason, rather than being displayed as zero or an extreme sentinel percentage.'
+        ),
+        item(
+          'Account steps animate as one surface',
+          'Fields enter in a short cascade, the outgoing step recedes in place, and the form height follows each step. Reduced-motion preferences skip the transitions.'
+        ),
+        item(
+          'Card details update in the preview',
+          'The masked card number reveals entered digits progressively, confirms a complete last-four entry, and keeps the selected network mark visible through review.'
+        ),
+        item(
+          'Credit-card validation follows visible choices',
+          'Credit limit and fixed minimum-payment precision are validated only when those credit-card fields apply, while the final review step submits through the same guarded form path.'
+        ),
+        item(
+          'CSV review rows flex with the workspace',
+          'Selection, description, category, date, amount, and account columns now share available width within usable minimums instead of reserving a fixed desktop-sized grid.'
+        ),
+        item(
+          'CSV column mapping uses space before scrolling',
+          'Source columns expand evenly across the mapping canvas and introduce horizontal scrolling only when the file has more columns than the workspace can legibly contain.'
+        ),
+        item(
+          'Goals focus on goal-specific progress',
+          'The duplicate generic financial-indicators panel is removed while each goal retains its current value, target, health, tracking details, and Quant-backed metrics.'
+        ),
+        item(
+          'One transaction dialog for create and edit',
+          'The journal now reuses the same form and dialog shell for manual entry and existing records, including category or tag context from the current view.'
+        ),
+        item(
+          'One settings navigation catalog',
+          'The Settings sidebar and global search now draw from the same destinations and keywords, keeping availability and route names aligned across both surfaces.'
+        ),
+        item(
+          'Search remains available in every shell mode',
+          'The search control is integrated into expanded navigation, collapsed navigation, and the Desktop peek surface with the same commands and destinations.'
+        ),
+        item(
+          'Human-readable Automation conversations in search',
+          'Automation run sessions use their visible Automation title in results instead of exposing the internal run-attempt suffix.'
+        ),
+        item(
+          'Complete-match totals for transaction answers',
+          'A query can publish the total for every matched transaction and dated subtotals separately from the current page, so an answer does not mistake returned rows for the full result set.'
+        ),
+        item(
+          'Every transaction field can carry evidence',
+          'Dates, descriptions, individual amounts, and same-day totals retain record-level identities that can be cited independently in lists and tables.'
+        ),
+        item(
+          'Monthly income, expense, and net-flow evidence',
+          'Each cash-flow month now carries its own period and measure identity, while the whole-window net value retains the inputs used to derive it.'
+        ),
+        item(
+          'Ranked category-change evidence',
+          'Expense comparisons preserve current and previous category amounts, change amounts, change rates, and share changes, allowing the largest movements to be explained with their underlying periods.'
+        ),
+        item(
+          'Memory stores context, not duplicate records',
+          'Accounts, transactions, budgets, goals, subscriptions, Automations, and other product-owned records stay with their owning tools. Durable preferences and explanatory context remain eligible for Memory, while live numbers and turn-local evidence syntax do not.'
+        ),
+        item(
+          'Standard Transactions typography',
+          'The Transactions workspace returns to the same standard type scale and density as the rest of the main app after an inherited compact scope made the page inconsistent.'
+        ),
+        item(
+          'Point-in-time and cash-flow claims stay distinct',
+          'A single balance observation cannot be presented as net-worth growth, and cash flow can establish saving changes without being treated as proof of a wealth change.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Complex Automation triggers execute across supported models',
+          'Nested schedule, event, and grouped trigger definitions are sent through provider-native JSON Schema instead of being flattened into a shape Gemini cannot execute.'
+        ),
+        item(
+          'Canonical schedule and event structures',
+          'Automation creation validates cron and one-time schedules, event conditions, and AND/OR trigger groups against the same versioned structure used at runtime.'
+        ),
+        item(
+          'Encoded nested tool inputs are recovered safely',
+          'When a provider returns a JSON object or array as an encoded string, Vestry normalizes it according to the declared field schema without coercing unrelated scalar values.'
+        ),
+        item(
+          'Automation errors point to the field to change',
+          'Invalid create, update, pause, or trigger inputs report the actionable path and requirement without echoing private model arguments, internal schemas, or validator traces.'
+        ),
+        item(
+          'Approved tools complete only once',
+          'Cumulative permission events now release each continuation exactly once, preventing an earlier approval from being completed again when a later tool request arrives.'
+        ),
+        item(
+          'Search survives an unavailable Memory source',
+          'Ledger results remain usable when conversations, Memory, or Dream search is temporarily unavailable, and the missing groups are reported without collapsing the entire result set.'
+        ),
+        item(
+          'Search failures do not expose storage details',
+          'A failed search returns a stable temporary-unavailable message instead of leaking database addresses or repository exception text.'
+        ),
+        item(
+          'The first Dream profile is not saved before you edit',
+          'The starter outline remains local on initial load. A server revision is created only after an actual edit is saved, preserving an intentional first version.'
+        ),
+        item(
+          'Manually closed statements show their lifecycle state',
+          'An unpaid cycle closed by the user is labeled closed rather than overdue while retaining its remaining balance, close date, and statement details. Naturally closed overdue cycles remain overdue.'
+        ),
+        item(
+          'Every amount in a transaction table stays attributable',
+          'Answers with many transaction rows can resolve each short value reference to its own canonical amount instead of leaving later rows as unverified visible numbers.'
+        ),
+        item(
+          'Evidence tables recover from accidental code fences',
+          'A Markdown table containing financial evidence is restored as a normal table when a model mistakenly wraps it as code, preserving its values and citations.'
+        ),
+        item(
+          'Single-transaction reads preserve currency context',
+          'Opening a transaction by ID uses the same reporting-currency conversion and FX metadata as the journal list, and a missing actor-owned record returns a scoped not-found response.'
+        ),
+        item(
+          'Transaction dialogs stay open while saving',
+          'Escape, outside clicks, and close actions no longer dismiss a create or edit dialog while its transaction is still being submitted.'
+        ),
+        item(
+          'Invalid Overview ranges fail safely',
+          'Reversed or unsupported date ranges and internal period-read failures no longer surface implementation details, while successful responses preserve one reporting currency throughout the read.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.69',
+    'Jul 31, 2026',
+    ['Automation', 'Quant', 'Overview'],
+    'Automation workspaces with durable verified results',
+    'Automations now have a complete manual setup workspace, structured schedules and event triggers, server-owned access rules, and one canonical identity from creation through execution. Verified runs become durable result documents on Overview, while the main Quant metrics gain period-aware trends and dedicated routes for deeper exploration.',
+    [
+      group('Highlights', [
+        item(
+          'A complete Automation setup workspace',
+          'Creating and editing now happens on routed workspace pages where instructions, model, schedule, events, capabilities, and skills can be configured without losing the Automation roster or detail context.'
+        ),
+        item(
+          'Verified results become durable documents',
+          'A successful run stores its verified title, summary, full answer, document identity, and content digest before it is presented as the Automation’s latest result.'
+        ),
+        item(
+          'Expert result cards on Overview',
+          'Overview reads the stored verified result directly and presents its real headline and summary instead of reconstructing a preview from Chat session history.'
+        ),
+        item(
+          'Quant trends that open into detail',
+          'Net wealth, cash, income, and expenses gain period-aware sparklines and dedicated detail routes that retain the selected preset or custom date range.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Day, week, and month intervals',
+          'Recurring Automations can run every chosen number of days, weeks, or months from an explicit anchor date.'
+        ),
+        item(
+          'Selected weekdays for weekly schedules',
+          'Weekly and multi-week intervals can target specific weekdays while preserving the intended cadence between eligible weeks.'
+        ),
+        item(
+          'Local-time scheduling',
+          'Schedules retain the Automation timezone and local wall-clock time, calculate the next run from that calendar, and expose a readable trigger summary.'
+        ),
+        item(
+          'One-time Automation runs',
+          'The builder can schedule one future date and time, storing the resulting instant with its timezone conversion.'
+        ),
+        item(
+          'Transaction event triggers',
+          'Automations can react when a ledger transaction is created, updated, or deleted instead of waiting for a clock schedule.'
+        ),
+        item(
+          'Transaction trigger filters',
+          'Event triggers can narrow matches by description, transaction type, amount, category, currency, or tag with field-appropriate operators and values.'
+        ),
+        item(
+          'Additive event conditions',
+          'More than one transaction condition can be added to the same trigger and saved as a combined AND filter.'
+        ),
+        item(
+          'Signal accumulation triggers',
+          'A trigger can count matching events or sum transaction value over an hour, day, or week window and run when the configured threshold is reached.'
+        ),
+        item(
+          'Multiple trigger trees',
+          'Schedules and event conditions can be combined under AND or OR logic, while existing advanced trigger trees remain intact when they cannot be represented by the manual editor.'
+        ),
+        item(
+          'Searchable capability controls',
+          'The setup workspace can search and select the tools an Automation may use, including unavailable-state and retry feedback when the capability catalog cannot load.'
+        ),
+        item(
+          'Searchable skill controls',
+          'Skills can be selected in the same workspace, with selected values kept visible and their associated capabilities surfaced as suggestions.'
+        ),
+        item(
+          'Model-assisted instruction improvement',
+          'Vestry can rewrite an Automation instruction using its selected model, skills, enabled capabilities, and prohibited access as the editing context.'
+        ),
+        item(
+          'Typed Automation result payloads',
+          'Run history returns one typed result containing the verified title, concise summary, complete text, document ID, digest, source, and verification state.'
+        ),
+        item(
+          'Result-aware expert card states',
+          'Expert cards distinguish not run yet, queued or running, awaiting a decision, failed, and completed-with-result states without presenting stale content as current.'
+        ),
+        item(
+          'A local expert-card cover library',
+          'Overview uses locally bundled gradient artwork for expert cards and keeps the cards in a horizontally navigable team layout.'
+        ),
+        item(
+          'Four Quant metric routes',
+          'Net wealth, cash, income, and expense trends each open on their own route with the relevant metric fixed as the detail view.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Automation creation moved out of a modal',
+          'Create and edit flows now share the Automations workspace header, roster, detail navigation, and page-level save or cancel actions.'
+        ),
+        item(
+          'Capabilities define unattended access',
+          'The server derives unattended tool grants from enabled capabilities, so the client no longer submits a separate grant list or calls a grant-inference endpoint.'
+        ),
+        item(
+          'Scoped grants survive compatible edits',
+          'When a capability remains enabled, its existing account or user scope is retained; newly enabled capabilities receive their server-owned default scope.'
+        ),
+        item(
+          'One Automation identity everywhere',
+          'REST responses, Chat tools, normalized reads, and result cards use the canonical Automation name with deterministic avatar metadata instead of separate expert name and role fields.'
+        ),
+        item(
+          'Legacy recurring schedules become structured controls',
+          'Recognized cron schedules, including a selected Saturday and time, hydrate into ordinary interval controls rather than exposing a raw expression.'
+        ),
+        item(
+          'Advanced triggers remain protected',
+          'When an existing event tree cannot be safely represented in the manual editor, saving other settings leaves that trigger unchanged and clearly labels it as advanced.'
+        ),
+        item(
+          'Selected builder values stay first',
+          'Capability and skill menus prioritize existing selections, retain enabled capabilities that are no longer in the current catalog, and keep search within each menu.'
+        ),
+        item(
+          'Transaction filters use field-specific controls',
+          'Category filters use leaf paths, transaction types use their constrained options, and amount, currency, tag, and text filters receive inputs that match their value type.'
+        ),
+        item(
+          'Signal windows read as one condition',
+          'Function, event, window size, time unit, comparison, and threshold are grouped into a compact signal rule instead of scattered generic trigger fields.'
+        ),
+        item(
+          'Verified results persist before completion',
+          'The verified result is persisted before the run’s terminal completion is published, and the same typed document survives API reads and replay.'
+        ),
+        item(
+          'Result headlines come from verified content',
+          'Cards prefer the result’s heading and following summary, with a verified sentence or list item used as a bounded fallback when the answer has no heading.'
+        ),
+        item(
+          'Budget progress shows both amounts',
+          'Overview keeps the utilization percentage but also shows actual spending beside the total monthly budget in the reporting currency.'
+        ),
+        item(
+          'KPI sparklines share the selected period',
+          'Net wealth and cash use position points while income and expenses use period flow buckets, so each mini trend matches the range shown on Overview.'
+        ),
+        item(
+          'Expense trends invert financial color meaning',
+          'Above-baseline spending uses the adverse color direction while favorable net wealth, cash, and income movement retain the standard positive treatment.'
+        ),
+        item(
+          'Trend gradients split at the starting baseline',
+          'Each sparkline separates the area and line above and below its first observation, making direction visible without adding another comparison label.'
+        ),
+        item(
+          'Large KPI values wrap safely',
+          'Amount and trend content can wrap within a KPI card on narrower widths instead of colliding with the sparkline.'
+        ),
+        item(
+          'Metric routes preserve period filters',
+          'Opening a detail page carries the current preset, or the exact start and end dates for a custom range, into the route and its period selector.'
+        ),
+        item(
+          'Full trend exploration moved into metric pages',
+          'Overview keeps the four compact KPI trends, while the larger chart experience moves to the corresponding net wealth, cash, income, or expense detail route.'
+        ),
+        item(
+          'Cash detail stays focused on cash',
+          'The cash route uses liquid-asset position points and omits an unrelated metric toggle.'
+        ),
+        item(
+          'Overview activity follows the active dates',
+          'Recent transactions receive the same resolved start and end dates as the selected Overview period instead of remaining an unscoped latest list.'
+        ),
+        item(
+          'Overview hierarchy is more consistent',
+          'External section titles, card shadows, supporting panels, and the main-width constraint are aligned into one quieter Quant composition.'
+        ),
+        item(
+          'Overview adopts a focused large-screen width',
+          'On large displays the main Overview workspace is centered at a narrower width, keeping KPI and supporting panels visually connected.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Exact savings-rate ranges',
+          'Savings rates retain canonical Decimal cash-flow values before producing the ratio and percentage, avoiding underflow or overflow for very small and very large finite amounts.'
+        ),
+        item(
+          'Ratio and percentage remain distinct',
+          'The same savings result keeps its fractional ratio and percentage-point presentation explicit instead of treating the two units as interchangeable.'
+        ),
+        item(
+          'Independent search and sidebar state',
+          'Opening global search closes an active sidebar peek and suppresses the left-edge hover trigger while the command palette is visible.'
+        ),
+        item(
+          'Sidebar peek returns after search closes',
+          'Dismissing global search restores the collapsed sidebar’s ordinary hover-peek behavior instead of leaving navigation permanently suppressed.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.1.70',
+    'Jul 31, 2026',
+    ['Chat UI', 'Streaming'],
+    'Serial tool activity that stays open while work continues',
+    'Long Chat runs often move through several tools one after another, with a brief interval after one result and before the next call begins. The Working timeline now treats that interval as part of the same active run, keeping the tool group stable until the work actually finishes.',
+    [
+      group('Highlights', [
+        item(
+          'Serial tool groups remain open during active work',
+          'A sequence of reads, searches, skills, and commands stays expanded for the full lifetime of the Chat run, so completed steps and the next active step remain visible together.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Manual expansion remains your choice',
+          'Opening or closing a tool group yourself overrides the automatic state, and that choice remains in place as later tool events arrive.'
+        ),
+        item(
+          'Completed groups return to a compact summary',
+          'When the run finishes, a group with no explicit user choice collapses to its combined read, search, skill, and command summary.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'No collapse-and-reopen between serial calls',
+          'The brief boundary after one tool completes no longer makes the group close and immediately reopen when the next tool begins.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.2.0',
+    'Aug 01, 2026',
+    ['Accounts', 'Transactions', 'Budgeting', 'Chat UI'],
+    'From card statements to an actionable payment plan',
+    'Vestry can now read finalized credit-card obligations, compare eligible funding accounts, and carry a selected payment into a traceable approval flow in Chat. The same release makes transaction details directly editable, rebuilds budgeting around historical utilization and forward pace, and tightens the evidence, formula, and model-routing contracts behind financial answers.',
+    [
+      group('Highlights', [
+        item(
+          'Credit-card payment planning in Chat',
+          'Ask Vestry how to fund a card payment and it can read the finalized statement, compare eligible asset accounts, and prepare the exact payment terms. Tool permission and ledger approval remain separate, and no transaction is written before approval.'
+        ),
+        item(
+          'Transaction editing from the detail sidebar',
+          'Classification, date, amount, currency, and foreign-exchange details can now be corrected without leaving the account activity view.'
+        ),
+        item(
+          'Budget history with forward pace',
+          'A rebuilt budgeting view combines historical utilization with projected month-end spend, likely range, daily availability, and run-out risk.'
+        ),
+        item(
+          'Cleaner evidence-backed answers',
+          'Chat now resolves repeated value references into one readable amount and keeps model-authored values on their explicit evidence bindings throughout finalization.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Finalized statement payment options',
+          'The payment-options read separates finalized unpaid or partially paid statements from open-cycle forecasts and returns the exact remaining obligation for each eligible statement.'
+        ),
+        item(
+          'Eligible funding-account comparison',
+          'Payment planning includes available asset accounts with their currency and balance context, while retaining the selected card, statement, and funding-account identities.'
+        ),
+        item(
+          'Dedicated card-payment permission card',
+          'Chat shows the card account, payment amount and currency, funding account, funding amount and currency, payment date, and intended payment result in one purpose-built surface.'
+        ),
+        item(
+          'Full, minimum, and custom payment terms',
+          'A proposal can represent the full balance, the minimum due, or a custom amount. Underpayments must be carried or reconciled, while overpayments must be recorded or reconciled instead of silently changing the obligation.'
+        ),
+        item(
+          'Card-payment sessions in Chat history',
+          'The Chat sidebar can filter sessions containing credit-card payment work, making past decisions easier to find.'
+        ),
+        item(
+          'Statement breakdown dialog',
+          'Statement amounts open a durable dialog with previous balance, new charges, amount owed, amount paid, and any balance carried into the next cycle.'
+        ),
+        item(
+          'Statement carry-forward controls',
+          'Carry-forward can be disabled or restored from the breakdown, with the resulting balance treatment shown in the same place.'
+        ),
+        item(
+          'Close and reopen statement actions',
+          'Eligible statements can be manually closed or reopened from their breakdown, with the close date and current lifecycle state kept visible.'
+        ),
+        item(
+          'Assumed budgets for months without a plan',
+          'A monthly total can be supplied as an explicit assumption while Vestry keeps the month’s real spending and labels the result as assumed rather than saved.'
+        ),
+        item(
+          'Batched budget history',
+          'Budgeting reads an inclusive range of monthly utilization points in one request, with one query identity covering the complete range.'
+        ),
+        item(
+          'Selectable utilization history',
+          'The new history chart offers common date ranges, accessible month bars, and direct navigation from a historical bar to that month’s budget.'
+        ),
+        item(
+          'Projected budget KPIs',
+          'Budgeting now shows projected month-end spend, a historically likely range, daily available amount, pace coverage or headroom, and run-out risk.'
+        ),
+        item(
+          'Pace and projection markers',
+          'Budget rings expose expected pace and projected spend as labeled markers with amount tooltips, including one combined target when the markers overlap.'
+        ),
+        item(
+          'Multi-reason feedback',
+          'Users can select several reasons when rating an AI answer, while existing feedback that stored one reason remains compatible.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Payment approval is bound to the reviewed statement',
+          'The proposal retains the statement, funding account, date, amount, currency, query scope, and statement snapshot. Approval reloads the source and stops if the balance, eligibility, or settlement state changed.'
+        ),
+        item(
+          'Payment writes are retry-safe',
+          'A stable proposal identity follows the selected payment through approval so a retry cannot create the same card payment twice.'
+        ),
+        item(
+          'Cross-currency funding stays explicit',
+          'When the funding account uses another currency, the exact amount and currency to debit must be supplied. Vestry does not infer an exchange amount or rewrite the approved quantities.'
+        ),
+        item(
+          'Open statements remain forecasts',
+          'An open cycle is no longer treated as a payable finalized obligation, and a future manual close date does not make it final early.'
+        ),
+        item(
+          'Editable transaction classification',
+          'Transactions can move between expense, income, and transfer states from the sidebar, with incompatible category or transfer fields cleared rather than carried across.'
+        ),
+        item(
+          'Editable dates, amounts, and currencies',
+          'The transaction’s effective date and money fields use the same date and currency controls as creation, and changes are saved in place.'
+        ),
+        item(
+          'Editable foreign-currency legs',
+          'For foreign purchases, original and settled amounts and currencies can be edited independently while remaining part of one transaction.'
+        ),
+        item(
+          'Recent activity lives with spending',
+          'Overview places the compact recent-transactions table inside the spending section and moves Quick Actions above it.'
+        ),
+        item(
+          'Experts ordered by recent work',
+          'Overview orders Automation experts by the latest run update, with experts that have never run placed after recent results.'
+        ),
+        item(
+          'Smoother live timelines',
+          'High-frequency Working updates are batched, consecutive Thinking updates collapse into the latest row, and completed answer rows retain stable render state during long runs.'
+        ),
+        item(
+          'Complete months set the budget reference',
+          'Average spend and utilization reference lines use completed months only; the current partial month remains separately labeled and cannot skew the historical baseline.'
+        ),
+        item(
+          'Current-month budget progress stays current',
+          'Completed months close at month end, while the active month uses today as its cutoff so utilization, pace, and projection do not include future days.'
+        ),
+        item(
+          'Assumed plans cannot become saved definitions',
+          'An assumed monthly total remains decision support only and is rejected if a client attempts to convert it into a persistent budget plan.'
+        ),
+        item(
+          'Budgeting adopts the Overview visual language',
+          'History, pace, and monthly plan surfaces use the same quiet section hierarchy and card treatment as Overview, with budget creation still available through a prefilled Chat request.'
+        ),
+        item(
+          'Categories promoted to primary navigation',
+          'Category management moves out of Settings into the main Ledger navigation, while old Settings links redirect to the new workspace.'
+        ),
+        item(
+          'No drag-and-drop category reordering',
+          'Tree drag-and-drop is removed from Categories and CSV confirmation so hierarchy changes no longer depend on an ambiguous reorder gesture.'
+        ),
+        item(
+          'Tools settings consolidated under Skills',
+          'The old Tools settings route now leads to Skills, with redundant page chrome removed from both Skills and AI Models.'
+        ),
+        item(
+          'Model defaults have visible provenance',
+          'Every AI task resolves to a catalog default, an explicit deployment setting, or a user override, and the Models page reports that source accurately.'
+        ),
+        item(
+          'Model modes follow the selected provider',
+          'Reasoning mode travels with the resolved model through Chat, onboarding, transaction suggestions, CSV review, Scout, attribution, and Memory instead of falling back to an unrelated profile.'
+        ),
+        item(
+          'Reset returns models to effective defaults',
+          'Resetting the Models page removes persisted user overrides and reveals the applicable catalog or deployment defaults without inventing a missing runtime mode.'
+        ),
+        item(
+          'Environment model settings stay scoped',
+          'Legacy GLM and transaction-parser settings continue to affect their intended tasks without leaking into attribution or other model slots.'
+        ),
+        item(
+          'Neutral statement lifecycle labels',
+          'Open, overdue, and closed statement states use neutral pills and rely on copy and structure rather than treating an ordinary lifecycle stage as a positive or negative financial trend.'
+        ),
+        item(
+          'Quieter shared interface details',
+          'Dialog close buttons are fully round, account KPI values keep a stable money line height, and archived-account lists drop an unnecessary outer border.'
+        ),
+        item(
+          'Global search matches shell elevation',
+          'The search trigger gains the same restrained light shadow as other shell controls without changing its size, focus behavior, or shortcut.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'No duplicate evidence value chips',
+          'When prose already contains the canonical displayed amount, Chat removes the copied text and renders one evidence-backed value instead of showing the number twice.'
+        ),
+        item(
+          'Repeated references share one amount',
+          'Adjacent references with the same displayed value fold into one visible quantity and one citation group rather than stacking identical chips.'
+        ),
+        item(
+          'Distinct table values remain distinct',
+          'Deduplication respects table-cell boundaries and enumerated amounts, so two different financial values are never collapsed merely because their markers are adjacent.'
+        ),
+        item(
+          'Presentation repairs keep verified confidence',
+          'Removing a duplicate display is treated as a presentation correction and no longer lowers confidence on an otherwise supported claim.'
+        ),
+        item(
+          'Draft values remain explicitly sourced',
+          'Once a model draft uses explicit value references, finalization cannot send it through legacy visible-number recovery and accidentally bind a different source.'
+        ),
+        item(
+          'Detached values no longer become empty claims',
+          'A value reference without local explanatory text is withheld, while direct answers and table cells keep their value when the surrounding structure supplies the meaning.'
+        ),
+        item(
+          'Decimal formula inputs normalize consistently',
+          'Numeric strings are normalized before formula validation, while misplaced unit and currency fields are moved to the formula they describe.'
+        ),
+        item(
+          'Formula failures remain visible',
+          'Schema and runtime error envelopes now produce a failed result with the actionable error instead of an empty or misleading calculation response.'
+        ),
+        item(
+          'Extreme decimals are never changed silently',
+          'Values that would overflow to infinity or underflow to zero remain invalid inputs and surface validation errors instead of being lossy-coerced.'
+        ),
+        item(
+          'Budget selectors keep the chosen month visible',
+          'Long month menus scroll to the selected value, and a fixed hidden currency picker still contributes its ISO currency to the amount field’s accessible name.'
+        ),
+        item(
+          'Compaction no longer emits visible Thinking',
+          'The short maintenance pass that condenses an intent frontier runs with Thinking disabled, keeping internal context maintenance out of the user-visible reasoning stream.'
+        ),
+        item(
+          'Account creation keyboard flow',
+          'Continue and Enter advance Card to Details to Confirm only after the current step validates, while an incomplete card number stays on the first step with an error.'
+        ),
+        item(
+          'Clean FX edits',
+          'Changing the primary amount of a foreign purchase clears stale settlement amount, settlement currency, exchange rate, fee, and rate-source fields together.'
+        ),
+        item(
+          'Future statement closes do not apply early',
+          'A statement with a later manual-close date remains open until that date instead of appearing finalized and payable ahead of time.'
+        ),
+        item(
+          'Dream values use consistent banker’s rounding',
+          'Dream evidence displays currency, percentages, and months with the same half-even rounding policy used by answer attribution while retaining the exact underlying decimal.'
+        ),
+        item(
+          'Large Dream values fail locally',
+          'An unusually large but finite profile value no longer aborts all Dream evidence extraction; supported sibling values remain available.'
+        ),
+        item(
+          'Avatar replacement preserves the current image',
+          'Local avatar files are replaced atomically, so a failed file operation cannot erase the image that was already in use.'
+        ),
+        item(
+          'Profile failures retain an avatar fallback',
+          'If profile persistence fails after a new avatar is stored, Vestry keeps a bounded previous-file fallback instead of leaving the profile without a recoverable image.'
+        ),
+        item(
+          'Hosted avatar storage validates its origin',
+          'Remote storage accepts clean HTTPS origins and local loopback development origins, while rejecting credentials, paths, queries, fragments, and unsafe host forms.'
+        ),
+        item(
+          'Memory extraction remains available after preference resets',
+          'The post-turn Memory extractor resolves its current model at invocation time and no longer fails during construction because an older static model field was removed.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.2.1',
+    'Aug 03, 2026',
+    ['Transactions', 'Chat UI', 'Automation', 'Import'],
+    'Subscription timelines that preserve history',
+    'Recurring payments now have an explicit history. Vestry records each schedule revision, projects the dated charges that belong to it, and keeps posted transactions attached to the occurrence that created them. Subscription pages, Overview, payment planning, imports, search, and Chat can therefore agree on what is due—even after a schedule changes or pauses.',
+    [
+      group('Highlights', [
+        item(
+          'Versioned subscription schedules',
+          'Changing a recurring schedule creates a new effective-dated revision. Past charges remain attached to the rule that produced them while future occurrences move to the new cadence.'
+        ),
+        item(
+          'One occurrence timeline everywhere',
+          'The subscription calendar, detail view, Overview payments, ledger reads, analytics, global search, and Chat now use the same dated occurrence records instead of calculating parallel timelines.'
+        ),
+        item(
+          'Pause and resume without changing the contract',
+          'A pause is recorded as its own dated interval. Charges inside that interval are suppressed, resuming continues the original calendar, and missed occurrences are not silently added later.'
+        ),
+        item(
+          'Reviewable schedule changes in Chat',
+          'Chat permission cards distinguish a name, amount, category, or account edit from a schedule change, and show the resulting cadence and next due date before approval.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Weekly, monthly, quarterly, and yearly rules',
+          'Subscriptions can be scheduled by weekday, day of month, month within a quarter, or month of year, with an explicit effective date and profile timezone.'
+        ),
+        item(
+          'Specific-day and end-of-month billing',
+          'Monthly, quarterly, and yearly schedules can preserve either a chosen calendar day or an explicit end-of-month rule.'
+        ),
+        item(
+          'Occurrence states for every charge',
+          'Each projected charge carries its subscription, schedule revision, due date, amount, currency, and a posted, overdue, due, or upcoming state.'
+        ),
+        item(
+          'Traceable automatic postings',
+          'Automatically created transactions retain the exact occurrence key and schedule revision that produced them, including the business date used for the run.'
+        ),
+        item(
+          'Subscription history in payment planning',
+          'Upcoming obligations and payment-occurrence reads now retain the originating subscription and occurrence identity, so a due item can be traced back to its schedule.'
+        ),
+        item(
+          'Occurrence-to-subscription navigation',
+          'Selecting a charge in the subscription calendar opens the matching subscription, using its explicit identity rather than guessing from the merchant name.'
+        ),
+        item(
+          'Typed recurring schedules in CSV imports',
+          'Recurring rows confirmed during import now create the same effective-dated schedule and occurrence bindings as subscriptions created in the main workspace.'
+        ),
+        item(
+          'Versioned subscription commands',
+          'The Python and Node command-line clients can create schedule rules, change future schedules, update metadata, and pause or resume with explicit dates and version checks.'
+        ),
+        item(
+          'Dream profile consolidation expert',
+          'New workspaces include a daily Automation that consolidates duplicate memories, updates supported profile facts, and leaves uncertain personal information unchanged.'
+        ),
+        item(
+          'Weekly CFO monitoring expert',
+          'New workspaces also include a weekly financial review covering net worth, liquidity, spending, budget pace, large transactions, and practical actions for the next week.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Canonical dates in subscription views',
+          'Calendar buckets, selected-day rows, subscription cards, detail states, and next-due labels are driven by backend occurrence facts in the profile timezone.'
+        ),
+        item(
+          'Native currencies remain visible in occurrence totals',
+          'Overview can convert a combined occurrence total for comparison while each underlying subscription continues to show its own currency.'
+        ),
+        item(
+          'Metadata and lifecycle edits stay separate',
+          'Chat and the subscription editor send ordinary field changes separately from schedule, pause, and resume actions, making the requested change easier to inspect.'
+        ),
+        item(
+          'Approval uses the schedule you reviewed',
+          'Subscription proposals carry the source version, effective business date, typed schedule snapshot, and canonical next due date through approval.'
+        ),
+        item(
+          'Subscription evidence keeps its source identity',
+          'Ledger and Chat evidence retain schedule-revision and occurrence references instead of reducing a recurring payment to an untraceable date and amount.'
+        ),
+        item(
+          'CSV mapping actions moved to the file header',
+          'Mapping and row-detail controls now sit with the imported file’s primary actions, leaving the review table focused on decisions.'
+        ),
+        item(
+          'CSV filters grouped by review task',
+          'Rows, Decision, Type, and Intelligence each have a labeled filter row, covering review status, inclusion, income or expense, and recurring-analysis state.'
+        ),
+        item(
+          'Executable headers take precedence',
+          'CSV mapping prefers an exact canonical header when its values satisfy the field, but can use a valid alias when the exact-looking column cannot execute the mapping.'
+        ),
+        item(
+          'Onboarding uses the same recurring contract',
+          'Drafts, progress state, onboarding review, and final ledger writes carry one typed schedule instead of translating through a separate billing-anchor format.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Schedule edits no longer rewrite history',
+          'A new effective date closes the previous revision and replaces only future occurrences; existing transactions and earlier schedule facts remain intact.'
+        ),
+        item(
+          'Month-end intent survives shorter months',
+          'Schedules on day 31 and schedules explicitly set to end of month continue on the intended calendar rule rather than drifting after a shorter month.'
+        ),
+        item(
+          'Yearly leap-day schedules remain yearly',
+          'A February 29 rule preserves its yearly intent across non-leap years instead of permanently moving the subscription to a different date.'
+        ),
+        item(
+          'Concurrent subscription edits are rejected safely',
+          'Version checks prevent a stale page, proposal, or client from silently overwriting a newer subscription change.'
+        ),
+        item(
+          'Long chats keep the active objective',
+          'When a long conversation is condensed, the current objective remains active and superseded requests no longer drive the answer.'
+        ),
+        item(
+          'Large active requests survive compaction',
+          'Oversized objectives are bounded without restoring an older request or confusing the current instruction with the historical conversation summary.'
+        ),
+        item(
+          'Cleaner recovery from failed tools',
+          'Evidence and output-contract failures become a clear, non-retryable result so Chat can close the answer instead of looping or leaving the run unfinished.'
+        ),
+        item(
+          'Successful evidence survives a sibling tool failure',
+          'When one tool fails, valid currency values, locators, and quantitative evidence returned by other tools remain available to the final answer.'
+        ),
+        item(
+          'Internal tool metadata stays out of answers',
+          'Tool names, call identifiers, aliases, evidence references, and formula plumbing are removed from previews and final prose without stripping ordinary product language.'
+        ),
+        item(
+          'Malformed occurrence data fails closed',
+          'Subscription views reject an invalid occurrence payload instead of rendering a partly inferred calendar that could show the wrong charge or date.'
+        ),
+        item(
+          'Responsive Overview width',
+          'Overview uses the wider layout until truly large screens require the constrained composition.'
+        ),
+        item(
+          'Corrected CSV directions apply to every observed value',
+          'Changing how a column represents money in or money out recompiles the complete value domain, so accepted rows no longer retain the previous interpretation.'
+        ),
+        item(
+          'Partial direction mappings repair themselves',
+          'A saved mapping that covers only some source values is completed from the file before normalization, including valid executable aliases.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.2.2',
+    'Aug 06, 2026',
+    ['Transactions', 'Architecture', 'LLM', 'Chat UI'],
+    'Live CSV resolution and resilient long-running tools',
+    'Large imports often require repeated decisions that do not fit into one request. CSV review can now stream suggestions row by row, preserve accepted work if a later row fails, and resume interrupted resolution from durable progress. The same release adds complete merchant-history analysis and stronger recovery for other long-running tools.',
+    [
+      group('Highlights', [
+        item(
+          'Live row-by-row CSV resolution',
+          'Vestry streams suggestions into the review workspace one row at a time while keeping each suggestion attached to the correct import and row.'
+        ),
+        item(
+          'Resumable and idempotent review runs',
+          'Interrupted resolution work resumes from durable checkpoints without repeating completed writes or losing partial outcomes.'
+        ),
+        item(
+          'Consistent review actions',
+          'Accept, reject, edit, preview, apply, reconcile, and verify actions share one typed row-level authority. Atomic transfer groups, duplicates, recurring candidates, FX values, and ledger ownership are validated at the exact review frontier before an action is accepted.'
+        ),
+        item(
+          'Complete merchant spending analysis',
+          'Ledger tools aggregate complete merchant histories with currency-separated totals, counts, averages, ranges, dates, ranking, and stable pagination.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Durable progress for long-running tools',
+          'Long-running tools can safely save idempotent checkpoints and publish ordered progress before the provider finishes, while ordinary write tools remain sealed until completion. Interrupted work can resume without repeating an accepted action.'
+        ),
+        item(
+          'Live suggestion state in CSV review',
+          'Rows and the persistent detail sidebar show incoming transaction-type, category, and destination-account suggestions alongside required inputs and decision state, without relying on polling.'
+        ),
+        item(
+          'Active resolution state',
+          'The review workspace knows which queued, working, or ready run is active, which selected rows and model it owns, and where to resume after refresh, navigation, or reconnection.'
+        ),
+        item(
+          'Focused escalation for uncertain rows',
+          'Only failed or low-confidence rows enter the deeper read-only resolution loop. Every suggested row and mirrored transfer is validated before Vestry presents it for review.'
+        ),
+        item(
+          'Repeated small-charge merchant patterns',
+          'Merchant analysis can rank repeated low-value charges separately from total spend, helping subscriptions and other frequent small expenses stand out without mixing currencies.'
+        ),
+        item(
+          'Resolution follows the selected rows',
+          'You can send a deliberate selection of up to 500 review rows into one resolution run. Rows outside that selection remain untouched, while the selected set stays attached to the run through refresh and recovery.'
+        ),
+        item(
+          'Immediate rule-based resolutions',
+          'Issues that Vestry can settle deterministically are published before any model request, so straightforward mapping, amount, and ledger decisions do not wait behind harder rows.'
+        ),
+        item(
+          'A complete set of typed review actions',
+          'Suggestions can update column mapping, classify or include a row, set currency and received settlement, decide a duplicate, classify recurring activity, or confirm account and category assignments. Each action exposes only the fields required for that decision.'
+        ),
+        item(
+          'Subscription and installment candidate details',
+          'Recurring review distinguishes subscriptions, installments, and activity that is not recurring. Subscription schedules and installment frequency, amount basis, fees, total payments, and payments already made can be confirmed field by field.'
+        ),
+        item(
+          'Suggestions for new accounts and categories',
+          'When an imported identity does not exist yet, Vestry can suggest a pending account or category with its currency, financial role, card details, or category path. The new entity is created atomically only when the linked review action is accepted.'
+        ),
+        item(
+          'Mapping suggestions with controlled reanalysis',
+          'A suggested column mapping is reviewed at the import level. Accepting it restarts dependent analysis once and clears confirmations whose meaning changed with the mapping.'
+        ),
+        item(
+          'Atomic transfer-pair decisions',
+          'Related transfer legs share one review group: accepting or rejecting from either row applies to the complete pair, and a validation failure rolls the whole group back.'
+        ),
+        item(
+          'Structured Needs you outcomes',
+          'When evidence is missing, confidence is too low, or no safe action is available, the affected row presents the exact input it still needs instead of inventing a value or silently failing.'
+        ),
+        item(
+          'Scoped merchant analysis',
+          'Merchant spending can be bounded by date, account, category, and currency, with separate small-charge thresholds for each currency. Pagination remains attached to that exact query and asks for a restart if the underlying ranking changes.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Composable review filters',
+          'Readiness, transaction type, attention state, and resolution status can be combined without resetting sibling filters. Large selections are hydrated in batches instead of repeatedly scanning the entire import.'
+        ),
+        item(
+          'Complete tool results',
+          'Fixed character ceilings were removed so tools can return complete results and supporting evidence when the workflow requires it.'
+        ),
+        item(
+          'Turn-pinned business dates',
+          'A run uses one ledger business date from admission through tools, permission resumes, and final answer generation.'
+        ),
+        item(
+          'More accurate long-chat limits',
+          'Long conversations use the model provider’s active context measurement plus Vestry’s own additions, reducing premature or delayed compaction.'
+        ),
+        item(
+          'Full evidence survives context compaction',
+          'When Chat condenses the model-visible working set, Vestry keeps the complete evidence ledger outside that compact view and restores the active request, business context, and committed tool state together.'
+        ),
+        item(
+          'Cleaner public tool evidence',
+          'Complete tool results retain typed validation details and supporting evidence while omitting internal model-only references from the user-facing evidence record.'
+        ),
+        item(
+          'Confirmations remain tied to their source facts',
+          'A change to a transaction’s semantic basis reopens the affected confirmation, while an equivalent Decimal representation or unrelated edit leaves a valid decision intact.'
+        ),
+        item(
+          'Existing review sessions upgrade in place',
+          'Open imports and durable resolution runs move onto the unified action model without discarding accepted decisions, exact Decimal values, transfer links, duplicate state, recurring reviews, or ledger ownership.'
+        ),
+        item(
+          'Resolution stays on the chosen model',
+          'A review run pins its provider, model, and reasoning mode for its complete lifetime instead of switching through a fallback. Gemini, GLM, DeepSeek, Qwen, and xAI use the same validated live-action contract.'
+        ),
+        item(
+          'CSV Intelligence appears in AI usage accounting',
+          'Provider calls made for background CSV resolution are recorded under the signed-in workspace with request, token, cache, reasoning, and duration totals tied to the durable review run.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Selective retries preserve good decisions',
+          'Resolution retries only omitted or invalid decisions, leaving valid suggestions untouched and asking for user input when confidence remains too low.'
+        ),
+        item(
+          'Currency provenance survives review',
+          'Mapped columns, amount markers, accounts, users, and review decisions preserve where each row currency came from. Confirming an account replaces only a provisional fallback currency, and legacy open imports hydrate through the same mapping-aware contract.'
+        ),
+        item(
+          'Partial resolution outcomes stay valid',
+          'A later row failure no longer discards successful suggestions or decisions from sibling rows.'
+        ),
+        item(
+          'Authoritative filters and proposal state',
+          'Review filters, selected rows, suggestions, counters, and applied actions reconcile with the server after individual or bulk changes without speculative rollback.'
+        ),
+        item(
+          'Row focus no longer clears bulk selection',
+          'Opening one row in the detail sidebar is independent from selecting rows for a bulk action, and the selected set remains intact while filters change.'
+        ),
+        item(
+          'Qwen produces resolver tools again',
+          'Qwen can generate the required CSV resolution calls instead of returning a response that cannot act on the review rows.'
+        ),
+        item(
+          'Active turns recover their objective',
+          'A long-running turn resumes with the exact active request, business metadata, model options, and continuation state intact instead of synthesizing another user message or returning to a superseded request.'
+        ),
+        item(
+          'Permission resumes keep one tool frontier',
+          'After a permission decision, Chat restores deterministic tool discovery and merges the continuation into the existing tool frontier instead of creating a duplicate call or result.'
+        ),
+        item(
+          'Recurring merchant matching',
+          'Meaningful merchant numbers remain distinct while long reference numbers no longer split the same recurring series.'
+        ),
+        item(
+          'Exact money values stay exact on screen',
+          'CSV amounts and settlements render directly from Decimal strings with grouping and currency labels, avoiding floating-point conversion, unintended rounding, or precision loss.'
+        ),
+        item(
+          'Transfer account identities fit the review grid',
+          'Both account controls remain visible inside constrained transfer rows, while card-network identity and the complete last four digits stay readable in compact account pills.'
+        ),
+        item(
+          'Business conflicts keep the suggestion available',
+          'If accepting an item finds changed source data or another business conflict, the proposed action remains visible with its error instead of disappearing or appearing applied.'
+        ),
+        item(
+          'Stale ready runs are released after import changes',
+          'A restored result is reused only while it belongs to the same import version and selection. Mapping or session changes release the stale run rather than applying suggestions to a different review state.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Authenticated live review streams',
+          'CSV resolution streams require the signed-in workspace and an allowed application origin. Transient disconnects restore from the next durable snapshot, while authentication and protocol failures close with an explicit error.'
+        ),
+        item(
+          'Unknown actions fail closed',
+          'Unregistered capabilities, unsupported write actions, unknown entity shapes, and retired recurring fields remain non-actionable. Vestry exposes a Needs you state when possible and never turns an unrecognized suggestion into a ledger change.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.2.3',
+    'Aug 09, 2026',
+    ['Chat UI', 'Goals', 'Transactions', 'Desktop'],
+    'Canonical conversations, factor goals, and ledger-safe actions',
+    'Vestry 0.2.3 puts conversations, goals, transactions, and approval-gated financial actions on durable canonical records. Goals can now combine several measurable factors with real account funding, Chat can queue and steer follow-ups across windows without losing turn identity, account balances can be reconciled from Chat or Account detail, and selected CSV suggestions can be applied as one recoverable batch. The desktop app also gains a manual update check and safer sidecar recovery.',
+    [
+      group('Highlights', [
+        item(
+          'One measurable Goal portfolio',
+          'Goals now combine factor definitions, health boundaries, lifecycle state, and optional funding in one portfolio. A full-width indexed chart compares every enabled factor against its own Critical-to-Healthy range while the complete Goal list remains available below it.'
+        ),
+        item(
+          'One canonical conversation record',
+          'Live turns, reconnect replay, interruption, queued follow-ups, steering, and forks now use the same durable conversation records. What appears after a refresh follows the same lifecycle that produced the live transcript instead of being reconstructed by a second history path.'
+        ),
+        item(
+          'Approval-gated balance reconciliation',
+          'Ask Vestry to align an account with a statement balance or start from Account detail. The proposal freezes the account, currency, ledger scope, current balance, target balance, and source revision before any reconciliation entry can be posted.'
+        ),
+        item(
+          'Batch application for selected CSV fixes',
+          'Selected AI suggestions can be applied together. Vestry records one durable result for every independent row or atomic transfer group, so a retry returns the same outcomes without replaying changes that already succeeded.'
+        ),
+        item(
+          'Canonical transaction ownership',
+          'Transactions, journal entries, and postings now form one authoritative aggregate. Accounts, budgets, analytics, schedules, imports, reconciliation, and maintenance reads consume the same posted financial flows.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Factor-driven Goal definitions',
+          'A Goal can track required or supporting factors such as savings rate and liquidity coverage, with explicit healthy and critical boundaries, measurement windows, completeness, and current health.'
+        ),
+        item(
+          'Goal lifecycle actions',
+          'Create, revise, activate, archive, and inspect Goals through revisioned definitions instead of the former savings-only record. Stale actions are rejected when the underlying Goal definition has changed.'
+        ),
+        item(
+          'Real Goal funding',
+          'Funding targets can bind to an account and use explicit transfer actions. Funding progress remains distinct from factor health, so a financially funded Goal cannot be mistaken for one whose operating factors are healthy.'
+        ),
+        item(
+          'Goal analysis in Chat',
+          'Typed Goal reads expose the portfolio, factor history, funding state, lifecycle, and source identity to Chat. Goal changes arrive as server-owned proposal groups with the same stale-snapshot protections as other financial writes.'
+        ),
+        item(
+          'Indexed Goal baseline chart',
+          'Every visible series is named after its factor and normalized to a shared attainment index where Critical is 0 and Healthy is 100. Tooltips retain the raw value, unit, Goal owner, and threshold context.'
+        ),
+        item(
+          'Persistent queued follow-ups',
+          'Follow-up messages waiting behind an active turn persist in IndexedDB, synchronize across Vestry windows, and keep one transport owner. Refreshing or opening another window no longer creates a second queue authority.'
+        ),
+        item(
+          'Queue editing and steering controls',
+          'Queued follow-ups can be reordered, edited, deleted, retried, paused, resumed, or steered into the active turn. Accepted steers leave the queue immediately and reconcile with the canonical user item when it arrives.'
+        ),
+        item(
+          'Durable unread conversation state',
+          'Unread attention is tracked as a per-user cursor over canonical conversation records. Progress noise does not mark a session unread, while completed turns and permission requests do.'
+        ),
+        item(
+          'Manual desktop update checks',
+          'The packaged macOS app includes a Check for updates action after updater setup. It reports when no update is available and surfaces update-check failures without changing the configured downgrade policy.'
+        ),
+        item(
+          'Product release history',
+          'The Changelog workspace now presents the user-visible product history as structured releases with narrative highlights, detailed additions, changes, fixes, and security notes.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Transaction writes use one aggregate',
+          'Creating or changing a financial event now validates Transaction, JournalEntry, and Posting ownership together. Reconciliation no longer maintains a separate legacy write model beside the journal.'
+        ),
+        item(
+          'Ledger consumers read posted flows',
+          'Account balances, budget calculations, analytics, subscriptions, installments, imports, CLI operations, and administrative maintenance follow canonical postings and tenant-safe transaction identity.'
+        ),
+        item(
+          'Proposal approval is revision-locked',
+          'Proposal groups validate append-only group, item, and revision ownership before mutation. Approvals execute in one locked unit of work so concurrency or a failed item cannot leave a partially applied group.'
+        ),
+        item(
+          'Conversation live and replay paths are identical',
+          'Turn, item, delta, error, permission, and Vestry sidecar records are decoded through one WebSocket protocol. The retired generic runtime-event transcript and Chat SSE paths are no longer alternate sources of truth.'
+        ),
+        item(
+          'Forks own immutable snapshots',
+          'Forking a conversation copies the selected boundary into a child-owned snapshot. The source turn may continue, while the child cannot absorb later source updates or share mutable turn references.'
+        ),
+        item(
+          'Prompt history follows canonical records',
+          'Model context is rebuilt from thread-owned turn and item records. Interrupted reasoning and completed tool work remain available without synthesizing a cancelled message or reading transient answer previews.'
+        ),
+        item(
+          'Interrupts wait for a durable safe point',
+          'Cancellation is bound to one exact run and completes at a tool-safe termination point. The interrupt response is serialized before the interrupted terminal notification, preventing later output from reviving the stopped turn.'
+        ),
+        item(
+          'Financial approvals use proposal-group resources',
+          'Chat no longer carries a second single-proposal approval channel. Permission resumes, proposal hydration, approval, rejection, conflict recovery, and history replay all use the server-owned proposal group.'
+        ),
+        item(
+          'Goal numbers use consistent financial typography',
+          'Displayed Goal figures round to two decimal places, and monetary values use the shared MoneyParts presentation in lists, funding summaries, proposal cards, and chart tooltips.'
+        ),
+        item(
+          'CSV batch outcomes stay attached to their actions',
+          'Each applied review capability persists its own accepted, rejected, blocked, or needs-user receipt. Mapping barriers and atomic transfer groups retain their original authority across retries.'
+        ),
+        item(
+          'Current product documentation',
+          'The documentation site now reflects the current Ledger, Goals, CSV review, subscriptions, accounts, Automations, Evidence, Chat sessions, AI usage, and recovery journeys.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Commentary stays in authored order',
+          'Provider commentary, reasoning, work, tool activity, and final messages preserve their canonical sequence instead of being reclassified independently by each model adapter.'
+        ),
+        item(
+          'Working duration remains accurate',
+          'Active and completed Working time is derived from the canonical turn lifecycle, avoiding stalled timers and cancelled labels after an interruption or steer.'
+        ),
+        item(
+          'Steers do not duplicate queued messages',
+          'Accepted steer rows disappear immediately but keep their replay identity until the committed user item arrives. Stale active-turn identities recover without submitting the same follow-up twice.'
+        ),
+        item(
+          'Committed turns survive terminal-tail failures',
+          'A failure while writing the final tail of a turn no longer removes already committed conversation records. Deferred submissions resume against the canonical active tip.'
+        ),
+        item(
+          'Goal factor windows stay canonical',
+          'Measurement windows are normalized before identity, validation, and persistence, preventing equivalent factors from producing mismatched definitions or provider tool schemas.'
+        ),
+        item(
+          'Goal tools remain provider-safe',
+          'Goal tool schemas preserve real business fields such as title while removing only incompatible JSON Schema annotations. Expired evaluation timestamps refresh without changing factor identity.'
+        ),
+        item(
+          'Reconciliation proposals match Account detail',
+          'Chat renders the same reconciliation panel and money treatment as Account detail, and its approval strip stays directly above the composer with the frozen adjustment visible.'
+        ),
+        item(
+          'Account transaction headers remain attached',
+          'Recent transaction column headings and rows now share one semantic table with a single sticky header group, preventing the header from drifting away from the table body.'
+        ),
+        item(
+          'Canonical ledger recovery is explicit',
+          'The Accounts workspace no longer imports a removed ledger-creation mutation. If the server-owned canonical ledger is unavailable, the interface presents a recovery state instead of calling an obsolete endpoint.'
+        ),
+        item(
+          'Desktop sidecar discovery preserves unknown processes',
+          'When the preferred local port belongs to a process Vestry cannot identify, startup fails closed and leaves that listener untouched. Only a recognized stale Vestry sidecar may be terminated.'
+        ),
+        item(
+          'Narrow desktop windows keep financial totals visible',
+          'The app toolbar now collapses its flexible drag gap before compressing the spend summary, keeping the complete financial toolbar available at tighter widths.'
+        ),
+        item(
+          'Incomplete CSV units remain selected',
+          'After a batch apply, completed units clear from the selection while blocked or incomplete units remain selected with the next required review explained.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Legacy Chat migration fails closed',
+          'Desktop and cloud migration require a complete, attributable conversion into canonical turns before legacy tables and columns are removed. A partially materialized store is preserved for recovery instead of being guessed through.'
+        ),
+        item(
+          'Tenant-safe transaction persistence',
+          'Canonical transaction, journal, posting, reconciliation, and maintenance paths validate ledger and owner boundaries before reading or changing financial records.'
+        ),
+        item(
+          'Stale balance snapshots cannot post',
+          'A reconciliation proposal is rejected if the account balance, ledger source revision, currency, or frozen proposal version no longer matches the current server state.'
+        ),
+        item(
+          'Unknown local listeners are never killed',
+          'Desktop recovery identifies a stale Vestry sidecar before termination and preserves every listener whose ownership cannot be proven.'
+        ),
+      ]),
+    ]
+  ),
 ]

@@ -27,6 +27,7 @@ from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.onboarding.models import OnboardingStep
+from vestry.presentation.schemas.goals import GoalCreateRequest
 
 logger = logging.getLogger(__name__)
 
@@ -479,11 +480,14 @@ class LedgerOnboardingCompletionApplier:
             allocations=[
                 {
                     "category_id": category_by_draft[row["category_draft_id"]],
-                    "amount": row["amount"],
+                    "amount": Decimal(str(row["amount"])),
                 }
                 for row in draft["category_allocations"]
             ],
-            tag_allocations=draft["tag_allocations"],
+            tag_allocations=[
+                {**row, "amount": Decimal(str(row["amount"]))}
+                for row in draft["tag_allocations"]
+            ],
             allow_nested_category_allocations=(
                 categories.get("hierarchy_mode", "multi") == "multi"
             ),
@@ -610,16 +614,10 @@ class LedgerOnboardingStageApplier:
         idempotency_key: str,
     ) -> list[str]:
         goal_repo = self._goal_repository_factory(owner_user_id=owner_user_id)
-        existing_goals = await goal_repo.list(active_only=False)
-        existing_by_key = {
-            str((goal.get("metadata") or {}).get("onboarding_idempotency_key")): goal
-            for goal in existing_goals
-            if (goal.get("metadata") or {}).get("onboarding_idempotency_key")
-        }
         curated = self._curated_memory
         memory = None
         created_memory = None
-        created_goal_ids: list[str] = []
+        goal_write_attempted = False
         try:
             # The confirmed onboarding draft is canonical. Curated memory is an
             # optional projection, so onboarding remains usable when that feature
@@ -669,35 +667,41 @@ class LedgerOnboardingStageApplier:
 
             goal_ids: list[str] = []
             for payload in draft["goals"]:
-                goal_payload = dict(payload)
-                metadata = dict(goal_payload.get("metadata") or {})
-                draft_id = str(metadata.get("onboarding_draft_id") or "goal")
-                goal_key = f"{idempotency_key}:goal:{draft_id}"
-                metadata["onboarding_idempotency_key"] = goal_key
-                goal_payload["metadata"] = metadata
-                existing = existing_by_key.get(goal_key)
-                if existing is None:
-                    existing = await goal_repo.create(goal_payload)
-                    existing_by_key[goal_key] = existing
-                    created_goal_ids.append(str(existing["id"]))
-                elif existing.get("status") == "archived":
-                    existing = await goal_repo.update(
-                        str(existing["id"]),
-                        goal_payload,
+                create_request = GoalCreateRequest.model_validate(payload)
+                goal_key = "onboarding-goal:" + str(
+                    uuid.uuid5(
+                        uuid.NAMESPACE_URL,
+                        f"{idempotency_key}:{create_request.idempotency_key}",
                     )
-                    if existing is None:
-                        raise RuntimeError("onboarding goal could not be restored")
-                goal_ids.append(str(existing["id"]))
+                )
+                goal_payload = create_request.model_dump(mode="python")
+                goal_payload["idempotency_key"] = goal_key
+                goal_write_attempted = True
+                existing = await goal_repo.create(goal_payload)
+                activated = await goal_repo.transition_lifecycle(
+                    str(existing["id"]),
+                    to_state="active",
+                    reason="Onboarding Goal confirmed",
+                    idempotency_key=f"{goal_key}:activate",
+                    expected_state={
+                        "definition_revision_id": str(existing["definition"]["id"]),
+                        "lifecycle_state": "draft",
+                        "funding_binding_revision": None,
+                    },
+                )
+                if activated is None:
+                    raise RuntimeError("Onboarding Goal disappeared during activation")
+                goal_ids.append(str(activated["id"]))
         except Exception:
-            for goal_id in reversed(created_goal_ids):
-                try:
-                    await goal_repo.update(goal_id, {"status": "archived"})
-                except Exception:
-                    logger.exception(
-                        "onboarding_goal_compensation_failed",
-                        extra={"owner_user_id": owner_user_id, "goal_id": goal_id},
-                    )
-            if curated is not None and created_memory is not None:
+            # Goal commands are ledger-scoped and exactly-once. Once a write may
+            # have reached the repository, retain its receipt and let the same
+            # onboarding attempt resume; compensating would make receipt replay
+            # return a historical row that can no longer be activated.
+            if (
+                not goal_write_attempted
+                and curated is not None
+                and created_memory is not None
+            ):
                 try:
                     await curated.delete(
                         user_id=owner_user_id,
@@ -859,9 +863,15 @@ class LedgerOnboardingStageApplier:
         await budget_repo.save_plan(
             scope=draft["scope"],
             month=draft["month"],
-            total_amount=draft["total_amount"],
+            total_amount=Decimal(str(draft["total_amount"])),
             currency=draft["currency"],
-            allocations=draft["allocations"],
-            tag_allocations=draft["tag_allocations"],
+            allocations=[
+                {**row, "amount": Decimal(str(row["amount"]))}
+                for row in draft["allocations"]
+            ],
+            tag_allocations=[
+                {**row, "amount": Decimal(str(row["amount"]))}
+                for row in draft["tag_allocations"]
+            ],
         )
         return [f"budget-plan:{draft['month']}:from_month"]

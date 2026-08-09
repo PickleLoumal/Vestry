@@ -2399,23 +2399,29 @@ const ThinkingBlockComponent = ({
     const maxAnyElapsed = maxPositiveStepElapsedMs(steps)
     const fromTimestamps = thinkingDurationMsFromTimestamps(steps, startTime)
 
-    let resolved = 0
-    if (typeof maxDelta === 'number') {
+    let resolved: number | undefined
+    if (
+      typeof completedDurationMs === 'number' &&
+      Number.isFinite(completedDurationMs) &&
+      completedDurationMs > 0
+    ) {
+      // Codex renders the completed Work duration from the canonical Turn,
+      // not from partial per-item elapsed values.
+      resolved = completedDurationMs
+    } else if (typeof maxDelta === 'number') {
       resolved = maxDelta
     } else if (typeof lastStepElapsed === 'number') {
       resolved = lastStepElapsed
     } else if (typeof maxAnyElapsed === 'number') {
       resolved = maxAnyElapsed
-    } else if (
-      typeof completedDurationMs === 'number' &&
-      Number.isFinite(completedDurationMs) &&
-      completedDurationMs > 0
-    ) {
-      resolved = completedDurationMs
     } else if (typeof fromTimestamps === 'number') {
       resolved = fromTimestamps
     }
-    setElapsed(resolved)
+    // Codex freezes the last working clock when the Work divider switches to
+    // `worked`, then replaces it only when a durable completion time arrives.
+    // Keeping the live value avoids the transient `Worked for 0s` state while
+    // the canonical turn terminal is still in flight.
+    if (resolved !== undefined) setElapsed(resolved)
   }, [isComplete, steps, completedDurationMs, startTime])
   useEffect(() => {
     if (isComplete) {

@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
 } from 'react'
+import { type LatestTurnResponsePhase, latestResponsePhaseForHistory } from './responsePhase'
 
 interface UseChatScrollOptions {
   chatHistory: readonly unknown[]
@@ -163,7 +164,7 @@ const latestUserTurnFor = (chatHistory: readonly unknown[]): LatestUserTurn | nu
     let inFlight = true
     for (let j = i + 1; j < chatHistory.length; j++) {
       const reply = chatHistory[j] as Record<string, unknown> | null
-      const replyStillStreaming = reply?.isLoading === true || reply?.sseComplete === false
+      const replyStillStreaming = reply?.isLoading === true || reply?.streamComplete === false
       if (!replyStillStreaming) {
         inFlight = false
         break
@@ -184,7 +185,7 @@ export const messageLayoutSignature = (message: unknown): string => {
     m.id,
     m.role,
     m.isLoading === true ? 'loading' : 'idle',
-    m.sseComplete === false ? 'streaming' : 'complete',
+    m.streamComplete === false ? 'streaming' : 'complete',
     stringValue(m.content),
     stringValue(m.reasoningText),
     arrayLength(m.thinkingSteps),
@@ -224,6 +225,7 @@ export function useChatScroll({
   const layoutChangeScrollTopRef = useRef<number | null>(null)
   const contentHeightRef = useRef<number | null>(null)
   const pendingContentHeightRef = useRef<number | null>(null)
+  const latestTurnPhaseRef = useRef<LatestTurnResponsePhase>('idle')
   const transcriptLayoutSignature = useMemo(
     () => chatHistory.map(messageLayoutSignature).join('|'),
     [chatHistory]
@@ -547,6 +549,17 @@ export function useChatScroll({
    */
   useLayoutEffect(() => {
     void transcriptLayoutSignature
+
+    const latestTurnPhase = latestResponsePhaseForHistory(chatHistory)
+    const previousLatestTurnPhase = latestTurnPhaseRef.current
+    latestTurnPhaseRef.current = latestTurnPhase
+    if (
+      previousLatestTurnPhase === 'prework' &&
+      latestTurnPhase === 'final_answer' &&
+      followModeRef.current === 'active-turn'
+    ) {
+      followModeRef.current = 'bottom'
+    }
 
     const latestTurn = latestUserTurnFor(chatHistory)
     if (latestTurn && latestTurn.key !== anchoredTurnKeyRef.current) {

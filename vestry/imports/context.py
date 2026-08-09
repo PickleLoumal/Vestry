@@ -19,8 +19,8 @@ from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
     CategoryModel,
+    CurrentTransactionModel,
     LedgerModel,
-    TransactionModel,
 )
 from vestry.ledger.repositories.fx import LedgerFxService
 
@@ -73,16 +73,16 @@ async def load_csv_import_analysis_context(
         transaction_rows = (
             await session.execute(
                 select(
-                    TransactionModel.id,
-                    TransactionModel.account_id,
-                    TransactionModel.date,
-                    TransactionModel.amount,
-                    TransactionModel.currency,
-                    TransactionModel.description,
-                    TransactionModel.external_ref,
-                    TransactionModel.category_id,
-                    TransactionModel.type,
-                ).where(TransactionModel.ledger_id == ledger_id)
+                    CurrentTransactionModel.id,
+                    CurrentTransactionModel.account_id,
+                    CurrentTransactionModel.date,
+                    CurrentTransactionModel.amount,
+                    CurrentTransactionModel.currency,
+                    CurrentTransactionModel.description,
+                    CurrentTransactionModel.external_ref,
+                    CurrentTransactionModel.category_id,
+                    CurrentTransactionModel.type,
+                ).where(CurrentTransactionModel.ledger_id == ledger_id)
             )
         ).all()
 

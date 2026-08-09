@@ -16,6 +16,7 @@ from vestry.imports.review_action_engine import (
 from vestry.imports.review_actions import (
     CSV_REVIEW_ACTION_CONTRACT_VERSION,
     AccountReference,
+    CategoryReference,
     ClassifyRowAction,
     ReviewBasis,
     ReviewScope,
@@ -96,6 +97,56 @@ def test_classify_action_projects_complete_transfer_fix_used_on_accept() -> None
     assert {issue["code"] for issue in projected.issues}.isdisjoint(
         {"semantic_confirmation_required", "unresolved_account"}
     )
+
+
+def test_category_action_clears_the_parent_requires_leaf_issue() -> None:
+    row = CsvImportRow(
+        id=uuid4(),
+        row_number=11,
+        raw_data={"Description": "RIZE"},
+        normalized_data={
+            "date": "2026-08-04",
+            "description": "RIZE",
+            "amount": "16.99",
+            "currency": "USD",
+            "account": {"id": "card-1", "name": "Card"},
+            "transaction_type": "expense",
+            "category": {
+                "name": "App 订阅",
+                "path": ["App 订阅"],
+                "type": "expense",
+            },
+        },
+        confidence=1.0,
+        decision="include",
+        issues=(
+            {
+                "code": "source_parent_category_requires_leaf",
+                "message": "Choose a leaf category under App 订阅.",
+                "field": "category",
+            },
+        ),
+        duplicate=None,
+        relationship=None,
+        fingerprint=None,
+        transaction_id=None,
+    )
+    action = ClassifyRowAction(
+        kind="classify_row",
+        transaction_type="expense",
+        category=CategoryReference(
+            reference_kind="existing_category",
+            id="category-efficiency",
+            name="效率",
+            path=("App 订阅", "效率"),
+            transaction_type="expense",
+        ),
+    )
+
+    projected = apply_row_review_action(row, action)
+
+    assert projected.normalized_data["category"]["id"] == "category-efficiency"
+    assert projected.issues == ()
 
 
 def test_review_item_wire_contract_contains_typed_action_and_no_legacy_field_bag() -> (

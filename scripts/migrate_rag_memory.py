@@ -57,6 +57,22 @@ async def main(dry_run: bool = False, batch_size: int = 100) -> None:
             await svc.close()
             return
 
+        legacy_approvals_column = await conn.fetchval(
+            "SELECT EXISTS ("
+            "SELECT 1 FROM pg_catalog.pg_attribute "
+            "WHERE attrelid = to_regclass('rag_conversations') "
+            "AND attname = 'approvals' "
+            "AND NOT attisdropped)"
+        )
+        if legacy_approvals_column:
+            await pool.close()
+            await svc.close()
+            raise RuntimeError(
+                "rag_conversations.approvals still exists; run "
+                "scripts/migrate_rag_legacy_state.py through finalize "
+                "before migrating RAG memory tiers"
+            )
+
         total = await conn.fetchval("SELECT COUNT(*) FROM rag_conversations")
         print(f"Found {total} interactions in rag_conversations.")
 
@@ -84,13 +100,13 @@ async def main(dry_run: bool = False, batch_size: int = 100) -> None:
                     (id, session_id, query, response_summary, tools_used,
                      output_schema, answer_plain_text, thinking_steps,
                      thinking_start_ms, reasoning_text, interaction_kind,
-                     interaction_metadata, approvals, tool_permissions,
+                     interaction_metadata, tool_permissions,
                      document, attribution, embedding, success,
                      importance_weight, created_at, expires_at)
                     SELECT id, session_id, query, response_summary, tools_used,
                            output_schema, answer_plain_text, thinking_steps,
                            thinking_start_ms, reasoning_text, interaction_kind,
-                           interaction_metadata, approvals, tool_permissions,
+                           interaction_metadata, tool_permissions,
                            document, attribution, embedding, success, 1.0, created_at,
                            created_at + INTERVAL '7 days'
                     FROM rag_conversations

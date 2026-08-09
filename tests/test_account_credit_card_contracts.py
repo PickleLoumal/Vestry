@@ -137,7 +137,7 @@ async def test_account_structural_changes_reject_existing_balance_or_history() -
 
 
 @pytest.mark.asyncio
-async def test_account_delete_purges_voided_history_but_keeps_active_guards(
+async def test_account_delete_never_physically_purges_voided_audit_history(
     monkeypatch,
 ) -> None:
     account = AccountModel(
@@ -204,7 +204,7 @@ async def test_account_delete_purges_voided_history_but_keeps_active_guards(
     result = await LedgerAccountRepository().delete_account(str(account.id))
 
     assert result is True
-    assert deleted == [voided_journal, account]
+    assert deleted == [account]
 
 
 @pytest.mark.asyncio
@@ -236,7 +236,7 @@ async def test_account_deletion_blocks_confirmed_but_not_derived_card_statements
 
     assert session.statement is not None
     assert "credit_card_statements.is_confirmed IS true" in str(session.statement)
-    assert "journal_entries.status =" in str(session.statement)
+    assert "postings.account_id =" in str(session.statement)
 
 
 def test_account_create_request_accepts_credit_card_profile() -> None:
@@ -844,38 +844,29 @@ def test_credit_card_statement_summary_uses_open_cycle_and_ignores_reconciliatio
         flows=[
             {
                 "date": date(2026, 4, 16),
-                "type": "expense",
-                "amount": Decimal("1249.57"),
-                "source_account_id": "card",
-                "destination_account_id": None,
+                "card_amount_signed": Decimal("-1249.57"),
+                "card_currency": "USD",
                 "entry_kind": "expense",
             },
             {
                 "date": date(2026, 4, 22),
-                "type": "transfer",
-                "amount": Decimal("374.30"),
-                "source_account_id": "reconciliation",
-                "destination_account_id": "card",
+                "card_amount_signed": Decimal("374.30"),
+                "card_currency": "USD",
                 "entry_kind": "reconciliation",
             },
             {
                 "date": date(2026, 4, 22),
-                "type": "expense",
-                "amount": Decimal("475.00"),
-                "source_account_id": "card",
-                "destination_account_id": None,
+                "card_amount_signed": Decimal("-475.00"),
+                "card_currency": "USD",
                 "entry_kind": "subscription_charge",
             },
             {
                 "date": date(2026, 4, 27),
-                "type": "expense",
-                "amount": Decimal("237.50"),
-                "source_account_id": "card",
-                "destination_account_id": None,
+                "card_amount_signed": Decimal("-237.50"),
+                "card_currency": "USD",
                 "entry_kind": "expense",
             },
         ],
-        account_id="card",
         opening_owed=Decimal("0.00"),
         first_cycle_start=date(2026, 4, 16),
     )
@@ -898,14 +889,11 @@ def test_credit_card_statement_summary_includes_carryover_in_headline() -> None:
         flows=[
             {
                 "date": date(2026, 2, 20),
-                "type": "expense",
-                "amount": Decimal("150.00"),
-                "source_account_id": "card",
-                "destination_account_id": None,
+                "card_amount_signed": Decimal("-150.00"),
+                "card_currency": "USD",
                 "entry_kind": "expense",
             },
         ],
-        account_id="card",
         opening_owed=Decimal("1000.00"),
         first_cycle_start=date(2026, 1, 16),
     )
@@ -925,7 +913,6 @@ def test_credit_card_statement_summary_returns_none_without_due_day() -> None:
             payment_due_day=None,
             as_of=date(2026, 4, 28),
             flows=[],
-            account_id="card",
             opening_owed=Decimal("0.00"),
             first_cycle_start=date(2026, 4, 16),
         )

@@ -1,10 +1,10 @@
 /**
  * WebSocket chat transport (VES-168).
  *
- * Replaces the per-request SSE fetch with a single resident WebSocket per
- * session. The client sends typed ops (SQ) and receives server messages (EQ);
- * runtime events are validated with the existing Zod schema and dispatched to
- * handlers. Reconnects resume from the last `global_seq` via `after_seq`.
+ * One resident WebSocket is owned per session. Requests, responses, and
+ * notifications use the same JSON-RPC-like
+ * envelope as Codex app-server (without a `jsonrpc` member). Reconnects resume
+ * from the last durable event cursor through a Vestry-namespaced bootstrap.
  */
 
 import {
@@ -16,76 +16,224 @@ import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import { ProtocolViolation } from './attribution'
 import { getApiBaseUrl, isLocalAppMode } from './runtime'
 import {
-  type RealtimeRuntimeEvent,
   type RuntimeEnvelope,
   type RuntimeStreamEvent,
-  type SseParserOptions,
   safeParseRuntimeStreamEvent,
-} from './sse'
+} from './streaming'
 
-export type ChatClientOp =
+export type ChatClientRequest =
   | {
-      op: 'subscribe'
-      session_id: string
-      after_seq?: number
-      access_token?: string
-      capabilities?: ['work_activity']
+      id: string | number
+      method: 'vestry/subscribe'
+      params: {
+        sessionId: string
+        afterSeq?: number
+        accessToken?: string
+      }
     }
   | {
-      op: 'user_turn'
-      query: string
-      model_profile_id: string
-      current_route?: string | null
-      active_ledger_id?: string | null
-      enable_web_search?: boolean
-      mentions?: Record<string, unknown>[]
-      expected_active_tip_interaction_id?: string | null
-      mode?: 'new' | 'edit' | 'regenerate'
-      interaction_id?: string | null
-      client_turn_id: string
-      client_sent_at_ms?: number
+      id: string | number
+      method: 'turn/start'
+      params: {
+        threadId: string
+        clientUserMessageId?: string
+        input: ChatUserInput[]
+        model?: string
+        effort?: string
+        responsesapiClientMetadata?: Record<string, string>
+      }
     }
   | {
-      op: 'latency_observation'
-      run_id: string
-      client_turn_id: string
-      milestone: 'browser_first_preview_paint'
-      elapsed_ms: number
+      id: string | number
+      method: 'turn/steer'
+      params: {
+        threadId: string
+        expectedTurnId: string
+        clientUserMessageId?: string
+        input: ChatUserInput[]
+      }
     }
-  | { op: 'interrupt' }
-  | { op: 'tool_permission'; call_id: string; approved: boolean; answers?: Record<string, string> }
-  | { op: 'approve' | 'reject'; proposal_id: string }
+  | {
+      id: string | number
+      method: 'vestry/latencyObservation'
+      params: {
+        runId: string
+        clientTurnId: string
+        milestone: 'browser_first_agent_message_paint'
+        elapsedMs: number
+      }
+    }
+  | {
+      id: string | number
+      method: 'turn/interrupt'
+      params: { threadId: string; turnId: string }
+    }
+  | {
+      id: string | number
+      method: 'thread/fork'
+      params: {
+        threadId: string
+        lastTurnId?: string
+        beforeTurnId?: string
+        excludeTurns?: boolean
+      }
+    }
+  | {
+      id: string | number
+      method: 'vestry/toolPermission/resolve'
+      params: {
+        callId: string
+        approved: boolean
+        answers?: Record<string, string>
+      }
+    }
 
-export interface ProposalDecisionMessage {
-  proposal_id: string
-  status: 'ok' | 'not_found' | 'conflict' | 'error'
-  proposal?: unknown
-  detail?: string
+export type ChatUserInput =
+  | { type: 'text'; text: string; textElements?: Record<string, unknown>[] }
+  | { type: 'mention'; name: string; path: string }
+
+export interface ChatTurnWire {
+  id: string
+  items: unknown[]
+  itemsView: 'notLoaded' | 'summary' | 'full'
+  error: Record<string, unknown> | null
+  status: 'completed' | 'interrupted' | 'failed' | 'inProgress'
+  startedAt: number | null
+  completedAt: number | null
+  durationMs: number | null
+}
+
+export type ChatThreadItem =
+  | {
+      type: 'userMessage'
+      id: string
+      clientId: string | null
+      content: ChatUserInput[]
+    }
+  | { type: 'agentMessage'; id: string; text: string; phase?: string | null }
+  | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
+  | {
+      type: 'commandExecution'
+      id: string
+      command: string
+      cwd: string
+      status: 'inProgress' | 'completed' | 'failed' | 'declined'
+      aggregatedOutput: string | null
+      exitCode: number | null
+      durationMs: number | null
+    }
+  | {
+      type: 'fileChange'
+      id: string
+      changes: Record<string, unknown>[]
+      status: 'inProgress' | 'completed' | 'failed' | 'declined'
+    }
+  | {
+      type: 'mcpToolCall'
+      id: string
+      server: string
+      tool: string
+      status: 'inProgress' | 'completed' | 'failed'
+      arguments: unknown
+      result: unknown | null
+      error: unknown | null
+      durationMs: number | null
+    }
+  | {
+      type: 'dynamicToolCall'
+      id: string
+      namespace: string | null
+      tool: string
+      status: 'inProgress' | 'completed' | 'failed'
+      arguments: unknown
+      contentItems: unknown[] | null
+      success: boolean | null
+      durationMs: number | null
+    }
+
+export interface ItemStartedMessage {
+  type: 'item/started'
+  item: ChatThreadItem
+  threadId: string
+  turnId: string
+  startedAtMs: number
+}
+
+export interface ItemCompletedMessage {
+  type: 'item/completed'
+  item: ChatThreadItem
+  threadId: string
+  turnId: string
+  completedAtMs: number
+}
+
+export interface TurnLifecycleMessage {
+  type: 'turn/started' | 'turn/completed'
+  threadId: string
+  turn: ChatTurnWire
+}
+
+export interface ChatItemDeltaMessage {
+  type:
+    | 'item/agentMessage/delta'
+    | 'item/reasoning/summaryTextDelta'
+    | 'item/reasoning/summaryPartAdded'
+    | 'item/reasoning/textDelta'
+    | 'item/commandExecution/outputDelta'
+    | 'item/fileChange/patchUpdated'
+  threadId: string
+  turnId: string
+  itemId: string
+  delta?: string
+  summaryIndex?: number
+  contentIndex?: number
+  changes?: Record<string, unknown>[]
+}
+
+export interface ChatErrorNotification {
+  type: 'error'
+  error: Record<string, unknown>
+  willRetry: boolean
+  threadId: string
+  turnId: string
+}
+
+export type CanonicalChatNotification =
+  | TurnLifecycleMessage
+  | ItemStartedMessage
+  | ItemCompletedMessage
+  | ChatItemDeltaMessage
+  | ChatErrorNotification
+
+export class ChatWsRequestError extends Error {
+  readonly code: string
+  readonly data?: Record<string, unknown>
+
+  constructor(code: string, message: string, data?: Record<string, unknown>) {
+    super(message)
+    this.name = 'ChatWsRequestError'
+    this.code = code
+    this.data = data
+  }
 }
 
 export type ChatWsStatus = 'idle' | 'connecting' | 'open' | 'closed'
 
-export interface ChatWsHandlers extends SseParserOptions {
-  /**
-   * Envelope handler: receives `{globalSeq, event}` for every runtime event
-   * (replay + live). Preferred for the event-sourced ingest path that needs
-   * the session-monotonic cursor for idempotent projection. Fires before the
-   * per-type `on*` handlers.
-   */
-  onEnvelope?: (envelope: RuntimeEnvelope) => void
-  /** Live-first state; durable reasoning copies follow with a replay cursor. */
-  onTransientEvent?: (event: RealtimeRuntimeEvent) => void
-  /**
-   * Highest persisted seq replayed completed; live tail follows.
-   * `transcriptSource` distinguishes event-sourced sessions (`events`) from
-   * pre-`chat_run_events` sessions (`legacy`) so the client can fall back to
-   * the REST `/history` rendering path for the latter.
-   */
-  onReplayComplete?: (seq: number, transcriptSource?: 'events' | 'legacy') => void
-  /** Session-state sidecar (active tip + mutable answer-state hydration). */
+export interface ChatWsHandlers {
+  /** Explicit Vestry product sidecar, never a main-transcript lifecycle event. */
+  onSidecarEnvelope?: (envelope: RuntimeEnvelope) => void
+  /** Highest canonical seq replayed; the live tail follows. */
+  onReplayComplete?: (seq: number) => void
+  /** Session-state sidecar (visible Turn tip + mutable answer-state hydration). */
   onSessionState?: (message: SessionStateMessage) => void
-  /** Proposal approve/reject result broadcast by the actor (B4). */
-  onProposalDecision?: (message: ProposalDecisionMessage) => void
+  /** Codex item lifecycle notification used to commit pending steer input. */
+  onItemStarted?: (message: ItemStartedMessage) => void
+  onItemCompleted?: (message: ItemCompletedMessage) => void
+  onTurnStarted?: (message: TurnLifecycleMessage) => void
+  onTurnCompleted?: (message: TurnLifecycleMessage) => void
+  onThreadStarted?: (thread: Record<string, unknown>) => void
+  /** The sole main-transcript input: Codex v2 turn/item/error notifications. */
+  onCanonicalNotification?: (message: CanonicalChatNotification) => void
   onProtocolViolation?: (error: ProtocolViolation, runId: string | null, seq: number) => void
   onServerError?: (detail: string) => void
   onStatusChange?: (status: ChatWsStatus) => void
@@ -102,41 +250,50 @@ export interface SessionStateInteraction {
 /**
  * Sidecar frame (VES-168 a-session-state). Sent right after `replay_complete`,
  * carrying mutable metadata that does not live in the append-only event log:
- * the active branch tip, feedback votes, hydrated proposals, and verification.
+ * the newest visible Turn, feedback votes, hydrated proposals, and verification.
  */
 export interface SessionStateMessage {
   session_id: string
-  active_tip_interaction_id: string | null
+  active_tip_turn_id: string | null
   feedback_votes: Record<string, 1 | -1>
   interactions: SessionStateInteraction[]
 }
 
-const WS_MARKER_SUBPROTOCOL = 'vestry.v1'
+const WS_MARKER_SUBPROTOCOL = 'vestry.v2'
 const MAX_BACKOFF_MS = 15_000
 const MAX_DISTINCT_PROTOCOL_WARNINGS = 50
+const MAX_QUEUED_OPS = 512
 
-/**
- * Persisted sessions may contain the pre-contract `run_started.graph` field.
- * Keep the canonical parser strict; normalize only this known replay envelope
- * at the WebSocket compatibility boundary.
- */
-const normalizePersistedRuntimeEvent = (value: unknown): unknown => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const event = value as Record<string, unknown>
-  if (event.event !== 'run_started' || !Object.hasOwn(event, 'graph')) return value
-  const { graph: _removedRuntimeIdentity, ...currentContract } = event
-  return currentContract
-}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
-const isRealtimeRuntimeEvent = (event: RuntimeStreamEvent): event is RealtimeRuntimeEvent => {
-  switch (event.event) {
-    case 'answer_preview_delta':
-    case 'answer_preview_retract':
-    case 'answer_preview_reset':
-    case 'reasoning_window_started':
-    case 'reasoning_delta':
-    case 'reasoning_window_completed':
-      return true
+const isChatThreadItem = (value: unknown): value is ChatThreadItem => {
+  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.type !== 'string')
+    return false
+  switch (value.type) {
+    case 'userMessage':
+      return (
+        Array.isArray(value.content) &&
+        (value.clientId === null ||
+          value.clientId === undefined ||
+          typeof value.clientId === 'string')
+      )
+    case 'agentMessage':
+      return typeof value.text === 'string'
+    case 'reasoning':
+      return Array.isArray(value.summary) && Array.isArray(value.content)
+    case 'commandExecution':
+      return typeof value.command === 'string' && typeof value.status === 'string'
+    case 'fileChange':
+      return Array.isArray(value.changes) && typeof value.status === 'string'
+    case 'mcpToolCall':
+      return (
+        typeof value.server === 'string' &&
+        typeof value.tool === 'string' &&
+        typeof value.status === 'string'
+      )
+    case 'dynamicToolCall':
+      return typeof value.tool === 'string' && typeof value.status === 'string'
     default:
       return false
   }
@@ -147,81 +304,12 @@ const toWsUrl = (httpBase: string): string => {
   return `${base.replace(/^http/, 'ws')}/agents/ws`
 }
 
-const dispatchRuntimeEvent = (
+const dispatchSidecarEvent = (
   event: RuntimeStreamEvent,
   handlers: ChatWsHandlers,
   globalSeq: number
 ): void => {
-  handlers.onEnvelope?.({ globalSeq, event })
-  handlers.onEvent?.(event)
-  switch (event.event) {
-    case 'run_started':
-      handlers.onRunStarted?.(event)
-      break
-    case 'work_update':
-      handlers.onWorkUpdate?.(event)
-      break
-    case 'work_activity':
-      handlers.onWorkActivity?.(event)
-      break
-    case 'retrieval':
-      handlers.onRetrieval?.(event)
-      break
-    case 'tool_call':
-      handlers.onToolCall?.(event)
-      break
-    case 'tool_permission_request':
-      handlers.onToolPermissionRequest?.(event)
-      break
-    case 'tool_permission_resolved':
-      handlers.onToolPermissionResolved?.(event)
-      break
-    case 'tool_result':
-      handlers.onToolResult?.(event)
-      break
-    case 'verification':
-      handlers.onVerification?.(event)
-      break
-    case 'reasoning_window_started':
-      handlers.onReasoningWindowStarted?.(event)
-      break
-    case 'reasoning_delta':
-      handlers.onReasoningDelta?.(event)
-      break
-    case 'reasoning_window_completed':
-      handlers.onReasoningWindowCompleted?.(event)
-      break
-    case 'assistant_message_started':
-      handlers.onAssistantMessageStarted?.(event)
-      break
-    case 'assistant_message_delta':
-      handlers.onAssistantMessageDelta?.(event)
-      break
-    case 'assistant_message':
-      handlers.onAssistantMessage?.(event)
-      break
-    case 'answer_preview_delta':
-      handlers.onAnswerPreviewDelta?.(event)
-      break
-    case 'answer_preview_retract':
-      handlers.onAnswerPreviewRetract?.(event)
-      break
-    case 'answer_preview_reset':
-      handlers.onAnswerPreviewReset?.(event)
-      break
-    case 'answer_document':
-      handlers.onAnswerDocument?.(event)
-      break
-    case 'artifact':
-      handlers.onArtifact?.(event)
-      break
-    case 'run_completed':
-      handlers.onRunCompleted?.(event)
-      break
-    case 'run_failed':
-      handlers.onRunFailed?.(event)
-      break
-  }
+  handlers.onSidecarEnvelope?.({ globalSeq, event })
 }
 
 /**
@@ -242,7 +330,15 @@ export class ChatWsClient {
   // calls can't race two sockets onto `this.socket`.
   private connecting = false
   private closedByCaller = false
-  private pendingOps: ChatClientOp[] = []
+  private outboundQueue: ChatClientRequest[] = []
+  private pendingRequests = new Map<
+    string | number,
+    {
+      resolve: (result: unknown) => void
+      reject: (error: ChatWsRequestError) => void
+      sent: boolean
+    }
+  >()
   private loggedProtocolWarnings = new Set<string>()
 
   constructor(handlers: ChatWsHandlers = {}) {
@@ -282,7 +378,8 @@ export class ChatWsClient {
     this.lastSeqBySession.clear()
     this.reconnectAttempts = 0
     this.connecting = false
-    this.clearPendingOps()
+    this.rejectAllRequests('TRANSPORT_RESET', 'chat transport state was reset')
+    this.clearOutboundQueue()
   }
 
   /** Connect (or re-point) to a session. Replays from `afterSeq`. */
@@ -305,6 +402,10 @@ export class ChatWsClient {
       const previousSocket = this.socket
       this.socket = null
       previousSocket?.close()
+      if (previousSessionId !== null) {
+        this.rejectAllRequests('THREAD_CHANGED', 'chat request belongs to the previous thread')
+        this.clearOutboundQueue()
+      }
       this.connecting = false
       this.reconnectAttempts = 0
     }
@@ -345,16 +446,24 @@ export class ChatWsClient {
         this.reconnectAttempts = 0
         this.setStatus('open')
         this.rawSend({
-          op: 'subscribe',
-          session_id: this.sessionId as string,
-          after_seq: this.lastSeq,
-          capabilities: ['work_activity'],
-          ...(token ? { access_token: token } : {}),
+          id: crypto.randomUUID(),
+          method: 'vestry/subscribe',
+          params: {
+            sessionId: this.sessionId as string,
+            afterSeq: this.lastSeq,
+            ...(token ? { accessToken: token } : {}),
+          },
         })
-        const queuedOps = this.pendingOps.splice(0)
-        adjustWebSocketQueuedOps(-queuedOps.length)
-        for (const op of queuedOps) {
-          this.rawSend(op)
+        const queuedRequests = this.outboundQueue.splice(0)
+        const criticalRequests = queuedRequests.filter((request) =>
+          ChatWsClient.isCriticalRequest(request)
+        )
+        const ordinaryRequests = queuedRequests.filter(
+          (request) => !ChatWsClient.isCriticalRequest(request)
+        )
+        adjustWebSocketQueuedOps(-queuedRequests.length)
+        for (const request of [...criticalRequests, ...ordinaryRequests]) {
+          this.sendNow(request)
         }
       }
       socket.onmessage = (raw) => {
@@ -367,6 +476,10 @@ export class ChatWsClient {
       socket.onclose = () => {
         if (this.socket !== socket) return
         this.socket = null
+        this.rejectSentRequests(
+          'TRANSPORT_DISCONNECTED',
+          'chat transport disconnected before the response arrived'
+        )
         this.setStatus('closed')
         if (!this.closedByCaller) {
           this.scheduleReconnect()
@@ -377,30 +490,69 @@ export class ChatWsClient {
     }
   }
 
+  private static isCriticalRequest(request: ChatClientRequest): boolean {
+    return (
+      request.method === 'turn/start' ||
+      request.method === 'turn/steer' ||
+      request.method === 'turn/interrupt'
+    )
+  }
+
   private handleMessage(data: unknown): void {
     if (typeof data !== 'string') {
       recordWebSocketProtocolError()
       return
     }
-    let message: { type?: string; seq?: number; data?: unknown; [k: string]: unknown }
+    let message: {
+      id?: string | number
+      method?: string
+      params?: unknown
+      result?: unknown
+      error?: unknown
+    }
     try {
       message = JSON.parse(data)
     } catch {
       recordWebSocketProtocolError()
       return
     }
-    switch (message.type) {
-      case 'event': {
-        const seq = typeof message.seq === 'number' ? message.seq : 0
+    const params =
+      message.params && typeof message.params === 'object' && !Array.isArray(message.params)
+        ? (message.params as Record<string, unknown>)
+        : null
+    switch (message.method) {
+      case 'vestry/work/update':
+      case 'vestry/work/activity':
+      case 'vestry/retrieval':
+      case 'vestry/toolPermission/requested':
+      case 'vestry/toolPermission/resolved':
+      case 'vestry/tool/result':
+      case 'vestry/verification/updated':
+      case 'vestry/answer/document':
+      case 'vestry/artifact/created': {
+        const seq = typeof params?.seq === 'number' ? params.seq : 0
         if (seq <= this.lastSeq) return
-        const normalizedEvent = normalizePersistedRuntimeEvent(message.data)
-        const parsed = safeParseRuntimeStreamEvent(normalizedEvent)
+        const eventNameByMethod = {
+          'vestry/work/update': 'work_update',
+          'vestry/work/activity': 'work_activity',
+          'vestry/retrieval': 'retrieval',
+          'vestry/toolPermission/requested': 'tool_permission_request',
+          'vestry/toolPermission/resolved': 'tool_permission_resolved',
+          'vestry/tool/result': 'tool_result',
+          'vestry/verification/updated': 'verification',
+          'vestry/answer/document': 'answer_document',
+          'vestry/artifact/created': 'artifact',
+        } as const
+        const eventParams = Object.fromEntries(
+          Object.entries(params ?? {}).filter(([key]) => key !== 'seq')
+        )
+        const parsed = safeParseRuntimeStreamEvent({
+          ...eventParams,
+          event: eventNameByMethod[message.method],
+        })
         if (!parsed.success) {
           recordWebSocketProtocolError()
-          const rawEvent =
-            message.data && typeof message.data === 'object' && !Array.isArray(message.data)
-              ? (message.data as Record<string, unknown>)
-              : null
+          const rawEvent = eventParams
           this.handlers.onProtocolViolation?.(
             new ProtocolViolation('Invalid runtime event contract', parsed.error.issues),
             typeof rawEvent?.run_id === 'string' ? rawEvent.run_id : null,
@@ -427,79 +579,293 @@ export class ChatWsClient {
           this.lastSeqBySession.set(this.sessionId, this.lastSeq)
         }
         recordWebSocketEvent()
-        dispatchRuntimeEvent(parsed.data, this.handlers, seq)
-        break
+        dispatchSidecarEvent(parsed.data, this.handlers, seq)
+        return
       }
-      case 'transient_event': {
-        const parsed = safeParseRuntimeStreamEvent(message.data)
-        if (!parsed.success) {
-          recordWebSocketProtocolError()
-          const rawEvent =
-            message.data && typeof message.data === 'object' && !Array.isArray(message.data)
-              ? (message.data as Record<string, unknown>)
-              : null
-          this.handlers.onProtocolViolation?.(
-            new ProtocolViolation('Invalid transient runtime event contract', parsed.error.issues),
-            typeof rawEvent?.run_id === 'string' ? rawEvent.run_id : null,
-            this.lastSeq
-          )
-          return
-        }
-        if (!isRealtimeRuntimeEvent(parsed.data)) {
-          recordWebSocketProtocolError()
-          this.handlers.onProtocolViolation?.(
-            new ProtocolViolation('Non-realtime event sent through transient channel'),
-            parsed.data.run_id,
-            this.lastSeq
-          )
-          return
-        }
-        recordWebSocketEvent()
-        this.handlers.onTransientEvent?.(parsed.data)
-        break
-      }
-      case 'replay_complete': {
-        const seq = typeof message.seq === 'number' ? message.seq : this.lastSeq
+      case 'vestry/replay/completed': {
+        const seq = typeof params?.seq === 'number' ? params.seq : this.lastSeq
         this.lastSeq = Math.max(this.lastSeq, seq)
         if (this.sessionId) {
           this.lastSeqBySession.set(this.sessionId, this.lastSeq)
         }
-        const transcriptSource =
-          message.transcript_source === 'legacy' || message.transcript_source === 'events'
-            ? message.transcript_source
-            : undefined
-        this.handlers.onReplayComplete?.(this.lastSeq, transcriptSource)
-        break
+        this.handlers.onReplayComplete?.(this.lastSeq)
+        return
       }
-      case 'session_state':
-        this.handlers.onSessionState?.(message as unknown as SessionStateMessage)
-        break
-      case 'proposal_decision':
-        this.handlers.onProposalDecision?.(message as unknown as ProposalDecisionMessage)
-        break
-      case 'error':
-        this.handlers.onServerError?.(String(message.detail ?? 'Unknown error'))
-        break
+      case 'vestry/session/state':
+        if (!params) {
+          recordWebSocketProtocolError()
+          return
+        }
+        this.handlers.onSessionState?.({
+          session_id: typeof params.sessionId === 'string' ? params.sessionId : '',
+          active_tip_turn_id:
+            typeof params.activeTipTurnId === 'string' ? params.activeTipTurnId : null,
+          feedback_votes:
+            params.feedbackVotes &&
+            typeof params.feedbackVotes === 'object' &&
+            !Array.isArray(params.feedbackVotes)
+              ? (params.feedbackVotes as Record<string, 1 | -1>)
+              : {},
+          interactions: Array.isArray(params.interactions)
+            ? (params.interactions as SessionStateInteraction[])
+            : [],
+        })
+        return
+      case 'vestry/cursor/advanced': {
+        const seq = typeof params?.seq === 'number' ? params.seq : this.lastSeq
+        this.lastSeq = Math.max(this.lastSeq, seq)
+        if (this.sessionId) this.lastSeqBySession.set(this.sessionId, this.lastSeq)
+        return
+      }
+      case 'thread/started': {
+        if (!isRecord(params?.thread) || typeof params.thread.id !== 'string') {
+          recordWebSocketProtocolError()
+          return
+        }
+        this.handlers.onThreadStarted?.(params.thread)
+        return
+      }
+      case 'turn/started':
+      case 'turn/completed': {
+        const turn = params?.turn
+        if (
+          !turn ||
+          typeof turn !== 'object' ||
+          Array.isArray(turn) ||
+          typeof (turn as Record<string, unknown>).id !== 'string' ||
+          !Array.isArray((turn as Record<string, unknown>).items) ||
+          typeof (turn as Record<string, unknown>).itemsView !== 'string' ||
+          typeof (turn as Record<string, unknown>).status !== 'string' ||
+          typeof params?.threadId !== 'string'
+        ) {
+          recordWebSocketProtocolError()
+          return
+        }
+        const lifecycleMessage: TurnLifecycleMessage = {
+          type: message.method,
+          threadId: params.threadId,
+          turn: turn as unknown as ChatTurnWire,
+        }
+        this.handlers.onCanonicalNotification?.(lifecycleMessage)
+        if (message.method === 'turn/started') {
+          this.handlers.onTurnStarted?.(lifecycleMessage)
+        } else {
+          this.handlers.onTurnCompleted?.(lifecycleMessage)
+        }
+        return
+      }
+      case 'item/started': {
+        const item = params?.item
+        if (
+          !isChatThreadItem(item) ||
+          typeof params?.threadId !== 'string' ||
+          typeof params.turnId !== 'string' ||
+          typeof params.startedAtMs !== 'number'
+        ) {
+          recordWebSocketProtocolError()
+          return
+        }
+        const notification: ItemStartedMessage = {
+          type: 'item/started',
+          item,
+          threadId: params.threadId,
+          turnId: params.turnId,
+          startedAtMs: params.startedAtMs,
+        }
+        this.handlers.onCanonicalNotification?.(notification)
+        this.handlers.onItemStarted?.(notification)
+        return
+      }
+      case 'item/completed': {
+        const item = params?.item
+        if (
+          !isChatThreadItem(item) ||
+          typeof params?.threadId !== 'string' ||
+          typeof params.turnId !== 'string' ||
+          typeof params.completedAtMs !== 'number'
+        ) {
+          recordWebSocketProtocolError()
+          return
+        }
+        const notification: ItemCompletedMessage = {
+          type: 'item/completed',
+          item,
+          threadId: params.threadId,
+          turnId: params.turnId,
+          completedAtMs: params.completedAtMs,
+        }
+        this.handlers.onCanonicalNotification?.(notification)
+        this.handlers.onItemCompleted?.(notification)
+        return
+      }
+      case 'item/agentMessage/delta':
+      case 'item/reasoning/summaryTextDelta':
+      case 'item/reasoning/summaryPartAdded':
+      case 'item/reasoning/textDelta':
+      case 'item/commandExecution/outputDelta':
+      case 'item/fileChange/patchUpdated': {
+        if (
+          typeof params?.threadId !== 'string' ||
+          typeof params.turnId !== 'string' ||
+          typeof params.itemId !== 'string'
+        ) {
+          recordWebSocketProtocolError()
+          return
+        }
+        const needsDelta =
+          message.method !== 'item/reasoning/summaryPartAdded' &&
+          message.method !== 'item/fileChange/patchUpdated'
+        if (needsDelta && typeof params.delta !== 'string') {
+          recordWebSocketProtocolError()
+          return
+        }
+        if (
+          (message.method === 'item/reasoning/summaryTextDelta' ||
+            message.method === 'item/reasoning/summaryPartAdded') &&
+          typeof params.summaryIndex !== 'number'
+        ) {
+          recordWebSocketProtocolError()
+          return
+        }
+        if (
+          message.method === 'item/reasoning/textDelta' &&
+          typeof params.contentIndex !== 'number'
+        ) {
+          recordWebSocketProtocolError()
+          return
+        }
+        if (message.method === 'item/fileChange/patchUpdated' && !Array.isArray(params.changes)) {
+          recordWebSocketProtocolError()
+          return
+        }
+        const notification: ChatItemDeltaMessage = {
+          type: message.method,
+          threadId: params.threadId,
+          turnId: params.turnId,
+          itemId: params.itemId,
+          ...(typeof params.delta === 'string' ? { delta: params.delta } : {}),
+          ...(typeof params.summaryIndex === 'number' ? { summaryIndex: params.summaryIndex } : {}),
+          ...(typeof params.contentIndex === 'number' ? { contentIndex: params.contentIndex } : {}),
+          ...(Array.isArray(params.changes)
+            ? { changes: params.changes as Record<string, unknown>[] }
+            : {}),
+        }
+        this.handlers.onCanonicalNotification?.(notification)
+        return
+      }
+      case 'error': {
+        if (
+          !isRecord(params?.error) ||
+          typeof params?.willRetry !== 'boolean' ||
+          typeof params.threadId !== 'string' ||
+          typeof params.turnId !== 'string'
+        ) {
+          recordWebSocketProtocolError()
+          return
+        }
+        const notification: ChatErrorNotification = {
+          type: 'error',
+          error: params.error,
+          willRetry: params.willRetry,
+          threadId: params.threadId,
+          turnId: params.turnId,
+        }
+        this.handlers.onCanonicalNotification?.(notification)
+        return
+      }
     }
-  }
 
-  /** Send an op now if open; otherwise queue until the socket reconnects. */
-  send(op: ChatClientOp): void {
-    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-      this.rawSend(op)
+    const requestId =
+      typeof message.id === 'string' || typeof message.id === 'number' ? message.id : null
+    if (requestId === null) {
+      recordWebSocketProtocolError()
       return
     }
-    if (op.op !== 'subscribe') {
-      this.pendingOps.push(op)
-      adjustWebSocketQueuedOps(1)
+    const pending = this.pendingRequests.get(requestId)
+    if (!pending) return
+    this.pendingRequests.delete(requestId)
+    if (message.error && typeof message.error === 'object' && !Array.isArray(message.error)) {
+      const value = message.error as Record<string, unknown>
+      const data =
+        value.data && typeof value.data === 'object' && !Array.isArray(value.data)
+          ? (value.data as Record<string, unknown>)
+          : undefined
+      pending.reject(
+        new ChatWsRequestError(
+          typeof data?.code === 'string'
+            ? data.code
+            : typeof value.code === 'number'
+              ? String(value.code)
+              : 'REQUEST_FAILED',
+          typeof value.message === 'string' ? value.message : 'Chat request failed',
+          data
+        )
+      )
+      return
     }
+    pending.resolve(message.result ?? {})
+  }
+
+  /** Send a request now if open; otherwise queue until the socket reconnects. */
+  send(request: ChatClientRequest): void {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.sendNow(request)
+      return
+    }
+    if (request.method === 'vestry/subscribe') return
+    if (this.outboundQueue.length >= MAX_QUEUED_OPS) {
+      throw new ChatWsRequestError(
+        'TURN_QUEUE_FULL',
+        `chat transport queue reached its ${MAX_QUEUED_OPS}-request limit`
+      )
+    }
+    this.outboundQueue.push(request)
+    adjustWebSocketQueuedOps(1)
     void this.open(this.connectEpoch)
   }
 
-  private rawSend(op: ChatClientOp): void {
-    if (this.socket?.readyState === WebSocket.OPEN) {
-      this.socket.send(JSON.stringify(op))
+  /** Send one correlated Codex method and resolve only its matching response. */
+  request<Result>(request: ChatClientRequest): Promise<Result> {
+    if (this.pendingRequests.has(request.id)) {
+      return Promise.reject(
+        new ChatWsRequestError(
+          'DUPLICATE_REQUEST_ID',
+          `request id ${request.id} is already pending`
+        )
+      )
     }
+    return new Promise<Result>((resolve, reject) => {
+      this.pendingRequests.set(request.id, {
+        resolve: (result) => resolve(result as Result),
+        reject,
+        sent: false,
+      })
+      try {
+        this.send(request)
+      } catch (error) {
+        this.pendingRequests.delete(request.id)
+        reject(
+          error instanceof ChatWsRequestError
+            ? error
+            : new ChatWsRequestError('TRANSPORT_SEND_FAILED', 'failed to send chat request')
+        )
+      }
+    })
+  }
+
+  private sendNow(request: ChatClientRequest): void {
+    const sent = this.rawSend(request)
+    if (!sent) return
+    const pending = this.pendingRequests.get(request.id)
+    if (pending) pending.sent = true
+  }
+
+  private rawSend(request: ChatClientRequest): boolean {
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify(request))
+      return true
+    }
+    return false
   }
 
   private scheduleReconnect(): void {
@@ -518,9 +884,24 @@ export class ChatWsClient {
     this.handlers.onStatusChange?.(status)
   }
 
-  private clearPendingOps(): void {
-    adjustWebSocketQueuedOps(-this.pendingOps.length)
-    this.pendingOps = []
+  private clearOutboundQueue(): void {
+    adjustWebSocketQueuedOps(-this.outboundQueue.length)
+    this.outboundQueue = []
+  }
+
+  private rejectSentRequests(code: string, message: string): void {
+    for (const [requestId, pending] of this.pendingRequests) {
+      if (!pending.sent) continue
+      this.pendingRequests.delete(requestId)
+      pending.reject(new ChatWsRequestError(code, message))
+    }
+  }
+
+  private rejectAllRequests(code: string, message: string): void {
+    for (const pending of this.pendingRequests.values()) {
+      pending.reject(new ChatWsRequestError(code, message))
+    }
+    this.pendingRequests.clear()
   }
 
   close(): void {
@@ -529,7 +910,8 @@ export class ChatWsClient {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
-    this.clearPendingOps()
+    this.rejectAllRequests('TRANSPORT_CLOSED', 'chat transport was closed')
+    this.clearOutboundQueue()
     this.socket?.close()
     this.socket = null
     this.setStatus('closed')

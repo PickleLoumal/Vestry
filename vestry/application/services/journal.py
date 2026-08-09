@@ -101,9 +101,10 @@ class JournalSpec:
     occurred_at: date
     description: str
     primary_category_id: str | None
-    source_type: str | None
-    source_id: str | None
     external_ref: str | None
+    tags: tuple[str, ...]
+    exclude_from_budget: bool
+    exclude_from_ei: bool
     status: str
     postings: list[PostingSpec]
     fx_execution: FxExecutionSpec | None = None
@@ -123,9 +124,10 @@ class JournalCommand:
     fx_rate_source: str | None
     fx_fee_money: Money | None
     fx_fee_category_id: str | None
-    source_type: str | None
-    source_id: str | None
     external_ref: str | None
+    tags: tuple[str, ...] = ()
+    exclude_from_budget: bool = False
+    exclude_from_ei: bool = False
     status: str = "posted"
     reference_fx_rate: Decimal | None = None
     reference_fx_rate_source: str | None = None
@@ -137,6 +139,7 @@ class JournalCommand:
             raise ValueError(f"Unsupported entry_kind: {self.entry_kind}")
         object.__setattr__(self, "entry_kind", entry_kind)
         object.__setattr__(self, "description", (self.description or "").strip())
+        object.__setattr__(self, "tags", tuple(self.tags))
         if self.executed_fx_rate is not None:
             object.__setattr__(self, "executed_fx_rate", _to_decimal(self.executed_fx_rate))
         if self.reference_fx_rate is not None:
@@ -226,9 +229,10 @@ def _build_single_account_spec(
         occurred_at=command.occurred_at,
         description=command.description,
         primary_category_id=command.primary_category_id,
-        source_type=command.source_type,
-        source_id=command.source_id,
         external_ref=command.external_ref,
+        tags=command.tags,
+        exclude_from_budget=command.exclude_from_budget,
+        exclude_from_ei=command.exclude_from_ei,
         status=command.status,
         postings=postings,
         fx_execution=fx_execution,
@@ -303,9 +307,10 @@ def _build_transfer_like_spec(
         occurred_at=command.occurred_at,
         description=command.description,
         primary_category_id=command.primary_category_id,
-        source_type=command.source_type,
-        source_id=command.source_id,
         external_ref=command.external_ref,
+        tags=command.tags,
+        exclude_from_budget=command.exclude_from_budget,
+        exclude_from_ei=command.exclude_from_ei,
         status=command.status,
         postings=postings,
         fx_execution=fx_execution,
@@ -328,7 +333,7 @@ def _build_fx_execution(command: JournalCommand) -> FxExecutionSpec | None:
         executed_rate=command.executed_fx_rate,
         fee_amount=command.fx_fee_money.amount if command.fx_fee_money is not None else None,
         fee_currency=command.fx_fee_money.currency if command.fx_fee_money is not None else None,
-        source=command.fx_rate_source or command.source_type,
+        source=command.fx_rate_source or "explicit_execution",
         reference_rate=command.reference_fx_rate,
         reference_rate_source=command.reference_fx_rate_source,
         gain_loss_amount=(

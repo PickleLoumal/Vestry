@@ -2,307 +2,280 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
-from vestry.ledger.models import GoalEvaluationSnapshotModel, GoalModel
+from vestry.domain.goals import GoalCommandStateConflictError
+from vestry.ledger.models import (
+    GoalDefinitionRevisionModel,
+    GoalFactorRuleModel,
+    GoalFundingBindingModel,
+    GoalLifecycleEventModel,
+    GoalModel,
+)
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 
 
-def _goal_model(**overrides):
-    base = {
-        "id": uuid4(),
-        "ledger_id": uuid4(),
-        "title": "Keep runway above 5 months",
-        "template_id": "runway_cash_reserve",
-        "kind": "quantified",
-        "status": "active",
-        "priority": "critical",
-        "scope_type": "ledger",
-        "scope_ref_id": None,
-        "scope_value": None,
-        "primary_metric": {
-            "metric_id": "survival_runway.months",
-            "operator": "gte",
-            "target_value": 5,
-        },
-        "guardrails": [],
-        "target_date": date(2026, 12, 31),
-        "metadata_json": {"source": "chat"},
-        "created_at": datetime(2026, 6, 6, tzinfo=timezone.utc),
-        "updated_at": datetime(2026, 6, 6, tzinfo=timezone.utc),
-    }
-    base.update(overrides)
-    return GoalModel(**base)
-
-
-def test_goal_repository_to_dict_serializes_goal_row() -> None:
-    row = _goal_model()
-
-    result = LedgerGoalRepository._to_dict(row)
-
-    assert result["id"] == str(row.id)
-    assert result["template_id"] == "runway_cash_reserve"
-    assert result["target_date"] == "2026-12-31"
-    assert result["metadata"] == {"source": "chat"}
-    assert result["primary_metric"]["target_value"] == 5
-
-
-@pytest.mark.asyncio
-async def test_goal_repository_create_persists_goal_model(monkeypatch) -> None:
+def _rows():
     ledger_id = uuid4()
-    added: list[GoalModel] = []
-
-    class _Session:
-        def add(self, row):
-            added.append(row)
-
-        async def flush(self):
-            for row in added:
-                row.id = uuid4()
-                row.ledger_id = ledger_id
-                row.created_at = datetime(2026, 6, 6, tzinfo=timezone.utc)
-                row.updated_at = datetime(2026, 6, 6, tzinfo=timezone.utc)
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield _Session()
-
-    repo = LedgerGoalRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.goal.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
-    result = await repo.create(
-        {
-            "title": "Keep runway above 5 months",
-            "template_id": "runway_cash_reserve",
-            "status": "draft",
-            "priority": "critical",
-            "scope_type": "ledger",
-            "primary_metric": {
-                "metric_id": "survival_runway.months",
-                "operator": "gte",
-                "target_value": 5,
-            },
-            "metadata": {"source": "chat"},
-        }
-    )
-
-    assert len(added) == 1
-    assert added[0].title == "Keep runway above 5 months"
-    assert added[0].metadata_json == {"source": "chat"}
-    assert result["id"] == str(added[0].id)
-
-
-@pytest.mark.asyncio
-async def test_goal_repository_update_rejects_unknown_fields() -> None:
-    repo = LedgerGoalRepository()
-
-    with pytest.raises(ValueError, match="Unsupported goal fields"):
-        await repo.update(str(uuid4()), {"ledger_id": str(uuid4())})
-
-
-@pytest.mark.asyncio
-async def test_goal_repository_update_refreshes_row_before_serializing(
-    monkeypatch,
-) -> None:
-    ledger_id = uuid4()
-    row = _goal_model(id=uuid4(), ledger_id=ledger_id, status="draft")
-    refreshed: list[GoalModel] = []
-
-    class _Session:
-        async def get(self, _model, _id):
-            return row
-
-        async def flush(self):
-            row.updated_at = None
-
-        async def refresh(self, refreshed_row):
-            refreshed.append(refreshed_row)
-            refreshed_row.updated_at = datetime(2026, 6, 7, tzinfo=timezone.utc)
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield _Session()
-
-    repo = LedgerGoalRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.goal.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
-    result = await repo.update(str(row.id), {"status": "active"})
-
-    assert row.status == "active"
-    assert refreshed == [row]
-    assert result is not None
-    assert result["status"] == "active"
-    assert result["updated_at"] == datetime(2026, 6, 7, tzinfo=timezone.utc)
-
-
-@pytest.mark.asyncio
-async def test_archived_savings_goal_cannot_be_reactivated(monkeypatch) -> None:
-    ledger_id = uuid4()
-    row = _goal_model(
-        ledger_id=ledger_id,
-        kind="savings",
-        status="archived",
-        primary_metric=None,
-        guardrails=[],
-    )
-
-    class _Session:
-        async def get(self, _model, _id):
-            return row
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield _Session()
-
-    repo = LedgerGoalRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.goal.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
-    with pytest.raises(ValueError, match="cannot be reactivated"):
-        await repo.update(str(row.id), {"status": "active"})
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "patch",
-    [
-        {
-            "primary_metric": {
-                "metric_id": "survival_runway.months",
-                "operator": "gte",
-                "target_value": 5,
-            }
-        },
-        {"guardrails": []},
-    ],
-)
-async def test_savings_goal_rejects_quantified_metric_patch(
-    monkeypatch,
-    patch: dict[str, object],
-) -> None:
-    ledger_id = uuid4()
-    row = _goal_model(
-        ledger_id=ledger_id,
-        kind="savings",
-        primary_metric=None,
-        guardrails=[],
-    )
-
-    class _Session:
-        async def get(self, _model, _id):
-            return row
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield _Session()
-
-    repo = LedgerGoalRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.goal.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
-    with pytest.raises(ValueError, match="derive progress"):
-        await repo.update(str(row.id), patch)
-
-
-def test_goal_repository_snapshot_to_dict_serializes_evaluation_row() -> None:
     goal_id = uuid4()
-    ledger_id = uuid4()
-    row = GoalEvaluationSnapshotModel(
-        id=uuid4(),
+    revision_id = uuid4()
+    now = datetime(2026, 8, 7, tzinfo=timezone.utc)
+    goal = GoalModel(
+        id=goal_id,
+        ledger_id=ledger_id,
+        lifecycle_state="active",
+        current_definition_revision_id=revision_id,
+        created_at=now,
+        updated_at=now,
+    )
+    revision = GoalDefinitionRevisionModel(
+        id=revision_id,
         goal_id=goal_id,
         ledger_id=ledger_id,
-        evaluated_at=datetime(2026, 6, 6, tzinfo=timezone.utc),
-        primary_metric_value={
-            "metric_id": "survival_runway.months",
-            "current_value": 5.4,
-        },
-        guardrail_values=[
-            {"metric_id": "savings_rate_percent", "current_value": 22.5}
-        ],
-        health_score=100,
-        status="on_track",
-        blockers=[],
-        quant_meta={"transactions_analyzed": 48},
-        created_at=datetime(2026, 6, 6, tzinfo=timezone.utc),
+        revision_number=2,
+        title="Emergency resilience",
+        purpose="Maintain liquid coverage.",
+        importance="standard",
+        effective_from=date(2026, 8, 1),
+        metadata_json={},
+        recorded_at=now,
+    )
+    factor = GoalFactorRuleModel(
+        id=uuid4(),
+        definition_revision_id=revision_id,
+        ledger_id=ledger_id,
+        metric_key="liquidity_coverage_months",
+        identity_key="liquidity_coverage_months:ledger:trailing_months:3",
+        enabled=True,
+        label="Liquidity coverage",
+        unit="months",
+        scope_json={"type": "ledger"},
+        window_json={"kind": "trailing_months", "months": 3},
+        presentation_role="primary",
+        health_effect="required",
+        direction="at_least",
+        healthy_boundary=Decimal("6"),
+        critical_boundary=Decimal("4"),
+        position=0,
+    )
+    return ledger_id, goal, revision, factor
+
+
+def test_goal_projection_exposes_revisioned_definition_without_legacy_status() -> None:
+    _, goal, revision, factor = _rows()
+
+    result = LedgerGoalRepository._to_dict(goal, revision, [factor])
+
+    assert result["lifecycle_state"] == "active"
+    assert result["allowed_lifecycle_targets"] == ["paused", "archived"]
+    assert result["definition"]["revision_number"] == 2
+    assert (
+        result["definition"]["factors"][0]["metric_key"] == "liquidity_coverage_months"
+    )
+    assert result["assessment"] is None
+    assert "status" not in result
+    assert "primary_metric" not in result
+    assert "guardrails" not in result
+
+
+def test_goal_projection_excludes_funded_archive_from_ordinary_targets() -> None:
+    _, goal, revision, factor = _rows()
+
+    funded = LedgerGoalRepository._to_dict(
+        goal,
+        revision,
+        [factor],
+        funding={"binding_revision": 1},
     )
 
-    result = LedgerGoalRepository._snapshot_to_dict(row)
-
-    assert result["id"] == str(row.id)
-    assert result["goal_id"] == str(goal_id)
-    assert result["health_score"] == 100.0
-    assert result["status"] == "on_track"
-    assert result["quant_meta"] == {"transactions_analyzed": 48}
+    assert funded["allowed_lifecycle_targets"] == ["paused"]
 
 
 @pytest.mark.asyncio
-async def test_goal_repository_create_evaluation_snapshot_persists_model(
-    monkeypatch,
-) -> None:
-    ledger_id = uuid4()
-    goal = _goal_model(ledger_id=ledger_id)
-    added: list[GoalEvaluationSnapshotModel] = []
+async def test_lifecycle_transition_appends_an_event(monkeypatch) -> None:
+    ledger_id, goal, _, _ = _rows()
+    added: list[object] = []
 
-    class _Session:
-        async def get(self, model, row_id):
-            assert model is GoalModel
-            assert row_id == goal.id
-            return goal
+    class Session:
+        async def get(self, model, row_id, **_kwargs):
+            if model is GoalModel:
+                assert row_id == goal.id
+                return goal
+            if model is GoalFundingBindingModel:
+                return None
+            raise AssertionError(model)
 
         def add(self, row):
             added.append(row)
 
         async def flush(self):
-            for row in added:
-                row.id = uuid4()
-                row.evaluated_at = datetime(2026, 6, 6, tzinfo=timezone.utc)
-                row.created_at = datetime(2026, 6, 6, tzinfo=timezone.utc)
+            return None
 
     @asynccontextmanager
-    async def _fake_session_scope():
-        yield _Session()
+    async def fake_scope():
+        yield Session()
 
     repo = LedgerGoalRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.goal.session_scope",
-        _fake_session_scope,
-    )
+    monkeypatch.setattr("vestry.ledger.repositories.goal.session_scope", fake_scope)
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        repo,
+        "_active_funding_binding",
+        AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(
+        repo,
+        "_begin_command",
+        AsyncMock(return_value=(object(), None)),
+    )
+    monkeypatch.setattr(
+        repo,
+        "_complete_command",
+        AsyncMock(side_effect=lambda **kwargs: kwargs["result"]),
+    )
+    monkeypatch.setattr(
+        repo, "_project_goal", AsyncMock(return_value={"id": str(goal.id)})
+    )
 
-    result = await repo.create_evaluation_snapshot(
+    result = await repo.transition_lifecycle(
         str(goal.id),
-        {
-            "primary_metric_value": {
-                "metric_id": "survival_runway.months",
-                "current_value": 5.4,
-            },
-            "guardrail_values": [],
-            "health_score": 100.0,
-            "status": "on_track",
-            "blockers": [],
-            "quant_meta": {"transactions_analyzed": 48},
+        to_state="paused",
+        reason="Reviewing assumptions",
+        idempotency_key="goal-transition-0001",
+        expected_state={
+            "definition_revision_id": str(goal.current_definition_revision_id),
+            "lifecycle_state": "active",
+            "funding_binding_revision": None,
         },
     )
 
-    assert len(added) == 1
-    assert added[0].goal_id == goal.id
-    assert added[0].ledger_id == ledger_id
-    assert added[0].primary_metric_value["current_value"] == 5.4
-    assert result["status"] == "on_track"
+    event = next(row for row in added if isinstance(row, GoalLifecycleEventModel))
+    assert result == {"id": str(goal.id)}
+    assert goal.lifecycle_state == "paused"
+    assert (event.from_state, event.to_state) == ("active", "paused")
+    assert event.reason == "Reviewing assumptions"
+
+
+@pytest.mark.asyncio
+async def test_funded_goal_must_use_atomic_archive_workflow(monkeypatch) -> None:
+    ledger_id, goal, _, _ = _rows()
+
+    class Session:
+        async def get(self, model, _row_id, **_kwargs):
+            if model is GoalModel:
+                return goal
+            if model is GoalFundingBindingModel:
+                return object()
+            raise AssertionError(model)
+
+    @asynccontextmanager
+    async def fake_scope():
+        yield Session()
+
+    repo = LedgerGoalRepository()
+    monkeypatch.setattr("vestry.ledger.repositories.goal.session_scope", fake_scope)
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    binding = GoalFundingBindingModel(
+        goal_id=goal.id,
+        ledger_id=ledger_id,
+        funding_account_id=uuid4(),
+        funding_mode="existing",
+        currency="HKD",
+        revision_number=1,
+        active_binding=True,
+    )
+    monkeypatch.setattr(
+        repo,
+        "_active_funding_binding",
+        AsyncMock(return_value=binding),
+    )
+    monkeypatch.setattr(
+        repo,
+        "_begin_command",
+        AsyncMock(return_value=(object(), None)),
+    )
+
+    with pytest.raises(ValueError, match="Invalid Goal lifecycle transition"):
+        await repo.transition_lifecycle(
+            str(goal.id),
+            to_state="archived",
+            idempotency_key="goal-transition-0002",
+            expected_state={
+                "definition_revision_id": str(goal.current_definition_revision_id),
+                "lifecycle_state": "active",
+                "funding_binding_revision": 1,
+            },
+        )
+
+
+def test_expected_operational_state_fails_closed_on_revision_drift() -> None:
+    _, goal, _, _ = _rows()
+
+    with pytest.raises(GoalCommandStateConflictError, match="Goal changed"):
+        LedgerGoalRepository._assert_expected_operational_state(
+            goal=goal,
+            binding=None,
+            expected_state={
+                "definition_revision_id": str(uuid4()),
+                "lifecycle_state": "active",
+                "funding_binding_revision": None,
+            },
+        )
+
+
+def test_repository_has_revision_and_transition_commands_but_no_patch_api() -> None:
+    assert hasattr(LedgerGoalRepository, "create_definition_revision")
+    assert hasattr(LedgerGoalRepository, "transition_lifecycle")
+    assert not hasattr(LedgerGoalRepository, "update")
+
+
+@pytest.mark.asyncio
+async def test_goal_transfer_replays_system_generated_fx_without_regenerating(
+    monkeypatch,
+) -> None:
+    ledger_id, goal, _, _ = _rows()
+    source_account_id = str(uuid4())
+    destination_account_id = str(uuid4())
+
+    class TransactionModule:
+        def __init__(self, *, ledger_id: str) -> None:
+            assert ledger_id == str(goal.ledger_id)
+
+        async def get_by_idempotency_key(self, *_args, **_kwargs):
+            return {
+                "transaction": {
+                    "source_type": "goal",
+                    "source_id": str(goal.id),
+                    "account_id": source_account_id,
+                    "counter_account_id": destination_account_id,
+                    "amount": "100.00",
+                    "settled_amount": "780.00",
+                    "executed_fx_rate": "7.80",
+                    "fx_fee_amount": None,
+                    "fx_fee_currency": None,
+                }
+            }
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.goal.LedgerTransactionModule",
+        TransactionModule,
+    )
+
+    result = await LedgerGoalRepository()._replay_goal_transfer_if_exists(
+        session=object(),
+        ledger_id=ledger_id,
+        idempotency_key="goal-system-fx-replay-0001",
+        goal=goal,
+        source_account_id=source_account_id,
+        destination_account_id=destination_account_id,
+        amount=Decimal("100.00"),
+        payload={"amount": Decimal("100.00")},
+    )
+
+    assert result is not None
+    assert result["idempotent_replay"] is True
+    assert result["transaction"]["settled_amount"] == "780.00"

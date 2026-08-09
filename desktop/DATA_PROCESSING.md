@@ -20,7 +20,7 @@ at most seven days.
 
 ## Sent only when the user invokes a cloud-dependent feature
 
-- AI providers (xAI, Google Gemini, Z.ai, and configured alternatives): the
+- AI providers (xAI, Google Gemini, Z.ai / GLM, DeepSeek, Qwen, and configured alternatives): the
   prompt, selected ledger context, tool outputs, and conversation state needed
   to produce the requested response
 - Voyage or another configured embedding provider: text selected for remote

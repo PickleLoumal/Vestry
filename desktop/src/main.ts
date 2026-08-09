@@ -200,6 +200,7 @@ let mainWindow: BrowserWindow | null = null
 let menuBarTray: Tray | null = null
 let menuBarSnapshot: MenuBarSnapshot = EMPTY_MENU_BAR_SNAPSHOT
 let sidecar: SidecarManager | null = null
+let manualUpdateCheck: (() => void) | null = null
 let shuttingDown = false
 let pendingNavigationPath: string | null = null
 let desktopUpdateStatus: DesktopUpdateStatus = { phase: 'idle', sequence: 0 }
@@ -894,6 +895,16 @@ function installApplicationMenu(): void {
             submenu: [
               { role: 'about' as const },
               { type: 'separator' as const },
+              ...(app.isPackaged && appConfig.updates?.enabled
+                ? [
+                    {
+                      label: 'Check for Updates…',
+                      enabled: manualUpdateCheck !== null,
+                      click: () => manualUpdateCheck?.(),
+                    },
+                    { type: 'separator' as const },
+                  ]
+                : []),
               {
                 label: 'Show in menu bar',
                 type: 'checkbox' as const,
@@ -973,14 +984,19 @@ async function boot(): Promise<void> {
         }
       },
       publishDesktopUpdateStatus
-    ).catch(() => {
-      if (readTelemetryPreferences().crashReports) {
-        Sentry.captureMessage('Desktop updater setup failed', {
-          level: 'error',
-          tags: { stage: 'desktop_update_setup' },
-        })
-      }
-    })
+    )
+      .then((controller) => {
+        manualUpdateCheck = controller.checkForUpdates
+        installApplicationMenu()
+      })
+      .catch(() => {
+        if (readTelemetryPreferences().crashReports) {
+          Sentry.captureMessage('Desktop updater setup failed', {
+            level: 'error',
+            tags: { stage: 'desktop_update_setup' },
+          })
+        }
+      })
   }
 
   try {

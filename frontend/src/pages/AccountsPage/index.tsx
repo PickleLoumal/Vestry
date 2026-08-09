@@ -48,21 +48,20 @@ import {
   workspaceAccountFormStyles,
   workspaceFormLabelClassName,
 } from '@/components/ui/workspace-form-dialog'
-import { cn } from '@/lib/utils'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
+import { cn } from '@/lib/utils'
 import {
   useCreateAccountAccountsPost,
-  useCreateLedgerLedgersPost,
   useListAccountsAccountsGet,
   useUpdateAccountAccountsAccountIdPut,
 } from '@/shared/api'
 import {
-  customFetch,
   type AccountCreateRequest,
   type AccountResponse,
   type AccountUpdateRequest,
+  customFetch,
 } from '@/shared/api'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
@@ -85,11 +84,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 
-import { normalizeOpeningBalanceForAccountType } from './accountSemantics'
 import {
   CreateAccountMorphingForm,
   type CreateAccountMorphingSubmitData,
 } from './CreateAccountMorphingForm'
+import { normalizeOpeningBalanceForAccountType } from './accountSemantics'
 
 /** Months of cash-flow history requested for the deepscan KPIs (API max 60). */
 const ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS = 60
@@ -222,7 +221,6 @@ export function AccountsPage() {
     isError: matrixError,
   } = useCategoryMatrix({ months: ACCOUNTS_MATRIX_MONTHS })
 
-  const createLedger = useCreateLedgerLedgersPost()
   const createAccount = useCreateAccountAccountsPost()
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
 
@@ -264,17 +262,6 @@ export function AccountsPage() {
     }
   }
 
-  const handleInitializeSystem = async () => {
-    try {
-      await createLedger.mutateAsync({
-        data: { name: 'My Ledger' },
-      })
-      queryClient.invalidateQueries({ queryKey: ['/ledgers'] })
-    } catch (error) {
-      alert(getErrorMessage(error))
-    }
-  }
-
   const dialogOpen = accountModal !== null && canonicalLedger !== null
 
   /** Hero band model — derived from accounts + Quant deepscan totals. */
@@ -308,12 +295,7 @@ export function AccountsPage() {
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Accounts' }]}
         actions={
-          !reportingCurrencyLoading && !canonicalLedger ? (
-            <Button type="button" size="sm" onClick={handleInitializeSystem}>
-              <HugeiconsIcon icon={Database01Icon} size={14} strokeWidth={1.7} aria-hidden />
-              Initialize system
-            </Button>
-          ) : (
+          canonicalLedger ? (
             <>
               <Button
                 type="button"
@@ -332,7 +314,7 @@ export function AccountsPage() {
                 New account
               </Button>
             </>
-          )
+          ) : null
         }
       />
 
@@ -367,23 +349,9 @@ export function AccountsPage() {
                   System not initialized
                 </p>
                 <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
-                  Initialize the ledger before creating accounts.
+                  Refresh the page or sign in again to restore your canonical ledger.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleInitializeSystem}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-              >
-                <HugeiconsIcon
-                  icon={Database01Icon}
-                  size={14}
-                  strokeWidth={1.7}
-                  className="shrink-0 text-zinc-500"
-                  aria-hidden
-                />
-                Initialize system
-              </button>
             </div>
           ) : accounts.length === 0 ? (
             <div

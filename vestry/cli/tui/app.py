@@ -24,13 +24,15 @@ from vestry.application.services.transaction_parse import (
     TransactionParseService,
     _fuzzy_match_account,
 )
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.cli.main import app as typer_app
 from vestry.cli.tui.commands import VestryCommandProvider
 from vestry.cli.tui.theme import APP_CSS
 from vestry.cli.tui.widgets import StatusBar, build_transaction_table
-from vestry.ledger.db import initialize_ledger_engine
-from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.db import initialize_ledger_engine
+from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 
 
 @dataclass(slots=True)
@@ -50,6 +52,7 @@ class PendingBooking:
     source_id: str
     source_name: str
     currency: str
+    category_id: str | None
     category_name: str | None
 
 
@@ -250,7 +253,7 @@ class VestryApp(App[None]):
             end_date = today
             title = "This Month"
 
-        repo = LedgerTransactionRepository(ledger_id=self._active_ledger_id or "all")
+        repo = LedgerTransactionRepository(ledger_id=self._active_ledger_id)
         transactions = await repo.get_by_date_range(
             start_date=start_date, end_date=end_date
         )
@@ -277,10 +280,9 @@ class VestryApp(App[None]):
         self._write_line("[#a1a1aa]Processing booking request...[/]")
         await initialize_ledger_engine()
 
-        ledgers_repo = LedgerTransactionRepository(ledger_id="all")
-        ledgers = await ledgers_repo.get_all_ledgers()
+        ledgers = await LedgerRepository().list_ledgers()
         if not ledgers:
-            self._write_line("[#ef4444]No ledgers available. Create a ledger first.[/]")
+            self._write_line("[#ef4444]Canonical ledger is unavailable.[/]")
             return
 
         selected = self._resolve_default_ledger(ledgers)
@@ -319,6 +321,30 @@ class VestryApp(App[None]):
         category_name = _normalize_optional_str(parsed.get("category_name"))
         if category_name is None and defaults.category_name:
             category_name = defaults.category_name
+        category_id = None
+        if category_name is not None:
+            normalized_category = category_name.strip().casefold()
+            category_matches = [
+                category
+                for category in await repo.get_categories()
+                if category.get("is_leaf")
+                and category.get("type") == tx_type
+                and normalized_category
+                in {
+                    str(category.get("name") or "").strip().casefold(),
+                    str(category.get("full_path") or "").strip().casefold(),
+                }
+            ]
+            if len(category_matches) != 1:
+                self._write_line(
+                    "[#ef4444]Category must resolve to one leaf path.[/]"
+                )
+                return
+            category_id = str(category_matches[0]["id"])
+            category_name = str(
+                category_matches[0].get("full_path")
+                or category_matches[0].get("name")
+            )
 
         accounts = await repo.get_all_accounts()
         source_id = _normalize_optional_str(parsed.get("source_account_id"))
@@ -349,6 +375,7 @@ class VestryApp(App[None]):
             source_id=source_id,
             source_name=source_name,
             currency=account_currency,
+            category_id=category_id,
             category_name=category_name,
         )
         self._pending_booking = pending
@@ -371,21 +398,23 @@ class VestryApp(App[None]):
             self._write_line("[#a1a1aa]Transaction cancelled.[/]")
             return
 
-        repo = LedgerTransactionRepository(ledger_id=pending.ledger_id)
-        created = await repo.create_transaction(
-            transaction_type=pending.tx_type,
-            amount=pending.amount,
-            description=pending.description,
-            tx_date=pending.tx_date,
-            source_id=pending.source_id,
-            destination_id=None,
-            category_name=pending.category_name,
-            tags=None,
-            notes=None,
-        )
+        payload = {
+            "type": pending.tx_type,
+            "amount": pending.amount,
+            "description": pending.description,
+            "date": pending.tx_date.isoformat(),
+            "transaction_date": pending.tx_date.isoformat(),
+            "category_id": pending.category_id,
+            "tags": [],
+        }
+        if pending.tx_type == "income":
+            payload["destination_account_id"] = pending.source_id
+        else:
+            payload["source_account_id"] = pending.source_id
+        created = await LedgerTransactionModule(pending.ledger_id).create(payload)
         self._pending_booking = None
 
-        if created is None:
+        if not created.get("success") or created.get("transaction") is None:
             self._write_line("[#ef4444]Create transaction failed.[/]")
             return
 

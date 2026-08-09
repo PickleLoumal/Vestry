@@ -39,6 +39,10 @@ _database_role: ContextVar[LedgerDatabaseRole | None] = ContextVar(
     "vestry_ledger_database_role",
     default=None,
 )
+_unit_of_work_session: ContextVar[AsyncSession | None] = ContextVar(
+    "vestry_ledger_unit_of_work_session",
+    default=None,
+)
 
 
 @contextmanager
@@ -50,6 +54,35 @@ def ledger_database_role_scope(role: LedgerDatabaseRole) -> Iterator[None]:
         yield
     finally:
         _database_role.reset(token)
+
+
+@contextmanager
+def ledger_unit_of_work_scope(session: AsyncSession | None) -> Iterator[None]:
+    """Make one caller-owned Ledger transaction authoritative in this context.
+
+    Repositories may keep their narrow ``session_scope`` interface while a
+    coordinating service owns the commit/rollback boundary. A borrowed session
+    is never committed, rolled back, closed, or reconfigured by a nested
+    repository. Nesting is allowed only for the exact same session so two units
+    of work cannot be mixed accidentally.
+    """
+
+    if session is None:
+        yield
+        return
+
+    current = _unit_of_work_session.get()
+    if current is not None:
+        if current is not session:
+            raise RuntimeError("cannot mix Ledger unit-of-work sessions")
+        yield
+        return
+
+    token = _unit_of_work_session.set(session)
+    try:
+        yield
+    finally:
+        _unit_of_work_session.reset(token)
 
 
 def _quote_schema_identifier(schema: str) -> str:
@@ -167,7 +200,16 @@ async def _apply_session_context(session: AsyncSession) -> None:
 async def session_scope() -> AsyncGenerator[AsyncSession, None]:
     """
     Provide an async session with automatic transaction handling.
+
+    When a coordinating service has installed a Ledger unit of work, yield its
+    session without taking transaction ownership. The outer coordinator alone
+    commits or rolls back.
     """
+    unit_of_work_session = _unit_of_work_session.get()
+    if unit_of_work_session is not None:
+        yield unit_of_work_session
+        return
+
     await initialize_ledger_engine()
     session_factory = get_async_session_factory()
     async with session_factory() as session:

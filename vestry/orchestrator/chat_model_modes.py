@@ -204,6 +204,30 @@ def resolve_chat_model_mode(mode_id: str | None) -> ChatModelMode:
     return resolve_chat_model_mode(DEFAULT_CHAT_MODEL_MODE_ID)
 
 
+def resolve_chat_turn_model(
+    model: str | None,
+    effort: str | None,
+) -> ChatModelMode:
+    """Resolve Codex ``turn/start`` model + effort without profile-id overloading."""
+
+    default = resolve_chat_model_mode(DEFAULT_CHAT_MODEL_MODE_ID)
+    requested_model = (model or default.provider_model).strip()
+    requested_effort = (effort or default.reasoning_effort or "none").strip().lower()
+    candidates = tuple(
+        mode for mode in CHAT_MODEL_MODES if mode.provider_model == requested_model
+    )
+    for mode in candidates:
+        effective_effort = mode.reasoning_effort or (
+            "high" if mode.thinking else "none"
+        )
+        if effective_effort == requested_effort:
+            return mode
+    raise ValueError(
+        "Unsupported chat model/effort combination: "
+        f"{requested_model}/{requested_effort}"
+    )
+
+
 def coerce_chat_model_mode_id(value: object) -> str:
     return resolve_chat_model_mode(value if isinstance(value, str) else None).id
 

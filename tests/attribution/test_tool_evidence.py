@@ -40,7 +40,10 @@ from vestry.attribution.tool_evidence import (
 from vestry.orchestrator.tool_contract import ToolEvidenceSpec
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
-from vestry.orchestrator.tools.evidence import _attach_evidence
+from vestry.orchestrator.tools.evidence import (
+    _attach_evidence,
+    _evidence_spec_for_tool,
+)
 
 
 def _formula_issue_codes(
@@ -1555,6 +1558,33 @@ def test_attachment_rejects_a_mismatched_scope_fingerprint() -> None:
         )
 
 
+def test_strict_financial_attachment_rejects_an_unresolved_locator() -> None:
+    assert _evidence_spec_for_tool(
+        "ledger_transactions_query"
+    ).fail_on_unresolved_locator
+
+    spec = ToolEvidenceSpec(
+        extractors=(
+            lambda _payload: [
+                EvidenceObservation(
+                    source="ledger",
+                    kind="metric",
+                    label="Missing amount",
+                    display_value="HKD 1.00",
+                    numeric_value=Decimal("1.00"),
+                    unit="currency",
+                    currency="HKD",
+                    locator="items.0.amount",
+                )
+            ],
+        ),
+        fail_on_unresolved_locator=True,
+    )
+
+    with pytest.raises(ValueError, match="does not resolve"):
+        attach_tool_evidence("ledger_transactions_query", {"items": []}, spec)
+
+
 def test_transaction_query_promotes_matched_count_with_canonical_scope() -> None:
     query_scope = make_ledger_transaction_query_scope(
         ledger_id="ledger-1",
@@ -1744,7 +1774,7 @@ async def test_runtime_handler_links_artifact_to_materialized_evidence_sources()
 
 
 @pytest.mark.asyncio
-async def test_runtime_handler_rejects_legacy_fact_output() -> None:
+async def test_runtime_handler_fails_closed_on_untyped_fact_output() -> None:
     async def _handler(_arguments: dict[str, object]) -> dict[str, object]:
         return {"facts": [{"id": "q_001"}]}
 
@@ -1753,8 +1783,12 @@ async def test_runtime_handler_rejects_legacy_fact_output() -> None:
         attribution_run=AttributionRun.open(run_id="run", session_id="session"),
     )
 
-    with pytest.raises(ValueError, match="legacy 'facts'"):
-        await handlers["legacy"]({}, call_id="call")
+    output = await handlers["legacy"]({}, call_id="call")
+
+    assert output["error"] is True
+    assert output["error_code"] == "tool_output_contract_invalid"
+    assert output["error_stage"] == "evidence_validation"
+    assert output["retryable"] is False
 
 
 @pytest.mark.asyncio

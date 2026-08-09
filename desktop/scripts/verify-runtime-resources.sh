@@ -51,6 +51,11 @@ test -d "$RESOURCES/backend/vestry" || {
   echo "bundled Vestry backend is missing: $RESOURCES/backend/vestry" >&2
   exit 1
 }
+test -f \
+  "$RESOURCES/backend/supabase/migrations/20260808010000_chat_turn_control.sql" || {
+  echo "canonical chat hard-cut migration is missing from the desktop backend" >&2
+  exit 1
+}
 test -f "$RESOURCES/.dylibs/libpq.5.dylib" || {
   echo "pgembed loader dependency is missing: $RESOURCES/.dylibs/libpq.5.dylib" >&2
   exit 1

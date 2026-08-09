@@ -187,7 +187,7 @@ async def test_create_derives_mutating_grants_from_normalized_capabilities() -> 
         ),
         execution_config={
             "enabled_tool_names": [
-                "ledger_recent_spending_read",
+                "ledger_transactions_query",
                 "dream_profile_commit",
             ],
         },
@@ -366,7 +366,7 @@ async def test_create_rejects_tool_calls_inside_the_prompt() -> None:
         await service.create_automation(
             user_id="user-1",
             name="Leaked capability",
-            instruction="Use ledger_recent_spending_read for the weekly review.",
+            instruction="Use ledger_transactions_query for the weekly review.",
             triggers=schedule_trigger(
                 {
                     "kind": "cron",

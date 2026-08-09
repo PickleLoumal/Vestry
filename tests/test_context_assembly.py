@@ -14,7 +14,7 @@ from vestry.runtime.chat_run_events import (
 from vestry.runtime.contracts import RunOutput
 from vestry.runtime.loop.compaction import SUMMARY_PREFIX
 from vestry.runtime.loop.context_assembly import (
-    ChatRunEventsTranscriptStore,
+    CanonicalChatTranscriptStore,
     ContextAssembler,
     ContextBudget,
     ConversationTurn,
@@ -220,7 +220,7 @@ def _committed(run_id: str, user: str, assistant: str, visibility="user"):
 
 
 def test_chat_run_events_store_pairs_runs_in_order():
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             *_committed("r1", "u1", "a1"),
             _rec("r1", ITEM_KIND_EMITTED_EVENT, {"event": "work_activity"}),
@@ -238,7 +238,7 @@ def test_context_assembler_replays_structured_only_completed_turn() -> None:
         'Vestry structured result: {"blocks":'
         '[{"group_id":"grp-bookkeeping","type":"proposal_ref"}]}'
     )
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             _started("proposal-run", "消费记账, 打车 66.8"),
             _response_item("proposal-run", "user", "消费记账, 打车 66.8"),
@@ -264,7 +264,7 @@ def test_context_assembler_replays_structured_only_completed_turn() -> None:
 
 
 def test_context_assembler_drops_structured_turn_without_typed_items() -> None:
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             _started("legacy-proposal-run", "消费记账, 打车 66.8"),
             _structured_completed("legacy-proposal-run", "grp-bookkeeping"),
@@ -282,7 +282,7 @@ def test_context_assembler_drops_structured_turn_without_typed_items() -> None:
 
 
 def test_chat_run_events_store_drops_incomplete_and_transient():
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             # complete, user-visible
             *_committed("r1", "u1", "a1"),
@@ -302,7 +302,7 @@ def test_chat_run_events_store_reverse_scans_checkpoint():
         response_item_from_message(role="user", content="kept-u", run_id="ckpt"),
         response_item_from_message(role="assistant", content="kept-a", run_id="ckpt"),
     ]
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             *_committed("r0", "old-u", "old-a"),
             _checkpoint("ckpt", replacement),
@@ -327,7 +327,7 @@ def test_chat_run_events_store_skips_checkpoint_owned_by_different_run():
         [response_item_from_message(role="user", content="injected", run_id="x")],
     )
     mismatched.event["created_for_run_id"] = "different-run"
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             *_committed("old", "old-u", "old-a"),
             _checkpoint("valid", valid_replacement),
@@ -343,7 +343,7 @@ def test_chat_run_events_store_skips_checkpoint_owned_by_different_run():
 
 
 def test_chat_run_events_store_prefers_response_item_rollout():
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             _started("r1", "ignored-emitted-user"),
             _response_item("r1", "user", "response-u"),
@@ -357,7 +357,7 @@ def test_chat_run_events_store_prefers_response_item_rollout():
 
 
 def test_chat_run_events_store_ignores_uncommitted_response_items():
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             _response_item("orphan", "user", "response-u"),
             _response_item("orphan", "assistant", "response-a"),
@@ -368,7 +368,7 @@ def test_chat_run_events_store_ignores_uncommitted_response_items():
 
 
 def test_chat_run_events_store_drops_legacy_runs_without_typed_items():
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             _started("legacy-run", "legacy-u"),
             _rec(
@@ -391,7 +391,7 @@ def test_chat_run_events_store_drops_legacy_runs_without_typed_items():
 
 
 def test_chat_run_events_store_drops_typed_answer_that_disagrees_with_document():
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             _response_item("r1", "user", "u1"),
             _response_item("r1", "assistant", "fabricated answer"),
@@ -403,7 +403,7 @@ def test_chat_run_events_store_drops_typed_answer_that_disagrees_with_document()
 
 
 def test_chat_run_events_store_drops_malformed_typed_item_as_a_whole_run():
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             _response_item("r1", "user", "u1"),
             _rec("r1", ITEM_KIND_RESPONSE_ITEM, {"type": "message"}),
@@ -416,7 +416,7 @@ def test_chat_run_events_store_drops_malformed_typed_item_as_a_whole_run():
 
 
 def test_context_assembler_keeps_financial_anxiety_context_for_budget_follow_up():
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             _response_item("r1", "user", "那我最近有点财务焦虑怎么办"),
             _response_item(
@@ -484,7 +484,7 @@ def test_context_assembler_replays_typed_tool_history_in_provider_order() -> Non
             phase="final_answer",
         ),
     )
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             *[
                 _rec(
@@ -671,7 +671,7 @@ def _committed_tool_run(
 
 
 def test_old_completed_tool_rollout_projects_to_user_final_envelope() -> None:
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             *_committed_tool_run(
                 "old-tools",
@@ -702,7 +702,7 @@ def test_old_completed_tool_rollout_projects_to_user_final_envelope() -> None:
 
 
 def test_latest_completed_tool_rollout_retains_exact_pair_order() -> None:
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             *_committed("old", "旧问题", "旧答案"),
             *_committed_tool_run(
@@ -727,7 +727,7 @@ def test_latest_completed_tool_rollout_retains_exact_pair_order() -> None:
 
 
 def test_completed_run_does_not_replay_run_local_evidence_refs() -> None:
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=_committed_tool_run(
             "latest-tools",
             user="查最新交易",
@@ -744,7 +744,7 @@ def test_completed_run_does_not_replay_run_local_evidence_refs() -> None:
 
 
 def test_explicit_active_intent_keeps_older_typed_tool_rollout() -> None:
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             *_committed_tool_run(
                 "active-intent",
@@ -770,7 +770,7 @@ def test_explicit_active_intent_keeps_older_typed_tool_rollout() -> None:
 def test_chat_run_events_store_dedups_when_completion_precedes_start():
     # Defensive: even if rows arrive out of order (completion before its
     # start), a run must yield exactly one turn, not a duplicate.
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             _completed("r1", "a1"),
             _started("r1", "u1"),
@@ -782,7 +782,7 @@ def test_chat_run_events_store_dedups_when_completion_precedes_start():
 
 
 def test_chat_run_events_store_replays_typed_run_without_emitted_start():
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             _response_item("r1", "user", "u1"),
             _response_item("r1", "assistant", "a1"),
@@ -793,12 +793,12 @@ def test_chat_run_events_store_replays_typed_run_without_emitted_start():
 
 
 def test_chat_run_events_store_drops_completion_without_typed_items():
-    store = ChatRunEventsTranscriptStore(records=(_completed("r1", "a1"),))
+    store = CanonicalChatTranscriptStore(records=(_completed("r1", "a1"),))
     assert store.history_pairs() == []
 
 
 def test_chat_run_events_store_empty_and_malformed_are_safe():
-    store = ChatRunEventsTranscriptStore(
+    store = CanonicalChatTranscriptStore(
         records=(
             _rec("r1", ITEM_KIND_EMITTED_EVENT, None),
             _rec("r1", ITEM_KIND_EMITTED_EVENT, {"event": "run_completed"}),
@@ -806,82 +806,97 @@ def test_chat_run_events_store_empty_and_malformed_are_safe():
         )
     )
     assert store.history_pairs() == []
-    assert ChatRunEventsTranscriptStore().history_pairs() == []
+    assert CanonicalChatTranscriptStore().history_pairs() == []
 
 
-class _FakeEventStore:
+class _FakeTurnControl:
     def __init__(self, records):
         self._records = records
         self.calls: list[dict] = []
 
-    async def read_session_rollout(
+    async def protocol_records(
         self,
-        session_id,
         *,
-        after_seq=0,
-        item_kinds=None,
-        run_ids=None,
-        user_id=None,
+        user_id,
+        thread_id,
+        after_sequence=0,
     ):
         self.calls.append(
             {
-                "session_id": session_id,
-                "after_seq": after_seq,
-                "item_kinds": item_kinds,
-                "run_ids": run_ids,
                 "user_id": user_id,
+                "thread_id": thread_id,
+                "after_sequence": after_sequence,
             }
         )
-        records = list(self._records)
-        if item_kinds is not None:
-            allowed_item_kinds = set(item_kinds)
-            records = [
-                record
-                for record in records
-                if getattr(record, "item_kind", None) in allowed_item_kinds
-            ]
-        if run_ids is None:
-            return records
-        allowed_run_ids = set(run_ids)
-        return [
-            record
-            for record in records
-            if getattr(record, "run_id", None) in allowed_run_ids
-        ]
+        protocol_records = []
+        for index, record in enumerate(self._records):
+            event_name = (
+                record.event.get("event") if isinstance(record.event, dict) else None
+            )
+            if (
+                record.item_kind == ITEM_KIND_EMITTED_EVENT
+                and event_name == "run_completed"
+            ):
+                protocol_records.append(
+                    SimpleNamespace(
+                        record_kind="context_marker",
+                        turn_id=record.run_id,
+                        thread_id=thread_id,
+                        sequence=index,
+                        payload={
+                            "markerKind": ITEM_KIND_EMITTED_EVENT,
+                            "item": record.event,
+                        },
+                    )
+                )
+            elif record.item_kind in {
+                ITEM_KIND_RESPONSE_ITEM,
+                ITEM_KIND_CONTEXT_CHECKPOINT,
+                ITEM_KIND_ATTRIBUTION_FRONTIER,
+            }:
+                protocol_records.append(
+                    SimpleNamespace(
+                        record_kind="context_marker",
+                        turn_id=record.run_id,
+                        thread_id=thread_id,
+                        sequence=index,
+                        payload={
+                            "markerKind": record.item_kind,
+                            "item": record.event,
+                        },
+                    )
+                )
+        return protocol_records
 
 
 @pytest.mark.asyncio
-async def test_from_event_store_excludes_in_flight_run():
-    fake = _FakeEventStore(
+async def test_from_canonical_records_excludes_in_flight_run():
+    fake = _FakeTurnControl(
         [
             *_committed("r1", "u1", "a1"),
             # in-flight current run: started persisted, no completion yet
             _started("current", "current-q"),
         ]
     )
-    store = await ChatRunEventsTranscriptStore.from_event_store(
-        fake, "sess-1", exclude_run_id="current"
+    store = await CanonicalChatTranscriptStore.from_turn_control(
+        fake,
+        "sess-1",
+        user_id="user-1",
+        exclude_run_id="current",
     )
     assert fake.calls == [
         {
-            "session_id": "sess-1",
-            "after_seq": 0,
-            "item_kinds": (
-                ITEM_KIND_EMITTED_EVENT,
-                ITEM_KIND_RESPONSE_ITEM,
-                ITEM_KIND_CONTEXT_CHECKPOINT,
-            ),
-            "run_ids": None,
-            "user_id": None,
+            "user_id": "user-1",
+            "thread_id": "sess-1",
+            "after_sequence": 0,
         }
     ]
     assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
 
 
 @pytest.mark.asyncio
-async def test_from_event_store_filters_sibling_branch_and_preserves_tool_pair_order():
+async def test_from_canonical_records_preserves_tool_pair_order():
     active_run = "active-run"
-    sibling_run = "sibling-run"
     active_items = (
         response_item_from_message(
             role="user",
@@ -922,21 +937,20 @@ async def test_from_event_store_filters_sibling_branch_and_preserves_tool_pair_o
         )
         for item in active_items
     ]
-    fake = _FakeEventStore(
+    fake = _FakeTurnControl(
         [
             active_records[0],
             active_records[1],
-            *_committed(sibling_run, "sibling-u", "sibling-a"),
             active_records[2],
             active_records[3],
             _completed(active_run, "已匹配。"),
         ]
     )
 
-    store = await ChatRunEventsTranscriptStore.from_event_store(
+    store = await CanonicalChatTranscriptStore.from_turn_control(
         fake,
         "sess-1",
-        run_ids=(active_run,),
+        user_id="user-1",
     )
     loop_input = ContextAssembler(
         system_prompt="SYS",
@@ -946,15 +960,9 @@ async def test_from_event_store_filters_sibling_branch_and_preserves_tool_pair_o
 
     assert fake.calls == [
         {
-            "session_id": "sess-1",
-            "after_seq": 0,
-            "item_kinds": (
-                ITEM_KIND_EMITTED_EVENT,
-                ITEM_KIND_RESPONSE_ITEM,
-                ITEM_KIND_CONTEXT_CHECKPOINT,
-            ),
-            "run_ids": (active_run,),
-            "user_id": None,
+            "user_id": "user-1",
+            "thread_id": "sess-1",
+            "after_sequence": 0,
         }
     ]
     assert loop_input == [
@@ -981,97 +989,12 @@ async def test_from_event_store_filters_sibling_branch_and_preserves_tool_pair_o
 
 
 @pytest.mark.asyncio
-async def test_from_event_store_fetches_frontier_only_for_visible_alias_runs():
-    active_run = "active-alias-run"
-    stale_run = "stale-alias-run"
-    active_items = (
-        response_item_from_message(
-            role="user",
-            content="查余额",
-            run_id=active_run,
-        ),
-        response_item_from_function_call(
-            call_id="call-active",
-            wire_tool_name="quant_get_balance",
-            effective_tool_name="quant_get_balance",
-            tool_ref="quant_get_balance@1",
-            arguments="{}",
-            run_id=active_run,
-            item_id="fc-active",
-            output_index=0,
-            provider_turn=0,
-        ),
-        response_item_from_function_call_output(
-            call_id="call-active",
-            output='{"evidence":[{"alias":"e_11111111111111111111"}]}',
-            run_id=active_run,
-            item_id="fc-active:output",
-            output_index=0,
-            provider_turn=0,
-        ),
-        response_item_from_message(
-            role="assistant",
-            content="余额已返回。",
-            run_id=active_run,
-            phase="final_answer",
-        ),
+async def test_from_canonical_records_no_thread_returns_empty():
+    fake = _FakeTurnControl(list(_committed("r1", "u1", "a1")))
+    store = await CanonicalChatTranscriptStore.from_turn_control(
+        fake,
+        None,
+        user_id=None,
     )
-    response_records = [
-        _rec(
-            active_run,
-            ITEM_KIND_RESPONSE_ITEM,
-            item.model_dump(mode="json", exclude_none=True),
-        )
-        for item in active_items
-    ]
-    active_frontier = _rec(
-        active_run,
-        ITEM_KIND_ATTRIBUTION_FRONTIER,
-        {"type": "attribution_frontier"},
-    )
-    stale_frontier = _rec(
-        stale_run,
-        ITEM_KIND_ATTRIBUTION_FRONTIER,
-        {"type": "attribution_frontier"},
-    )
-    fake = _FakeEventStore(
-        [
-            *response_records,
-            _completed(active_run, "余额已返回。"),
-            active_frontier,
-            stale_frontier,
-        ]
-    )
-
-    store = await ChatRunEventsTranscriptStore.from_event_store(fake, "sess-1")
-
-    assert fake.calls == [
-        {
-            "session_id": "sess-1",
-            "after_seq": 0,
-            "item_kinds": (
-                ITEM_KIND_EMITTED_EVENT,
-                ITEM_KIND_RESPONSE_ITEM,
-                ITEM_KIND_CONTEXT_CHECKPOINT,
-            ),
-            "run_ids": None,
-            "user_id": None,
-        },
-        {
-            "session_id": "sess-1",
-            "after_seq": 0,
-            "item_kinds": (ITEM_KIND_ATTRIBUTION_FRONTIER,),
-            "run_ids": (active_run,),
-            "user_id": None,
-        },
-    ]
-    assert active_frontier in store.records
-    assert stale_frontier not in store.records
-
-
-@pytest.mark.asyncio
-async def test_from_event_store_no_session_id_returns_empty():
-    fake = _FakeEventStore(list(_committed("r1", "u1", "a1")))
-    store = await ChatRunEventsTranscriptStore.from_event_store(fake, None)
     assert fake.calls == []
     assert store.history_pairs() == []

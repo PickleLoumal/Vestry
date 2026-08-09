@@ -24,6 +24,13 @@ target_metadata = Base.metadata
 config.set_main_option("sqlalchemy.url", _normalize_ledger_dsn(settings.ledger_db_dsn))
 
 
+def _include_object(object_, _name, type_, _reflected, _compare_to) -> bool:
+    """Keep canonical read views out of table autogeneration."""
+    if type_ == "table" and bool(getattr(object_, "info", {}).get("is_view")):
+        return False
+    return True
+
+
 def _ledger_schema() -> str | None:
     schema = settings.ledger_db_schema
     if not schema:
@@ -41,6 +48,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        include_object=_include_object,
     )
 
     with context.begin_transaction():
@@ -57,6 +65,7 @@ def do_run_migrations(connection) -> None:
         target_metadata=target_metadata,
         compare_type=True,
         version_table_schema=schema,
+        include_object=_include_object,
     )
 
     with context.begin_transaction():

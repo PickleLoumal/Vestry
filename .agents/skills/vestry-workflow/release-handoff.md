@@ -15,14 +15,23 @@ publication, rollout, and recovery additionally require
 5. [Release attribution](#release-attribution)
 6. [PR flow](#pr-flow)
 7. [Release PR writing](#release-pr-writing)
-8. [Merge and sync](#merge-and-sync)
-9. [Closeout checklist](#closeout-checklist)
+8. [Project and initiative status updates](#project-and-initiative-status-updates)
+9. [Merge and sync](#merge-and-sync)
+10. [Closeout checklist](#closeout-checklist)
 
 ## Authorization And Scope
 
 - Do not stage or commit merely because implementation is complete.
 - Do not push, create/edit a PR, merge, publish, or mutate Linear unless the
   user explicitly requests that action.
+- Treat issue creation/editing, estimates, state transitions, comments,
+  Project/Initiative status updates, PRs, releases, and pushes as separate
+  mutation surfaces. Authorization for one does not imply authorization for
+  another.
+- A request to slice a diff, map it to Linear, and commit authorizes the issue
+  mapping and commit only. Do not create or edit a Project/Initiative status
+  update unless the user separately asks for it. `No update` is an explicit
+  prohibition.
 - Preserve every unrelated dirty file and hunk. Stage only the authorized
   slice.
 - Inspect branch, HEAD, status, and the complete relevant diff before mutation.
@@ -33,19 +42,31 @@ publication, rollout, and recovery additionally require
 
 Before staging release-tracked work:
 
-1. Partition the dirty tree into independently reviewable product slices.
-2. Search Linear for one active exact issue per slice.
-3. Use a completed issue only as context unless the user explicitly says the
+1. Resolve the exact working set. When the user says `new diff` without naming
+   another range, use staged and unstaged tracked changes against current
+   `HEAD`, plus task-related untracked files after classification. Do not pull
+   earlier commits that merely make the branch ahead of `origin/main` into the
+   round. Expand to an unpublished branch range, PR range, or since-update range
+   only when the user explicitly asks for it.
+2. Partition that working set into independently reviewable product slices.
+3. Search Linear for one active exact issue per slice.
+4. Use a completed issue only as context unless the user explicitly says the
    new work continues it.
-4. Create or update issues before committing when no exact active issue exists.
-5. Prefer one commit per issue. A combined commit is allowed only after every
+5. Create or update issues before committing when no exact active issue exists.
+6. Prefer one commit per issue. A combined commit is allowed only after every
    represented slice has its own issue and every key appears in the commit.
-6. When marking a round `Ready to deploy`, update every issue represented by
+7. When marking a round `Ready to deploy`, update every issue represented by
    the committed diff.
 
 Never create one umbrella issue merely because the user says to commit all
 changes. Keep generated API changes separate unless the user requests one
 combined commit.
+
+A cohesive user journey may remain one slice even when it includes its focused
+regression test or a policy-ordering fix required to make that journey safe.
+Split by independently reviewable ownership and release risk, not mechanically
+by file count. Always keep local-only noise and unrelated untracked artifacts
+outside the working set and report them after commit.
 
 ## Linear Issue Contract
 
@@ -69,6 +90,33 @@ as `PickleLoumal/Vestry`, `Bug`, `Improvement`, `Feature`, `quant`,
 Respect an explicitly requested parent/sub-issue relationship. Otherwise keep
 an independently useful issue independent.
 
+Describe the complete represented feature rather than only the changed files or
+internal architecture. A new issue should normally contain background, the
+user-visible journey and actions, authoritative state/recovery or failure
+behavior, explicit boundaries, acceptance criteria, and intended validation.
+For a docs/audit-only slice, state explicitly that it changes no product
+behavior instead of implying that the reviewed design is already shipped.
+
+### Estimates
+
+Use Vestry's exact Fibonacci estimate scale and no other values:
+
+```text
+0, 1, 2, 3, 5, 8, 13, 21
+```
+
+`0` is a real estimate, not the absence of an estimate. Use `null` or omit the
+field only when the issue should remain unestimated. Before assigning or
+correcting estimates, inspect this workflow first, then read the complete issue
+and the represented diff/spec. Judge end-to-end implementation, migration and
+compatibility risk, cross-layer coordination, and proportional validation; do
+not estimate from file count, title length, or a generic 1-5 scale.
+
+When asked to estimate recent unestimated Product issues, scope the query to
+Product and the requested recent window, preserve every existing estimate, and
+inspect each matching issue before assigning one of the allowed values. Do not
+bulk-fill the same value merely because issues were created together.
+
 ## Commit Contract
 
 Use Conventional Commits with an imperative subject, plain-text Linear issue
@@ -90,6 +138,15 @@ fix(subscriptions): derive calendar status from ledger history (VES-149)
 - Include GitHub `Closes #...` or `References #...` when relevant, but never
   use GitHub issue numbers as a substitute for `VES-xxx` attribution.
 - Never add a `Co-authored-by:` trailer.
+- Commit bodies must contain real blank lines between `-` bullet paragraphs.
+  Never leave literal `\n` or `\n\n` escape text in Git history. After every
+  commit or amend, read the complete message with
+  `git log -1 --format='%B'`, verify every represented key, and verify that no
+  co-author trailer or escaped newline remains.
+- After a successful issue-bearing commit, record the exact commit hash and
+  known validation results on the mapped Linear issue when issue mutation was
+  authorized. Do not change its workflow state unless the user also requested
+  that transition.
 
 If the local agent pipeline injects an author trailer into porcelain commits,
 write the already-staged tree directly:
@@ -180,6 +237,16 @@ journey. Do not lead with commit counts, file counts, branch mechanics, or the
 fact that the PR packages unpublished commits. Put useful scope statistics and
 readiness caveats in `验证` or `Review 说明`.
 
+`功能` is a feature-level account, not an architecture inventory. For every
+material product domain, describe the complete user journey: entry point,
+available actions, server-owned state or authority, approval/recovery/error
+behavior, final result, and downstream surfaces that consume it. State what a
+user can now accomplish and how the behavior remains correct across refresh,
+reconnect, retries, concurrency, or partial failure when those conditions are
+represented. Internal aggregates, migrations, generated clients, schemas, and
+refactors support that account but cannot substitute for it; place them under
+`契约、迁移与发布` unless they directly change the user journey.
+
 - Name providers, contracts, components, and journeys precisely.
 - Group commits by delivered capability.
 - Separate functionality, fixes, contracts/migrations, and release operations.
@@ -200,6 +267,43 @@ gh pr edit <number> --body-file /tmp/pr-body.md
 ```
 
 Abort before mutation when body preparation fails or the file is empty.
+
+## Project And Initiative Status Updates
+
+Write or edit a Linear Project/Initiative status update only when explicitly
+requested. A commit closeout, issue-estimation pass, PR operation, or generic
+`follow the workflow` request does not imply a status update. If the user says
+no update, do not create, edit, or replace one.
+
+Use the exact delta since the prior update as the source of truth:
+
+1. Read the previous update and resolve its timestamp or recorded base commit.
+2. Read every complete commit message in the delta chronologically.
+3. Inventory the represented product domains and exact Linear keys.
+4. Read the current Release PR Writing requirements above and the latest
+   comparable merged release PR for section rhythm.
+5. Separate functionality already released from local, unmerged, or otherwise
+   unpublished work.
+6. Derive health from concrete delivery and validation evidence; do not make a
+   project `onTrack` merely because implementation volume is high.
+
+Use the same section discipline as a release PR: `概要`, `功能`, domain-specific
+subsections, `修复`, `契约、迁移与发布`, `Linear / 发布`, `验证`, and
+`Review 说明`. The Initiative update may frame strategic impact and ownership;
+the Product update should be more exhaustive. Both must still contain complete
+feature-level journeys rather than a flattened list of architectures, commits,
+files, endpoints, or test counts.
+
+For each major feature, cover what the user can do, the important state changes,
+recovery and failure behavior, and the observable result across affected
+surfaces. Put commit/file statistics, generated-code volume, local branch state,
+and unresolved checks in `验证` or `Review 说明`. Enumerate every exact issue key
+in `Linear / 发布`; never use a range as a substitute.
+
+When correcting a materially wrong update, edit the existing update in place
+instead of creating a duplicate, preserve or deliberately revise its health
+with evidence, and read it back after mutation to verify body, health, type,
+and URL.
 
 ## Merge And Sync
 
@@ -224,11 +328,18 @@ shipment; desktop closeout remains owned by `vestry-desktop-release`.
 ## Closeout Checklist
 
 - [ ] Every changed slice maps to the correct active issue.
+- [ ] `New diff` used the working tree against current `HEAD` unless another
+      range was explicitly requested.
+- [ ] Every assigned estimate is one of `0, 1, 2, 3, 5, 8, 13, 21` and was
+      based on the full issue/diff rather than a mechanical default.
 - [ ] Only authorized paths/hunks were staged.
 - [ ] Commit subjects and bodies contain every represented `VES-xxx` key.
 - [ ] No `Co-authored-by:` trailer exists.
+- [ ] Commit bodies contain real blank lines and no literal escaped newlines.
 - [ ] PR claims are supported by complete commit messages in the exact range.
 - [ ] PR-body and commit-subject issue-key sets match.
+- [ ] Project/Initiative status updates were touched only with separate explicit
+      authorization and use complete feature-level descriptions.
 - [ ] Linear dry-run/completed issue arrays are nonempty when release sync runs.
 - [ ] Validation claims are exact and known.
 - [ ] Local and remote branch state was verified after merge.

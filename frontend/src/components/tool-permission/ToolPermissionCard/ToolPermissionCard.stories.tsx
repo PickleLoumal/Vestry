@@ -23,7 +23,9 @@ import type { ToolPermissionState } from '../types'
 import { BUDGET_ALLOCATION_COLOR_PALETTES } from './budgetPlan/BudgetAllocationSankey'
 import {
   TOOL_PERMISSION_LOOKUP_DATA,
+  buildAccountReconciliationProposalGroup,
   buildBudgetPlanProposalGroup,
+  buildGoalDefinitionProposalGroup,
   buildInstallmentProposalGroup,
   buildInterleavedMixedProposalGroup,
   buildMixedProposalGroup,
@@ -119,6 +121,8 @@ const proposalGallery = [
   ['Transaction · mixed currencies', buildMixedProposalGroup()],
   ['Transaction · interleaved', buildInterleavedMixedProposalGroup()],
   ['Installment', buildInstallmentProposalGroup()],
+  ['Account reconciliation', buildAccountReconciliationProposalGroup()],
+  ['Goal definition', buildGoalDefinitionProposalGroup()],
   ['Subscription changes', buildSubscriptionChangeProposalGroup()],
   ['Subscription reference change', buildSubscriptionRefChangeProposalGroup()],
   ['Budget plan', buildBudgetPlanProposalGroup()],
@@ -761,7 +765,7 @@ const meta = {
           <ToolPermissionCardLookupDataProvider value={TOOL_PERMISSION_LOOKUP_DATA}>
             <div
               className={cn(
-                'min-h-screen',
+                'vestry-compact-typography vestry-chat-typography vestry-text-primary min-h-screen [font-family:var(--font-family-sans)]',
                 isWideCanvas || isComposerCanvas ? 'bg-white' : 'bg-zinc-100 px-6 py-8'
               )}
             >
@@ -1087,6 +1091,28 @@ export const InterleavedMixedTransactions: Story = {
 export const Installment: Story = {
   args: {
     proposalGroup: buildInstallmentProposalGroup(),
+    messageId: 42,
+    canAct: true,
+    onApproveProposalGroup: noop,
+    onRejectProposalGroup: noop,
+    onEditProposalGroupItem: noop,
+  },
+}
+
+export const AccountReconciliation: Story = {
+  args: {
+    proposalGroup: buildAccountReconciliationProposalGroup(),
+    messageId: 42,
+    canAct: true,
+    onApproveProposalGroup: noop,
+    onRejectProposalGroup: noop,
+    onEditProposalGroupItem: noop,
+  },
+}
+
+export const GoalDefinition: Story = {
+  args: {
+    proposalGroup: buildGoalDefinitionProposalGroup(),
     messageId: 42,
     canAct: true,
     onApproveProposalGroup: noop,

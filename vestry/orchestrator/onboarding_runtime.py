@@ -13,10 +13,12 @@ from copy import deepcopy
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Protocol
 
+from pydantic import TypeAdapter
+
 from vestry.application.services.subscription_schedule_contract import (
     subscription_schedule_tool_schema,
 )
-from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, long_business_tag_label
+from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS
 from vestry.onboarding.errors import InvalidStageDraftError
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
@@ -29,6 +31,7 @@ from vestry.orchestrator.tool_contract import (
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
+from vestry.presentation.schemas.goals import GoalDecimal
 
 if TYPE_CHECKING:
     from vestry.runtime.loop.context import TurnContextSnapshot
@@ -65,6 +68,7 @@ _PROFILE_PREFERENCE_KEYS = (
     "risk_posture",
     "notes",
 )
+_GOAL_DECIMAL_WIRE_SCHEMA = TypeAdapter(GoalDecimal).json_schema()
 
 
 class OnboardingRuntimeFacade(Protocol):
@@ -226,19 +230,62 @@ def _draft_object_schema(
     )
 
 
-def _goal_metric_schema(*, guardrail: bool = False) -> dict[str, Any]:
-    properties: dict[str, Any] = {
-        "metric_id": {"type": "string"},
-        "operator": {"type": "string", "enum": ["gte", "lte", "eq"]},
-        "target_value": {"type": "number"},
-        "unit": {"type": "string"},
-        "label": {"type": "string"},
-    }
-    if guardrail:
-        properties["enabled"] = {"type": "boolean"}
+def _goal_factor_schema() -> dict[str, Any]:
     return _draft_object_schema(
-        properties,
-        required=("metric_id", "operator", "target_value"),
+        {
+            "metric_key": {
+                "type": "string",
+                "enum": [
+                    "net_worth",
+                    "liquid_assets",
+                    "monthly_income",
+                    "monthly_expense",
+                    "monthly_net_cash_flow",
+                    "savings_rate_percent",
+                    "liquidity_coverage_months",
+                    "survival_runway_months",
+                ],
+            },
+            "scope": _object_schema(
+                {"type": {"type": "string", "enum": ["ledger"]}},
+                required=("type",),
+            ),
+            "window": _object_schema(
+                {
+                    "kind": {
+                        "type": "string",
+                        "enum": [
+                            "current_position",
+                            "calendar_month",
+                            "trailing_months",
+                        ],
+                    },
+                    "months": {"type": "integer", "minimum": 1, "maximum": 24},
+                },
+                required=("kind",),
+            ),
+            "presentation_role": {
+                "type": "string",
+                "enum": ["primary", "supporting"],
+            },
+            "health_effect": {
+                "type": "string",
+                "enum": ["required", "informational"],
+            },
+            "direction": {"type": "string", "enum": ["at_least", "at_most"]},
+            "healthy_boundary": dict(_GOAL_DECIMAL_WIRE_SCHEMA),
+            "critical_boundary": dict(_GOAL_DECIMAL_WIRE_SCHEMA),
+        },
+        required=(
+            "metric_key",
+            "scope",
+            "window",
+            "presentation_role",
+            "health_effect",
+            "direction",
+            "healthy_boundary",
+            "critical_boundary",
+        ),
     )
 
 
@@ -282,28 +329,31 @@ _PROFILE_GOALS_DRAFT_SCHEMA = _draft_object_schema(
                 {
                     "draft_id": {"type": "string"},
                     "title": {"type": "string"},
-                    "priority": {
+                    "importance": {
                         "type": "string",
-                        "enum": ["critical", "standard", "aspirational"],
+                        "enum": ["essential", "standard", "aspirational"],
                     },
-                    "primary_metric": _goal_metric_schema(),
-                    "guardrails": {
+                    "factors": {
                         "type": "array",
-                        "items": _goal_metric_schema(guardrail=True),
+                        "minItems": 1,
+                        "maxItems": 6,
+                        "items": _goal_factor_schema(),
                     },
-                    "target_date": {
+                    "effective_from": {
                         "type": "string",
                         "pattern": r"^\d{4}-\d{2}-\d{2}$",
-                        "description": "Required ISO target date (YYYY-MM-DD).",
+                        "description": (
+                            "ISO date when this Goal definition takes effect."
+                        ),
                     },
                     "rationale": {"type": "string"},
                 },
                 required=(
                     "draft_id",
                     "title",
-                    "priority",
-                    "primary_metric",
-                    "target_date",
+                    "importance",
+                    "factors",
+                    "effective_from",
                 ),
             ),
         },
@@ -794,13 +844,12 @@ _DRAFT_SCHEMA_BY_STEP = {
 def _canonical_expense_tag_key(raw_key: object) -> str:
     quote_characters = "'\"`\u201c\u201d\u2018\u2019"
     cleaned = str(raw_key).strip().strip(quote_characters)
-    canonical = long_business_tag_label(cleaned)
-    if canonical not in CANONICAL_LEDGER_TAGS:
+    if cleaned not in CANONICAL_LEDGER_TAGS:
         raise ValueError(
             "expense_tag_percentages keys must be Fixed Expenses, "
             "Daily Expenses, or Unexpected Expenses"
         )
-    return canonical
+    return cleaned
 
 
 def _stable_draft_id(prefix: str, name: object) -> str | None:

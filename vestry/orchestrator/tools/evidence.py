@@ -12,6 +12,7 @@ from typing import Any
 
 from vestry.agents.ledger.evidence import (
     extract_accounts_read_evidence,
+    extract_bookkeeping_defaults_evidence,
     extract_budget_plan_definition_evidence,
     extract_budget_plan_evidence,
     extract_card_statement_read_evidence,
@@ -65,95 +66,138 @@ class ToolEvidenceConfig:
     extractors: tuple[EvidenceExtractor, ...]
     summary: str = ""
     source_override: EvidenceSource | None = None
+    fail_on_unresolved_locator: bool = True
+    requires_nonempty: bool = True
 
 
 TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
+    "bookkeeping_suggest_defaults": ToolEvidenceConfig(
+        extractors=(extract_bookkeeping_defaults_evidence,),
+        summary="Checking recent transaction patterns",
+        fail_on_unresolved_locator=True,
+    ),
     "quant_deep_scan": ToolEvidenceConfig(
         extractors=(extract_quant_evidence, extract_deep_scan_balance_evidence),
         summary="Analyzing financials",
+        fail_on_unresolved_locator=True,
     ),
     "quant_get_balance": ToolEvidenceConfig(
         extractors=(extract_balance_evidence,),
         summary="Checking balance",
         source_override="quant",
+        fail_on_unresolved_locator=True,
     ),
     "quant_get_expenses": ToolEvidenceConfig(
         extractors=(extract_quant_evidence,),
         summary="Expense breakdown",
+        fail_on_unresolved_locator=True,
     ),
     "quant_get_income": ToolEvidenceConfig(
         extractors=(extract_quant_evidence,),
         summary="Income breakdown",
+        fail_on_unresolved_locator=True,
     ),
     "quant_get_cashflow": ToolEvidenceConfig(
         extractors=(extract_quant_evidence,),
         summary="Cash flow analysis",
+        fail_on_unresolved_locator=True,
     ),
     "quant_get_budget_diagnostics": ToolEvidenceConfig(
         extractors=(extract_quant_evidence,),
         summary="Budget diagnostics",
+        fail_on_unresolved_locator=True,
     ),
     "quant_simulate_spending": ToolEvidenceConfig(
         extractors=(extract_quant_evidence,),
         summary="Spending simulation",
+        fail_on_unresolved_locator=True,
     ),
     "quant_analyze_drawdown": ToolEvidenceConfig(
         extractors=(extract_drawdown_evidence,),
         summary="Drawdown analysis",
         source_override="calc",
+        fail_on_unresolved_locator=True,
     ),
     "quant_get_accounts": ToolEvidenceConfig(
         extractors=(extract_no_evidence,),
         summary="Account schema",
+        requires_nonempty=False,
     ),
     "quant_account_snapshot": ToolEvidenceConfig(
         extractors=(extract_account_snapshot_evidence,),
         summary="Account snapshot",
         source_override="quant",
+        fail_on_unresolved_locator=True,
     ),
-    "quant_get_goals": ToolEvidenceConfig(
+    "goal_portfolio_read": ToolEvidenceConfig(
         extractors=(extract_goal_evidence,),
-        summary="Listing goals",
+        summary="Reading Goal portfolio",
+        fail_on_unresolved_locator=True,
+    ),
+    "goal_definition_read": ToolEvidenceConfig(
+        extractors=(extract_goal_evidence,),
+        summary="Reading Goal definition",
+        fail_on_unresolved_locator=True,
+    ),
+    "goal_factor_catalog_read": ToolEvidenceConfig(
+        extractors=(extract_no_evidence,),
+        summary="Reading Goal factor catalog",
+        requires_nonempty=False,
+    ),
+    "goal_health_series_read": ToolEvidenceConfig(
+        extractors=(extract_goal_evidence,),
+        summary="Reading Goal health history",
+        fail_on_unresolved_locator=True,
     ),
     "ledger_transactions_query": ToolEvidenceConfig(
         extractors=(extract_transactions_query_evidence,),
         summary="Querying ledger transactions",
+        fail_on_unresolved_locator=True,
     ),
     "ledger_accounts_read": ToolEvidenceConfig(
         extractors=(extract_accounts_read_evidence,),
         summary="Ledger accounts",
+        fail_on_unresolved_locator=True,
     ),
     "ledger_merchant_spending_summary": ToolEvidenceConfig(
         extractors=(extract_merchant_spending_summary_evidence,),
         summary="Merchant spending",
+        fail_on_unresolved_locator=True,
     ),
     "ledger_subscriptions_read": ToolEvidenceConfig(
         extractors=(extract_subscriptions_read_evidence,),
         summary="Ledger subscriptions",
+        fail_on_unresolved_locator=True,
     ),
     "ledger_card_statement_read": ToolEvidenceConfig(
         extractors=(extract_card_statement_read_evidence,),
         summary="Card statement preview",
+        fail_on_unresolved_locator=True,
     ),
     "ledger_credit_card_payment_options_read": ToolEvidenceConfig(
         extractors=(extract_credit_card_payment_options_evidence,),
         summary="Credit-card payment options",
+        fail_on_unresolved_locator=True,
     ),
     "ledger_upcoming_payments_read": ToolEvidenceConfig(
         extractors=(extract_upcoming_payments_read_evidence,),
         summary="Upcoming payments",
+        fail_on_unresolved_locator=True,
     ),
     "budget_get_plan": ToolEvidenceConfig(
         extractors=(extract_budget_plan_definition_evidence,),
         summary="Budget plan",
+        fail_on_unresolved_locator=True,
     ),
     "budget_analyze_execution": ToolEvidenceConfig(
         extractors=(extract_budget_plan_evidence,),
         summary="Budget execution",
+        fail_on_unresolved_locator=True,
     ),
     "quant_eval_formula": ToolEvidenceConfig(
         extractors=(extract_formula_evidence,),
         summary="Formula evaluation",
+        fail_on_unresolved_locator=True,
     ),
     "market_snapshot": ToolEvidenceConfig(
         extractors=(extract_market_evidence, extract_scout_evidence),
@@ -258,18 +302,22 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
     "tool_result_fetch": ToolEvidenceConfig(
         extractors=(extract_no_evidence,),
         summary="Fetch persisted tool result",
+        requires_nonempty=False,
     ),
     "tool_search": ToolEvidenceConfig(
         extractors=(extract_no_evidence,),
         summary="Tool search",
+        requires_nonempty=False,
     ),
     ASK_USER_QUESTION_TOOL_NAME: ToolEvidenceConfig(
         extractors=(extract_no_evidence,),
         summary="Ask user question",
+        requires_nonempty=False,
     ),
     SKILL_TOOL_NAME: ToolEvidenceConfig(
         extractors=(extract_no_evidence,),
         summary="Learning skill",
+        requires_nonempty=False,
     ),
 }
 
@@ -292,6 +340,8 @@ def _attach_evidence(
                 extractors=config.extractors,
                 source_override=config.source_override,
                 default_summary=config.summary,
+                fail_on_unresolved_locator=config.fail_on_unresolved_locator,
+                requires_nonempty=config.requires_nonempty,
             ),
         )
     except ToolOutputContractError:
@@ -321,4 +371,6 @@ def _evidence_spec_for_tool(tool_name: str) -> ToolEvidenceSpec:
         extractors=config.extractors,
         source_override=config.source_override,
         default_summary=config.summary,
+        fail_on_unresolved_locator=config.fail_on_unresolved_locator,
+        requires_nonempty=config.requires_nonempty,
     )

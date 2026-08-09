@@ -2,7 +2,6 @@
 Agent request/response schemas.
 
 SDUI v3.0:
-- ChatStreamRequest: Main request schema for SDUI endpoints
 - IntentInfo: Routing details
 - ExecutionMetadata: Pipeline execution metadata
 - ChatStreamResponseV3: Structured multi-format output
@@ -10,203 +9,12 @@ SDUI v3.0:
 
 from __future__ import annotations
 
-import uuid
 from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
-
-
-class ChatMention(BaseModel):
-    """Structured entity mention carried alongside the user-visible query."""
-
-    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
-
-    type: Literal["account"] = Field(..., description="Mentioned entity type.")
-    id: str = Field(..., description="Stable entity identifier.", min_length=1, max_length=128)
-    label_snapshot: str = Field(
-        ...,
-        description="Human label shown when the mention was inserted.",
-        min_length=1,
-        max_length=255,
-    )
-    account_type: str | None = Field(
-        default=None,
-        description="Snapshot of the ledger account type, when the mention is an account.",
-        max_length=32,
-    )
-    currency_code: str | None = Field(
-        default=None,
-        description="Snapshot of the account currency, when available.",
-        min_length=3,
-        max_length=3,
-    )
-    card_network: str | None = Field(
-        default=None,
-        description="Snapshot of the account card network, when available.",
-        max_length=32,
-    )
-    card_last4: str | None = Field(
-        default=None,
-        description="Snapshot of the account card last four digits, when available.",
-        max_length=32,
-    )
-
-
-class ChatStreamRequest(BaseModel):
-    """Request schema for SDUI chat streaming."""
-
-    model_config = ConfigDict(
-        strict=True,
-        extra="forbid",
-        str_strip_whitespace=True,
-        json_schema_extra={
-            "example": {
-                "query": "How is my portfolio doing compared to inflation?",
-                "session_id": "550e8400-e29b-41d4-a716-446655440000",
-                "provider": "xai",
-                "provider_model": "grok-4",
-                "mentions": [
-                    {
-                        "type": "account",
-                        "id": "11111111-1111-4111-8111-111111111111",
-                        "label_snapshot": "HSBC One",
-                        "account_type": "asset",
-                        "currency_code": "HKD",
-                    }
-                ],
-            }
-        },
-    )
-
-    query: str = Field(
-        ...,
-        description="User's question or command",
-        min_length=1,
-        max_length=20000,
-    )
-
-    session_id: str = Field(
-        default_factory=lambda: str(uuid.uuid4()),
-        description="Session identifier for conversation memory. Auto-generated if not provided.",
-    )
-
-    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = Field(
-        default=None,
-        description="LLM provider for Vestry Loop.",
-    )
-
-    provider_model: str | None = Field(
-        default=None,
-        description="Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.",
-    )
-
-    enable_web_search: bool = Field(
-        default=False,
-        description=(
-            "Whether this request explicitly enables the provider-native web "
-            "search tool. Defaults to false so browsing is user-controlled."
-        ),
-    )
-
-    current_route: str | None = Field(
-        default=None,
-        description=(
-            "Frontend route the user is on when this request was issued "
-            "(e.g. `/budgets/2026-04`). Used by the runtime skill catalog to "
-            "filter skills whose `paths` frontmatter does not match. "
-            "Optional for backward compatibility."
-        ),
-        max_length=512,
-    )
-
-    active_ledger_id: str | None = Field(
-        default=None,
-        description=(
-            "Identifier of the ledger the user is currently viewing. Used by "
-            "the runtime skill catalog to gate skills whose `paths` "
-            "frontmatter declares `ledger:<id>`. Optional."
-        ),
-        max_length=128,
-    )
-
-    expected_active_tip_interaction_id: str | None = Field(
-        default=None,
-        description="Client-visible active tip when the request started.",
-        max_length=128,
-    )
-
-    mentions: list[ChatMention] = Field(
-        default_factory=list,
-        description="Structured entity mentions selected in the chat composer.",
-        max_length=20,
-    )
-
-    @field_validator("provider_model", mode="before")
-    @classmethod
-    def _normalize_provider_model(cls, value: object) -> object:
-        if isinstance(value, str) and value.strip() == "":
-            return None
-        return value
-
-    @field_validator("current_route", "active_ledger_id", "expected_active_tip_interaction_id", mode="before")
-    @classmethod
-    def _normalize_optional_route_field(cls, value: object) -> object:
-        if isinstance(value, str) and value.strip() == "":
-            return None
-        return value
-
-
-class ChatBranchEditRequest(ChatStreamRequest):
-    """Request schema for editing a previous user turn and branching from it."""
-
-    session_id: str | None = Field(
-        default=None,
-        description="Ignored; the session id is carried in the route path.",
-        exclude=True,
-    )
-
-
-class ChatBranchRegenerateRequest(BaseModel):
-    """Request schema for regenerating a previous assistant turn."""
-
-    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
-
-    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = Field(
-        default=None,
-        description="LLM provider for Vestry Loop.",
-    )
-    provider_model: str | None = Field(
-        default=None,
-        description="Optional provider-native model override.",
-    )
-    enable_web_search: bool = Field(
-        default=False,
-        description="Whether this request explicitly enables provider-native web search.",
-    )
-    current_route: str | None = Field(default=None, max_length=512)
-    active_ledger_id: str | None = Field(default=None, max_length=128)
-    expected_active_tip_interaction_id: str | None = Field(
-        default=None,
-        description="Client-visible active tip when the branch action started.",
-        max_length=128,
-    )
-
-    @field_validator("provider_model", "expected_active_tip_interaction_id", mode="before")
-    @classmethod
-    def _normalize_provider_model(cls, value: object) -> object:
-        if isinstance(value, str) and value.strip() == "":
-            return None
-        return value
-
-    @field_validator("current_route", "active_ledger_id", mode="before")
-    @classmethod
-    def _normalize_optional_route_field(cls, value: object) -> object:
-        if isinstance(value, str) and value.strip() == "":
-            return None
-        return value
 
 
 class IntentInfo(BaseModel):
@@ -630,7 +438,7 @@ class RunAccountingBarrierResponse(BaseModel):
     contract_fingerprint: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     run_id: str
     session_id: str
-    terminal_event: Literal["run_completed", "run_failed"]
+    terminal_event: Literal["run_completed", "run_interrupted", "run_failed"]
     sealed: bool
     quiescent: bool
     expected_jobs: int = Field(..., ge=0)
@@ -688,6 +496,5 @@ class SessionDeleteResponse(BaseModel):
 
 
 # Rebuild models to ensure all forward references are resolved
-ChatStreamRequest.model_rebuild()
 InteractionFeedbackRequest.model_rebuild()
 InteractionFeedbackResponse.model_rebuild()

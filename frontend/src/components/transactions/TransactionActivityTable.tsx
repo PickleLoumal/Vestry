@@ -15,7 +15,7 @@ export type TransactionActivityAmountBasis = 'transaction' | 'reporting'
 export type TransactionActivityDensity = 'default' | 'compact'
 
 const ACTIVITY_HEADER_CELL_CLASS =
-  'sticky top-0 z-10 border-b border-zinc-100 bg-white px-2 text-xs text-left font-normal text-zinc-500'
+  'border-b border-zinc-100 bg-white px-2 text-xs text-left font-normal text-zinc-500'
 const EMPTY_VALUE_MARK = '–'
 const ACTIVITY_LOADING_ROW_IDS = [
   'activity-loading-1',
@@ -231,7 +231,7 @@ function ActivityTableHeader({
     headerSurface && 'border-b-0 bg-zinc-50 first:rounded-l-[10px] last:rounded-r-[10px]'
   )
   return (
-    <thead>
+    <thead className="sticky top-0 z-20 bg-white">
       <tr>
         <th scope="col" className={cn(headerCellClassName, 'group/header pl-0')}>
           {selectionEnabled ? (
@@ -271,12 +271,10 @@ function ActivityTableHeader({
 function ActivityLoadingRows({
   showAccount,
   showCategory,
-  headerSurface,
   density,
 }: {
   showAccount: boolean
   showCategory: boolean
-  headerSurface: boolean
   density: TransactionActivityDensity
 }) {
   return (
@@ -419,7 +417,6 @@ export function TransactionActivityTable({
           <ActivityLoadingRows
             showAccount={showAccount}
             showCategory={showCategory}
-            headerSurface={headerSurface}
             density={density}
           />
         ) : (
@@ -488,9 +485,7 @@ export function TransactionActivityTable({
                         : '[&>td:first-child]:rounded-bl-[10px] [&>td:last-child]:rounded-br-[10px]')
                   )}
                 >
-                  <td
-                    className={cn('relative px-2 pl-0 tabular-nums text-zinc-600', cellPadClass)}
-                  >
+                  <td className={cn('relative px-2 pl-0 tabular-nums text-zinc-600', cellPadClass)}>
                     {selectionEnabled ? (
                       <CategorySelectionCheckbox
                         checked={selected}
@@ -548,9 +543,7 @@ export function TransactionActivityTable({
                       {category ?? <span className="text-zinc-300">{EMPTY_VALUE_MARK}</span>}
                     </td>
                   ) : null}
-                  <td
-                    className={cn('min-w-0 px-2 pr-0 text-right tabular-nums', cellPadClass)}
-                  >
+                  <td className={cn('min-w-0 px-2 pr-0 text-right tabular-nums', cellPadClass)}>
                     <ActivityAmountCell transaction={transaction} amountBasis={amountBasis} />
                   </td>
                 </tr>

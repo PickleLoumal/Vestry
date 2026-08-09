@@ -15,7 +15,7 @@ from collections.abc import (
 )
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import httpx
 
@@ -85,6 +85,7 @@ from vestry.runtime.loop.evidence_catalog import (
     project_evidence_catalog,
     runtime_evidence_update_message,
 )
+from vestry.runtime.loop.models import PendingTurnInputSource
 from vestry.runtime.loop_state import (
     LOOP_USAGE_KEYS,
     CompactionPrefill,
@@ -458,6 +459,13 @@ class RuntimeReasoningWindowCompleted:
 
 
 @dataclass(frozen=True, slots=True)
+class RuntimeStreamError:
+    message: str
+    attempt: int
+    retry_after_ms: int
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeToolExecutionGroup:
     id: str
     mode: Literal["parallel", "sequential"]
@@ -538,22 +546,9 @@ class RuntimeTextDelta:
 
 
 @dataclass(frozen=True, slots=True)
-class RuntimeAnswerDraftRetract:
-    """Retract ambiguous GLM text that streamed live as answer draft.
-
-    Emitted when a turn that already streamed optimistic candidate text goes
-    on to call tools, proving the text was commentary. ``chars`` is the exact
-    number of characters previously emitted via ``RuntimeTextDelta`` for this
-    turn; the consumer must drop them from its answer draft buffer.
-    """
-
-    chars: int
-
-
-@dataclass(frozen=True, slots=True)
 class RuntimeAssistantMessage:
     item_id: str
-    phase: Literal["commentary"]
+    phase: Literal["commentary", "final_answer"] | None
     text: str
     output_index: int = 0
 
@@ -561,14 +556,14 @@ class RuntimeAssistantMessage:
 @dataclass(frozen=True, slots=True)
 class RuntimeAssistantMessageStart:
     item_id: str
-    phase: Literal["commentary"]
+    phase: Literal["commentary", "final_answer"] | None
     output_index: int
 
 
 @dataclass(frozen=True, slots=True)
 class RuntimeAssistantMessageDelta:
     item_id: str
-    phase: Literal["commentary"]
+    phase: Literal["commentary", "final_answer"] | None
     text: str
     output_index: int
 
@@ -692,6 +687,7 @@ RuntimeEvent = (
     RuntimeReasoningWindowStarted
     | RuntimeReasoningDelta
     | RuntimeReasoningWindowCompleted
+    | RuntimeStreamError
     | RuntimeWorkUpdate
     | RuntimeToolStart
     | RuntimeToolPermissionRequest
@@ -701,7 +697,6 @@ RuntimeEvent = (
     | RuntimeAssistantMessageDelta
     | RuntimeAssistantMessage
     | RuntimeTextDelta
-    | RuntimeAnswerDraftRetract
     | RuntimeSource
     | RuntimeCompleted
 )
@@ -723,13 +718,6 @@ _ERROR_FINISH_REASONS = frozenset(
         "model_context_window_exceeded",
     }
 )
-
-
-def _normalize_commentary_text(text: str) -> str:
-    """Remove provider-owned boundary whitespace while preserving paragraphs."""
-
-    return text.strip()
-
 
 def _reasoning_window_efforts(
     *,
@@ -1446,6 +1434,7 @@ class ModelToolLoop:
         fresh_chain_fallback_models: tuple[str, ...] = (),
         extra_body: dict[str, Any] | None = None,
         opening_route: Literal["agentic", "direct"] = "agentic",
+        pending_input_source: PendingTurnInputSource | None = None,
     ) -> AsyncGenerator[RuntimeEvent, None]:
         current_input = input
         active_model = model
@@ -1609,6 +1598,43 @@ class ModelToolLoop:
         )
         final_response_identity: dict[str, Any] | None = None
         force_final_synthesis = False
+
+        async def _drain_pending_turn_input(
+            *,
+            provider_turn: int,
+        ) -> list[dict[str, Any]]:
+            if pending_input_source is None:
+                return []
+            accepted = await pending_input_source()
+            provider_items: list[dict[str, Any]] = []
+            for pending in accepted:
+                text_parts = [
+                    str(item.get("text", ""))
+                    for item in pending.input
+                    if item.get("type") == "text" and str(item.get("text", "")).strip()
+                ]
+                if not text_parts:
+                    text_parts = [
+                        f"@{item.get('name')}"
+                        for item in pending.input
+                        if item.get("type") == "mention" and item.get("name")
+                    ]
+                content = "\n".join(part.strip() for part in text_parts if part.strip())
+                if not content:
+                    raise ValueError(
+                        "accepted steer input has no provider-visible content"
+                    )
+                provider_items.append({"role": "user", "content": content})
+                rollout_response_items.append(
+                    response_item_from_message(
+                        role="user",
+                        content=content,
+                        run_id=rollout_scope,
+                        client_user_message_id=pending.client_user_message_id,
+                        provider_turn=provider_turn,
+                    )
+                )
+            return provider_items
 
         def _loop_state_payload(*, next_turn_index: int) -> ResponsesLoopState:
             return ResponsesLoopState.create(
@@ -1969,29 +1995,17 @@ class ModelToolLoop:
             turn_result: ScheduledTurnResult | None = None
             completed_turn_results: list[ScheduledTurnResult] = []
             response_text_chunks: list[str] = []
-            # GLM's Chat Completions transport does not label assistant phases,
-            # so its text arrives as plain ResponseTextDelta. Until the stream
-            # shape is known that text is ambiguous: a segment followed by a
-            # tool call is work commentary, while text in a turn that never
-            # calls a tool is the final answer. Segments therefore stay
-            # buffered and resolve either when a tool call arrives (flushed as
-            # one commentary message) or when the turn completes without one
-            # (promoted to the answer draft below).
-            unlabeled_commentary_segment = 0
-            promoted_final_answer = False
-            # Stream ambiguous GLM text optimistically from its first delta.
-            # A later tool call disproves the answer bet and retracts the exact
-            # span via RuntimeAnswerDraftRetract before it becomes commentary.
-            ambiguous_streamed_chars = 0
-
-            def _unlabeled_commentary_item_id(
-                segment: int = 0,
-                *,
-                scope: str = rollout_scope,
-                provider_turn: int = turn_index,
-            ) -> str:
-                base = f"{scope}:assistant:commentary:{provider_turn}"
-                return base if segment == 0 else f"{base}:{segment}"
+            # Chat-Completions providers do not expose Codex's MessagePhase.
+            # Keep their text private until this provider turn reveals its
+            # shape: text followed by a tool call is one commentary item;
+            # text without a tool call is the final-answer candidate.  This
+            # preserves one stable canonical lifecycle without projecting an
+            # unlabeled preamble as a completed answer and reclassifying it.
+            unlabeled_attempt = 0
+            unlabeled_item_id = f"{rollout_scope}:assistant:{turn_index}:0"
+            unlabeled_completed = False
+            unlabeled_phase: Literal["commentary"] | None = None
+            unlabeled_output_index = 0
 
             commentary_chunks_by_item: dict[str, list[str]] = {}
             commentary_output_index_by_item: dict[str, int] = {}
@@ -2002,6 +2016,7 @@ class ModelToolLoop:
             final_completed_items: set[str] = set()
             final_item_id: str | None = None
             final_output_index: int | None = None
+            final_item_phase: Literal["final_answer"] | None = None
             last_completed: ResponseCompleted | None = None
             online_results: dict[str, ScheduledTurnResult] = {}
             online_call_ids: set[str] = set()
@@ -2014,6 +2029,36 @@ class ModelToolLoop:
             resource_coordinator = _ResourceClaimCoordinator()
             provider_request_kwargs = dict(create_kwargs)
             provider_turn_number = turn_index
+
+            def _unlabeled_partial_events(
+                *,
+                completed: bool,
+                chunks: Sequence[str],
+                item_id: str,
+                output_index: int,
+            ) -> tuple[
+                RuntimeAssistantMessageStart | RuntimeAssistantMessageDelta,
+                ...,
+            ]:
+                if completed or not any(chunks):
+                    return ()
+                return (
+                    RuntimeAssistantMessageStart(
+                        item_id=item_id,
+                        phase=None,
+                        output_index=output_index,
+                    ),
+                    *(
+                        RuntimeAssistantMessageDelta(
+                            item_id=item_id,
+                            phase=None,
+                            text=text,
+                            output_index=output_index,
+                        )
+                        for text in chunks
+                        if text
+                    ),
+                )
 
             async def _pump_provider(
                 event_queue: asyncio.Queue[tuple[str, Any]] = turn_queue,
@@ -2174,16 +2219,16 @@ class ModelToolLoop:
                                 delay_seconds=delay,
                                 error=str(exc),
                             )
-                            if provider_event_observed:
-                                await event_queue.put(
-                                    (
-                                        "provider_retry",
-                                        {
-                                            "attempt": attempt,
-                                            "error": str(exc),
-                                        },
-                                    )
+                            await event_queue.put(
+                                (
+                                    "provider_retry",
+                                    {
+                                        "attempt": attempt,
+                                        "error": str(exc),
+                                        "delay_seconds": delay,
+                                    },
                                 )
+                            )
                             await asyncio.sleep(delay)
                             retry_of_attempt_id = attempt_id
                             attempt += 1
@@ -2237,17 +2282,34 @@ class ModelToolLoop:
 
             async for queue_kind, queue_payload in _interleaved_turn_items():
                 if queue_kind == "provider_retry":
-                    streamed_candidate_chars = ambiguous_streamed_chars + sum(
-                        len("".join(chunks)) for chunks in final_chunks_by_item.values()
+                    retry = cast(dict[str, Any], queue_payload)
+                    for partial_event in _unlabeled_partial_events(
+                        completed=unlabeled_completed,
+                        chunks=response_text_chunks,
+                        item_id=unlabeled_item_id,
+                        output_index=unlabeled_output_index,
+                    ):
+                        yield partial_event
+                    yield RuntimeStreamError(
+                        message=str(retry["error"]) or "Provider stream failed",
+                        attempt=int(retry["attempt"]),
+                        retry_after_ms=max(
+                            0,
+                            int(float(retry["delay_seconds"]) * 1000),
+                        ),
                     )
-                    if streamed_candidate_chars:
-                        yield RuntimeAnswerDraftRetract(chars=streamed_candidate_chars)
                     response_text_chunks.clear()
-                    ambiguous_streamed_chars = 0
+                    unlabeled_attempt += 1
+                    unlabeled_item_id = (
+                        f"{rollout_scope}:assistant:{turn_index}:{unlabeled_attempt}"
+                    )
+                    unlabeled_completed = False
+                    unlabeled_phase = None
                     final_chunks_by_item.clear()
                     final_completed_items.clear()
                     final_item_id = None
                     final_output_index = None
+                    final_item_phase = None
                     commentary_chunks_by_item.clear()
                     commentary_completed_items.clear()
                     commentary_snapshots.clear()
@@ -2280,11 +2342,13 @@ class ModelToolLoop:
                         )
                     continue
                 if queue_kind == "provider_failed":
-                    streamed_candidate_chars = ambiguous_streamed_chars + sum(
-                        len("".join(chunks)) for chunks in final_chunks_by_item.values()
-                    )
-                    if streamed_candidate_chars:
-                        yield RuntimeAnswerDraftRetract(chars=streamed_candidate_chars)
+                    for partial_event in _unlabeled_partial_events(
+                        completed=unlabeled_completed,
+                        chunks=response_text_chunks,
+                        item_id=unlabeled_item_id,
+                        output_index=unlabeled_output_index,
+                    ):
+                        yield partial_event
                     if reasoning_window_started:
                         cancelled = isinstance(queue_payload, asyncio.CancelledError)
                         yield RuntimeReasoningWindowCompleted(
@@ -2340,10 +2404,26 @@ class ModelToolLoop:
                                 phase="commentary",
                                 output_index=item.output_index,
                             )
-                    else:
+                    elif item.phase == "final_answer":
                         final_chunks_by_item.setdefault(item.item_id, [])
                         final_item_id = item.item_id
                         final_output_index = item.output_index
+                        final_item_phase = item.phase
+                        yield RuntimeAssistantMessageStart(
+                            item_id=item.item_id,
+                            phase=item.phase,
+                            output_index=item.output_index,
+                        )
+                    else:
+                        # Some provider adapters can preserve a stable
+                        # assistant item id even though the provider omitted
+                        # MessagePhase. Route that item through the same
+                        # turn-shape classifier as raw ResponseTextDelta:
+                        # text before a tool is commentary; text on a
+                        # tool-free provider turn is the final candidate.
+                        if not response_text_chunks and not unlabeled_completed:
+                            unlabeled_item_id = item.item_id
+                            unlabeled_output_index = item.output_index
                     continue
 
                 if isinstance(item, ResponseAssistantMessageDelta):
@@ -2371,14 +2451,26 @@ class ModelToolLoop:
                             text=item.text,
                             output_index=output_index,
                         )
-                    else:
+                    elif item.phase == "final_answer":
                         final_chunks_by_item.setdefault(item.item_id, []).append(
                             item.text
+                        )
+                        yield RuntimeAssistantMessageDelta(
+                            item_id=item.item_id,
+                            phase=item.phase,
+                            text=item.text,
+                            output_index=item.output_index,
                         )
                         if item.text and stream_text_as_answer_candidate:
                             yield RuntimeTextDelta(text=item.text)
                         final_item_id = item.item_id
                         final_output_index = item.output_index
+                        final_item_phase = item.phase
+                    else:
+                        if not response_text_chunks and not unlabeled_completed:
+                            unlabeled_item_id = item.item_id
+                            unlabeled_output_index = item.output_index
+                        response_text_chunks.append(item.text)
                     continue
 
                 if isinstance(item, ResponseAssistantMessageDone):
@@ -2430,7 +2522,7 @@ class ModelToolLoop:
                             text=authoritative_text,
                             output_index=output_index,
                         )
-                    else:
+                    elif item.phase == "final_answer":
                         chunks = final_chunks_by_item.setdefault(item.item_id, [])
                         streamed_text = "".join(chunks)
                         final_text = item.text or streamed_text
@@ -2439,28 +2531,40 @@ class ModelToolLoop:
                         ):
                             suffix = final_text[len(streamed_text) :]
                             if suffix:
+                                chunks.append(suffix)
+                                yield RuntimeAssistantMessageDelta(
+                                    item_id=item.item_id,
+                                    phase=item.phase,
+                                    text=suffix,
+                                    output_index=item.output_index,
+                                )
                                 yield RuntimeTextDelta(text=suffix)
                         final_completed_items.add(item.item_id)
                         if stream_text_as_answer_candidate:
                             final_item_id = item.item_id
                             final_output_index = item.output_index
+                            final_item_phase = item.phase
+                    else:
+                        if not response_text_chunks and not unlabeled_completed:
+                            unlabeled_item_id = item.item_id
+                            unlabeled_output_index = item.output_index
+                        streamed_text = "".join(response_text_chunks)
+                        authoritative_text = item.text or streamed_text
+                        if not streamed_text:
+                            response_text_chunks[:] = [authoritative_text]
+                        elif authoritative_text.startswith(streamed_text):
+                            suffix = authoritative_text[len(streamed_text) :]
+                            if suffix:
+                                response_text_chunks.append(suffix)
+                        elif authoritative_text != streamed_text:
+                            # Nothing from this unlabelled item has reached the
+                            # canonical stream yet, so the provider's done
+                            # snapshot can replace a divergent partial safely.
+                            response_text_chunks[:] = [authoritative_text]
                     continue
 
                 if isinstance(item, ResponseTextDelta):
                     response_text_chunks.append(item.text)
-                    if (
-                        item.text
-                        and request_provider in _UNLABELED_CHAT_COMPLETIONS_PROVIDERS
-                    ):
-                        if stream_text_as_answer_candidate:
-                            ambiguous_streamed_chars += len(item.text)
-                            yield RuntimeTextDelta(text=item.text)
-                        elif not buffered_tool_calls:
-                            pending_text = "".join(response_text_chunks)
-                            suffix = pending_text[ambiguous_streamed_chars:]
-                            if suffix:
-                                ambiguous_streamed_chars = len(pending_text)
-                                yield RuntimeTextDelta(text=suffix)
                     continue
 
                 if isinstance(item, ResponseReasoningDelta):
@@ -2492,6 +2596,33 @@ class ModelToolLoop:
                     continue
 
                 if isinstance(item, ResponseToolCall):
+                    unlabeled_text = "".join(response_text_chunks)
+                    if unlabeled_text.strip() and not unlabeled_completed:
+                        unlabeled_completed = True
+                        unlabeled_phase = "commentary"
+                        ordered_rollout.note_commentary(
+                            provider_turn=turn_index,
+                            text=unlabeled_text,
+                        )
+                        yield RuntimeAssistantMessageStart(
+                            item_id=unlabeled_item_id,
+                            phase="commentary",
+                            output_index=unlabeled_output_index,
+                        )
+                        for text in response_text_chunks:
+                            if text:
+                                yield RuntimeAssistantMessageDelta(
+                                    item_id=unlabeled_item_id,
+                                    phase="commentary",
+                                    text=text,
+                                    output_index=unlabeled_output_index,
+                                )
+                        yield RuntimeAssistantMessage(
+                            item_id=unlabeled_item_id,
+                            phase="commentary",
+                            text=unlabeled_text,
+                            output_index=unlabeled_output_index,
+                        )
                     call = self._buffer_tool_call(
                         item,
                         metadata=metadata,
@@ -2507,50 +2638,8 @@ class ModelToolLoop:
                                 "provider": request_provider or "unknown",
                                 "model": active_model,
                             },
-                        )
-                    buffered_tool_calls.append(call)
-                    if ambiguous_streamed_chars > 0:
-                        # The text streamed live under the optimistic answer
-                        # bet, but the turn kept working: retract it from the
-                        # answer draft. It re-enters below as commentary.
-                        yield RuntimeAnswerDraftRetract(chars=ambiguous_streamed_chars)
-                        ambiguous_streamed_chars = 0
-                    commentary_text = _normalize_commentary_text(
-                        "".join(response_text_chunks)
                     )
-                    if commentary_text:
-                        response_text_chunks.clear()
-                        ordered_rollout.note_commentary(
-                            provider_turn=turn_index,
-                            text=commentary_text,
-                        )
-                        commentary_item_id = _unlabeled_commentary_item_id(
-                            unlabeled_commentary_segment
-                        )
-                        unlabeled_commentary_segment += 1
-                        commentary_output_index = max(
-                            0,
-                            (call.output_index if call.output_index is not None else 1)
-                            - 1,
-                        )
-                        commentary_snapshots[commentary_item_id] = (
-                            commentary_output_index,
-                            commentary_text,
-                        )
-                        # GLM final turns stream this text live as answer
-                        # deltas; re-emitting it as commentary would render it
-                        # twice. Every other case closes the commentary item.
-                        if not (
-                            stream_text_as_answer_candidate
-                            and request_provider
-                            in _UNLABELED_CHAT_COMPLETIONS_PROVIDERS
-                        ):
-                            yield RuntimeAssistantMessage(
-                                item_id=commentary_item_id,
-                                phase="commentary",
-                                text=commentary_text,
-                                output_index=commentary_output_index,
-                            )
+                    buffered_tool_calls.append(call)
                     if (
                         not online_work_update_emitted
                         and not commentary_snapshots
@@ -2666,75 +2755,57 @@ class ModelToolLoop:
                 _ = chunks
 
             if buffered_tool_calls:
-                commentary_text = _normalize_commentary_text(
-                    "".join(response_text_chunks)
-                )
-                if commentary_text:
+                unlabeled_text = "".join(response_text_chunks)
+                if (
+                    not unlabeled_completed
+                    and unlabeled_text.strip()
+                ):
+                    unlabeled_completed = True
+                    unlabeled_phase = "commentary"
                     ordered_rollout.note_commentary(
                         provider_turn=turn_index,
-                        text=commentary_text,
+                        text=unlabeled_text,
                     )
-                    run_item_scope = (
-                        metadata.get("run_id")
-                        if metadata is not None and metadata.get("run_id")
-                        else last_completed.response_id
+                    yield RuntimeAssistantMessageStart(
+                        item_id=unlabeled_item_id,
+                        phase="commentary",
+                        output_index=unlabeled_output_index,
                     )
-                    commentary_item_id = (
-                        f"{run_item_scope}:{last_completed.response_id}:"
-                        f"assistant:commentary:{turn_index}"
+                    for text in response_text_chunks:
+                        if text:
+                            yield RuntimeAssistantMessageDelta(
+                                item_id=unlabeled_item_id,
+                                phase="commentary",
+                                text=text,
+                                output_index=unlabeled_output_index,
+                            )
+                    yield RuntimeAssistantMessage(
+                        item_id=unlabeled_item_id,
+                        phase="commentary",
+                        text=unlabeled_text,
+                        output_index=unlabeled_output_index,
                     )
-                    commentary_output_index = (
-                        min(
-                            (
-                                call.output_index
-                                for call in buffered_tool_calls
-                                if call.output_index is not None
-                            ),
-                            default=1,
-                        )
-                        - 1
-                    )
-                    commentary_output_index = max(0, commentary_output_index)
-                    commentary_snapshots[commentary_item_id] = (
-                        commentary_output_index,
-                        commentary_text,
-                    )
-                    if not (
-                        stream_text_as_answer_candidate
-                        and request_provider in _UNLABELED_CHAT_COMPLETIONS_PROVIDERS
-                    ):
-                        yield RuntimeAssistantMessage(
-                            item_id=commentary_item_id,
-                            phase="commentary",
-                            text=commentary_text,
-                            output_index=commentary_output_index,
-                        )
             else:
                 turn_text = "".join(response_text_chunks)
-                if (
-                    stream_text_as_answer_candidate
-                    and request_provider not in _UNLABELED_CHAT_COMPLETIONS_PROVIDERS
-                ):
-                    for text in response_text_chunks:
-                        yield RuntimeTextDelta(text=text)
-                if not stream_text_as_answer_candidate and turn_text.strip():
-                    # The model stopped calling tools, and by the loop contract
-                    # that choice ends the run. Promote this turn's text instead
-                    # of regenerating the same answer in another provider turn.
-                    # Any prefix already streamed optimistically is skipped so
-                    # the draft never duplicates.
-                    promoted_final_answer = True
-                    remainder = turn_text[ambiguous_streamed_chars:]
-                    if remainder:
-                        yield RuntimeTextDelta(text=remainder)
-                if (
-                    stream_text_as_answer_candidate or promoted_final_answer
-                ) and turn_text.strip():
-                    final_item_id = (
-                        f"{rollout_scope}:{last_completed.response_id}:"
-                        f"assistant:final:{turn_index}"
+                if turn_text.strip():
+                    unlabeled_phase = None
+                    yield RuntimeAssistantMessageStart(
+                        item_id=unlabeled_item_id,
+                        phase=None,
+                        output_index=unlabeled_output_index,
                     )
-                    final_output_index = 0
+                    for text in response_text_chunks:
+                        if text:
+                            yield RuntimeAssistantMessageDelta(
+                                item_id=unlabeled_item_id,
+                                phase=None,
+                                text=text,
+                                output_index=unlabeled_output_index,
+                            )
+                        yield RuntimeTextDelta(text=text)
+                    final_item_id = unlabeled_item_id
+                    final_output_index = unlabeled_output_index
+                    final_item_phase = None
 
             if final_item_id is not None:
                 final_response_identity = {
@@ -2742,6 +2813,7 @@ class ModelToolLoop:
                     "item_id": final_item_id,
                     "output_index": final_output_index or 0,
                     "provider_turn": turn_index,
+                    "phase": final_item_phase,
                 }
 
             provider_output_items: list[
@@ -2769,6 +2841,28 @@ class ModelToolLoop:
                         ),
                     )
                 )
+            if unlabeled_completed:
+                unlabeled_text = "".join(response_text_chunks)
+                if (
+                    unlabeled_text.strip()
+                    and unlabeled_item_id not in recorded_message_item_ids
+                ):
+                    provider_output_items.append(
+                        (
+                            unlabeled_output_index,
+                            len(provider_output_items),
+                            response_item_from_message(
+                                role="assistant",
+                                content=unlabeled_text,
+                                run_id=rollout_scope,
+                                response_id=last_completed.response_id,
+                                phase=unlabeled_phase,
+                                item_id=unlabeled_item_id,
+                                output_index=unlabeled_output_index,
+                                provider_turn=turn_index,
+                            ),
+                        )
+                    )
             commentary_count = len(provider_output_items)
             for position, call in enumerate(buffered_tool_calls):
                 if call.call_id in recorded_call_ids:
@@ -2834,7 +2928,8 @@ class ModelToolLoop:
                 requested_tool_call_count=len(buffered_tool_calls),
                 commentary_present=any(
                     text.strip() for _, text in commentary_snapshots.values()
-                ),
+                )
+                or unlabeled_phase == "commentary",
                 final_text_present=bool(
                     "".join(response_text_chunks).strip()
                     or any(
@@ -3207,15 +3302,28 @@ class ModelToolLoop:
                     calls=buffered_tool_calls,
                     response_id=last_completed.response_id,
                 )
-                await _commit_frontier(
-                    next_input=_ordered_tool_outputs(
-                        pending_tool_outputs,
-                        calls=buffered_tool_calls,
-                    ),
+                next_turn_index = turn_index + 1
+                next_input = _ordered_tool_outputs(
+                    pending_tool_outputs,
+                    calls=buffered_tool_calls,
+                )
+                steered_input = await _drain_pending_turn_input(
+                    provider_turn=next_turn_index,
+                )
+                next_input.extend(steered_input)
+                (
+                    current_input,
+                    current_previous_response_id,
+                    current_continuation_state,
+                ) = await _commit_frontier(
+                    next_input=next_input,
                     completed=last_completed,
-                    next_turn_index=turn_index + 1,
+                    next_turn_index=next_turn_index,
                     allow_compaction=False,
                 )
+                if steered_input:
+                    turn_index = next_turn_index
+                    continue
                 yield RuntimeCompleted(
                     response_id=last_completed.response_id,
                     usage=accumulated_usage,
@@ -3238,15 +3346,28 @@ class ModelToolLoop:
                 # completed tool frontier before exposing the server-owned
                 # proposal anchor. A process exit in the publish window can then
                 # resume without executing those tools again.
-                await _commit_frontier(
-                    next_input=_ordered_tool_outputs(
-                        pending_tool_outputs,
-                        calls=buffered_tool_calls,
-                    ),
+                next_turn_index = turn_index + 1
+                next_input = _ordered_tool_outputs(
+                    pending_tool_outputs,
+                    calls=buffered_tool_calls,
+                )
+                steered_input = await _drain_pending_turn_input(
+                    provider_turn=next_turn_index,
+                )
+                next_input.extend(steered_input)
+                (
+                    current_input,
+                    current_previous_response_id,
+                    current_continuation_state,
+                ) = await _commit_frontier(
+                    next_input=next_input,
                     completed=last_completed,
-                    next_turn_index=turn_index + 1,
+                    next_turn_index=next_turn_index,
                     allow_compaction=False,
                 )
+                if steered_input:
+                    turn_index = next_turn_index
+                    continue
                 yield RuntimeTextDelta(text=completed_transition.server_owned_answer)
                 yield RuntimeCompleted(
                     response_id=last_completed.response_id,
@@ -3294,6 +3415,11 @@ class ModelToolLoop:
                         )
                     )
                 next_turn_index = turn_index + 1
+                next_input.extend(
+                    await _drain_pending_turn_input(
+                        provider_turn=next_turn_index,
+                    )
+                )
                 (
                     current_input,
                     current_previous_response_id,
@@ -3316,6 +3442,11 @@ class ModelToolLoop:
                     retained=turn_attribution_context,
                 )
                 next_turn_index = turn_index + 1
+                pending_frontier.extend(
+                    await _drain_pending_turn_input(
+                        provider_turn=next_turn_index,
+                    )
+                )
                 (
                     current_input,
                     current_previous_response_id,
@@ -3328,14 +3459,19 @@ class ModelToolLoop:
                 turn_index = next_turn_index
                 continue
 
-            if not stream_text_as_answer_candidate and not promoted_final_answer:
-                # Preserve the existing text-only recovery for a turn that
-                # produced neither tool calls nor text.
+            if (
+                final_item_id is None
+                and reasoning_window_started
+                and last_completed.finish_reason == "length"
+            ):
+                # A reasoning-only truncation has no user-facing item. Close
+                # it with a tool-free provider turn while preserving the
+                # truncated reasoning item already emitted for this turn.
                 next_input = [
                     contextual_user_message(
-                        source="runtime_final_answer_recovery",
+                        source="runtime_reasoning_truncation_closeout",
                         content=(
-                            "Now produce the final user-facing answer from the "
+                            "Produce the final user-facing answer from the "
                             "evidence already gathered. Do not call tools."
                         ),
                     )
@@ -3351,6 +3487,23 @@ class ModelToolLoop:
                     next_turn_index=next_turn_index,
                 )
                 force_final_synthesis = True
+                turn_index = next_turn_index
+                continue
+
+            next_turn_index = turn_index + 1
+            steered_input = await _drain_pending_turn_input(
+                provider_turn=next_turn_index,
+            )
+            if steered_input:
+                (
+                    current_input,
+                    current_previous_response_id,
+                    current_continuation_state,
+                ) = await _commit_frontier(
+                    next_input=steered_input,
+                    completed=last_completed,
+                    next_turn_index=next_turn_index,
+                )
                 turn_index = next_turn_index
                 continue
 

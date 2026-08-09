@@ -19,7 +19,7 @@ from vestry.runtime.chat_run_events import (
     ITEM_KIND_RESPONSE_ITEM,
     ChatRunEventRecord,
 )
-from vestry.runtime.loop.context_assembly import ChatRunEventsTranscriptStore
+from vestry.runtime.loop.context_assembly import CanonicalChatTranscriptStore
 from vestry.runtime.transcript_items import (
     response_item_from_function_call,
     response_item_from_function_call_output,
@@ -159,18 +159,20 @@ def test_model_visible_tool_aliases_and_cross_turn_frontier_stay_identical() -> 
         ),
     )
 
-    store = ChatRunEventsTranscriptStore(records=records)
+    store = CanonicalChatTranscriptStore(records=records)
     history_json = json.dumps(store.history_messages())
     (replayed,) = store.attribution_snapshots_for_replay()
-    legacy_store = ChatRunEventsTranscriptStore(
+    completion_only_store = CanonicalChatTranscriptStore(
         records=tuple(
             record
             for record in records
             if record.item_kind != ITEM_KIND_ATTRIBUTION_FRONTIER
         )
     )
-    legacy_history_json = json.dumps(legacy_store.history_messages())
-    (legacy_replayed,) = legacy_store.attribution_snapshots_for_replay()
+    completion_only_history_json = json.dumps(completion_only_store.history_messages())
+    (completion_only_replayed,) = (
+        completion_only_store.attribution_snapshots_for_replay()
+    )
     target = AttributionRun.open(run_id="run-target", session_id="session-a")
     imported = target.import_snapshot(
         replayed,
@@ -182,8 +184,8 @@ def test_model_visible_tool_aliases_and_cross_turn_frontier_stay_identical() -> 
     )
 
     assert all(handle.alias in history_json for handle in handles)
-    assert all(handle.alias not in legacy_history_json for handle in handles)
-    assert {item.label for item in legacy_replayed.evidence} == {
+    assert all(handle.alias not in completion_only_history_json for handle in handles)
+    assert {item.label for item in completion_only_replayed.evidence} == {
         "Assets",
         "Double assets",
     }
@@ -214,7 +216,7 @@ def test_model_visible_tool_aliases_and_cross_turn_frontier_stay_identical() -> 
             "snapshot": origin.freeze().model_dump(mode="json"),
         },
     )
-    mismatched_store = ChatRunEventsTranscriptStore(
+    mismatched_store = CanonicalChatTranscriptStore(
         records=(
             *response_records,
             mismatched_frontier,

@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from vestry.automation.capabilities import (
     AutomationCapability,
     AutomationCapabilityCatalog,
-    legacy_aliases_for_capability,
 )
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_pool import ToolPoolRequest
@@ -97,14 +96,7 @@ def _automation_capability_candidates(
         candidates.append(
             _AutomationCapabilityCandidate(
                 tool_def=tool_def,
-                aliases=tuple(
-                    dict.fromkeys(
-                        (
-                            *tool_def.semantics.aliases,
-                            *legacy_aliases_for_capability(tool_def.name),
-                        )
-                    )
-                ),
+                aliases=tuple(dict.fromkeys(tool_def.semantics.aliases)),
                 is_read_only=is_read_only,
                 is_executable=(
                     tool_def.custom_handler is not None

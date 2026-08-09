@@ -72,7 +72,9 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
         {
           kind: 'commentary',
           itemId: 'message-1',
+          phase: 'commentary',
           text: 'Checking',
+          completedAtMs: null,
         },
         {
           kind: 'tool',

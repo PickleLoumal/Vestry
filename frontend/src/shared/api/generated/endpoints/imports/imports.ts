@@ -39,6 +39,8 @@ import type {
   CsvImportRowsBatchRequest,
   CsvImportSessionResponse,
   CsvImportVersionRequest,
+  CsvReviewResolutionBatchAcceptRequest,
+  CsvReviewResolutionBatchAcceptResponse,
   CsvReviewResolutionItemAcceptResponse,
   CsvReviewResolutionResultResponse,
   CsvReviewResolutionRunResponse,
@@ -55,27 +57,6 @@ import { customFetch } from '../../../fetcher'
 /**
  * @summary Upload Csv
  */
-export type uploadCsvImportsCsvPostResponse202 = {
-  data: CsvImportSessionResponse
-  status: 202
-}
-
-export type uploadCsvImportsCsvPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type uploadCsvImportsCsvPostResponseSuccess = uploadCsvImportsCsvPostResponse202 & {
-  headers: Headers
-}
-export type uploadCsvImportsCsvPostResponseError = uploadCsvImportsCsvPostResponse422 & {
-  headers: Headers
-}
-
-export type uploadCsvImportsCsvPostResponse =
-  | uploadCsvImportsCsvPostResponseSuccess
-  | uploadCsvImportsCsvPostResponseError
-
 export const getUploadCsvImportsCsvPostUrl = () => {
   return `/imports/csv`
 }
@@ -83,14 +64,14 @@ export const getUploadCsvImportsCsvPostUrl = () => {
 export const uploadCsvImportsCsvPost = async (
   bodyUploadCsvImportsCsvPost: BodyUploadCsvImportsCsvPost,
   options?: RequestInit
-): Promise<uploadCsvImportsCsvPostResponse> => {
+): Promise<CsvImportSessionResponse> => {
   const formData = new FormData()
   formData.append(`file`, bodyUploadCsvImportsCsvPost.file)
   if (bodyUploadCsvImportsCsvPost.ai_enabled !== undefined) {
     formData.append(`ai_enabled`, bodyUploadCsvImportsCsvPost.ai_enabled.toString())
   }
 
-  return customFetch<uploadCsvImportsCsvPostResponse>(getUploadCsvImportsCsvPostUrl(), {
+  return customFetch<CsvImportSessionResponse>(getUploadCsvImportsCsvPostUrl(), {
     ...options,
     method: 'POST',
     body: formData,
@@ -164,27 +145,6 @@ export const useUploadCsvImportsCsvPost = <TError = HTTPValidationError, TContex
 /**
  * @summary List Csv Imports
  */
-export type listCsvImportsImportsGetResponse200 = {
-  data: CsvImportSessionResponse[]
-  status: 200
-}
-
-export type listCsvImportsImportsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listCsvImportsImportsGetResponseSuccess = listCsvImportsImportsGetResponse200 & {
-  headers: Headers
-}
-export type listCsvImportsImportsGetResponseError = listCsvImportsImportsGetResponse422 & {
-  headers: Headers
-}
-
-export type listCsvImportsImportsGetResponse =
-  | listCsvImportsImportsGetResponseSuccess
-  | listCsvImportsImportsGetResponseError
-
 export const getListCsvImportsImportsGetUrl = (params?: ListCsvImportsImportsGetParams) => {
   const normalizedParams = new URLSearchParams()
 
@@ -202,8 +162,8 @@ export const getListCsvImportsImportsGetUrl = (params?: ListCsvImportsImportsGet
 export const listCsvImportsImportsGet = async (
   params?: ListCsvImportsImportsGetParams,
   options?: RequestInit
-): Promise<listCsvImportsImportsGetResponse> => {
-  return customFetch<listCsvImportsImportsGetResponse>(getListCsvImportsImportsGetUrl(params), {
+): Promise<CsvImportSessionResponse[]> => {
+  return customFetch<CsvImportSessionResponse[]>(getListCsvImportsImportsGetUrl(params), {
     ...options,
     method: 'GET',
   })
@@ -228,9 +188,8 @@ export const getListCsvImportsImportsGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getListCsvImportsImportsGetQueryKey(params)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listCsvImportsImportsGet>>> = ({
-    signal,
-  }) => listCsvImportsImportsGet(params, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listCsvImportsImportsGet>>> = () =>
+    listCsvImportsImportsGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listCsvImportsImportsGet>>,
@@ -326,29 +285,6 @@ export function useListCsvImportsImportsGet<
 /**
  * @summary Get Csv Import
  */
-export type getCsvImportImportsSessionIdGetResponse200 = {
-  data: CsvImportSessionResponse
-  status: 200
-}
-
-export type getCsvImportImportsSessionIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getCsvImportImportsSessionIdGetResponseSuccess =
-  getCsvImportImportsSessionIdGetResponse200 & {
-    headers: Headers
-  }
-export type getCsvImportImportsSessionIdGetResponseError =
-  getCsvImportImportsSessionIdGetResponse422 & {
-    headers: Headers
-  }
-
-export type getCsvImportImportsSessionIdGetResponse =
-  | getCsvImportImportsSessionIdGetResponseSuccess
-  | getCsvImportImportsSessionIdGetResponseError
-
 export const getGetCsvImportImportsSessionIdGetUrl = (sessionId: string) => {
   return `/imports/${sessionId}`
 }
@@ -356,14 +292,11 @@ export const getGetCsvImportImportsSessionIdGetUrl = (sessionId: string) => {
 export const getCsvImportImportsSessionIdGet = async (
   sessionId: string,
   options?: RequestInit
-): Promise<getCsvImportImportsSessionIdGetResponse> => {
-  return customFetch<getCsvImportImportsSessionIdGetResponse>(
-    getGetCsvImportImportsSessionIdGetUrl(sessionId),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(getGetCsvImportImportsSessionIdGetUrl(sessionId), {
+    ...options,
+    method: 'GET',
+  })
 }
 
 export const getGetCsvImportImportsSessionIdGetQueryKey = (sessionId?: string) => {
@@ -385,9 +318,8 @@ export const getGetCsvImportImportsSessionIdGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getGetCsvImportImportsSessionIdGetQueryKey(sessionId)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCsvImportImportsSessionIdGet>>> = ({
-    signal,
-  }) => getCsvImportImportsSessionIdGet(sessionId, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCsvImportImportsSessionIdGet>>> = () =>
+    getCsvImportImportsSessionIdGet(sessionId)
 
   return { queryKey, queryFn, enabled: !!sessionId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getCsvImportImportsSessionIdGet>>,
@@ -483,29 +415,6 @@ export function useGetCsvImportImportsSessionIdGet<
 /**
  * @summary Delete Csv Import
  */
-export type deleteCsvImportImportsSessionIdDeleteResponse204 = {
-  data: void
-  status: 204
-}
-
-export type deleteCsvImportImportsSessionIdDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteCsvImportImportsSessionIdDeleteResponseSuccess =
-  deleteCsvImportImportsSessionIdDeleteResponse204 & {
-    headers: Headers
-  }
-export type deleteCsvImportImportsSessionIdDeleteResponseError =
-  deleteCsvImportImportsSessionIdDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteCsvImportImportsSessionIdDeleteResponse =
-  | deleteCsvImportImportsSessionIdDeleteResponseSuccess
-  | deleteCsvImportImportsSessionIdDeleteResponseError
-
 export const getDeleteCsvImportImportsSessionIdDeleteUrl = (sessionId: string) => {
   return `/imports/${sessionId}`
 }
@@ -513,14 +422,11 @@ export const getDeleteCsvImportImportsSessionIdDeleteUrl = (sessionId: string) =
 export const deleteCsvImportImportsSessionIdDelete = async (
   sessionId: string,
   options?: RequestInit
-): Promise<deleteCsvImportImportsSessionIdDeleteResponse> => {
-  return customFetch<deleteCsvImportImportsSessionIdDeleteResponse>(
-    getDeleteCsvImportImportsSessionIdDeleteUrl(sessionId),
-    {
-      ...options,
-      method: 'DELETE',
-    }
-  )
+): Promise<void> => {
+  return customFetch<void>(getDeleteCsvImportImportsSessionIdDeleteUrl(sessionId), {
+    ...options,
+    method: 'DELETE',
+  })
 }
 
 export const getDeleteCsvImportImportsSessionIdDeleteMutationOptions = <
@@ -593,29 +499,6 @@ export const useDeleteCsvImportImportsSessionIdDelete = <
 /**
  * @summary List Csv Import Rows
  */
-export type listCsvImportRowsImportsSessionIdRowsGetResponse200 = {
-  data: CsvImportRowPageResponse
-  status: 200
-}
-
-export type listCsvImportRowsImportsSessionIdRowsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listCsvImportRowsImportsSessionIdRowsGetResponseSuccess =
-  listCsvImportRowsImportsSessionIdRowsGetResponse200 & {
-    headers: Headers
-  }
-export type listCsvImportRowsImportsSessionIdRowsGetResponseError =
-  listCsvImportRowsImportsSessionIdRowsGetResponse422 & {
-    headers: Headers
-  }
-
-export type listCsvImportRowsImportsSessionIdRowsGetResponse =
-  | listCsvImportRowsImportsSessionIdRowsGetResponseSuccess
-  | listCsvImportRowsImportsSessionIdRowsGetResponseError
-
 export const getListCsvImportRowsImportsSessionIdRowsGetUrl = (
   sessionId: string,
   params?: ListCsvImportRowsImportsSessionIdRowsGetParams
@@ -639,8 +522,8 @@ export const listCsvImportRowsImportsSessionIdRowsGet = async (
   sessionId: string,
   params?: ListCsvImportRowsImportsSessionIdRowsGetParams,
   options?: RequestInit
-): Promise<listCsvImportRowsImportsSessionIdRowsGetResponse> => {
-  return customFetch<listCsvImportRowsImportsSessionIdRowsGetResponse>(
+): Promise<CsvImportRowPageResponse> => {
+  return customFetch<CsvImportRowPageResponse>(
     getListCsvImportRowsImportsSessionIdRowsGetUrl(sessionId, params),
     {
       ...options,
@@ -679,7 +562,7 @@ export const getListCsvImportRowsImportsSessionIdRowsGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listCsvImportRowsImportsSessionIdRowsGet>>
-  > = ({ signal }) => listCsvImportRowsImportsSessionIdRowsGet(sessionId, params, signal)
+  > = () => listCsvImportRowsImportsSessionIdRowsGet(sessionId, params)
 
   return { queryKey, queryFn, enabled: !!sessionId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listCsvImportRowsImportsSessionIdRowsGet>>,
@@ -799,29 +682,6 @@ export function useListCsvImportRowsImportsSessionIdRowsGet<
 /**
  * @summary Get Csv Import Rows Batch
  */
-export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse200 = {
-  data: CsvImportRowResponse[]
-  status: 200
-}
-
-export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuccess =
-  getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse200 & {
-    headers: Headers
-  }
-export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseError =
-  getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse422 & {
-    headers: Headers
-  }
-
-export type getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse =
-  | getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuccess
-  | getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseError
-
 export const getGetCsvImportRowsBatchImportsSessionIdRowsBatchPostUrl = (sessionId: string) => {
   return `/imports/${sessionId}/rows/batch`
 }
@@ -830,8 +690,8 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPost = async (
   sessionId: string,
   csvImportRowsBatchRequest: CsvImportRowsBatchRequest,
   options?: RequestInit
-): Promise<getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse> => {
-  return customFetch<getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse>(
+): Promise<CsvImportRowResponse[]> => {
+  return customFetch<CsvImportRowResponse[]>(
     getGetCsvImportRowsBatchImportsSessionIdRowsBatchPostUrl(sessionId),
     {
       ...options,
@@ -914,29 +774,6 @@ export const useGetCsvImportRowsBatchImportsSessionIdRowsBatchPost = <
 /**
  * @summary Get Csv Import Row
  */
-export type getCsvImportRowImportsSessionIdRowsRowIdGetResponse200 = {
-  data: CsvImportRowResponse
-  status: 200
-}
-
-export type getCsvImportRowImportsSessionIdRowsRowIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuccess =
-  getCsvImportRowImportsSessionIdRowsRowIdGetResponse200 & {
-    headers: Headers
-  }
-export type getCsvImportRowImportsSessionIdRowsRowIdGetResponseError =
-  getCsvImportRowImportsSessionIdRowsRowIdGetResponse422 & {
-    headers: Headers
-  }
-
-export type getCsvImportRowImportsSessionIdRowsRowIdGetResponse =
-  | getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuccess
-  | getCsvImportRowImportsSessionIdRowsRowIdGetResponseError
-
 export const getGetCsvImportRowImportsSessionIdRowsRowIdGetUrl = (
   sessionId: string,
   rowId: string
@@ -948,8 +785,8 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGet = async (
   sessionId: string,
   rowId: string,
   options?: RequestInit
-): Promise<getCsvImportRowImportsSessionIdRowsRowIdGetResponse> => {
-  return customFetch<getCsvImportRowImportsSessionIdRowsRowIdGetResponse>(
+): Promise<CsvImportRowResponse> => {
+  return customFetch<CsvImportRowResponse>(
     getGetCsvImportRowImportsSessionIdRowsRowIdGetUrl(sessionId, rowId),
     {
       ...options,
@@ -989,7 +826,7 @@ export const getGetCsvImportRowImportsSessionIdRowsRowIdGetQueryOptions = <
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getCsvImportRowImportsSessionIdRowsRowIdGet>>
-  > = ({ signal }) => getCsvImportRowImportsSessionIdRowsRowIdGet(sessionId, rowId, signal)
+  > = () => getCsvImportRowImportsSessionIdRowsRowIdGet(sessionId, rowId)
 
   return { queryKey, queryFn, enabled: !!(sessionId && rowId), ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getCsvImportRowImportsSessionIdRowsRowIdGet>>,
@@ -1109,29 +946,6 @@ export function useGetCsvImportRowImportsSessionIdRowsRowIdGet<
 /**
  * @summary Update Csv Import Row
  */
-export type updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse200 = {
-  data: CsvImportSessionResponse
-  status: 200
-}
-
-export type updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseSuccess =
-  updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse200 & {
-    headers: Headers
-  }
-export type updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseError =
-  updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse =
-  | updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseSuccess
-  | updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseError
-
 export const getUpdateCsvImportRowImportsSessionIdRowsRowIdPatchUrl = (
   sessionId: string,
   rowId: string
@@ -1144,8 +958,8 @@ export const updateCsvImportRowImportsSessionIdRowsRowIdPatch = async (
   rowId: string,
   csvImportRowUpdateRequest: CsvImportRowUpdateRequest,
   options?: RequestInit
-): Promise<updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse> => {
-  return customFetch<updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getUpdateCsvImportRowImportsSessionIdRowsRowIdPatchUrl(sessionId, rowId),
     {
       ...options,
@@ -1227,29 +1041,6 @@ export const useUpdateCsvImportRowImportsSessionIdRowsRowIdPatch = <
 /**
  * @summary Start Csv Review Resolution
  */
-export type startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponse202 = {
-  data: CsvReviewResolutionRunResponse
-  status: 202
-}
-
-export type startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponseSuccess =
-  startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponse202 & {
-    headers: Headers
-  }
-export type startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponseError =
-  startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponse422 & {
-    headers: Headers
-  }
-
-export type startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponse =
-  | startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponseSuccess
-  | startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponseError
-
 export const getStartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostUrl = (
   sessionId: string
 ) => {
@@ -1260,8 +1051,8 @@ export const startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPost = 
   sessionId: string,
   csvReviewResolutionStartRequest: CsvReviewResolutionStartRequest,
   options?: RequestInit
-): Promise<startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponse> => {
-  return customFetch<startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponse>(
+): Promise<CsvReviewResolutionRunResponse> => {
+  return customFetch<CsvReviewResolutionRunResponse>(
     getStartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostUrl(sessionId),
     {
       ...options,
@@ -1346,31 +1137,6 @@ export const useStartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPost
 /**
  * @summary Get Latest Active Csv Review Resolution
  */
-export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse200 =
-  {
-    data: GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet200
-    status: 200
-  }
-
-export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseSuccess =
-  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse200 & {
-    headers: Headers
-  }
-export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseError =
-  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse422 & {
-    headers: Headers
-  }
-
-export type getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse =
-  | getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseSuccess
-  | getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseError
-
 export const getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetUrl =
   (sessionId: string) => {
     return `/imports/${sessionId}/review-resolution-runs/active`
@@ -1380,8 +1146,8 @@ export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
   async (
     sessionId: string,
     options?: RequestInit
-  ): Promise<getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse> => {
-    return customFetch<getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse>(
+  ): Promise<GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet200> => {
+    return customFetch<GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet200>(
       getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetUrl(
         sessionId
       ),
@@ -1435,11 +1201,8 @@ export const getGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResoluti
           typeof getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet
         >
       >
-    > = ({ signal }) =>
-      getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet(
-        sessionId,
-        signal
-      )
+    > = () =>
+      getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGet(sessionId)
 
     return { queryKey, queryFn, enabled: !!sessionId, ...queryOptions } as UseQueryOptions<
       Awaited<
@@ -1613,29 +1376,6 @@ export function useGetLatestActiveCsvReviewResolutionImportsSessionIdReviewResol
 /**
  * @summary Get Csv Review Resolution
  */
-export type getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponse200 = {
-  data: CsvReviewResolutionRunResponse
-  status: 200
-}
-
-export type getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseSuccess =
-  getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponse200 & {
-    headers: Headers
-  }
-export type getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseError =
-  getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponse422 & {
-    headers: Headers
-  }
-
-export type getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponse =
-  | getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseSuccess
-  | getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseError
-
 export const getGetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetUrl = (
   sessionId: string,
   runId: string
@@ -1647,8 +1387,8 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGet 
   sessionId: string,
   runId: string,
   options?: RequestInit
-): Promise<getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponse> => {
-  return customFetch<getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponse>(
+): Promise<CsvReviewResolutionRunResponse> => {
+  return customFetch<CsvReviewResolutionRunResponse>(
     getGetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetUrl(sessionId, runId),
     {
       ...options,
@@ -1692,8 +1432,7 @@ export const getGetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdG
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGet>>
-  > = ({ signal }) =>
-    getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGet(sessionId, runId, signal)
+  > = () => getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGet(sessionId, runId)
 
   return { queryKey, queryFn, enabled: !!(sessionId && runId), ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGet>>,
@@ -1838,33 +1577,133 @@ export function useGetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRun
 }
 
 /**
+ * @summary Accept Csv Review Resolution Items
+ */
+export const getAcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostUrl =
+  (sessionId: string) => {
+    return `/imports/${sessionId}/review-resolution-items/accept-batch`
+  }
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPost =
+  async (
+    sessionId: string,
+    csvReviewResolutionBatchAcceptRequest: CsvReviewResolutionBatchAcceptRequest,
+    options?: RequestInit
+  ): Promise<CsvReviewResolutionBatchAcceptResponse> => {
+    return customFetch<CsvReviewResolutionBatchAcceptResponse>(
+      getAcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostUrl(
+        sessionId
+      ),
+      {
+        ...options,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...options?.headers },
+        body: JSON.stringify(csvReviewResolutionBatchAcceptRequest),
+      }
+    )
+  }
+
+export const getAcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPost
+        >
+      >,
+      TError,
+      { sessionId: string; data: CsvReviewResolutionBatchAcceptRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPost
+      >
+    >,
+    TError,
+    { sessionId: string; data: CsvReviewResolutionBatchAcceptRequest },
+    TContext
+  > => {
+    const mutationKey = [
+      'acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPost',
+    ]
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPost
+        >
+      >,
+      { sessionId: string; data: CsvReviewResolutionBatchAcceptRequest }
+    > = (props) => {
+      const { sessionId, data } = props ?? {}
+
+      return acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPost(
+        sessionId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPost
+      >
+    >
+  >
+export type AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostMutationBody =
+  CsvReviewResolutionBatchAcceptRequest
+export type AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Accept Csv Review Resolution Items
+ */
+export const useAcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPost =
+  <TError = HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPost
+          >
+        >,
+        TError,
+        { sessionId: string; data: CsvReviewResolutionBatchAcceptRequest },
+        TContext
+      >
+    },
+    queryClient?: QueryClient
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPost
+      >
+    >,
+    TError,
+    { sessionId: string; data: CsvReviewResolutionBatchAcceptRequest },
+    TContext
+  > => {
+    const mutationOptions =
+      getAcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostMutationOptions(
+        options
+      )
+
+    return useMutation(mutationOptions, queryClient)
+  }
+/**
  * @summary Accept Csv Review Resolution Item
  */
-export type acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse200 =
-  {
-    data: CsvReviewResolutionItemAcceptResponse
-    status: 200
-  }
-
-export type acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSuccess =
-  acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse200 & {
-    headers: Headers
-  }
-export type acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseError =
-  acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse422 & {
-    headers: Headers
-  }
-
-export type acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse =
-  | acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSuccess
-  | acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseError
-
 export const getAcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostUrl =
   (sessionId: string, itemId: string) => {
     return `/imports/${sessionId}/review-resolution-items/${itemId}/accept`
@@ -1876,8 +1715,8 @@ export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
     itemId: string,
     csvImportVersionRequest: CsvImportVersionRequest,
     options?: RequestInit
-  ): Promise<acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse> => {
-    return customFetch<acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse>(
+  ): Promise<CsvReviewResolutionItemAcceptResponse> => {
+    return customFetch<CsvReviewResolutionItemAcceptResponse>(
       getAcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostUrl(
         sessionId,
         itemId
@@ -1993,31 +1832,6 @@ export const useAcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionIte
 /**
  * @summary Reject Csv Review Resolution Item
  */
-export type rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponse200 =
-  {
-    data: CsvReviewResolutionResultResponse
-    status: 200
-  }
-
-export type rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseSuccess =
-  rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponse200 & {
-    headers: Headers
-  }
-export type rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseError =
-  rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponse422 & {
-    headers: Headers
-  }
-
-export type rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponse =
-  | rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseSuccess
-  | rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseError
-
 export const getRejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostUrl =
   (sessionId: string, itemId: string) => {
     return `/imports/${sessionId}/review-resolution-items/${itemId}/reject`
@@ -2028,8 +1842,8 @@ export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
     sessionId: string,
     itemId: string,
     options?: RequestInit
-  ): Promise<rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponse> => {
-    return customFetch<rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponse>(
+  ): Promise<CsvReviewResolutionResultResponse> => {
+    return customFetch<CsvReviewResolutionResultResponse>(
       getRejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostUrl(
         sessionId,
         itemId
@@ -2141,29 +1955,6 @@ export const useRejectCsvReviewResolutionItemImportsSessionIdReviewResolutionIte
 /**
  * @summary Update Csv Import Row Decisions
  */
-export type updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponse200 = {
-  data: CsvImportSessionResponse
-  status: 200
-}
-
-export type updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseSuccess =
-  updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponse200 & {
-    headers: Headers
-  }
-export type updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseError =
-  updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponse =
-  | updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseSuccess
-  | updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseError
-
 export const getUpdateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchUrl = (
   sessionId: string
 ) => {
@@ -2174,8 +1965,8 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatch = asy
   sessionId: string,
   csvImportRowDecisionsRequest: CsvImportRowDecisionsRequest,
   options?: RequestInit
-): Promise<updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponse> => {
-  return customFetch<updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getUpdateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchUrl(sessionId),
     {
       ...options,
@@ -2260,29 +2051,6 @@ export const useUpdateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatch = 
 /**
  * @summary Update Csv Import Duplicate Decisions
  */
-export type updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponse200 = {
-  data: CsvImportSessionResponse
-  status: 200
-}
-
-export type updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseSuccess =
-  updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponse200 & {
-    headers: Headers
-  }
-export type updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseError =
-  updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponse =
-  | updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseSuccess
-  | updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseError
-
 export const getUpdateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchUrl = (
   sessionId: string
 ) => {
@@ -2293,8 +2061,8 @@ export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
   sessionId: string,
   csvImportRowDuplicateDecisionRequest: CsvImportRowDuplicateDecisionRequest,
   options?: RequestInit
-): Promise<updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponse> => {
-  return customFetch<updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getUpdateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchUrl(sessionId),
     {
       ...options,
@@ -2385,29 +2153,6 @@ export const useUpdateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesP
 /**
  * @summary Assign Csv Import Rows
  */
-export type assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse200 = {
-  data: CsvImportSessionResponse
-  status: 200
-}
-
-export type assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseSuccess =
-  assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse200 & {
-    headers: Headers
-  }
-export type assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseError =
-  assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse422 & {
-    headers: Headers
-  }
-
-export type assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse =
-  | assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseSuccess
-  | assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseError
-
 export const getAssignCsvImportRowsImportsSessionIdRowsAssignmentsPatchUrl = (
   sessionId: string
 ) => {
@@ -2418,8 +2163,8 @@ export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatch = async (
   sessionId: string,
   csvImportRowsAssignmentRequest: CsvImportRowsAssignmentRequest,
   options?: RequestInit
-): Promise<assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse> => {
-  return customFetch<assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getAssignCsvImportRowsImportsSessionIdRowsAssignmentsPatchUrl(sessionId),
     {
       ...options,
@@ -2503,29 +2248,6 @@ export const useAssignCsvImportRowsImportsSessionIdRowsAssignmentsPatch = <
 /**
  * @summary Update Csv Import Row Settlement
  */
-export type updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponse200 = {
-  data: CsvImportSessionResponse
-  status: 200
-}
-
-export type updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseSuccess =
-  updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponse200 & {
-    headers: Headers
-  }
-export type updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseError =
-  updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponse =
-  | updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseSuccess
-  | updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseError
-
 export const getUpdateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchUrl = (
   sessionId: string,
   rowId: string
@@ -2538,8 +2260,8 @@ export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
   rowId: string,
   csvImportRowSettlementUpdateRequest: CsvImportRowSettlementUpdateRequest,
   options?: RequestInit
-): Promise<updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponse> => {
-  return customFetch<updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getUpdateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchUrl(sessionId, rowId),
     {
       ...options,
@@ -2634,29 +2356,6 @@ export const useUpdateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementP
 /**
  * @summary Update Csv Import Row Currency
  */
-export type updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponse200 = {
-  data: CsvImportSessionResponse
-  status: 200
-}
-
-export type updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseSuccess =
-  updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponse200 & {
-    headers: Headers
-  }
-export type updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseError =
-  updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponse =
-  | updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseSuccess
-  | updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseError
-
 export const getUpdateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchUrl = (
   sessionId: string,
   rowId: string
@@ -2669,8 +2368,8 @@ export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatch = 
   rowId: string,
   csvImportRowCurrencyUpdateRequest: CsvImportRowCurrencyUpdateRequest,
   options?: RequestInit
-): Promise<updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponse> => {
-  return customFetch<updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getUpdateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchUrl(sessionId, rowId),
     {
       ...options,
@@ -2755,29 +2454,6 @@ export const useUpdateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatch
 /**
  * @summary List Csv Import Category Strategies
  */
-export type listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponse200 = {
-  data: CsvImportCategoryStrategyResponse[]
-  status: 200
-}
-
-export type listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponseSuccess =
-  listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponse200 & {
-    headers: Headers
-  }
-export type listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponseError =
-  listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponse422 & {
-    headers: Headers
-  }
-
-export type listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponse =
-  | listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponseSuccess
-  | listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponseError
-
 export const getListCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetUrl = (
   sessionId: string
 ) => {
@@ -2787,8 +2463,8 @@ export const getListCsvImportCategoryStrategiesImportsSessionIdCategoryStrategie
 export const listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGet = async (
   sessionId: string,
   options?: RequestInit
-): Promise<listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponse> => {
-  return customFetch<listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetResponse>(
+): Promise<CsvImportCategoryStrategyResponse[]> => {
+  return customFetch<CsvImportCategoryStrategyResponse[]>(
     getListCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetUrl(sessionId),
     {
       ...options,
@@ -2830,8 +2506,7 @@ export const getListCsvImportCategoryStrategiesImportsSessionIdCategoryStrategie
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGet>>
-  > = ({ signal }) =>
-    listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGet(sessionId, signal)
+  > = () => listCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGet(sessionId)
 
   return { queryKey, queryFn, enabled: !!sessionId, ...queryOptions } as UseQueryOptions<
     Awaited<
@@ -2975,29 +2650,6 @@ export function useListCsvImportCategoryStrategiesImportsSessionIdCategoryStrate
 /**
  * @summary Confirm Csv Import Accounts
  */
-export type confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse200 = {
-  data: CsvImportSessionResponse
-  status: 200
-}
-
-export type confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseSuccess =
-  confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse200 & {
-    headers: Headers
-  }
-export type confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseError =
-  confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse422 & {
-    headers: Headers
-  }
-
-export type confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse =
-  | confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseSuccess
-  | confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseError
-
 export const getConfirmCsvImportAccountsImportsSessionIdAccountsConfirmPostUrl = (
   sessionId: string
 ) => {
@@ -3008,8 +2660,8 @@ export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPost = async
   sessionId: string,
   csvImportAccountsConfirmRequest: CsvImportAccountsConfirmRequest,
   options?: RequestInit
-): Promise<confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse> => {
-  return customFetch<confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getConfirmCsvImportAccountsImportsSessionIdAccountsConfirmPostUrl(sessionId),
     {
       ...options,
@@ -3093,29 +2745,6 @@ export const useConfirmCsvImportAccountsImportsSessionIdAccountsConfirmPost = <
 /**
  * @summary Confirm Csv Import Categories
  */
-export type confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponse200 = {
-  data: CsvImportSessionResponse
-  status: 200
-}
-
-export type confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseSuccess =
-  confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponse200 & {
-    headers: Headers
-  }
-export type confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseError =
-  confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponse422 & {
-    headers: Headers
-  }
-
-export type confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponse =
-  | confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseSuccess
-  | confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseError
-
 export const getConfirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostUrl = (
   sessionId: string
 ) => {
@@ -3126,8 +2755,8 @@ export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPost = a
   sessionId: string,
   csvImportCategoriesConfirmRequest: CsvImportCategoriesConfirmRequest,
   options?: RequestInit
-): Promise<confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponse> => {
-  return customFetch<confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getConfirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostUrl(sessionId),
     {
       ...options,
@@ -3212,29 +2841,6 @@ export const useConfirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPost 
 /**
  * @summary Update Csv Import Mapping
  */
-export type updateCsvImportMappingImportsSessionIdMappingPatchResponse200 = {
-  data: CsvImportSessionResponse
-  status: 200
-}
-
-export type updateCsvImportMappingImportsSessionIdMappingPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateCsvImportMappingImportsSessionIdMappingPatchResponseSuccess =
-  updateCsvImportMappingImportsSessionIdMappingPatchResponse200 & {
-    headers: Headers
-  }
-export type updateCsvImportMappingImportsSessionIdMappingPatchResponseError =
-  updateCsvImportMappingImportsSessionIdMappingPatchResponse422 & {
-    headers: Headers
-  }
-
-export type updateCsvImportMappingImportsSessionIdMappingPatchResponse =
-  | updateCsvImportMappingImportsSessionIdMappingPatchResponseSuccess
-  | updateCsvImportMappingImportsSessionIdMappingPatchResponseError
-
 export const getUpdateCsvImportMappingImportsSessionIdMappingPatchUrl = (sessionId: string) => {
   return `/imports/${sessionId}/mapping`
 }
@@ -3243,8 +2849,8 @@ export const updateCsvImportMappingImportsSessionIdMappingPatch = async (
   sessionId: string,
   csvImportMappingUpdateRequest: CsvImportMappingUpdateRequest,
   options?: RequestInit
-): Promise<updateCsvImportMappingImportsSessionIdMappingPatchResponse> => {
-  return customFetch<updateCsvImportMappingImportsSessionIdMappingPatchResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getUpdateCsvImportMappingImportsSessionIdMappingPatchUrl(sessionId),
     {
       ...options,
@@ -3327,31 +2933,6 @@ export const useUpdateCsvImportMappingImportsSessionIdMappingPatch = <
 /**
  * @summary Review Csv Import Recurring Candidate
  */
-export type reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse200 =
-  {
-    data: CsvImportSessionResponse
-    status: 200
-  }
-
-export type reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse422 =
-  {
-    data: HTTPValidationError
-    status: 422
-  }
-
-export type reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseSuccess =
-  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse200 & {
-    headers: Headers
-  }
-export type reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseError =
-  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse422 & {
-    headers: Headers
-  }
-
-export type reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse =
-  | reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseSuccess
-  | reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseError
-
 export const getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchUrl = (
   sessionId: string,
   candidateId: string
@@ -3364,8 +2945,8 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
   candidateId: string,
   reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody,
   options?: RequestInit
-): Promise<reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse> => {
-  return customFetch<reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchUrl(
       sessionId,
       candidateId
@@ -3499,29 +3080,6 @@ export const useReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
 /**
  * @summary Reanalyze Csv Import
  */
-export type reanalyzeCsvImportImportsSessionIdReanalyzePostResponse202 = {
-  data: CsvImportSessionResponse
-  status: 202
-}
-
-export type reanalyzeCsvImportImportsSessionIdReanalyzePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type reanalyzeCsvImportImportsSessionIdReanalyzePostResponseSuccess =
-  reanalyzeCsvImportImportsSessionIdReanalyzePostResponse202 & {
-    headers: Headers
-  }
-export type reanalyzeCsvImportImportsSessionIdReanalyzePostResponseError =
-  reanalyzeCsvImportImportsSessionIdReanalyzePostResponse422 & {
-    headers: Headers
-  }
-
-export type reanalyzeCsvImportImportsSessionIdReanalyzePostResponse =
-  | reanalyzeCsvImportImportsSessionIdReanalyzePostResponseSuccess
-  | reanalyzeCsvImportImportsSessionIdReanalyzePostResponseError
-
 export const getReanalyzeCsvImportImportsSessionIdReanalyzePostUrl = (sessionId: string) => {
   return `/imports/${sessionId}/reanalyze`
 }
@@ -3530,8 +3088,8 @@ export const reanalyzeCsvImportImportsSessionIdReanalyzePost = async (
   sessionId: string,
   csvImportVersionRequest: CsvImportVersionRequest,
   options?: RequestInit
-): Promise<reanalyzeCsvImportImportsSessionIdReanalyzePostResponse> => {
-  return customFetch<reanalyzeCsvImportImportsSessionIdReanalyzePostResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getReanalyzeCsvImportImportsSessionIdReanalyzePostUrl(sessionId),
     {
       ...options,
@@ -3612,29 +3170,6 @@ export const useReanalyzeCsvImportImportsSessionIdReanalyzePost = <
 /**
  * @summary Approve Csv Import
  */
-export type approveCsvImportImportsSessionIdApprovePostResponse202 = {
-  data: CsvImportSessionResponse
-  status: 202
-}
-
-export type approveCsvImportImportsSessionIdApprovePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type approveCsvImportImportsSessionIdApprovePostResponseSuccess =
-  approveCsvImportImportsSessionIdApprovePostResponse202 & {
-    headers: Headers
-  }
-export type approveCsvImportImportsSessionIdApprovePostResponseError =
-  approveCsvImportImportsSessionIdApprovePostResponse422 & {
-    headers: Headers
-  }
-
-export type approveCsvImportImportsSessionIdApprovePostResponse =
-  | approveCsvImportImportsSessionIdApprovePostResponseSuccess
-  | approveCsvImportImportsSessionIdApprovePostResponseError
-
 export const getApproveCsvImportImportsSessionIdApprovePostUrl = (sessionId: string) => {
   return `/imports/${sessionId}/approve`
 }
@@ -3643,8 +3178,8 @@ export const approveCsvImportImportsSessionIdApprovePost = async (
   sessionId: string,
   csvImportApproveRequest: CsvImportApproveRequest,
   options?: RequestInit
-): Promise<approveCsvImportImportsSessionIdApprovePostResponse> => {
-  return customFetch<approveCsvImportImportsSessionIdApprovePostResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getApproveCsvImportImportsSessionIdApprovePostUrl(sessionId),
     {
       ...options,
@@ -3725,29 +3260,6 @@ export const useApproveCsvImportImportsSessionIdApprovePost = <
 /**
  * @summary Retry Csv Import
  */
-export type retryCsvImportImportsSessionIdRetryPostResponse202 = {
-  data: CsvImportSessionResponse
-  status: 202
-}
-
-export type retryCsvImportImportsSessionIdRetryPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type retryCsvImportImportsSessionIdRetryPostResponseSuccess =
-  retryCsvImportImportsSessionIdRetryPostResponse202 & {
-    headers: Headers
-  }
-export type retryCsvImportImportsSessionIdRetryPostResponseError =
-  retryCsvImportImportsSessionIdRetryPostResponse422 & {
-    headers: Headers
-  }
-
-export type retryCsvImportImportsSessionIdRetryPostResponse =
-  | retryCsvImportImportsSessionIdRetryPostResponseSuccess
-  | retryCsvImportImportsSessionIdRetryPostResponseError
-
 export const getRetryCsvImportImportsSessionIdRetryPostUrl = (sessionId: string) => {
   return `/imports/${sessionId}/retry`
 }
@@ -3755,8 +3267,8 @@ export const getRetryCsvImportImportsSessionIdRetryPostUrl = (sessionId: string)
 export const retryCsvImportImportsSessionIdRetryPost = async (
   sessionId: string,
   options?: RequestInit
-): Promise<retryCsvImportImportsSessionIdRetryPostResponse> => {
-  return customFetch<retryCsvImportImportsSessionIdRetryPostResponse>(
+): Promise<CsvImportSessionResponse> => {
+  return customFetch<CsvImportSessionResponse>(
     getRetryCsvImportImportsSessionIdRetryPostUrl(sessionId),
     {
       ...options,
@@ -3835,29 +3347,6 @@ export const useRetryCsvImportImportsSessionIdRetryPost = <
 /**
  * @summary Delete Csv Import Raw Data
  */
-export type deleteCsvImportRawDataImportsSessionIdRawDataDeleteResponse204 = {
-  data: void
-  status: 204
-}
-
-export type deleteCsvImportRawDataImportsSessionIdRawDataDeleteResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type deleteCsvImportRawDataImportsSessionIdRawDataDeleteResponseSuccess =
-  deleteCsvImportRawDataImportsSessionIdRawDataDeleteResponse204 & {
-    headers: Headers
-  }
-export type deleteCsvImportRawDataImportsSessionIdRawDataDeleteResponseError =
-  deleteCsvImportRawDataImportsSessionIdRawDataDeleteResponse422 & {
-    headers: Headers
-  }
-
-export type deleteCsvImportRawDataImportsSessionIdRawDataDeleteResponse =
-  | deleteCsvImportRawDataImportsSessionIdRawDataDeleteResponseSuccess
-  | deleteCsvImportRawDataImportsSessionIdRawDataDeleteResponseError
-
 export const getDeleteCsvImportRawDataImportsSessionIdRawDataDeleteUrl = (sessionId: string) => {
   return `/imports/${sessionId}/raw-data`
 }
@@ -3865,14 +3354,11 @@ export const getDeleteCsvImportRawDataImportsSessionIdRawDataDeleteUrl = (sessio
 export const deleteCsvImportRawDataImportsSessionIdRawDataDelete = async (
   sessionId: string,
   options?: RequestInit
-): Promise<deleteCsvImportRawDataImportsSessionIdRawDataDeleteResponse> => {
-  return customFetch<deleteCsvImportRawDataImportsSessionIdRawDataDeleteResponse>(
-    getDeleteCsvImportRawDataImportsSessionIdRawDataDeleteUrl(sessionId),
-    {
-      ...options,
-      method: 'DELETE',
-    }
-  )
+): Promise<void> => {
+  return customFetch<void>(getDeleteCsvImportRawDataImportsSessionIdRawDataDeleteUrl(sessionId), {
+    ...options,
+    method: 'DELETE',
+  })
 }
 
 export const getDeleteCsvImportRawDataImportsSessionIdRawDataDeleteMutationOptions = <

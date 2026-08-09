@@ -94,6 +94,7 @@ import {
 import { RowStatusRing } from './RowStatusRing'
 import {
   acceptCsvReviewResolutionItem,
+  acceptCsvReviewResolutionItems,
   approveCsvImport,
   approveCsvImportProposalGroup,
   assignCsvImportRows,
@@ -158,6 +159,7 @@ import type {
   CsvImportRowsResponse,
   CsvImportSession,
   CsvReviewAccountRef,
+  CsvReviewResolutionBatchReceipt,
   CsvReviewResolutionItem,
   CsvReviewResolutionResultEvent,
   CsvReviewResolutionRun,
@@ -167,6 +169,97 @@ const DEFAULT_PAGE_SIZE = 50
 const MAX_AI_RESOLUTION_ROWS = 500
 const CURRENCY_CODES = currencyCodes as string[]
 const POSITIVE_DECIMAL_PATTERN = /^\d+(?:\.\d+)?$/
+
+interface CsvReviewBatchAcceptanceAttempt {
+  selectionKey: string
+  idempotencyKey: string
+}
+
+function actionableReviewSuggestions(
+  rows: readonly CsvImportRow[],
+  selectedRowIds: ReadonlySet<string>
+): CsvReviewResolutionItem[] {
+  const candidates = rows
+    .filter((row) => selectedRowIds.has(row.id))
+    .flatMap((row) => row.suggestions ?? [])
+    .filter(
+      (suggestion) =>
+        suggestion.status === 'resolved' &&
+        Boolean(suggestion.action) &&
+        suggestion.scope.kind !== 'session'
+    )
+  return [
+    ...new Map(
+      candidates.map((suggestion) => [
+        `${suggestion.run_id}:${suggestion.atomic_group_id || suggestion.id}`,
+        suggestion,
+      ])
+    ).values(),
+  ]
+}
+
+function csvReviewBatchAcceptanceAttempt(
+  prior: CsvReviewBatchAcceptanceAttempt | null,
+  selectionKey: string,
+  sessionId: string
+): CsvReviewBatchAcceptanceAttempt {
+  if (prior?.selectionKey === selectionKey) return prior
+  return {
+    selectionKey,
+    idempotencyKey: `csv-review-batch:${sessionId}:${globalThis.crypto.randomUUID()}`,
+  }
+}
+
+function applyCsvReviewBatchReceipt(
+  receipt: CsvReviewResolutionBatchReceipt,
+  applyResult: (result: CsvReviewResolutionResultEvent) => void
+): { affectedRowIds: string[]; appliedCount: number; incompleteCount: number } {
+  const appliedUnits = receipt.units.filter(
+    (unit) => unit.status === 'accepted' || unit.status === 'already_accepted'
+  )
+  const affectedRowIds = new Set<string>()
+  const appliedResults = appliedUnits.map((unit) => {
+    if (unit.result === null) {
+      throw new Error('Review acceptance receipt omitted an applied result')
+    }
+    return unit.result
+  })
+  for (const result of appliedResults) {
+    applyResult(result)
+    for (const rowId of result.affected_row_ids) affectedRowIds.add(rowId)
+  }
+  return {
+    affectedRowIds: [...affectedRowIds],
+    appliedCount: appliedUnits.length,
+    incompleteCount: receipt.units.length - appliedUnits.length,
+  }
+}
+
+function csvReviewBatchMutationBlocked(
+  suggestionCount: number,
+  bulkPending: boolean,
+  pendingRowId: string | null,
+  refreshing: boolean
+): boolean {
+  return suggestionCount === 0 || bulkPending || Boolean(pendingRowId) || refreshing
+}
+
+function csvReviewBatchNotice(appliedCount: number, incompleteCount: number): string | null {
+  if (incompleteCount === 0) return null
+  return `${appliedCount.toLocaleString()} ${appliedCount === 1 ? 'fix' : 'fixes'} applied; ${incompleteCount.toLocaleString()} ${incompleteCount === 1 ? 'fix needs' : 'fixes need'} another review.`
+}
+
+async function hydrateCsvReviewBatchRows(
+  rowIds: string[],
+  hydrateRows: (rowIds: string[]) => Promise<void>
+): Promise<void> {
+  if (rowIds.length === 0) return
+  try {
+    await hydrateRows(rowIds)
+  } catch {
+    // The receipt is authoritative; the queued refresh reconciles fields.
+  }
+}
 
 function accountReferenceEntity(reference: CsvReviewAccountRef): CsvImportRow['account'] {
   return {
@@ -572,6 +665,7 @@ const BLOCKER_FIELDS: Record<string, string> = {
   same_transfer_account: 'counter_account',
   missing_category: 'category',
   category_type_mismatch: 'category',
+  source_parent_category_requires_leaf: 'category',
   fx_settlement: 'settlement',
 }
 
@@ -3827,6 +3921,7 @@ export function CsvImportReviewWorkspace({
   const [resolutionRun, setResolutionRun] = useState<CsvReviewResolutionRun | null>(null)
   const resolutionRunRef = useRef<CsvReviewResolutionRun | null>(null)
   const resolutionRequestEpochRef = useRef(0)
+  const batchAcceptanceRef = useRef<CsvReviewBatchAcceptanceAttempt | null>(null)
   const [resolverPending, setResolverPending] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
   const [requestNotice, setRequestNotice] = useState<string | null>(null)
@@ -4099,20 +4194,11 @@ export function CsvImportReviewWorkspace({
     return new Set([...checkedRowIds].filter((id) => !serverIds.has(id)))
   }, [checkedRowIds, data])
   const selectedActionableSuggestions = useMemo(() => {
-    const items = new Map<string, CsvReviewResolutionItem>()
-    for (const row of queueData?.items ?? []) {
-      if (!checkedRowIds.has(row.id)) continue
-      for (const suggestion of row.suggestions ?? []) {
-        if (suggestion.status === 'resolved' && suggestion.action) {
-          items.set(suggestion.atomic_group_id || suggestion.id, suggestion)
-        }
-      }
-    }
-    return [...items.values()]
+    return actionableReviewSuggestions(queueData?.items ?? [], checkedRowIds)
   }, [checkedRowIds, queueData?.items])
   const bulkResolverStatus =
     activeResolutionMatchesSelection && resolutionRunInProgress
-      ? resolutionRun?.status ?? null
+      ? (resolutionRun?.status ?? null)
       : selectedActionableSuggestions.length > 0
         ? 'ready'
         : null
@@ -4526,9 +4612,7 @@ export function CsvImportReviewWorkspace({
       {
         page,
         page_size: pageSize,
-        ...(rowFilter === 'to_review'
-          ? { attention: 'incomplete' as const }
-          : {}),
+        ...(rowFilter === 'to_review' ? { attention: 'incomplete' as const } : {}),
         ...(decisionFilter ? { decision: decisionFilter } : {}),
         ...(transactionTypeFilter ? { transaction_type: transactionTypeFilter } : {}),
         ...(resolutionFilter ? { resolution_status: resolutionFilter } : {}),
@@ -4567,9 +4651,7 @@ export function CsvImportReviewWorkspace({
               .then((row) => {
                 if (!controller.signal.aborted && activeRowRef.current?.id === row.id) {
                   const latestRun = resolutionRunRef.current
-                  setActiveRow(
-                    latestRun ? rowWithResolutionRun(row, latestRun) : row
-                  )
+                  setActiveRow(latestRun ? rowWithResolutionRun(row, latestRun) : row)
                 }
               })
               .catch((error: unknown) => {
@@ -5019,6 +5101,58 @@ export function CsvImportReviewWorkspace({
       if (!(await synchronizeAfterConflict(error))) {
         setRequestError(error instanceof Error ? error.message : 'Unable to accept AI fixes')
       }
+    } finally {
+      setBulkPending(false)
+    }
+  }
+
+  const handleApplySelectedSuggestions = async () => {
+    if (
+      csvReviewBatchMutationBlocked(
+        selectedActionableSuggestions.length,
+        bulkPending,
+        pendingRowId,
+        refreshing
+      )
+    ) {
+      return
+    }
+    const itemIds = selectedActionableSuggestions.map((item) => item.id)
+    const selectionKey = `${currentVersion}:${[...itemIds].sort().join(':')}`
+    const attempt = csvReviewBatchAcceptanceAttempt(
+      batchAcceptanceRef.current,
+      selectionKey,
+      session.id
+    )
+    batchAcceptanceRef.current = attempt
+
+    setBulkPending(true)
+    setRequestError(null)
+    setRequestNotice(null)
+    try {
+      const response = await acceptCsvReviewResolutionItems(session.id, {
+        version: currentVersion,
+        item_ids: itemIds,
+        idempotency_key: attempt.idempotencyKey,
+      })
+      setCurrentVersion(response.session.version)
+      onSessionChange(response.session)
+      batchAcceptanceRef.current = null
+      const { affectedRowIds, appliedCount, incompleteCount } = applyCsvReviewBatchReceipt(
+        response.receipt,
+        applyResolutionResult
+      )
+      await hydrateCsvReviewBatchRows(affectedRowIds, hydrateResolutionRows)
+      requestRowsRefresh({ silent: true })
+      setRequestNotice(csvReviewBatchNotice(appliedCount, incompleteCount))
+      setActionAnnouncement(
+        `${appliedCount.toLocaleString()} AI ${appliedCount === 1 ? 'fix' : 'fixes'} applied.`
+      )
+    } catch (error: unknown) {
+      const synchronized = await synchronizeAfterConflict(error)
+      setRequestError(
+        synchronized ? null : error instanceof Error ? error.message : 'Unable to apply AI fixes'
+      )
     } finally {
       setBulkPending(false)
     }
@@ -5829,9 +5963,7 @@ export function CsvImportReviewWorkspace({
               {`${(session.counts.committed ?? 0).toLocaleString()} transactions are already imported. Fix the flagged rows below, then approve again to import the rest.`}
             </output>
           ) : null}
-          {queueData &&
-          queueData.items.length === 0 &&
-          !selectedRow ? (
+          {queueData && queueData.items.length === 0 && !selectedRow ? (
             <div className="relative flex min-h-0 flex-1 flex-col">
               <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center">
                 <div>
@@ -5891,7 +6023,9 @@ export function CsvImportReviewWorkspace({
                   selectedCount={checkedRowIds.size}
                   busy={bulkPending || Boolean(pendingRowId) || refreshing || resolverWorking}
                   resolverStatus={bulkResolverStatus}
+                  actionableSuggestionCount={selectedActionableSuggestions.length}
                   onResolveWithAi={() => void handleResolveWithAi()}
+                  onApplyAiFixes={() => void handleApplySelectedSuggestions()}
                   onClear={() => {
                     setCheckedRowIds(new Set())
                     setRequestedBulkView(null)

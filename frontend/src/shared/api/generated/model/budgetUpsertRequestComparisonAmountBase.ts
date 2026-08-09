@@ -9,4 +9,4 @@
 /**
  * Optional explicit comparison amount in ledger reporting currency
  */
-export type BudgetUpsertRequestComparisonAmountBase = number | null
+export type BudgetUpsertRequestComparisonAmountBase = number | string | null

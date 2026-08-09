@@ -153,18 +153,25 @@ async def _run_subscription_auto_post_once() -> dict[str, object]:
             "subscription_auto_post_skipped",
             reason="owner_user_ids_not_configured_for_supabase_rls",
         )
-        return {"posted_count": 0, "owners_processed": 0, "owners": []}
+        return {
+            "posted_count": 0,
+            "failure_count": 0,
+            "owners_processed": 0,
+            "owners": [],
+        }
 
     if not owner_user_ids:
         with actor_timezone_scope(DEFAULT_LEDGER_TIMEZONE):
             result = await LedgerSubscriptionRepository().run_auto_post()
         return {
             "posted_count": int(result.get("posted_count", 0) or 0),
+            "failure_count": int(result.get("failure_count", 0) or 0),
             "owners_processed": 1,
             "owners": [{"owner_user_id": None, "result": result}],
         }
 
     posted_count = 0
+    failure_count = 0
     owner_results: list[dict[str, object]] = []
     profile_service = ProfileService()
     for owner_user_id in owner_user_ids:
@@ -175,11 +182,14 @@ async def _run_subscription_auto_post_once() -> dict[str, object]:
                     owner_user_id=owner_user_id,
                 ).run_auto_post()
             owner_posted_count = int(result.get("posted_count", 0) or 0)
+            owner_failure_count = int(result.get("failure_count", 0) or 0)
             posted_count += owner_posted_count
+            failure_count += owner_failure_count
             owner_results.append(
                 {
                     "owner_user_id": owner_user_id,
                     "posted_count": owner_posted_count,
+                    "failure_count": owner_failure_count,
                     "result": result,
                 }
             )
@@ -190,6 +200,7 @@ async def _run_subscription_auto_post_once() -> dict[str, object]:
                     posted_count=owner_posted_count,
                 )
         except Exception as exc:
+            failure_count += 1
             logger.warning(
                 "subscription_auto_post_owner_failed",
                 owner_user_id=owner_user_id,
@@ -199,12 +210,14 @@ async def _run_subscription_auto_post_once() -> dict[str, object]:
                 {
                     "owner_user_id": owner_user_id,
                     "posted_count": 0,
+                    "failure_count": 1,
                     "error": str(exc),
                 }
             )
 
     return {
         "posted_count": posted_count,
+        "failure_count": failure_count,
         "owners_processed": len(owner_user_ids),
         "owners": owner_results,
     }
@@ -219,6 +232,11 @@ async def _subscription_auto_post_loop() -> None:
                 logger.info(
                     "subscription_auto_post_applied",
                     posted_count=result.get("posted_count", 0),
+                )
+            if result.get("failure_count", 0) > 0:
+                logger.warning(
+                    "subscription_auto_post_completed_with_failures",
+                    failure_count=result.get("failure_count", 0),
                 )
         except Exception as exc:
             logger.warning("subscription_auto_post_failed", error=str(exc))

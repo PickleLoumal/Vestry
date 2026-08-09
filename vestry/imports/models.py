@@ -191,9 +191,7 @@ class CsvImportRowModel(Base):
         nullable=True,
         index=True,
     )
-    ai_resolution_status: Mapped[str | None] = mapped_column(
-        String(32), nullable=True
-    )
+    ai_resolution_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -496,6 +494,45 @@ class CsvReviewResolutionItemModel(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+
+class CsvReviewResolutionBatchReceiptModel(Base):
+    __tablename__ = "csv_review_resolution_batch_receipts"
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id",
+            "owner_user_id",
+            "idempotency_key",
+            name="uq_csv_review_batch_receipt_idempotency",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(requested_item_ids) = 'array'",
+            name="ck_csv_review_batch_receipt_item_ids",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(units) = 'array'",
+            name="ck_csv_review_batch_receipt_units",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("csv_import_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    requested_item_ids: Mapped[list] = mapped_column(JSONB, nullable=False)
+    before_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    after_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    units: Mapped[list] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 

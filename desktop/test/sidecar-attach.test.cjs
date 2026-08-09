@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
+const { spawn } = require('node:child_process')
 const test = require('node:test')
 
 const {
@@ -138,6 +139,54 @@ test('ensureReady never terminates an unidentified local listener', async () => 
     assert.equal(server.listening, true)
   } finally {
     await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('ensureReady replaces an unresponsive Vestry sidecar left by a prior desktop run', async () => {
+  const port = await findAvailableLoopbackPort()
+  const fixture = path.join(__dirname, 'fixtures', 'hung-vestry-sidecar.cjs')
+  const staleSidecar = spawn(
+    process.execPath,
+    [
+      fixture,
+      '-m',
+      'vestry.desktop.serve',
+      '--home',
+      process.cwd(),
+      '--port',
+      String(port),
+    ],
+    {
+      cwd: process.cwd(),
+      stdio: ['ignore', 'pipe', 'inherit'],
+    }
+  )
+  await new Promise((resolve, reject) => {
+    staleSidecar.once('error', reject)
+    staleSidecar.stdout.once('data', resolve)
+  })
+  const manager = makeManager(port)
+
+  try {
+    await manager.ensureReady({})
+    await new Promise((resolve, reject) => {
+      if (staleSidecar.exitCode !== null || staleSidecar.signalCode !== null) {
+        resolve()
+        return
+      }
+      const timer = setTimeout(
+        () => reject(new Error('stale Vestry sidecar was not terminated')),
+        2_000
+      )
+      staleSidecar.once('exit', () => {
+        clearTimeout(timer)
+        resolve()
+      })
+    })
+    assert.equal(await probe(`http://127.0.0.1:${port}/health`), false)
+  } finally {
+    staleSidecar.kill('SIGKILL')
+    await manager.stop()
   }
 })
 

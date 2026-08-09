@@ -1,12 +1,13 @@
-import { PlusSignIcon } from '@hugeicons/core-free-icons'
+import { ArrowUp02Icon, Cancel01Icon, Mic01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { ArrowUp, Mic, X } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
+import type { ChatQueueingPreference, ChatTurnQueueSnapshot } from '@/components/chat/chatTurnQueue'
 import { recordInputToNextPaint } from '@/lib/performanceMetrics'
 import { cn } from '@/lib/utils'
 import { AgentActivityPill, type AgentActivityState } from './AgentActivityPill'
+import { ChatInputQueue } from './ChatInputQueue'
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
 import { ChatComposer, type ChatComposerPlaceholderVariant } from './mentions/ChatComposer'
 import { type ChatMention, chatMentionsEqual } from './mentions/types'
@@ -15,6 +16,82 @@ import { type ChatMention, chatMentionsEqual } from './mentions/types'
 const COMPOSER_LAYOUT_EASE = [0.23, 1, 0.32, 1] as const
 const EMPTY_MENTIONS: ChatMention[] = []
 const NOOP_SET_MENTIONS = (_mentions: ChatMention[]) => {}
+const NOOP_QUEUE_ITEM = (_clientUserMessageId: string) => {}
+const NOOP_QUEUEING_PREFERENCE = (_preference: ChatQueueingPreference) => {}
+const NOOP_QUEUE_ORDER = (_orderedIds: readonly string[]) => {}
+const NOOP_QUEUE_RESUME = () => {}
+
+interface TurnSubmitButtonProps {
+  isProcessing: boolean
+  canSend: boolean
+  interruptPending: boolean
+  queueingPreference: ChatQueueingPreference
+  onSend: () => void
+  onStop?: () => void
+}
+
+function TurnSubmitButton({
+  isProcessing,
+  canSend,
+  interruptPending,
+  queueingPreference,
+  onSend,
+  onStop,
+}: TurnSubmitButtonProps) {
+  if (isProcessing && onStop) {
+    if (canSend) {
+      return (
+        <button
+          type="button"
+          onClick={onSend}
+          className="group flex size-7 items-center justify-center rounded-full bg-zinc-900 text-white transition-colors duration-150 hover:bg-zinc-800"
+          aria-label={queueingPreference === 'queue' ? 'Queue message' : 'Steer active turn'}
+        >
+          <HugeiconsIcon
+            icon={ArrowUp02Icon}
+            size={20}
+            strokeWidth={1.6}
+            className="opacity-90 transition-opacity group-hover:opacity-100"
+          />
+        </button>
+      )
+    }
+    return (
+      <button
+        type="button"
+        onClick={onStop}
+        disabled={interruptPending}
+        className="group flex size-7 items-center justify-center rounded-full bg-zinc-900 text-white transition-colors duration-150 hover:bg-zinc-800 disabled:cursor-wait"
+        aria-label="Stop generation"
+      >
+        <span className="block size-2.5 shrink-0 rounded-[2px] bg-white" aria-hidden />
+      </button>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onSend}
+      disabled={!canSend}
+      className={cn(
+        'group flex size-7 items-center justify-center rounded-full text-white transition-colors duration-150',
+        canSend ? 'bg-zinc-900 hover:bg-zinc-800' : 'cursor-not-allowed bg-zinc-400'
+      )}
+      aria-label="Send message"
+    >
+      <HugeiconsIcon
+        icon={ArrowUp02Icon}
+        size={20}
+        strokeWidth={1.6}
+        className={cn(
+          'transition-opacity',
+          canSend ? 'opacity-90 group-hover:opacity-100' : 'opacity-100'
+        )}
+      />
+    </button>
+  )
+}
 
 /**
  * Smooth height for Lexical-driven composer growth (pill apply / multi-line).
@@ -62,8 +139,17 @@ interface ChatInputProps {
   setMentions?: (mentions: ChatMention[]) => void
   isProcessing: boolean
   handleSend: (payload?: { query: string; mentions: ChatMention[] }) => void
-  /** When set, shows a stop control while `isProcessing` to abort the active SSE stream. */
+  /** When set, shows the exact server-owned interrupt control for the active turn. */
   onStopGeneration?: () => void
+  turnQueue?: ChatTurnQueueSnapshot
+  onSteerQueuedTurn?: (clientUserMessageId: string) => void
+  onRetryQueuedTurn?: (clientUserMessageId: string) => void
+  onDeleteQueuedTurn?: (clientUserMessageId: string) => void
+  onEditQueuedTurn?: (clientUserMessageId: string) => void
+  onOpenQueuedTurnInSideChat?: (clientUserMessageId: string) => void
+  onResumeQueuedTurns?: () => void
+  onReorderQueuedTurns?: (orderedIds: readonly string[]) => void
+  onQueueingPreferenceChange?: (preference: ChatQueueingPreference) => void
   isEditingMessage?: boolean
   onCancelEdit?: () => void
   focusKey?: number
@@ -89,6 +175,15 @@ export const ChatInput = memo(function ChatInput({
   isProcessing,
   handleSend,
   onStopGeneration,
+  turnQueue,
+  onSteerQueuedTurn = NOOP_QUEUE_ITEM,
+  onRetryQueuedTurn = NOOP_QUEUE_ITEM,
+  onDeleteQueuedTurn = NOOP_QUEUE_ITEM,
+  onEditQueuedTurn = NOOP_QUEUE_ITEM,
+  onOpenQueuedTurnInSideChat = NOOP_QUEUE_ITEM,
+  onResumeQueuedTurns = NOOP_QUEUE_RESUME,
+  onReorderQueuedTurns = NOOP_QUEUE_ORDER,
+  onQueueingPreferenceChange = NOOP_QUEUEING_PREFERENCE,
   isEditingMessage = false,
   onCancelEdit,
   focusKey = 0,
@@ -161,6 +256,23 @@ export const ChatInput = memo(function ChatInput({
         <AgentActivityPill state={agentActivityState} />
       </div>
       <div className={cn('pointer-events-auto relative w-full max-w-3xl', containerClassName)}>
+        {!focusMode && turnQueue ? (
+          <div className="relative px-[13px] empty:hidden">
+            <div className="flex min-w-0 flex-col">
+              <ChatInputQueue
+                queue={turnQueue}
+                onSteer={onSteerQueuedTurn}
+                onRetry={onRetryQueuedTurn}
+                onDelete={onDeleteQueuedTurn}
+                onEdit={onEditQueuedTurn}
+                onOpenInSideChat={onOpenQueuedTurnInSideChat}
+                onResume={onResumeQueuedTurns}
+                onReorder={onReorderQueuedTurns}
+                onQueueingPreferenceChange={onQueueingPreferenceChange}
+              />
+            </div>
+          </div>
+        ) : null}
         <div
           data-chat-input-mode={focusMode ? 'focus' : 'default'}
           className={cn(
@@ -192,7 +304,7 @@ export const ChatInput = memo(function ChatInput({
                     aria-label="Cancel message edit"
                     onClick={onCancelEdit}
                   >
-                    <X className="size-3.5" strokeWidth={1.5} aria-hidden />
+                    <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.5} aria-hidden />
                   </button>
                 </div>
               ) : null}
@@ -265,61 +377,24 @@ export const ChatInput = memo(function ChatInput({
                 aria-label="Voice input"
                 hidden={focusMode}
               >
-                <Mic size={16} strokeWidth={1.5} className="transition-opacity" />
+                <HugeiconsIcon
+                  icon={Mic01Icon}
+                  size={16}
+                  strokeWidth={1.5}
+                  className="transition-opacity"
+                />
               </button>
 
-              {/* While streaming: send only if composer has text (send aborts stream); otherwise stop */}
+              {/* Active turn: non-empty input follows queue/steer policy; empty input stops. */}
               <div className="ml-1 flex items-center gap-1">
-                {isProcessing && onStopGeneration ? (
-                  input.trim() ? (
-                    <button
-                      type="button"
-                      onClick={handleSendClick}
-                      className="group flex items-center justify-center size-7 rounded-full transition-colors duration-150 bg-zinc-900 text-white hover:bg-zinc-800"
-                      aria-label="Send message (stops current reply)"
-                    >
-                      <ArrowUp
-                        size={21}
-                        strokeWidth={1.5}
-                        className="opacity-90 transition-opacity group-hover:opacity-100"
-                      />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onStopGeneration()}
-                      className="group flex items-center justify-center size-7 rounded-full transition-colors duration-150 bg-zinc-900 text-white hover:bg-zinc-800"
-                      aria-label="Stop generation"
-                    >
-                      <span
-                        className="block size-2.5 shrink-0 rounded-[2px] bg-white"
-                        aria-hidden
-                      />
-                    </button>
-                  )
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleSendClick}
-                    disabled={!input.trim()}
-                    className={cn(
-                      'group flex items-center justify-center size-7 rounded-full transition-colors duration-150',
-                      input.trim()
-                        ? 'bg-zinc-900 text-white hover:bg-zinc-800'
-                        : 'bg-zinc-400 text-white cursor-not-allowed'
-                    )}
-                    aria-label="Send message"
-                  >
-                    <ArrowUp
-                      size={21}
-                      strokeWidth={1.5}
-                      className={cn(
-                        'transition-opacity',
-                        input.trim() ? 'opacity-90 group-hover:opacity-100' : 'opacity-100'
-                      )}
-                    />
-                  </button>
-                )}
+                <TurnSubmitButton
+                  isProcessing={isProcessing}
+                  canSend={Boolean(input.trim())}
+                  interruptPending={turnQueue?.interruptPending ?? false}
+                  queueingPreference={turnQueue?.queueingPreference ?? 'queue'}
+                  onSend={handleSendClick}
+                  onStop={onStopGeneration}
+                />
               </div>
             </div>
           </div>

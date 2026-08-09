@@ -1484,64 +1484,6 @@ export const adminMeAdminAuthMeGetResponse = zod
   )
 
 /**
- * @summary Admin Reconcile Opening
- */
-export const adminReconcileOpeningAdminAccountsReconcileOpeningPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyOwnerUserIdMax = 64
-
-export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemAmountRegExpTwo =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemCurrencyMin = 3
-export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemCurrencyMax = 3
-
-export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsMax = 500
-
-export const adminReconcileOpeningAdminAccountsReconcileOpeningPostBody = zod
-  .object({
-    owner_user_id: zod
-      .string()
-      .min(1)
-      .max(adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyOwnerUserIdMax),
-    ledger_id: zod.string().uuid(),
-    targets: zod
-      .array(
-        zod
-          .object({
-            account_id: zod.string().uuid(),
-            amount: zod.union([
-              zod.number(),
-              zod
-                .string()
-                .regex(
-                  adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemAmountRegExpTwo
-                ),
-            ]),
-            currency: zod
-              .string()
-              .min(adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemCurrencyMin)
-              .max(
-                adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsItemCurrencyMax
-              ),
-          })
-          .describe('One explicit account target for opening-balance reconciliation.')
-      )
-      .min(1)
-      .max(adminReconcileOpeningAdminAccountsReconcileOpeningPostBodyTargetsMax),
-  })
-  .describe('Tenant-scoped request for changing account opening balances.')
-
-export const adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse = zod
-  .object({
-    updated: zod.array(zod.record(zod.string(), zod.unknown())),
-    errors: zod.array(zod.string()),
-  })
-  .describe('Response for opening-balance reconciliation.')
-
-/**
  * @summary Admin Import Cookie
  */
 export const adminImportCookieAdminImportCookiePostHeader = zod.object({
@@ -1558,6 +1500,7 @@ export const adminImportCookieAdminImportCookiePostResponse = zod
     path: zod.union([zod.string(), zod.null()]).optional(),
     rows_total: zod.union([zod.number(), zod.null()]).optional(),
     transactions_created: zod.union([zod.number(), zod.null()]).optional(),
+    transactions_existing: zod.union([zod.number(), zod.null()]).optional(),
     skipped: zod.union([zod.number(), zod.null()]).optional(),
     ledgers: zod.union([zod.number(), zod.null()]).optional(),
     accounts: zod.union([zod.number(), zod.null()]).optional(),
@@ -2542,7 +2485,7 @@ export const listTransactionsTransactionsListGetResponse = zod
       zod
         .object({
           id: zod.string(),
-          journal_entry_id: zod.union([zod.string(), zod.null()]).optional(),
+          journal_entry_id: zod.string(),
           type: zod.string(),
           amount: zod.number(),
           currency: zod.string(),
@@ -2554,7 +2497,7 @@ export const listTransactionsTransactionsListGetResponse = zod
           reporting_currency: zod
             .string()
             .describe('Ledger reporting currency used for amount_base.'),
-          entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+          entry_kind: zod.string(),
           subscription_id: zod
             .union([zod.string(), zod.null()])
             .optional()
@@ -3049,7 +2992,7 @@ export const getTransactionTransactionsTransactionIdGetResponseExcludeFromEiDefa
 export const getTransactionTransactionsTransactionIdGetResponse = zod
   .object({
     id: zod.string(),
-    journal_entry_id: zod.union([zod.string(), zod.null()]).optional(),
+    journal_entry_id: zod.string(),
     type: zod.string(),
     amount: zod.number(),
     currency: zod.string(),
@@ -3059,7 +3002,7 @@ export const getTransactionTransactionsTransactionIdGetResponse = zod
         'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
       ),
     reporting_currency: zod.string().describe('Ledger reporting currency used for amount_base.'),
-    entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+    entry_kind: zod.string(),
     subscription_id: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -3261,7 +3204,7 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
         zod
           .object({
             id: zod.string(),
-            journal_entry_id: zod.union([zod.string(), zod.null()]).optional(),
+            journal_entry_id: zod.string(),
             type: zod.string(),
             amount: zod.number(),
             currency: zod.string(),
@@ -3273,7 +3216,7 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
             reporting_currency: zod
               .string()
               .describe('Ledger reporting currency used for amount_base.'),
-            entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+            entry_kind: zod.string(),
             subscription_id: zod
               .union([zod.string(), zod.null()])
               .optional()
@@ -3421,7 +3364,7 @@ export const createTransactionTransactionsPostBody = zod
         zod.null(),
       ])
       .optional()
-      .describe('Compatibility settlement currency for same-currency writes'),
+      .describe('Account currency for a same-currency write'),
     entry_kind: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -3542,7 +3485,7 @@ export const createTransactionTransactionsPostResponse = zod
         zod
           .object({
             id: zod.string(),
-            journal_entry_id: zod.union([zod.string(), zod.null()]).optional(),
+            journal_entry_id: zod.string(),
             type: zod.string(),
             amount: zod.number(),
             currency: zod.string(),
@@ -3554,7 +3497,7 @@ export const createTransactionTransactionsPostResponse = zod
             reporting_currency: zod
               .string()
               .describe('Ledger reporting currency used for amount_base.'),
-            entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+            entry_kind: zod.string(),
             subscription_id: zod
               .union([zod.string(), zod.null()])
               .optional()
@@ -3863,17 +3806,19 @@ export const getAccountPreviewAccountsAccountIdPreviewGetHeader = zod.object({
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountIsSystemDefault = false
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardIssuerMaxOne = 255
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitMinOne = 0
-
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
-
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMinOne = 0
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMaxOne = 100
 
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemSourceAccountDefault =
   ''
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemDestinationAccountDefault =
@@ -3939,9 +3884,9 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
               credit_limit: zod
                 .union([
                   zod
-                    .number()
-                    .min(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitMinOne
+                    .string()
+                    .regex(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitRegExpOne
                     ),
                   zod.null(),
                 ])
@@ -3980,9 +3925,9 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
               minimum_payment_fixed_amount: zod
                 .union([
                   zod
-                    .number()
-                    .min(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                    .string()
+                    .regex(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
                     ),
                   zod.null(),
                 ])
@@ -4004,7 +3949,16 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+              planned_monthly_payment: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -4095,16 +4049,13 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       type: zod.string(),
       currency_code: zod.string(),
       current_balance: zod.number(),
-      current_balance_reporting: zod.union([zod.number(), zod.null()]).optional(),
-      reporting_currency: zod.union([zod.string(), zod.null()]).optional(),
+      opening_balance_as_of: zod.union([zod.string(), zod.null()]).optional(),
       account_role: zod.union([zod.string(), zod.null()]).optional(),
       include_net_worth: zod.boolean(),
-      notes: zod.union([zod.string(), zod.null()]).optional(),
       card_network: zod
         .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
         .default(readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemCardNetworkDefault),
       card_last4: zod.union([zod.string(), zod.null()]).optional(),
-      credit_card: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
       last_activity_date: zod.union([zod.string(), zod.null()]).optional(),
       repayment_summary: zod
         .union([
@@ -4113,6 +4064,7 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
             account_name: zod.string(),
             card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
             card_last4: zod.union([zod.string(), zod.null()]).optional(),
+            statement_id: zod.union([zod.string(), zod.null()]).optional(),
             currency: zod.string(),
             due_date: zod.union([zod.string(), zod.null()]).optional(),
             amount_due: zod.union([zod.number(), zod.null()]).optional(),
@@ -4134,6 +4086,7 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       account_name: zod.string(),
       card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
       card_last4: zod.union([zod.string(), zod.null()]).optional(),
+      statement_id: zod.union([zod.string(), zod.null()]).optional(),
       currency: zod.string(),
       due_date: zod.union([zod.string(), zod.null()]).optional(),
       amount_due: zod.union([zod.number(), zod.null()]).optional(),
@@ -4414,6 +4367,10 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
 
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyCustomAmountMinOne = 0
 
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyCustomAmountRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyFundingAmountRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMin = 8
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMax = 255
 
@@ -4426,12 +4383,25 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
         .min(
           payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyCustomAmountMinOne
         ),
+      zod
+        .string()
+        .regex(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyCustomAmountRegExpTwo
+        ),
       zod.null(),
     ])
     .optional(),
   funding_account_id: zod.string(),
   funding_amount: zod
-    .union([zod.number(), zod.null()])
+    .union([
+      zod.number(),
+      zod
+        .string()
+        .regex(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyFundingAmountRegExpTwo
+        ),
+      zod.null(),
+    ])
     .optional()
     .describe('Amount debited from the funding account in its own currency'),
   over_under_decision: zod
@@ -4806,16 +4776,20 @@ export const getAccountAccountsAccountIdGetHeader = zod.object({
 export const getAccountAccountsAccountIdGetResponseIsSystemDefault = false
 export const getAccountAccountsAccountIdGetResponseCreditCardIssuerMaxOne = 255
 
-export const getAccountAccountsAccountIdGetResponseCreditCardCreditLimitMinOne = 0
-
+export const getAccountAccountsAccountIdGetResponseCreditCardCreditLimitRegExpOne = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 export const getAccountAccountsAccountIdGetResponseCreditCardStatementDayMaxOne = 31
 
 export const getAccountAccountsAccountIdGetResponseCreditCardPaymentDueDayMaxOne = 31
 
-export const getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountMinOne = 0
-
+export const getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const getAccountAccountsAccountIdGetResponseCreditCardAprMinOne = 0
 export const getAccountAccountsAccountIdGetResponseCreditCardAprMaxOne = 100
+
+export const getAccountAccountsAccountIdGetResponseCreditCardPlannedMonthlyPaymentRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const getAccountAccountsAccountIdGetResponse = zod
   .object({
@@ -4870,7 +4844,9 @@ export const getAccountAccountsAccountIdGetResponse = zod
             .optional(),
           credit_limit: zod
             .union([
-              zod.number().min(getAccountAccountsAccountIdGetResponseCreditCardCreditLimitMinOne),
+              zod
+                .string()
+                .regex(getAccountAccountsAccountIdGetResponseCreditCardCreditLimitRegExpOne),
               zod.null(),
             ])
             .optional(),
@@ -4904,9 +4880,9 @@ export const getAccountAccountsAccountIdGetResponse = zod
           minimum_payment_fixed_amount: zod
             .union([
               zod
-                .number()
-                .min(
-                  getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountMinOne
+                .string()
+                .regex(
+                  getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountRegExpOne
                 ),
               zod.null(),
             ])
@@ -4924,7 +4900,16 @@ export const getAccountAccountsAccountIdGetResponse = zod
               zod.null(),
             ])
             .optional(),
-          planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+          planned_monthly_payment: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getAccountAccountsAccountIdGetResponseCreditCardPlannedMonthlyPaymentRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
           installment_outstanding_amount: zod
             .union([zod.number(), zod.null()])
             .optional()
@@ -4992,18 +4977,29 @@ export const updateAccountAccountsAccountIdPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const updateAccountAccountsAccountIdPutBodyOpeningBalanceRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 export const updateAccountAccountsAccountIdPutBodyCreditCardIssuerMaxOne = 255
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardCreditLimitMinOne = 0
 
+export const updateAccountAccountsAccountIdPutBodyCreditCardCreditLimitRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 export const updateAccountAccountsAccountIdPutBodyCreditCardStatementDayMaxOne = 31
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardPaymentDueDayMaxOne = 31
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardMinimumPaymentFixedAmountMinOne = 0
 
+export const updateAccountAccountsAccountIdPutBodyCreditCardMinimumPaymentFixedAmountRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const updateAccountAccountsAccountIdPutBodyCreditCardAprMinOne = 0
 export const updateAccountAccountsAccountIdPutBodyCreditCardAprMaxOne = 100
+
+export const updateAccountAccountsAccountIdPutBodyCreditCardPlannedMonthlyPaymentRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const updateAccountAccountsAccountIdPutBody = zod
   .object({
@@ -5016,6 +5012,14 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .union([zod.enum(['asset', 'liability', 'credit_card']), zod.null()])
       .optional()
       .describe('Primary account type (asset, liability, or credit_card)'),
+    opening_balance: zod
+      .union([
+        zod.number(),
+        zod.string().regex(updateAccountAccountsAccountIdPutBodyOpeningBalanceRegExpTwo),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Replacement opening balance in the account currency'),
     include_net_worth: zod
       .union([zod.boolean(), zod.null()])
       .optional()
@@ -5041,6 +5045,9 @@ export const updateAccountAccountsAccountIdPutBody = zod
           credit_limit: zod
             .union([
               zod.number().min(updateAccountAccountsAccountIdPutBodyCreditCardCreditLimitMinOne),
+              zod
+                .string()
+                .regex(updateAccountAccountsAccountIdPutBodyCreditCardCreditLimitRegExpTwo),
               zod.null(),
             ])
             .optional(),
@@ -5078,6 +5085,11 @@ export const updateAccountAccountsAccountIdPutBody = zod
                 .min(
                   updateAccountAccountsAccountIdPutBodyCreditCardMinimumPaymentFixedAmountMinOne
                 ),
+              zod
+                .string()
+                .regex(
+                  updateAccountAccountsAccountIdPutBodyCreditCardMinimumPaymentFixedAmountRegExpTwo
+                ),
               zod.null(),
             ])
             .optional(),
@@ -5094,7 +5106,17 @@ export const updateAccountAccountsAccountIdPutBody = zod
               zod.null(),
             ])
             .optional(),
-          planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+          planned_monthly_payment: zod
+            .union([
+              zod.number(),
+              zod
+                .string()
+                .regex(
+                  updateAccountAccountsAccountIdPutBodyCreditCardPlannedMonthlyPaymentRegExpTwo
+                ),
+              zod.null(),
+            ])
+            .optional(),
         }),
         zod.null(),
       ])
@@ -5106,16 +5128,19 @@ export const updateAccountAccountsAccountIdPutBody = zod
 export const updateAccountAccountsAccountIdPutResponseAccountIsSystemDefault = false
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardIssuerMaxOne = 255
 
-export const updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitMinOne = 0
-
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
-
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMinOne = 0
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMaxOne = 100
+
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const updateAccountAccountsAccountIdPutResponse = zod
   .object({
@@ -5182,9 +5207,9 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                   credit_limit: zod
                     .union([
                       zod
-                        .number()
-                        .min(
-                          updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitMinOne
+                        .string()
+                        .regex(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitRegExpOne
                         ),
                       zod.null(),
                     ])
@@ -5223,9 +5248,9 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                   minimum_payment_fixed_amount: zod
                     .union([
                       zod
-                        .number()
-                        .min(
-                          updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                        .string()
+                        .regex(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
                         ),
                       zod.null(),
                     ])
@@ -5243,7 +5268,16 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                       zod.null(),
                     ])
                     .optional(),
-                  planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+                  planned_monthly_payment: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -5359,7 +5393,10 @@ export const createAccountAccountsPostBodyAccountTypeDefault = 'asset'
 export const createAccountAccountsPostBodyCurrencyCodeMin = 3
 export const createAccountAccountsPostBodyCurrencyCodeMax = 3
 
-export const createAccountAccountsPostBodyOpeningBalanceDefault = 0
+export const createAccountAccountsPostBodyOpeningBalanceRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const createAccountAccountsPostBodyOpeningBalanceDefault = '0'
 export const createAccountAccountsPostBodyIncludeNetWorthDefault = true
 export const createAccountAccountsPostBodyDisplayOrderDefault = 0
 export const createAccountAccountsPostBodyDisplayOrderMin = 0
@@ -5369,18 +5406,34 @@ export const createAccountAccountsPostBodyCreditCardIssuerMaxOne = 255
 
 export const createAccountAccountsPostBodyCreditCardCreditLimitMinOne = 0
 
+export const createAccountAccountsPostBodyCreditCardCreditLimitRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 export const createAccountAccountsPostBodyCreditCardStatementDayMaxOne = 31
 
 export const createAccountAccountsPostBodyCreditCardPaymentDueDayMaxOne = 31
 
 export const createAccountAccountsPostBodyCreditCardMinimumPaymentFixedAmountMinOne = 0
 
+export const createAccountAccountsPostBodyCreditCardMinimumPaymentFixedAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 export const createAccountAccountsPostBodyCreditCardAprMinOne = 0
 export const createAccountAccountsPostBodyCreditCardAprMaxOne = 100
 
-export const createAccountAccountsPostBodySeedStatementStatementBalanceMin = 0
+export const createAccountAccountsPostBodyCreditCardPlannedMonthlyPaymentRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const createAccountAccountsPostBodySeedStatementStatementBalanceMinOne = 0
 
-export const createAccountAccountsPostBodySeedStatementMinimumDueMin = 0
+export const createAccountAccountsPostBodySeedStatementStatementBalanceRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const createAccountAccountsPostBodySeedStatementMinimumDueMinOne = 0
+
+export const createAccountAccountsPostBodySeedStatementMinimumDueRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 
 export const createAccountAccountsPostBody = zod
   .object({
@@ -5393,7 +5446,12 @@ export const createAccountAccountsPostBody = zod
       .string()
       .min(createAccountAccountsPostBodyCurrencyCodeMin)
       .max(createAccountAccountsPostBodyCurrencyCodeMax),
-    opening_balance: zod.number().optional(),
+    opening_balance: zod
+      .union([
+        zod.number(),
+        zod.string().regex(createAccountAccountsPostBodyOpeningBalanceRegExpTwo),
+      ])
+      .default(createAccountAccountsPostBodyOpeningBalanceDefault),
     opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
     include_net_worth: zod.boolean().default(createAccountAccountsPostBodyIncludeNetWorthDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
@@ -5418,6 +5476,7 @@ export const createAccountAccountsPostBody = zod
           credit_limit: zod
             .union([
               zod.number().min(createAccountAccountsPostBodyCreditCardCreditLimitMinOne),
+              zod.string().regex(createAccountAccountsPostBodyCreditCardCreditLimitRegExpTwo),
               zod.null(),
             ])
             .optional(),
@@ -5447,6 +5506,9 @@ export const createAccountAccountsPostBody = zod
               zod
                 .number()
                 .min(createAccountAccountsPostBodyCreditCardMinimumPaymentFixedAmountMinOne),
+              zod
+                .string()
+                .regex(createAccountAccountsPostBodyCreditCardMinimumPaymentFixedAmountRegExpTwo),
               zod.null(),
             ])
             .optional(),
@@ -5463,7 +5525,15 @@ export const createAccountAccountsPostBody = zod
               zod.null(),
             ])
             .optional(),
-          planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+          planned_monthly_payment: zod
+            .union([
+              zod.number(),
+              zod
+                .string()
+                .regex(createAccountAccountsPostBodyCreditCardPlannedMonthlyPaymentRegExpTwo),
+              zod.null(),
+            ])
+            .optional(),
         }),
         zod.null(),
       ])
@@ -5472,12 +5542,16 @@ export const createAccountAccountsPostBody = zod
     seed_statement: zod
       .union([
         zod.object({
-          statement_balance: zod
-            .number()
-            .min(createAccountAccountsPostBodySeedStatementStatementBalanceMin),
+          statement_balance: zod.union([
+            zod.number().min(createAccountAccountsPostBodySeedStatementStatementBalanceMinOne),
+            zod.string().regex(createAccountAccountsPostBodySeedStatementStatementBalanceRegExpTwo),
+          ]),
           closing_date: zod.string().date(),
           due_date: zod.string().date(),
-          minimum_due: zod.number().min(createAccountAccountsPostBodySeedStatementMinimumDueMin),
+          minimum_due: zod.union([
+            zod.number().min(createAccountAccountsPostBodySeedStatementMinimumDueMinOne),
+            zod.string().regex(createAccountAccountsPostBodySeedStatementMinimumDueRegExpTwo),
+          ]),
         }),
         zod.null(),
       ])
@@ -5489,16 +5563,20 @@ export const createAccountAccountsPostBody = zod
 export const createAccountAccountsPostResponseAccountIsSystemDefault = false
 export const createAccountAccountsPostResponseAccountCreditCardIssuerMaxOne = 255
 
-export const createAccountAccountsPostResponseAccountCreditCardCreditLimitMinOne = 0
-
+export const createAccountAccountsPostResponseAccountCreditCardCreditLimitRegExpOne = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 export const createAccountAccountsPostResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const createAccountAccountsPostResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
-
+export const createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const createAccountAccountsPostResponseAccountCreditCardAprMinOne = 0
 export const createAccountAccountsPostResponseAccountCreditCardAprMaxOne = 100
+
+export const createAccountAccountsPostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const createAccountAccountsPostResponse = zod
   .object({
@@ -5563,8 +5641,10 @@ export const createAccountAccountsPostResponse = zod
                   credit_limit: zod
                     .union([
                       zod
-                        .number()
-                        .min(createAccountAccountsPostResponseAccountCreditCardCreditLimitMinOne),
+                        .string()
+                        .regex(
+                          createAccountAccountsPostResponseAccountCreditCardCreditLimitRegExpOne
+                        ),
                       zod.null(),
                     ])
                     .optional(),
@@ -5598,9 +5678,9 @@ export const createAccountAccountsPostResponse = zod
                   minimum_payment_fixed_amount: zod
                     .union([
                       zod
-                        .number()
-                        .min(
-                          createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                        .string()
+                        .regex(
+                          createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
                         ),
                       zod.null(),
                     ])
@@ -5618,7 +5698,16 @@ export const createAccountAccountsPostResponse = zod
                       zod.null(),
                     ])
                     .optional(),
-                  planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+                  planned_monthly_payment: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          createAccountAccountsPostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -5693,16 +5782,19 @@ export const archiveAccountAccountsAccountIdArchivePostHeader = zod.object({
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountIsSystemDefault = false
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardIssuerMaxOne = 255
 
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitMinOne = 0
-
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
-
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMinOne = 0
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMaxOne = 100
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const archiveAccountAccountsAccountIdArchivePostResponse = zod
   .object({
@@ -5765,9 +5857,9 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
               credit_limit: zod
                 .union([
                   zod
-                    .number()
-                    .min(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitMinOne
+                    .string()
+                    .regex(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitRegExpOne
                     ),
                   zod.null(),
                 ])
@@ -5806,9 +5898,9 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
               minimum_payment_fixed_amount: zod
                 .union([
                   zod
-                    .number()
-                    .min(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                    .string()
+                    .regex(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
                     ),
                   zod.null(),
                 ])
@@ -5830,7 +5922,16 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+              planned_monthly_payment: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -5901,16 +6002,19 @@ export const restoreAccountAccountsAccountIdRestorePostHeader = zod.object({
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountIsSystemDefault = false
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardIssuerMaxOne = 255
 
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitMinOne = 0
-
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
-
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMinOne = 0
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMaxOne = 100
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const restoreAccountAccountsAccountIdRestorePostResponse = zod
   .object({
@@ -5973,9 +6077,9 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
               credit_limit: zod
                 .union([
                   zod
-                    .number()
-                    .min(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitMinOne
+                    .string()
+                    .regex(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitRegExpOne
                     ),
                   zod.null(),
                 ])
@@ -6014,9 +6118,9 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
               minimum_payment_fixed_amount: zod
                 .union([
                   zod
-                    .number()
-                    .min(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                    .string()
+                    .regex(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
                     ),
                   zod.null(),
                 ])
@@ -6038,7 +6142,16 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+              planned_monthly_payment: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -6443,37 +6556,6 @@ export const listLedgersLedgersGetResponse = zod
   .describe('List response for ledgers.')
 
 /**
- * @summary Create Ledger
- */
-export const createLedgerLedgersPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const createLedgerLedgersPostBodyNameMax = 255
-
-export const createLedgerLedgersPostBodyReportingCurrencyMin = 3
-export const createLedgerLedgersPostBodyReportingCurrencyMax = 3
-
-export const createLedgerLedgersPostBody = zod
-  .object({
-    name: zod.string().min(1).max(createLedgerLedgersPostBodyNameMax),
-    reporting_currency: zod
-      .string()
-      .min(createLedgerLedgersPostBodyReportingCurrencyMin)
-      .max(createLedgerLedgersPostBodyReportingCurrencyMax),
-  })
-  .describe('Request payload for ledger creation.')
-
-export const createLedgerLedgersPostResponse = zod
-  .object({
-    id: zod.string(),
-    name: zod.string(),
-    reporting_currency: zod.string(),
-    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-  })
-  .describe('Ledger response model.')
-
-/**
  * @summary Read Upcoming Payments
  */
 export const readUpcomingPaymentsLedgersUpcomingPaymentsGetQueryHorizonDaysDefault = 7
@@ -6677,7 +6759,7 @@ export const readPaymentOccurrencesLedgersPaymentOccurrencesGetResponse = zod.ob
  * @summary Get Ledger
  */
 export const getLedgerLedgersLedgerIdGetParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
+  ledger_id: zod.string().uuid().describe('Canonical ledger ID'),
 })
 
 export const getLedgerLedgersLedgerIdGetHeader = zod.object({
@@ -6697,7 +6779,7 @@ export const getLedgerLedgersLedgerIdGetResponse = zod
  * @summary Update Ledger
  */
 export const updateLedgerLedgersLedgerIdPatchParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
+  ledger_id: zod.string().uuid().describe('Canonical ledger ID'),
 })
 
 export const updateLedgerLedgersLedgerIdPatchHeader = zod.object({
@@ -6736,28 +6818,10 @@ export const updateLedgerLedgersLedgerIdPatchResponse = zod
   .describe('Ledger response model.')
 
 /**
- * @summary Delete Ledger
- */
-export const deleteLedgerLedgersLedgerIdDeleteParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
-})
-
-export const deleteLedgerLedgersLedgerIdDeleteHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const deleteLedgerLedgersLedgerIdDeleteResponse = zod
-  .object({
-    success: zod.boolean(),
-    message: zod.string(),
-  })
-  .describe('Deletion response for ledgers.')
-
-/**
  * @summary Get Ledger Net Worth
  */
 export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
+  ledger_id: zod.string().uuid().describe('Canonical ledger ID'),
 })
 
 export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetQueryAvgMonthlyExpenseDefault = 0
@@ -6783,7 +6847,7 @@ export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse = zod.
  * @summary Get Ledger Cashflow
  */
 export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
+  ledger_id: zod.string().uuid().describe('Canonical ledger ID'),
 })
 
 export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetQueryMonthsDefault = 12
@@ -6811,7 +6875,7 @@ export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse = zod.
  */
 export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetParams =
   zod.object({
-    ledger_id: zod.string().describe('Ledger ID'),
+    ledger_id: zod.string().uuid().describe('Canonical ledger ID'),
   })
 
 export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetQueryAccountTypeDefault =
@@ -6897,9 +6961,15 @@ export const upsertBudgetBudgetsPutHeader = zod.object({
 })
 
 export const upsertBudgetBudgetsPutBodyPeriodValueRegExp = new RegExp('^\\d{4}-(0[1-9]|1[0-2])$')
+export const upsertBudgetBudgetsPutBodyAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 export const upsertBudgetBudgetsPutBodyCurrencyMin = 3
 export const upsertBudgetBudgetsPutBodyCurrencyMax = 3
 
+export const upsertBudgetBudgetsPutBodyComparisonAmountBaseRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 export const upsertBudgetBudgetsPutBodyComparisonCurrencyMinOne = 3
 export const upsertBudgetBudgetsPutBodyComparisonCurrencyMaxOne = 3
 
@@ -6913,13 +6983,20 @@ export const upsertBudgetBudgetsPutBody = zod
       .string()
       .regex(upsertBudgetBudgetsPutBodyPeriodValueRegExp)
       .describe('Budget month in YYYY-MM format'),
-    amount: zod.number(),
+    amount: zod.union([
+      zod.number(),
+      zod.string().regex(upsertBudgetBudgetsPutBodyAmountRegExpTwo),
+    ]),
     currency: zod
       .string()
       .min(upsertBudgetBudgetsPutBodyCurrencyMin)
       .max(upsertBudgetBudgetsPutBodyCurrencyMax),
     comparison_amount_base: zod
-      .union([zod.number(), zod.null()])
+      .union([
+        zod.number(),
+        zod.string().regex(upsertBudgetBudgetsPutBodyComparisonAmountBaseRegExpTwo),
+        zod.null(),
+      ])
       .optional()
       .describe('Optional explicit comparison amount in ledger reporting currency'),
     comparison_currency: zod
@@ -7129,6 +7206,8 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod.union([
           spent: zod.number(),
           remaining: zod.number(),
           utilization_pct: zod.number(),
+          overspend_amount: zod.number(),
+          overspend_pct: zod.number(),
           allocation_pct: zod.number(),
           period_daily_budget_amount: zod.number(),
           daily_budget_amount: zod.number(),
@@ -7151,6 +7230,8 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod.union([
           spent: zod.number(),
           remaining: zod.number(),
           utilization_pct: zod.number(),
+          overspend_amount: zod.number(),
+          overspend_pct: zod.number(),
           allocation_pct: zod.number(),
           period_daily_budget_amount: zod.number(),
           daily_budget_amount: zod.number(),
@@ -7199,18 +7280,31 @@ export const saveBudgetPlanBudgetsPlanPutHeader = zod.object({
 })
 
 export const saveBudgetPlanBudgetsPlanPutBodyMonthRegExp = new RegExp('^\\d{4}-(0[1-9]|1[0-2])$')
+export const saveBudgetPlanBudgetsPlanPutBodyTotalAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 export const saveBudgetPlanBudgetsPlanPutBodyCurrencyMin = 3
 export const saveBudgetPlanBudgetsPlanPutBodyCurrencyMax = 3
 
-export const saveBudgetPlanBudgetsPlanPutBodyAllocationsItemAmountMin = 0
+export const saveBudgetPlanBudgetsPlanPutBodyAllocationsItemAmountMinOne = 0
 
-export const saveBudgetPlanBudgetsPlanPutBodyTagAllocationsItemAmountMin = 0
+export const saveBudgetPlanBudgetsPlanPutBodyAllocationsItemAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const saveBudgetPlanBudgetsPlanPutBodyTagAllocationsItemAmountMinOne = 0
+
+export const saveBudgetPlanBudgetsPlanPutBodyTagAllocationsItemAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 
 export const saveBudgetPlanBudgetsPlanPutBody = zod
   .object({
     scope: zod.enum(['this_month', 'from_month']),
     month: zod.string().regex(saveBudgetPlanBudgetsPlanPutBodyMonthRegExp),
-    total_amount: zod.number(),
+    total_amount: zod.union([
+      zod.number(),
+      zod.string().regex(saveBudgetPlanBudgetsPlanPutBodyTotalAmountRegExpTwo),
+    ]),
     currency: zod
       .string()
       .min(saveBudgetPlanBudgetsPlanPutBodyCurrencyMin)
@@ -7220,7 +7314,10 @@ export const saveBudgetPlanBudgetsPlanPutBody = zod
         zod
           .object({
             category_id: zod.string(),
-            amount: zod.number().min(saveBudgetPlanBudgetsPlanPutBodyAllocationsItemAmountMin),
+            amount: zod.union([
+              zod.number().min(saveBudgetPlanBudgetsPlanPutBodyAllocationsItemAmountMinOne),
+              zod.string().regex(saveBudgetPlanBudgetsPlanPutBodyAllocationsItemAmountRegExpTwo),
+            ]),
           })
           .describe('Editable allocation for one root expense category.')
       )
@@ -7230,7 +7327,10 @@ export const saveBudgetPlanBudgetsPlanPutBody = zod
         zod
           .object({
             tag: zod.string(),
-            amount: zod.number().min(saveBudgetPlanBudgetsPlanPutBodyTagAllocationsItemAmountMin),
+            amount: zod.union([
+              zod.number().min(saveBudgetPlanBudgetsPlanPutBodyTagAllocationsItemAmountMinOne),
+              zod.string().regex(saveBudgetPlanBudgetsPlanPutBodyTagAllocationsItemAmountRegExpTwo),
+            ]),
           })
           .describe('Editable allocation for one required business tag.')
       )
@@ -7346,6 +7446,8 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
         spent: zod.number(),
         remaining: zod.number(),
         utilization_pct: zod.number(),
+        overspend_amount: zod.number(),
+        overspend_pct: zod.number(),
         allocation_pct: zod.number(),
         period_daily_budget_amount: zod.number(),
         daily_budget_amount: zod.number(),
@@ -7368,6 +7470,8 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
         spent: zod.number(),
         remaining: zod.number(),
         utilization_pct: zod.number(),
+        overspend_amount: zod.number(),
+        overspend_pct: zod.number(),
         allocation_pct: zod.number(),
         period_daily_budget_amount: zod.number(),
         daily_budget_amount: zod.number(),
@@ -7558,444 +7662,845 @@ export const deleteBudgetBudgetsBudgetIdDeleteResponse = zod
   .describe('Deletion response for budgets.')
 
 /**
- * @summary List Goals
+ * @summary Get Goal Factor Catalog
  */
-export const listGoalsGoalsGetQueryActiveOnlyDefault = false
-
-export const listGoalsGoalsGetQueryParams = zod.object({
-  active_only: zod
-    .boolean()
-    .optional()
-    .describe('When true, return only active goals for chat guardrails.'),
-})
-
-export const listGoalsGoalsGetHeader = zod.object({
+export const getGoalFactorCatalogGoalsFactorsCatalogGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const listGoalsGoalsGetResponseGoalsItemPrimaryMetricMetricIdMax = 128
-
-export const listGoalsGoalsGetResponseGoalsItemPrimaryMetricUnitMaxOne = 64
-
-export const listGoalsGoalsGetResponseGoalsItemPrimaryMetricLabelMaxOne = 255
-
-export const listGoalsGoalsGetResponseGoalsItemGuardrailsItemMetricIdMax = 128
-
-export const listGoalsGoalsGetResponseGoalsItemGuardrailsItemUnitMaxOne = 64
-
-export const listGoalsGoalsGetResponseGoalsItemGuardrailsItemLabelMaxOne = 255
-
-export const listGoalsGoalsGetResponseGoalsItemGuardrailsItemEnabledDefault = true
-export const listGoalsGoalsGetResponseGoalsItemSavingsFundedDefault = false
-
-export const listGoalsGoalsGetResponse = zod.object({
-  goals: zod.array(
-    zod
-      .object({
-        id: zod.string(),
-        title: zod.string(),
-        kind: zod.enum(['quantified', 'savings']).optional(),
-        template_id: zod.string(),
-        status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
-        priority: zod.enum(['critical', 'standard', 'aspirational']),
-        scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
-        scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
-        scope_value: zod.union([zod.string(), zod.null()]).optional(),
-        primary_metric: zod
-          .union([
-            zod
-              .object({
-                metric_id: zod
-                  .string()
-                  .min(1)
-                  .max(listGoalsGoalsGetResponseGoalsItemPrimaryMetricMetricIdMax),
-                operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-                target_value: zod.number(),
-                unit: zod
-                  .union([
-                    zod.string().max(listGoalsGoalsGetResponseGoalsItemPrimaryMetricUnitMaxOne),
-                    zod.null(),
-                  ])
-                  .optional(),
-                label: zod
-                  .union([
-                    zod.string().max(listGoalsGoalsGetResponseGoalsItemPrimaryMetricLabelMaxOne),
-                    zod.null(),
-                  ])
-                  .optional(),
-              })
-              .describe('A metric threshold resolved from Quant/deepscan output.'),
-            zod.null(),
-          ])
-          .optional(),
-        guardrails: zod
-          .array(
-            zod
-              .object({
-                metric_id: zod
-                  .string()
-                  .min(1)
-                  .max(listGoalsGoalsGetResponseGoalsItemGuardrailsItemMetricIdMax),
-                operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-                target_value: zod.number(),
-                unit: zod
-                  .union([
-                    zod.string().max(listGoalsGoalsGetResponseGoalsItemGuardrailsItemUnitMaxOne),
-                    zod.null(),
-                  ])
-                  .optional(),
-                label: zod
-                  .union([
-                    zod.string().max(listGoalsGoalsGetResponseGoalsItemGuardrailsItemLabelMaxOne),
-                    zod.null(),
-                  ])
-                  .optional(),
-                enabled: zod
-                  .boolean()
-                  .default(listGoalsGoalsGetResponseGoalsItemGuardrailsItemEnabledDefault),
-              })
-              .describe('Secondary diagnostic or guardrail metric for a goal.')
-          )
-          .optional(),
-        target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-        savings: zod
-          .union([
-            zod.object({
-              funding_mode: zod.enum(['existing', 'virtual']),
-              funding_account: zod.object({
-                id: zod.string(),
-                name: zod.string(),
-                currency_code: zod.string(),
-                is_virtual: zod.boolean(),
-                current_balance: zod.number(),
-              }),
-              target_amount: zod.union([zod.number(), zod.null()]).optional(),
-              current_amount: zod.number(),
-              percentage: zod.union([zod.number(), zod.null()]).optional(),
-              funded: zod.boolean().optional(),
-              source_breakdown: zod
-                .array(
-                  zod.object({
-                    source_id: zod.string(),
-                    account_id: zod.union([zod.string(), zod.null()]).optional(),
-                    account_name: zod.string(),
-                    contributed_amount: zod.number(),
-                    outstanding_amount: zod.number(),
-                  })
-                )
-                .optional(),
-            }),
-            zod.null(),
-          ])
-          .optional(),
-        metadata: zod.record(zod.string(), zod.unknown()).optional(),
-        latest_snapshot: zod
-          .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-          .optional(),
-        created_at: zod.string().datetime({}),
-        updated_at: zod.string().datetime({}),
-      })
-      .describe('API projection of a goal definition.')
+export const getGoalFactorCatalogGoalsFactorsCatalogGetResponse = zod.object({
+  catalog_version: zod.string(),
+  factors: zod.array(
+    zod.object({
+      key: zod.string(),
+      label: zod.string(),
+      unit_kind: zod.enum(['reporting_currency', 'percent', 'months']),
+      measure: zod.enum([
+        'net_worth_amount',
+        'liquid_assets_amount',
+        'cash_flow_amount',
+        'savings_rate_percent',
+        'coverage_duration_months',
+        'runway_duration_months',
+      ]),
+      aggregation: zod.enum([
+        'closing_position',
+        'average_monthly_income',
+        'average_monthly_expense',
+        'average_monthly_net_cash_flow',
+        'ratio_of_average_monthly_flows',
+        'closing_liquid_assets_over_average_monthly_expense',
+        'closing_liquid_assets_over_average_monthly_net_burn',
+      ]),
+      direction: zod.enum(['at_least', 'at_most']),
+      supported_scopes: zod.array(zod.literal('ledger')),
+      supported_windows: zod.array(
+        zod.enum(['current_position', 'calendar_month', 'trailing_months'])
+      ),
+      historical_resolver: zod.enum([
+        'ledger_position',
+        'ledger_cashflow',
+        'ledger_position_and_cashflow',
+      ]),
+      partial_period_policy: zod.enum(['as_of_position', 'current_month_run_rate']),
+      evaluator_version: zod.string(),
+      description: zod.string(),
+    })
   ),
-  total: zod.number(),
 })
 
 /**
- * @summary Create Goal
+ * @summary Get Goal Portfolio
  */
-export const createGoalGoalsPostHeader = zod.object({
+export const getGoalPortfolioGoalsPortfolioGetQueryLifecycleStatesDefault = ['active', 'paused']
+
+export const getGoalPortfolioGoalsPortfolioGetQueryParams = zod.object({
+  lifecycle_states: zod
+    .array(zod.enum(['draft', 'active', 'paused', 'archived']))
+    .default(getGoalPortfolioGoalsPortfolioGetQueryLifecycleStatesDefault)
+    .describe('Lifecycle states to include; defaults to active and paused monitoring Goals.'),
+})
+
+export const getGoalPortfolioGoalsPortfolioGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const createGoalGoalsPostBodyTitleMax = 255
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemMetricKeyMax = 64
 
-export const createGoalGoalsPostBodyTemplateIdMax = 128
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemEnabledDefault = true
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemScopeTypeDefault =
+  'ledger'
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemWindowMonthsMaxOne = 24
 
-export const createGoalGoalsPostBodyScopeRefIdMaxOne = 128
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFundingPlanCurrencyMin = 3
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFundingPlanCurrencyMax = 3
 
-export const createGoalGoalsPostBodyScopeValueMaxOne = 255
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFundingPlanTargetAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemSignedGapRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
 
-export const createGoalGoalsPostBodyPrimaryMetricMetricIdMax = 128
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingFundingAccountCurrentBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseHealthCountsHealthyMin = 0
 
-export const createGoalGoalsPostBodyPrimaryMetricUnitMaxOne = 64
+export const getGoalPortfolioGoalsPortfolioGetResponseHealthCountsAtRiskMin = 0
 
-export const createGoalGoalsPostBodyPrimaryMetricLabelMaxOne = 255
+export const getGoalPortfolioGoalsPortfolioGetResponseHealthCountsCriticalMin = 0
 
-export const createGoalGoalsPostBodyGuardrailsItemMetricIdMax = 128
+export const getGoalPortfolioGoalsPortfolioGetResponseHealthCountsUnknownMin = 0
 
-export const createGoalGoalsPostBodyGuardrailsItemUnitMaxOne = 64
-
-export const createGoalGoalsPostBodyGuardrailsItemLabelMaxOne = 255
-
-export const createGoalGoalsPostBodyGuardrailsItemEnabledDefault = true
-export const createGoalGoalsPostBodySavingsExistingAccountIdMaxOne = 128
-
-export const createGoalGoalsPostBodySavingsCurrencyMinOne = 3
-export const createGoalGoalsPostBodySavingsCurrencyMaxOne = 3
-
-export const createGoalGoalsPostBodySavingsInitialContributionSourceAccountIdMax = 128
-
-export const createGoalGoalsPostBodySavingsInitialContributionFxFeeAmountMinOne = 0
-
-export const createGoalGoalsPostBodySavingsInitialContributionFxFeeCurrencyMinOne = 3
-export const createGoalGoalsPostBodySavingsInitialContributionFxFeeCurrencyMaxOne = 3
-
-export const createGoalGoalsPostBody = zod
-  .object({
-    title: zod.string().min(1).max(createGoalGoalsPostBodyTitleMax),
-    kind: zod.enum(['quantified', 'savings']).optional(),
-    template_id: zod.string().min(1).max(createGoalGoalsPostBodyTemplateIdMax),
-    status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']).optional(),
-    priority: zod.enum(['critical', 'standard', 'aspirational']).optional(),
-    scope_type: zod.enum(['ledger', 'account', 'category', 'tag']).optional(),
-    scope_ref_id: zod
-      .union([zod.string().max(createGoalGoalsPostBodyScopeRefIdMaxOne), zod.null()])
-      .optional(),
-    scope_value: zod
-      .union([zod.string().max(createGoalGoalsPostBodyScopeValueMaxOne), zod.null()])
-      .optional(),
-    primary_metric: zod
-      .union([
-        zod
-          .object({
-            metric_id: zod.string().min(1).max(createGoalGoalsPostBodyPrimaryMetricMetricIdMax),
-            operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-            target_value: zod.number(),
-            unit: zod
-              .union([zod.string().max(createGoalGoalsPostBodyPrimaryMetricUnitMaxOne), zod.null()])
+export const getGoalPortfolioGoalsPortfolioGetResponse = zod.object({
+  goals: zod.array(
+    zod.object({
+      id: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+      allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+      definition: zod.object({
+        id: zod.string(),
+        revision_number: zod.number(),
+        title: zod.string(),
+        purpose: zod.union([zod.string(), zod.null()]).optional(),
+        importance: zod.enum(['essential', 'standard', 'aspirational']),
+        effective_from: zod.string().date(),
+        factors: zod.array(
+          zod.object({
+            metric_key: zod
+              .string()
+              .min(1)
+              .max(
+                getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemMetricKeyMax
+              ),
+            enabled: zod
+              .boolean()
+              .default(
+                getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemEnabledDefault
+              ),
+            scope: zod
+              .object({
+                type: zod
+                  .literal('ledger')
+                  .default(
+                    getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemScopeTypeDefault
+                  ),
+              })
               .optional(),
-            label: zod
-              .union([
-                zod.string().max(createGoalGoalsPostBodyPrimaryMetricLabelMaxOne),
-                zod.null(),
-              ])
-              .optional(),
+            window: zod.object({
+              kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+              months: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemWindowMonthsMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            }),
+            presentation_role: zod.enum(['primary', 'supporting']).optional(),
+            health_effect: zod.enum(['required', 'informational']).optional(),
+            direction: zod.enum(['at_least', 'at_most']),
+            healthy_boundary: zod
+              .string()
+              .regex(
+                getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemHealthyBoundaryRegExp
+              ),
+            critical_boundary: zod
+              .string()
+              .regex(
+                getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFactorsItemCriticalBoundaryRegExp
+              ),
+            id: zod.string(),
+            identity_key: zod.string(),
+            label: zod.string(),
+            unit: zod.string(),
+            position: zod.number(),
           })
-          .describe('A metric threshold resolved from Quant/deepscan output.'),
-        zod.null(),
-      ])
-      .optional(),
-    guardrails: zod
-      .array(
-        zod
-          .object({
-            metric_id: zod.string().min(1).max(createGoalGoalsPostBodyGuardrailsItemMetricIdMax),
-            operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-            target_value: zod.number(),
-            unit: zod
-              .union([
-                zod.string().max(createGoalGoalsPostBodyGuardrailsItemUnitMaxOne),
-                zod.null(),
-              ])
-              .optional(),
-            label: zod
-              .union([
-                zod.string().max(createGoalGoalsPostBodyGuardrailsItemLabelMaxOne),
-                zod.null(),
-              ])
-              .optional(),
-            enabled: zod.boolean().default(createGoalGoalsPostBodyGuardrailsItemEnabledDefault),
-          })
-          .describe('Secondary diagnostic or guardrail metric for a goal.')
-      )
-      .optional(),
-    target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    savings: zod
-      .union([
-        zod
-          .object({
-            funding_mode: zod.enum(['existing', 'virtual']),
-            existing_account_id: zod
-              .union([
-                zod.string().max(createGoalGoalsPostBodySavingsExistingAccountIdMaxOne),
-                zod.null(),
-              ])
-              .optional(),
-            currency: zod
-              .union([
-                zod
+        ),
+        funding_plan: zod
+          .union([
+            zod
+              .object({
+                currency: zod
                   .string()
-                  .min(createGoalGoalsPostBodySavingsCurrencyMinOne)
-                  .max(createGoalGoalsPostBodySavingsCurrencyMaxOne),
-                zod.null(),
-              ])
-              .optional(),
-            target_amount: zod.union([zod.number(), zod.null()]).optional(),
-            initial_contribution: zod
-              .union([
-                zod
-                  .object({
-                    source_account_id: zod
+                  .min(
+                    getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFundingPlanCurrencyMin
+                  )
+                  .max(
+                    getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFundingPlanCurrencyMax
+                  ),
+                target_amount: zod
+                  .union([
+                    zod
                       .string()
+                      .regex(
+                        getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFundingPlanTargetAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+              })
+              .describe('Revisioned funding intent; account binding is an operational command.'),
+            zod.null(),
+          ])
+          .optional(),
+        metadata: zod.record(zod.string(), zod.unknown()),
+        recorded_at: zod.string().datetime({}),
+      }),
+      assessment: zod
+        .union([
+          zod.object({
+            assessed_at: zod.string().datetime({}),
+            data_as_of: zod.string().date(),
+            evaluator_version: zod.string(),
+            availability: zod.enum(['available', 'partial', 'unavailable']),
+            scope_payload: zod.object({
+              scope_kind: zod.literal('goal_assessment'),
+              ledger_id: zod.string(),
+              goal_id: zod.string(),
+              definition_revision_id: zod.string(),
+              period_end: zod.string().date(),
+              period_state: zod.enum(['closed', 'current_partial']),
+              evaluator_version: zod.string(),
+              factor_rules: zod.array(
+                zod.object({
+                  factor_rule_id: zod.string(),
+                  identity_key: zod.string(),
+                  unit: zod.string(),
+                  healthy_boundary: zod
+                    .string()
+                    .regex(
+                      getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                    ),
+                  critical_boundary: zod
+                    .string()
+                    .regex(
+                      getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                    ),
+                  direction: zod.enum(['at_least', 'at_most']),
+                  health_effect: zod.enum(['required', 'informational']),
+                })
+              ),
+            }),
+            scope_fingerprint: zod.string(),
+            health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+            completeness: zod.enum(['complete', 'partial', 'none']),
+            weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+            health_inputs: zod.array(
+              zod
+                .object({
+                  factor_rule_id: zod.string(),
+                  metric_key: zod.string(),
+                  health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                  health_effect: zod.enum(['required', 'informational']),
+                  availability: zod.enum(['available', 'partial', 'unavailable']),
+                  is_partial: zod.boolean(),
+                  source_record_key: zod.string(),
+                  source_revision: zod.string(),
+                })
+                .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+            ),
+            factors: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                label: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                signed_gap: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemSignedGapRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                normalized_margin: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemNormalizedMarginRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                observation: zod.object({
+                  id: zod.union([zod.string(), zod.null()]).optional(),
+                  metric_key: zod.string(),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  canonical_value: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  value_kind: zod.enum([
+                    'as_of_position',
+                    'closed_period_actual',
+                    'current_period_run_rate',
+                  ]),
+                  special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  unit: zod.string(),
+                  measure: zod.string(),
+                  aggregation: zod.string(),
+                  availability: zod.enum(['available', 'partial', 'unavailable']),
+                  is_partial: zod.boolean(),
+                  unavailable_reason: zod
+                    .union([
+                      zod.enum([
+                        'missing_fx_rates',
+                        'position_basis_unavailable',
+                        'cashflow_buckets_unavailable',
+                        'non_positive_income',
+                        'non_positive_expense_basis',
+                        'reporting_currency_mismatch',
+                      ]),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  unavailable_details: zod
+                    .union([
+                      zod.object({
+                        missing_fx_rates: zod
+                          .array(
+                            zod.object({
+                              from: zod.string(),
+                              to: zod.string(),
+                            })
+                          )
+                          .optional(),
+                        basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                        expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                        actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      }),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  source_kind: zod.string(),
+                  source_record_key: zod.string(),
+                  source_revision: zod.string(),
+                  source_locator: zod.string(),
+                  scope_payload: zod.object({
+                    scope_kind: zod.literal('goal_factor_observation'),
+                    ledger_id: zod.string(),
+                    metric_key: zod.string(),
+                    unit: zod.string(),
+                    reporting_currency: zod.string(),
+                    scope: zod.object({
+                      type: zod
+                        .literal('ledger')
+                        .default(
+                          getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                        ),
+                    }),
+                    window: zod.object({
+                      kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                      months: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                    }),
+                    window_start: zod.string().date(),
+                    window_end: zod.string().date(),
+                    period_state: zod.enum(['closed', 'current_partial']),
+                    evaluator_version: zod.string(),
+                  }),
+                  scope_fingerprint: zod.string(),
+                  evaluator_version: zod.string(),
+                  calculated_at: zod.string().datetime({}),
+                  captured_at: zod.string().datetime({}),
+                  derivation: zod
+                    .union([
+                      zod.object({
+                        operation: zod.string(),
+                        expression: zod.string(),
+                        inputs: zod.record(
+                          zod.string(),
+                          zod
+                            .string()
+                            .regex(
+                              getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                            )
+                        ),
+                        evaluator_version: zod.string(),
+                      }),
+                      zod.null(),
+                    ])
+                    .optional(),
+                }),
+              })
+            ),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+      funding: zod
+        .union([
+          zod.object({
+            binding_revision: zod.number(),
+            funding_mode: zod.enum(['existing', 'virtual']),
+            funding_account: zod.object({
+              id: zod.string(),
+              name: zod.string(),
+              currency_code: zod.string(),
+              is_virtual: zod.boolean(),
+              current_balance: zod
+                .string()
+                .regex(
+                  getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingFundingAccountCurrentBalanceRegExp
+                ),
+            }),
+            current_amount: zod
+              .string()
+              .regex(getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingCurrentAmountRegExp),
+            status: zod.enum(['open_ended', 'below_target', 'funded']),
+            source_breakdown: zod
+              .array(
+                zod.object({
+                  source_id: zod.string(),
+                  account_id: zod.union([zod.string(), zod.null()]).optional(),
+                  account_name: zod.string(),
+                  contributed_amount: zod
+                    .string()
+                    .regex(
+                      getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingSourceBreakdownItemContributedAmountRegExp
+                    ),
+                  outstanding_amount: zod
+                    .string()
+                    .regex(
+                      getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingSourceBreakdownItemOutstandingAmountRegExp
+                    ),
+                })
+              )
+              .optional(),
+            availability: zod.enum(['available', 'partial', 'unavailable']),
+            as_of: zod.string().date(),
+            captured_at: zod.string().datetime({}),
+            source_record_key: zod.string(),
+            source_revision: zod.string(),
+            scope_payload: zod.object({
+              scope_kind: zod.literal('goal_funding_progress'),
+              ledger_id: zod.string(),
+              goal_id: zod.string(),
+              definition_revision_id: zod.string(),
+              binding_revision: zod.number(),
+              funding_account_id: zod.string(),
+              currency: zod.string(),
+              as_of: zod.string().date(),
+              evaluator_version: zod.string(),
+            }),
+            scope_fingerprint: zod.string(),
+            evaluator_version: zod.string(),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+      created_at: zod.string().datetime({}),
+      updated_at: zod.string().datetime({}),
+    })
+  ),
+  total: zod.number(),
+  health_goal_total: zod.number(),
+  health_counts: zod.object({
+    healthy: zod.number().min(getGoalPortfolioGoalsPortfolioGetResponseHealthCountsHealthyMin),
+    at_risk: zod.number().min(getGoalPortfolioGoalsPortfolioGetResponseHealthCountsAtRiskMin),
+    critical: zod.number().min(getGoalPortfolioGoalsPortfolioGetResponseHealthCountsCriticalMin),
+    unknown: zod.number().min(getGoalPortfolioGoalsPortfolioGetResponseHealthCountsUnknownMin),
+  }),
+  as_of: zod.string().date(),
+  freshness: zod.object({
+    status: zod.enum(['fresh', 'stale']),
+    as_of: zod.string().date(),
+    captured_at: zod.string().datetime({}),
+    evaluator_version: zod.string(),
+  }),
+})
+
+/**
+ * @summary Get Goal Health Series Batch
+ */
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetQueryIncludePartialDefault = true
+
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetQueryParams = zod.object({
+  goal_ids: zod.array(zod.string()),
+  factor_keys: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+  start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  end_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  include_partial: zod
+    .boolean()
+    .default(getGoalHealthSeriesBatchGoalsHealthSeriesGetQueryIncludePartialDefault),
+})
+
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemMetricKeyMax = 64
+
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemEnabledDefault = true
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemScopeTypeDefault =
+  'ledger'
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemWindowMonthsMaxOne = 24
+
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemSignedGapRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
+
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponse = zod.object({
+  series: zod.array(
+    zod.object({
+      goal_id: zod.string(),
+      title: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      current_or_last_health: zod
+        .union([zod.enum(['healthy', 'at_risk', 'critical', 'unknown']), zod.null()])
+        .optional(),
+      weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+      points: zod.array(
+        zod.object({
+          snapshot_id: zod.union([zod.string(), zod.null()]).optional(),
+          origin: zod.enum(['live', 'closed_period_snapshot']),
+          period_start: zod.string().date(),
+          period_end: zod.string().date(),
+          period_state: zod.enum(['closed', 'current_partial']),
+          definition_revision_id: zod.string(),
+          definition_effective_from: zod.string().date(),
+          evaluator_version: zod.string(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_assessment'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            period_end: zod.string().date(),
+            period_state: zod.enum(['closed', 'current_partial']),
+            evaluator_version: zod.string(),
+            factor_rules: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                identity_key: zod.string(),
+                unit: zod.string(),
+                healthy_boundary: zod
+                  .string()
+                  .regex(
+                    getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                  ),
+                critical_boundary: zod
+                  .string()
+                  .regex(
+                    getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                  ),
+                direction: zod.enum(['at_least', 'at_most']),
+                health_effect: zod.enum(['required', 'informational']),
+              })
+            ),
+          }),
+          scope_fingerprint: zod.string(),
+          source_revision: zod.string(),
+          captured_at: zod.string().datetime({}),
+          health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+          completeness: zod.enum(['complete', 'partial', 'none']),
+          weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+          health_inputs: zod.array(
+            zod
+              .object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                health_effect: zod.enum(['required', 'informational']),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+              })
+              .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+          ),
+          factor_rules: zod.array(
+            zod.object({
+              metric_key: zod
+                .string()
+                .min(1)
+                .max(
+                  getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemMetricKeyMax
+                ),
+              enabled: zod
+                .boolean()
+                .default(
+                  getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemEnabledDefault
+                ),
+              scope: zod
+                .object({
+                  type: zod
+                    .literal('ledger')
+                    .default(
+                      getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemScopeTypeDefault
+                    ),
+                })
+                .optional(),
+              window: zod.object({
+                kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                months: zod
+                  .union([
+                    zod
+                      .number()
                       .min(1)
-                      .max(createGoalGoalsPostBodySavingsInitialContributionSourceAccountIdMax),
-                    amount: zod.number(),
-                    settled_amount: zod.union([zod.number(), zod.null()]).optional(),
-                    executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
-                    fx_fee_amount: zod
+                      .max(
+                        getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemWindowMonthsMaxOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+              presentation_role: zod.enum(['primary', 'supporting']).optional(),
+              health_effect: zod.enum(['required', 'informational']).optional(),
+              direction: zod.enum(['at_least', 'at_most']),
+              healthy_boundary: zod
+                .string()
+                .regex(
+                  getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemHealthyBoundaryRegExp
+                ),
+              critical_boundary: zod
+                .string()
+                .regex(
+                  getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorRulesItemCriticalBoundaryRegExp
+                ),
+              id: zod.string(),
+              identity_key: zod.string(),
+              label: zod.string(),
+              unit: zod.string(),
+              position: zod.number(),
+            })
+          ),
+          factors: zod.array(
+            zod.object({
+              factor_rule_id: zod.string(),
+              metric_key: zod.string(),
+              label: zod.string(),
+              health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+              signed_gap: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemSignedGapRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              normalized_margin: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemNormalizedMarginRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              observation: zod.object({
+                id: zod.union([zod.string(), zod.null()]).optional(),
+                metric_key: zod.string(),
+                window_start: zod.string().date(),
+                window_end: zod.string().date(),
+                canonical_value: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemObservationCanonicalValueRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                value_kind: zod.enum([
+                  'as_of_position',
+                  'closed_period_actual',
+                  'current_period_run_rate',
+                ]),
+                special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                period_state: zod.enum(['closed', 'current_partial']),
+                unit: zod.string(),
+                measure: zod.string(),
+                aggregation: zod.string(),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                unavailable_reason: zod
+                  .union([
+                    zod.enum([
+                      'missing_fx_rates',
+                      'position_basis_unavailable',
+                      'cashflow_buckets_unavailable',
+                      'non_positive_income',
+                      'non_positive_expense_basis',
+                      'reporting_currency_mismatch',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                unavailable_details: zod
+                  .union([
+                    zod.object({
+                      missing_fx_rates: zod
+                        .array(
+                          zod.object({
+                            from: zod.string(),
+                            to: zod.string(),
+                          })
+                        )
+                        .optional(),
+                      basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                      expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                source_kind: zod.string(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+                source_locator: zod.string(),
+                scope_payload: zod.object({
+                  scope_kind: zod.literal('goal_factor_observation'),
+                  ledger_id: zod.string(),
+                  metric_key: zod.string(),
+                  unit: zod.string(),
+                  reporting_currency: zod.string(),
+                  scope: zod.object({
+                    type: zod
+                      .literal('ledger')
+                      .default(
+                        getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemObservationScopePayloadScopeTypeDefault
+                      ),
+                  }),
+                  window: zod.object({
+                    kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                    months: zod
                       .union([
                         zod
                           .number()
-                          .min(createGoalGoalsPostBodySavingsInitialContributionFxFeeAmountMinOne),
-                        zod.null(),
-                      ])
-                      .optional(),
-                    fx_fee_currency: zod
-                      .union([
-                        zod
-                          .string()
-                          .min(createGoalGoalsPostBodySavingsInitialContributionFxFeeCurrencyMinOne)
+                          .min(1)
                           .max(
-                            createGoalGoalsPostBodySavingsInitialContributionFxFeeCurrencyMaxOne
+                            getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemObservationScopePayloadWindowMonthsMaxOne
                           ),
                         zod.null(),
                       ])
                       .optional(),
-                  })
-                  .describe(
-                    'Optional first posted transfer into a newly-created virtual Goal account.'
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .describe('Creation contract for an account-backed savings Goal.'),
-        zod.null(),
-      ])
-      .optional(),
-    metadata: zod.record(zod.string(), zod.unknown()).optional(),
-  })
-  .describe('Request body for creating a quantified goal draft or active guardrail.')
-
-export const createGoalGoalsPostResponseGoalPrimaryMetricMetricIdMax = 128
-
-export const createGoalGoalsPostResponseGoalPrimaryMetricUnitMaxOne = 64
-
-export const createGoalGoalsPostResponseGoalPrimaryMetricLabelMaxOne = 255
-
-export const createGoalGoalsPostResponseGoalGuardrailsItemMetricIdMax = 128
-
-export const createGoalGoalsPostResponseGoalGuardrailsItemUnitMaxOne = 64
-
-export const createGoalGoalsPostResponseGoalGuardrailsItemLabelMaxOne = 255
-
-export const createGoalGoalsPostResponseGoalGuardrailsItemEnabledDefault = true
-export const createGoalGoalsPostResponseGoalSavingsFundedDefault = false
-
-export const createGoalGoalsPostResponse = zod.object({
-  success: zod.boolean(),
-  goal: zod
-    .union([
-      zod
-        .object({
-          id: zod.string(),
-          title: zod.string(),
-          kind: zod.enum(['quantified', 'savings']).optional(),
-          template_id: zod.string(),
-          status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
-          priority: zod.enum(['critical', 'standard', 'aspirational']),
-          scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
-          scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
-          scope_value: zod.union([zod.string(), zod.null()]).optional(),
-          primary_metric: zod
-            .union([
-              zod
-                .object({
-                  metric_id: zod
-                    .string()
-                    .min(1)
-                    .max(createGoalGoalsPostResponseGoalPrimaryMetricMetricIdMax),
-                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-                  target_value: zod.number(),
-                  unit: zod
-                    .union([
-                      zod.string().max(createGoalGoalsPostResponseGoalPrimaryMetricUnitMaxOne),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  label: zod
-                    .union([
-                      zod.string().max(createGoalGoalsPostResponseGoalPrimaryMetricLabelMaxOne),
-                      zod.null(),
-                    ])
-                    .optional(),
-                })
-                .describe('A metric threshold resolved from Quant/deepscan output.'),
-              zod.null(),
-            ])
-            .optional(),
-          guardrails: zod
-            .array(
-              zod
-                .object({
-                  metric_id: zod
-                    .string()
-                    .min(1)
-                    .max(createGoalGoalsPostResponseGoalGuardrailsItemMetricIdMax),
-                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-                  target_value: zod.number(),
-                  unit: zod
-                    .union([
-                      zod.string().max(createGoalGoalsPostResponseGoalGuardrailsItemUnitMaxOne),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  label: zod
-                    .union([
-                      zod.string().max(createGoalGoalsPostResponseGoalGuardrailsItemLabelMaxOne),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  enabled: zod
-                    .boolean()
-                    .default(createGoalGoalsPostResponseGoalGuardrailsItemEnabledDefault),
-                })
-                .describe('Secondary diagnostic or guardrail metric for a goal.')
-            )
-            .optional(),
-          target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          savings: zod
-            .union([
-              zod.object({
-                funding_mode: zod.enum(['existing', 'virtual']),
-                funding_account: zod.object({
-                  id: zod.string(),
-                  name: zod.string(),
-                  currency_code: zod.string(),
-                  is_virtual: zod.boolean(),
-                  current_balance: zod.number(),
+                  }),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  evaluator_version: zod.string(),
                 }),
-                target_amount: zod.union([zod.number(), zod.null()]).optional(),
-                current_amount: zod.number(),
-                percentage: zod.union([zod.number(), zod.null()]).optional(),
-                funded: zod.boolean().optional(),
-                source_breakdown: zod
-                  .array(
+                scope_fingerprint: zod.string(),
+                evaluator_version: zod.string(),
+                calculated_at: zod.string().datetime({}),
+                captured_at: zod.string().datetime({}),
+                derivation: zod
+                  .union([
                     zod.object({
-                      source_id: zod.string(),
-                      account_id: zod.union([zod.string(), zod.null()]).optional(),
-                      account_name: zod.string(),
-                      contributed_amount: zod.number(),
-                      outstanding_amount: zod.number(),
-                    })
-                  )
+                      operation: zod.string(),
+                      expression: zod.string(),
+                      inputs: zod.record(
+                        zod.string(),
+                        zod
+                          .string()
+                          .regex(
+                            getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemFactorsItemObservationDerivationInputsRegExpOne
+                          )
+                      ),
+                      evaluator_version: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
                   .optional(),
               }),
-              zod.null(),
-            ])
-            .optional(),
-          metadata: zod.record(zod.string(), zod.unknown()).optional(),
-          latest_snapshot: zod
-            .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-            .optional(),
-          created_at: zod.string().datetime({}),
-          updated_at: zod.string().datetime({}),
+            })
+          ),
         })
-        .describe('API projection of a goal definition.'),
-      zod.null(),
-    ])
-    .optional(),
-  message: zod.string(),
+      ),
+    })
+  ),
+  grain: zod.literal('month'),
+  scope_payload: zod.object({
+    scope_kind: zod.literal('goal_health_series_batch'),
+    ledger_id: zod.string(),
+    timezone: zod.string(),
+    reporting_currency: zod.string(),
+    goal_ids: zod.array(zod.string()),
+    factor_keys: zod.array(zod.string()),
+    start_date: zod.string().date(),
+    end_date: zod.string().date(),
+    as_of: zod.string().date(),
+    include_partial: zod.boolean(),
+    grain: zod.literal('month'),
+    evaluator_version: zod.string(),
+  }),
+  scope_fingerprint: zod.string(),
+  as_of: zod.string().date(),
+  freshness: zod.object({
+    status: zod.enum(['fresh', 'stale']),
+    as_of: zod.string().date(),
+    captured_at: zod.string().datetime({}),
+    evaluator_version: zod.string(),
+  }),
 })
 
 /**
@@ -8009,386 +8514,2366 @@ export const getGoalGoalsGoalIdGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const getGoalGoalsGoalIdGetResponsePrimaryMetricMetricIdMax = 128
+export const getGoalGoalsGoalIdGetResponseDefinitionFactorsItemMetricKeyMax = 64
 
-export const getGoalGoalsGoalIdGetResponsePrimaryMetricUnitMaxOne = 64
+export const getGoalGoalsGoalIdGetResponseDefinitionFactorsItemEnabledDefault = true
+export const getGoalGoalsGoalIdGetResponseDefinitionFactorsItemScopeTypeDefault = 'ledger'
+export const getGoalGoalsGoalIdGetResponseDefinitionFactorsItemWindowMonthsMaxOne = 24
 
-export const getGoalGoalsGoalIdGetResponsePrimaryMetricLabelMaxOne = 255
+export const getGoalGoalsGoalIdGetResponseDefinitionFactorsItemHealthyBoundaryRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const getGoalGoalsGoalIdGetResponseDefinitionFactorsItemCriticalBoundaryRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const getGoalGoalsGoalIdGetResponseDefinitionFundingPlanCurrencyMin = 3
+export const getGoalGoalsGoalIdGetResponseDefinitionFundingPlanCurrencyMax = 3
 
-export const getGoalGoalsGoalIdGetResponseGuardrailsItemMetricIdMax = 128
+export const getGoalGoalsGoalIdGetResponseDefinitionFundingPlanTargetAmountRegExpOne = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const getGoalGoalsGoalIdGetResponseAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalGoalsGoalIdGetResponseAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalGoalsGoalIdGetResponseAssessmentFactorsItemSignedGapRegExpOne = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const getGoalGoalsGoalIdGetResponseAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalGoalsGoalIdGetResponseAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalGoalsGoalIdGetResponseAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const getGoalGoalsGoalIdGetResponseAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
 
-export const getGoalGoalsGoalIdGetResponseGuardrailsItemUnitMaxOne = 64
+export const getGoalGoalsGoalIdGetResponseAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalGoalsGoalIdGetResponseFundingFundingAccountCurrentBalanceRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const getGoalGoalsGoalIdGetResponseFundingCurrentAmountRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const getGoalGoalsGoalIdGetResponseFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalGoalsGoalIdGetResponseFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 
-export const getGoalGoalsGoalIdGetResponseGuardrailsItemLabelMaxOne = 255
-
-export const getGoalGoalsGoalIdGetResponseGuardrailsItemEnabledDefault = true
-export const getGoalGoalsGoalIdGetResponseSavingsFundedDefault = false
-
-export const getGoalGoalsGoalIdGetResponse = zod
-  .object({
+export const getGoalGoalsGoalIdGetResponse = zod.object({
+  id: zod.string(),
+  lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+  allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+  definition: zod.object({
     id: zod.string(),
+    revision_number: zod.number(),
     title: zod.string(),
-    kind: zod.enum(['quantified', 'savings']).optional(),
-    template_id: zod.string(),
-    status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
-    priority: zod.enum(['critical', 'standard', 'aspirational']),
-    scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
-    scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
-    scope_value: zod.union([zod.string(), zod.null()]).optional(),
-    primary_metric: zod
+    purpose: zod.union([zod.string(), zod.null()]).optional(),
+    importance: zod.enum(['essential', 'standard', 'aspirational']),
+    effective_from: zod.string().date(),
+    factors: zod.array(
+      zod.object({
+        metric_key: zod
+          .string()
+          .min(1)
+          .max(getGoalGoalsGoalIdGetResponseDefinitionFactorsItemMetricKeyMax),
+        enabled: zod
+          .boolean()
+          .default(getGoalGoalsGoalIdGetResponseDefinitionFactorsItemEnabledDefault),
+        scope: zod
+          .object({
+            type: zod
+              .literal('ledger')
+              .default(getGoalGoalsGoalIdGetResponseDefinitionFactorsItemScopeTypeDefault),
+          })
+          .optional(),
+        window: zod.object({
+          kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+          months: zod
+            .union([
+              zod
+                .number()
+                .min(1)
+                .max(getGoalGoalsGoalIdGetResponseDefinitionFactorsItemWindowMonthsMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+        presentation_role: zod.enum(['primary', 'supporting']).optional(),
+        health_effect: zod.enum(['required', 'informational']).optional(),
+        direction: zod.enum(['at_least', 'at_most']),
+        healthy_boundary: zod
+          .string()
+          .regex(getGoalGoalsGoalIdGetResponseDefinitionFactorsItemHealthyBoundaryRegExp),
+        critical_boundary: zod
+          .string()
+          .regex(getGoalGoalsGoalIdGetResponseDefinitionFactorsItemCriticalBoundaryRegExp),
+        id: zod.string(),
+        identity_key: zod.string(),
+        label: zod.string(),
+        unit: zod.string(),
+        position: zod.number(),
+      })
+    ),
+    funding_plan: zod
       .union([
         zod
           .object({
-            metric_id: zod
+            currency: zod
               .string()
-              .min(1)
-              .max(getGoalGoalsGoalIdGetResponsePrimaryMetricMetricIdMax),
-            operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-            target_value: zod.number(),
-            unit: zod
+              .min(getGoalGoalsGoalIdGetResponseDefinitionFundingPlanCurrencyMin)
+              .max(getGoalGoalsGoalIdGetResponseDefinitionFundingPlanCurrencyMax),
+            target_amount: zod
               .union([
-                zod.string().max(getGoalGoalsGoalIdGetResponsePrimaryMetricUnitMaxOne),
-                zod.null(),
-              ])
-              .optional(),
-            label: zod
-              .union([
-                zod.string().max(getGoalGoalsGoalIdGetResponsePrimaryMetricLabelMaxOne),
+                zod
+                  .string()
+                  .regex(getGoalGoalsGoalIdGetResponseDefinitionFundingPlanTargetAmountRegExpOne),
                 zod.null(),
               ])
               .optional(),
           })
-          .describe('A metric threshold resolved from Quant/deepscan output.'),
+          .describe('Revisioned funding intent; account binding is an operational command.'),
         zod.null(),
       ])
       .optional(),
-    guardrails: zod
+    metadata: zod.record(zod.string(), zod.unknown()),
+    recorded_at: zod.string().datetime({}),
+  }),
+  assessment: zod
+    .union([
+      zod.object({
+        assessed_at: zod.string().datetime({}),
+        data_as_of: zod.string().date(),
+        evaluator_version: zod.string(),
+        availability: zod.enum(['available', 'partial', 'unavailable']),
+        scope_payload: zod.object({
+          scope_kind: zod.literal('goal_assessment'),
+          ledger_id: zod.string(),
+          goal_id: zod.string(),
+          definition_revision_id: zod.string(),
+          period_end: zod.string().date(),
+          period_state: zod.enum(['closed', 'current_partial']),
+          evaluator_version: zod.string(),
+          factor_rules: zod.array(
+            zod.object({
+              factor_rule_id: zod.string(),
+              identity_key: zod.string(),
+              unit: zod.string(),
+              healthy_boundary: zod
+                .string()
+                .regex(
+                  getGoalGoalsGoalIdGetResponseAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                ),
+              critical_boundary: zod
+                .string()
+                .regex(
+                  getGoalGoalsGoalIdGetResponseAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                ),
+              direction: zod.enum(['at_least', 'at_most']),
+              health_effect: zod.enum(['required', 'informational']),
+            })
+          ),
+        }),
+        scope_fingerprint: zod.string(),
+        health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+        completeness: zod.enum(['complete', 'partial', 'none']),
+        weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+        health_inputs: zod.array(
+          zod
+            .object({
+              factor_rule_id: zod.string(),
+              metric_key: zod.string(),
+              health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+              health_effect: zod.enum(['required', 'informational']),
+              availability: zod.enum(['available', 'partial', 'unavailable']),
+              is_partial: zod.boolean(),
+              source_record_key: zod.string(),
+              source_revision: zod.string(),
+            })
+            .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+        ),
+        factors: zod.array(
+          zod.object({
+            factor_rule_id: zod.string(),
+            metric_key: zod.string(),
+            label: zod.string(),
+            health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+            signed_gap: zod
+              .union([
+                zod
+                  .string()
+                  .regex(getGoalGoalsGoalIdGetResponseAssessmentFactorsItemSignedGapRegExpOne),
+                zod.null(),
+              ])
+              .optional(),
+            normalized_margin: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getGoalGoalsGoalIdGetResponseAssessmentFactorsItemNormalizedMarginRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            observation: zod.object({
+              id: zod.union([zod.string(), zod.null()]).optional(),
+              metric_key: zod.string(),
+              window_start: zod.string().date(),
+              window_end: zod.string().date(),
+              canonical_value: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      getGoalGoalsGoalIdGetResponseAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              value_kind: zod.enum([
+                'as_of_position',
+                'closed_period_actual',
+                'current_period_run_rate',
+              ]),
+              special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+              period_state: zod.enum(['closed', 'current_partial']),
+              unit: zod.string(),
+              measure: zod.string(),
+              aggregation: zod.string(),
+              availability: zod.enum(['available', 'partial', 'unavailable']),
+              is_partial: zod.boolean(),
+              unavailable_reason: zod
+                .union([
+                  zod.enum([
+                    'missing_fx_rates',
+                    'position_basis_unavailable',
+                    'cashflow_buckets_unavailable',
+                    'non_positive_income',
+                    'non_positive_expense_basis',
+                    'reporting_currency_mismatch',
+                  ]),
+                  zod.null(),
+                ])
+                .optional(),
+              unavailable_details: zod
+                .union([
+                  zod.object({
+                    missing_fx_rates: zod
+                      .array(
+                        zod.object({
+                          from: zod.string(),
+                          to: zod.string(),
+                        })
+                      )
+                      .optional(),
+                    basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                    expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                    actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                  }),
+                  zod.null(),
+                ])
+                .optional(),
+              source_kind: zod.string(),
+              source_record_key: zod.string(),
+              source_revision: zod.string(),
+              source_locator: zod.string(),
+              scope_payload: zod.object({
+                scope_kind: zod.literal('goal_factor_observation'),
+                ledger_id: zod.string(),
+                metric_key: zod.string(),
+                unit: zod.string(),
+                reporting_currency: zod.string(),
+                scope: zod.object({
+                  type: zod
+                    .literal('ledger')
+                    .default(
+                      getGoalGoalsGoalIdGetResponseAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                    ),
+                }),
+                window: zod.object({
+                  kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                  months: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          getGoalGoalsGoalIdGetResponseAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                }),
+                window_start: zod.string().date(),
+                window_end: zod.string().date(),
+                period_state: zod.enum(['closed', 'current_partial']),
+                evaluator_version: zod.string(),
+              }),
+              scope_fingerprint: zod.string(),
+              evaluator_version: zod.string(),
+              calculated_at: zod.string().datetime({}),
+              captured_at: zod.string().datetime({}),
+              derivation: zod
+                .union([
+                  zod.object({
+                    operation: zod.string(),
+                    expression: zod.string(),
+                    inputs: zod.record(
+                      zod.string(),
+                      zod
+                        .string()
+                        .regex(
+                          getGoalGoalsGoalIdGetResponseAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                        )
+                    ),
+                    evaluator_version: zod.string(),
+                  }),
+                  zod.null(),
+                ])
+                .optional(),
+            }),
+          })
+        ),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  funding: zod
+    .union([
+      zod.object({
+        binding_revision: zod.number(),
+        funding_mode: zod.enum(['existing', 'virtual']),
+        funding_account: zod.object({
+          id: zod.string(),
+          name: zod.string(),
+          currency_code: zod.string(),
+          is_virtual: zod.boolean(),
+          current_balance: zod
+            .string()
+            .regex(getGoalGoalsGoalIdGetResponseFundingFundingAccountCurrentBalanceRegExp),
+        }),
+        current_amount: zod.string().regex(getGoalGoalsGoalIdGetResponseFundingCurrentAmountRegExp),
+        status: zod.enum(['open_ended', 'below_target', 'funded']),
+        source_breakdown: zod
+          .array(
+            zod.object({
+              source_id: zod.string(),
+              account_id: zod.union([zod.string(), zod.null()]).optional(),
+              account_name: zod.string(),
+              contributed_amount: zod
+                .string()
+                .regex(
+                  getGoalGoalsGoalIdGetResponseFundingSourceBreakdownItemContributedAmountRegExp
+                ),
+              outstanding_amount: zod
+                .string()
+                .regex(
+                  getGoalGoalsGoalIdGetResponseFundingSourceBreakdownItemOutstandingAmountRegExp
+                ),
+            })
+          )
+          .optional(),
+        availability: zod.enum(['available', 'partial', 'unavailable']),
+        as_of: zod.string().date(),
+        captured_at: zod.string().datetime({}),
+        source_record_key: zod.string(),
+        source_revision: zod.string(),
+        scope_payload: zod.object({
+          scope_kind: zod.literal('goal_funding_progress'),
+          ledger_id: zod.string(),
+          goal_id: zod.string(),
+          definition_revision_id: zod.string(),
+          binding_revision: zod.number(),
+          funding_account_id: zod.string(),
+          currency: zod.string(),
+          as_of: zod.string().date(),
+          evaluator_version: zod.string(),
+        }),
+        scope_fingerprint: zod.string(),
+        evaluator_version: zod.string(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  created_at: zod.string().datetime({}),
+  updated_at: zod.string().datetime({}),
+})
+
+/**
+ * @summary Create Goal
+ */
+export const createGoalGoalsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const createGoalGoalsPostBodyIdempotencyKeyMin = 8
+export const createGoalGoalsPostBodyIdempotencyKeyMax = 255
+
+export const createGoalGoalsPostBodyDefinitionTitleMax = 255
+
+export const createGoalGoalsPostBodyDefinitionPurposeMaxOne = 2000
+
+export const createGoalGoalsPostBodyDefinitionFactorsItemMetricKeyMax = 64
+
+export const createGoalGoalsPostBodyDefinitionFactorsItemEnabledDefault = true
+export const createGoalGoalsPostBodyDefinitionFactorsItemScopeTypeDefault = 'ledger'
+export const createGoalGoalsPostBodyDefinitionFactorsItemWindowMonthsMaxOne = 24
+
+export const createGoalGoalsPostBodyDefinitionFactorsItemHealthyBoundaryRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const createGoalGoalsPostBodyDefinitionFactorsItemCriticalBoundaryRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const createGoalGoalsPostBodyDefinitionFactorsMax = 12
+
+export const createGoalGoalsPostBodyDefinitionFundingPlanCurrencyMin = 3
+export const createGoalGoalsPostBodyDefinitionFundingPlanCurrencyMax = 3
+
+export const createGoalGoalsPostBodyDefinitionFundingPlanTargetAmountRegExpOne = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+
+export const createGoalGoalsPostBody = zod.object({
+  idempotency_key: zod
+    .string()
+    .min(createGoalGoalsPostBodyIdempotencyKeyMin)
+    .max(createGoalGoalsPostBodyIdempotencyKeyMax),
+  definition: zod.object({
+    title: zod.string().min(1).max(createGoalGoalsPostBodyDefinitionTitleMax),
+    purpose: zod
+      .union([zod.string().max(createGoalGoalsPostBodyDefinitionPurposeMaxOne), zod.null()])
+      .optional(),
+    importance: zod.enum(['essential', 'standard', 'aspirational']).optional(),
+    effective_from: zod.string().date(),
+    factors: zod
       .array(
+        zod.object({
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(createGoalGoalsPostBodyDefinitionFactorsItemMetricKeyMax),
+          enabled: zod
+            .boolean()
+            .default(createGoalGoalsPostBodyDefinitionFactorsItemEnabledDefault),
+          scope: zod
+            .object({
+              type: zod
+                .literal('ledger')
+                .default(createGoalGoalsPostBodyDefinitionFactorsItemScopeTypeDefault),
+            })
+            .optional(),
+          window: zod.object({
+            kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+            months: zod
+              .union([
+                zod
+                  .number()
+                  .min(1)
+                  .max(createGoalGoalsPostBodyDefinitionFactorsItemWindowMonthsMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          presentation_role: zod.enum(['primary', 'supporting']).optional(),
+          health_effect: zod.enum(['required', 'informational']).optional(),
+          direction: zod.enum(['at_least', 'at_most']),
+          healthy_boundary: zod
+            .string()
+            .regex(createGoalGoalsPostBodyDefinitionFactorsItemHealthyBoundaryRegExp),
+          critical_boundary: zod
+            .string()
+            .regex(createGoalGoalsPostBodyDefinitionFactorsItemCriticalBoundaryRegExp),
+        })
+      )
+      .max(createGoalGoalsPostBodyDefinitionFactorsMax)
+      .optional(),
+    funding_plan: zod
+      .union([
         zod
           .object({
-            metric_id: zod
+            currency: zod
               .string()
-              .min(1)
-              .max(getGoalGoalsGoalIdGetResponseGuardrailsItemMetricIdMax),
-            operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-            target_value: zod.number(),
-            unit: zod
+              .min(createGoalGoalsPostBodyDefinitionFundingPlanCurrencyMin)
+              .max(createGoalGoalsPostBodyDefinitionFundingPlanCurrencyMax),
+            target_amount: zod
               .union([
-                zod.string().max(getGoalGoalsGoalIdGetResponseGuardrailsItemUnitMaxOne),
+                zod
+                  .string()
+                  .regex(createGoalGoalsPostBodyDefinitionFundingPlanTargetAmountRegExpOne),
                 zod.null(),
               ])
               .optional(),
-            label: zod
-              .union([
-                zod.string().max(getGoalGoalsGoalIdGetResponseGuardrailsItemLabelMaxOne),
-                zod.null(),
-              ])
-              .optional(),
-            enabled: zod
-              .boolean()
-              .default(getGoalGoalsGoalIdGetResponseGuardrailsItemEnabledDefault),
           })
-          .describe('Secondary diagnostic or guardrail metric for a goal.')
-      )
+          .describe('Revisioned funding intent; account binding is an operational command.'),
+        zod.null(),
+      ])
       .optional(),
-    target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    savings: zod
+  }),
+})
+
+export const createGoalGoalsPostResponseGoalDefinitionFactorsItemMetricKeyMax = 64
+
+export const createGoalGoalsPostResponseGoalDefinitionFactorsItemEnabledDefault = true
+export const createGoalGoalsPostResponseGoalDefinitionFactorsItemScopeTypeDefault = 'ledger'
+export const createGoalGoalsPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne = 24
+
+export const createGoalGoalsPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const createGoalGoalsPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalGoalsPostResponseGoalDefinitionFundingPlanCurrencyMin = 3
+export const createGoalGoalsPostResponseGoalDefinitionFundingPlanCurrencyMax = 3
+
+export const createGoalGoalsPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const createGoalGoalsPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalGoalsPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalGoalsPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const createGoalGoalsPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalGoalsPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalGoalsPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const createGoalGoalsPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
+
+export const createGoalGoalsPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalGoalsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const createGoalGoalsPostResponseGoalFundingCurrentAmountRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const createGoalGoalsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalGoalsPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const createGoalGoalsPostResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod.object({
+    id: zod.string(),
+    lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+    allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+    definition: zod.object({
+      id: zod.string(),
+      revision_number: zod.number(),
+      title: zod.string(),
+      purpose: zod.union([zod.string(), zod.null()]).optional(),
+      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      effective_from: zod.string().date(),
+      factors: zod.array(
+        zod.object({
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(createGoalGoalsPostResponseGoalDefinitionFactorsItemMetricKeyMax),
+          enabled: zod
+            .boolean()
+            .default(createGoalGoalsPostResponseGoalDefinitionFactorsItemEnabledDefault),
+          scope: zod
+            .object({
+              type: zod
+                .literal('ledger')
+                .default(createGoalGoalsPostResponseGoalDefinitionFactorsItemScopeTypeDefault),
+            })
+            .optional(),
+          window: zod.object({
+            kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+            months: zod
+              .union([
+                zod
+                  .number()
+                  .min(1)
+                  .max(createGoalGoalsPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          presentation_role: zod.enum(['primary', 'supporting']).optional(),
+          health_effect: zod.enum(['required', 'informational']).optional(),
+          direction: zod.enum(['at_least', 'at_most']),
+          healthy_boundary: zod
+            .string()
+            .regex(createGoalGoalsPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp),
+          critical_boundary: zod
+            .string()
+            .regex(createGoalGoalsPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp),
+          id: zod.string(),
+          identity_key: zod.string(),
+          label: zod.string(),
+          unit: zod.string(),
+          position: zod.number(),
+        })
+      ),
+      funding_plan: zod
+        .union([
+          zod
+            .object({
+              currency: zod
+                .string()
+                .min(createGoalGoalsPostResponseGoalDefinitionFundingPlanCurrencyMin)
+                .max(createGoalGoalsPostResponseGoalDefinitionFundingPlanCurrencyMax),
+              target_amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      createGoalGoalsPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            })
+            .describe('Revisioned funding intent; account binding is an operational command.'),
+          zod.null(),
+        ])
+        .optional(),
+      metadata: zod.record(zod.string(), zod.unknown()),
+      recorded_at: zod.string().datetime({}),
+    }),
+    assessment: zod
       .union([
         zod.object({
+          assessed_at: zod.string().datetime({}),
+          data_as_of: zod.string().date(),
+          evaluator_version: zod.string(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_assessment'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            period_end: zod.string().date(),
+            period_state: zod.enum(['closed', 'current_partial']),
+            evaluator_version: zod.string(),
+            factor_rules: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                identity_key: zod.string(),
+                unit: zod.string(),
+                healthy_boundary: zod
+                  .string()
+                  .regex(
+                    createGoalGoalsPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                  ),
+                critical_boundary: zod
+                  .string()
+                  .regex(
+                    createGoalGoalsPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                  ),
+                direction: zod.enum(['at_least', 'at_most']),
+                health_effect: zod.enum(['required', 'informational']),
+              })
+            ),
+          }),
+          scope_fingerprint: zod.string(),
+          health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+          completeness: zod.enum(['complete', 'partial', 'none']),
+          weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+          health_inputs: zod.array(
+            zod
+              .object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                health_effect: zod.enum(['required', 'informational']),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+              })
+              .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+          ),
+          factors: zod.array(
+            zod.object({
+              factor_rule_id: zod.string(),
+              metric_key: zod.string(),
+              label: zod.string(),
+              health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+              signed_gap: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(createGoalGoalsPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne),
+                  zod.null(),
+                ])
+                .optional(),
+              normalized_margin: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      createGoalGoalsPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              observation: zod.object({
+                id: zod.union([zod.string(), zod.null()]).optional(),
+                metric_key: zod.string(),
+                window_start: zod.string().date(),
+                window_end: zod.string().date(),
+                canonical_value: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        createGoalGoalsPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                value_kind: zod.enum([
+                  'as_of_position',
+                  'closed_period_actual',
+                  'current_period_run_rate',
+                ]),
+                special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                period_state: zod.enum(['closed', 'current_partial']),
+                unit: zod.string(),
+                measure: zod.string(),
+                aggregation: zod.string(),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                unavailable_reason: zod
+                  .union([
+                    zod.enum([
+                      'missing_fx_rates',
+                      'position_basis_unavailable',
+                      'cashflow_buckets_unavailable',
+                      'non_positive_income',
+                      'non_positive_expense_basis',
+                      'reporting_currency_mismatch',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                unavailable_details: zod
+                  .union([
+                    zod.object({
+                      missing_fx_rates: zod
+                        .array(
+                          zod.object({
+                            from: zod.string(),
+                            to: zod.string(),
+                          })
+                        )
+                        .optional(),
+                      basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                      expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                source_kind: zod.string(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+                source_locator: zod.string(),
+                scope_payload: zod.object({
+                  scope_kind: zod.literal('goal_factor_observation'),
+                  ledger_id: zod.string(),
+                  metric_key: zod.string(),
+                  unit: zod.string(),
+                  reporting_currency: zod.string(),
+                  scope: zod.object({
+                    type: zod
+                      .literal('ledger')
+                      .default(
+                        createGoalGoalsPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                      ),
+                  }),
+                  window: zod.object({
+                    kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                    months: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            createGoalGoalsPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  }),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  evaluator_version: zod.string(),
+                }),
+                scope_fingerprint: zod.string(),
+                evaluator_version: zod.string(),
+                calculated_at: zod.string().datetime({}),
+                captured_at: zod.string().datetime({}),
+                derivation: zod
+                  .union([
+                    zod.object({
+                      operation: zod.string(),
+                      expression: zod.string(),
+                      inputs: zod.record(
+                        zod.string(),
+                        zod
+                          .string()
+                          .regex(
+                            createGoalGoalsPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                          )
+                      ),
+                      evaluator_version: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            })
+          ),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    funding: zod
+      .union([
+        zod.object({
+          binding_revision: zod.number(),
           funding_mode: zod.enum(['existing', 'virtual']),
           funding_account: zod.object({
             id: zod.string(),
             name: zod.string(),
             currency_code: zod.string(),
             is_virtual: zod.boolean(),
-            current_balance: zod.number(),
+            current_balance: zod
+              .string()
+              .regex(createGoalGoalsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp),
           }),
-          target_amount: zod.union([zod.number(), zod.null()]).optional(),
-          current_amount: zod.number(),
-          percentage: zod.union([zod.number(), zod.null()]).optional(),
-          funded: zod.boolean().optional(),
+          current_amount: zod
+            .string()
+            .regex(createGoalGoalsPostResponseGoalFundingCurrentAmountRegExp),
+          status: zod.enum(['open_ended', 'below_target', 'funded']),
           source_breakdown: zod
             .array(
               zod.object({
                 source_id: zod.string(),
                 account_id: zod.union([zod.string(), zod.null()]).optional(),
                 account_name: zod.string(),
-                contributed_amount: zod.number(),
-                outstanding_amount: zod.number(),
+                contributed_amount: zod
+                  .string()
+                  .regex(
+                    createGoalGoalsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp
+                  ),
+                outstanding_amount: zod
+                  .string()
+                  .regex(
+                    createGoalGoalsPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp
+                  ),
               })
             )
             .optional(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          as_of: zod.string().date(),
+          captured_at: zod.string().datetime({}),
+          source_record_key: zod.string(),
+          source_revision: zod.string(),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_funding_progress'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            binding_revision: zod.number(),
+            funding_account_id: zod.string(),
+            currency: zod.string(),
+            as_of: zod.string().date(),
+            evaluator_version: zod.string(),
+          }),
+          scope_fingerprint: zod.string(),
+          evaluator_version: zod.string(),
         }),
         zod.null(),
       ])
       .optional(),
-    metadata: zod.record(zod.string(), zod.unknown()).optional(),
-    latest_snapshot: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
     created_at: zod.string().datetime({}),
     updated_at: zod.string().datetime({}),
-  })
-  .describe('API projection of a goal definition.')
+  }),
+  message: zod.string(),
+  command_receipt: zod.object({
+    idempotency_key: zod.string(),
+    command_kind: zod.enum([
+      'create',
+      'definition_revision',
+      'lifecycle_transition',
+      'funding_bind',
+      'funding_rebind',
+      'funding_unbind',
+      'funded_archive',
+    ]),
+    payload_fingerprint: zod.string(),
+    replayed: zod.boolean(),
+    completed_at: zod.string().datetime({}),
+  }),
+})
 
 /**
- * @summary Update Goal
+ * @summary Bind Goal Funding
  */
-export const updateGoalGoalsGoalIdPatchParams = zod.object({
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostParams = zod.object({
   goal_id: zod.string(),
 })
 
-export const updateGoalGoalsGoalIdPatchHeader = zod.object({
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const updateGoalGoalsGoalIdPatchBodyTitleMaxOne = 255
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostBodyExistingAccountIdMaxOne = 128
 
-export const updateGoalGoalsGoalIdPatchBodyScopeRefIdMaxOne = 128
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostBodyIdempotencyKeyMin = 8
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostBodyIdempotencyKeyMax = 255
 
-export const updateGoalGoalsGoalIdPatchBodyScopeValueMaxOne = 255
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostBody = zod.object({
+  funding_mode: zod.enum(['existing', 'virtual']),
+  existing_account_id: zod
+    .union([
+      zod.string().max(bindGoalFundingGoalsGoalIdFundingBindingsPostBodyExistingAccountIdMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  expected_state: zod
+    .object({
+      definition_revision_id: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+      funding_binding_revision: zod.union([zod.number().min(1), zod.null()]).optional(),
+    })
+    .describe('Operational state a command must still observe while holding its lock.'),
+  idempotency_key: zod
+    .string()
+    .min(bindGoalFundingGoalsGoalIdFundingBindingsPostBodyIdempotencyKeyMin)
+    .max(bindGoalFundingGoalsGoalIdFundingBindingsPostBodyIdempotencyKeyMax),
+})
 
-export const updateGoalGoalsGoalIdPatchBodyPrimaryMetricMetricIdMax = 128
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemMetricKeyMax = 64
 
-export const updateGoalGoalsGoalIdPatchBodyPrimaryMetricUnitMaxOne = 64
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemEnabledDefault = true
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemScopeTypeDefault =
+  'ledger'
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne = 24
 
-export const updateGoalGoalsGoalIdPatchBodyPrimaryMetricLabelMaxOne = 255
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFundingPlanCurrencyMin = 3
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFundingPlanCurrencyMax = 3
 
-export const updateGoalGoalsGoalIdPatchBodyGuardrailsItemMetricIdMax = 128
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
 
-export const updateGoalGoalsGoalIdPatchBodyGuardrailsItemUnitMaxOne = 64
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 
-export const updateGoalGoalsGoalIdPatchBodyGuardrailsItemLabelMaxOne = 255
-
-export const updateGoalGoalsGoalIdPatchBodyGuardrailsItemEnabledDefault = true
-
-export const updateGoalGoalsGoalIdPatchBody = zod
-  .object({
-    title: zod
-      .union([zod.string().min(1).max(updateGoalGoalsGoalIdPatchBodyTitleMaxOne), zod.null()])
-      .optional(),
-    status: zod
-      .union([zod.enum(['draft', 'active', 'paused', 'completed', 'archived']), zod.null()])
-      .optional(),
-    priority: zod
-      .union([zod.enum(['critical', 'standard', 'aspirational']), zod.null()])
-      .optional(),
-    scope_type: zod
-      .union([zod.enum(['ledger', 'account', 'category', 'tag']), zod.null()])
-      .optional(),
-    scope_ref_id: zod
-      .union([zod.string().max(updateGoalGoalsGoalIdPatchBodyScopeRefIdMaxOne), zod.null()])
-      .optional(),
-    scope_value: zod
-      .union([zod.string().max(updateGoalGoalsGoalIdPatchBodyScopeValueMaxOne), zod.null()])
-      .optional(),
-    primary_metric: zod
-      .union([
-        zod
-          .object({
-            metric_id: zod
-              .string()
-              .min(1)
-              .max(updateGoalGoalsGoalIdPatchBodyPrimaryMetricMetricIdMax),
-            operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-            target_value: zod.number(),
-            unit: zod
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod.object({
+    id: zod.string(),
+    lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+    allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+    definition: zod.object({
+      id: zod.string(),
+      revision_number: zod.number(),
+      title: zod.string(),
+      purpose: zod.union([zod.string(), zod.null()]).optional(),
+      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      effective_from: zod.string().date(),
+      factors: zod.array(
+        zod.object({
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(
+              bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemMetricKeyMax
+            ),
+          enabled: zod
+            .boolean()
+            .default(
+              bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemEnabledDefault
+            ),
+          scope: zod
+            .object({
+              type: zod
+                .literal('ledger')
+                .default(
+                  bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemScopeTypeDefault
+                ),
+            })
+            .optional(),
+          window: zod.object({
+            kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+            months: zod
               .union([
-                zod.string().max(updateGoalGoalsGoalIdPatchBodyPrimaryMetricUnitMaxOne),
+                zod
+                  .number()
+                  .min(1)
+                  .max(
+                    bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne
+                  ),
                 zod.null(),
               ])
               .optional(),
-            label: zod
-              .union([
-                zod.string().max(updateGoalGoalsGoalIdPatchBodyPrimaryMetricLabelMaxOne),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .describe('A metric threshold resolved from Quant/deepscan output.'),
-        zod.null(),
-      ])
-      .optional(),
-    guardrails: zod
-      .union([
-        zod.array(
+          }),
+          presentation_role: zod.enum(['primary', 'supporting']).optional(),
+          health_effect: zod.enum(['required', 'informational']).optional(),
+          direction: zod.enum(['at_least', 'at_most']),
+          healthy_boundary: zod
+            .string()
+            .regex(
+              bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp
+            ),
+          critical_boundary: zod
+            .string()
+            .regex(
+              bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp
+            ),
+          id: zod.string(),
+          identity_key: zod.string(),
+          label: zod.string(),
+          unit: zod.string(),
+          position: zod.number(),
+        })
+      ),
+      funding_plan: zod
+        .union([
           zod
             .object({
-              metric_id: zod
+              currency: zod
                 .string()
-                .min(1)
-                .max(updateGoalGoalsGoalIdPatchBodyGuardrailsItemMetricIdMax),
-              operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-              target_value: zod.number(),
-              unit: zod
+                .min(
+                  bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFundingPlanCurrencyMin
+                )
+                .max(
+                  bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFundingPlanCurrencyMax
+                ),
+              target_amount: zod
                 .union([
-                  zod.string().max(updateGoalGoalsGoalIdPatchBodyGuardrailsItemUnitMaxOne),
+                  zod
+                    .string()
+                    .regex(
+                      bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne
+                    ),
                   zod.null(),
                 ])
                 .optional(),
-              label: zod
-                .union([
-                  zod.string().max(updateGoalGoalsGoalIdPatchBodyGuardrailsItemLabelMaxOne),
-                  zod.null(),
-                ])
-                .optional(),
-              enabled: zod
-                .boolean()
-                .default(updateGoalGoalsGoalIdPatchBodyGuardrailsItemEnabledDefault),
             })
-            .describe('Secondary diagnostic or guardrail metric for a goal.')
-        ),
-        zod.null(),
-      ])
-      .optional(),
-    target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    savings: zod
+            .describe('Revisioned funding intent; account binding is an operational command.'),
+          zod.null(),
+        ])
+        .optional(),
+      metadata: zod.record(zod.string(), zod.unknown()),
+      recorded_at: zod.string().datetime({}),
+    }),
+    assessment: zod
       .union([
         zod.object({
-          target_amount: zod.union([zod.number(), zod.null()]).optional(),
+          assessed_at: zod.string().datetime({}),
+          data_as_of: zod.string().date(),
+          evaluator_version: zod.string(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_assessment'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            period_end: zod.string().date(),
+            period_state: zod.enum(['closed', 'current_partial']),
+            evaluator_version: zod.string(),
+            factor_rules: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                identity_key: zod.string(),
+                unit: zod.string(),
+                healthy_boundary: zod
+                  .string()
+                  .regex(
+                    bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                  ),
+                critical_boundary: zod
+                  .string()
+                  .regex(
+                    bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                  ),
+                direction: zod.enum(['at_least', 'at_most']),
+                health_effect: zod.enum(['required', 'informational']),
+              })
+            ),
+          }),
+          scope_fingerprint: zod.string(),
+          health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+          completeness: zod.enum(['complete', 'partial', 'none']),
+          weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+          health_inputs: zod.array(
+            zod
+              .object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                health_effect: zod.enum(['required', 'informational']),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+              })
+              .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+          ),
+          factors: zod.array(
+            zod.object({
+              factor_rule_id: zod.string(),
+              metric_key: zod.string(),
+              label: zod.string(),
+              health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+              signed_gap: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              normalized_margin: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              observation: zod.object({
+                id: zod.union([zod.string(), zod.null()]).optional(),
+                metric_key: zod.string(),
+                window_start: zod.string().date(),
+                window_end: zod.string().date(),
+                canonical_value: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                value_kind: zod.enum([
+                  'as_of_position',
+                  'closed_period_actual',
+                  'current_period_run_rate',
+                ]),
+                special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                period_state: zod.enum(['closed', 'current_partial']),
+                unit: zod.string(),
+                measure: zod.string(),
+                aggregation: zod.string(),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                unavailable_reason: zod
+                  .union([
+                    zod.enum([
+                      'missing_fx_rates',
+                      'position_basis_unavailable',
+                      'cashflow_buckets_unavailable',
+                      'non_positive_income',
+                      'non_positive_expense_basis',
+                      'reporting_currency_mismatch',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                unavailable_details: zod
+                  .union([
+                    zod.object({
+                      missing_fx_rates: zod
+                        .array(
+                          zod.object({
+                            from: zod.string(),
+                            to: zod.string(),
+                          })
+                        )
+                        .optional(),
+                      basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                      expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                source_kind: zod.string(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+                source_locator: zod.string(),
+                scope_payload: zod.object({
+                  scope_kind: zod.literal('goal_factor_observation'),
+                  ledger_id: zod.string(),
+                  metric_key: zod.string(),
+                  unit: zod.string(),
+                  reporting_currency: zod.string(),
+                  scope: zod.object({
+                    type: zod
+                      .literal('ledger')
+                      .default(
+                        bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                      ),
+                  }),
+                  window: zod.object({
+                    kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                    months: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  }),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  evaluator_version: zod.string(),
+                }),
+                scope_fingerprint: zod.string(),
+                evaluator_version: zod.string(),
+                calculated_at: zod.string().datetime({}),
+                captured_at: zod.string().datetime({}),
+                derivation: zod
+                  .union([
+                    zod.object({
+                      operation: zod.string(),
+                      expression: zod.string(),
+                      inputs: zod.record(
+                        zod.string(),
+                        zod
+                          .string()
+                          .regex(
+                            bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                          )
+                      ),
+                      evaluator_version: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            })
+          ),
         }),
         zod.null(),
       ])
       .optional(),
-    metadata: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
-  })
-  .describe('Request body for manual edits to an existing goal.')
-
-export const updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricMetricIdMax = 128
-
-export const updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricUnitMaxOne = 64
-
-export const updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricLabelMaxOne = 255
-
-export const updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemMetricIdMax = 128
-
-export const updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemUnitMaxOne = 64
-
-export const updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemLabelMaxOne = 255
-
-export const updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemEnabledDefault = true
-export const updateGoalGoalsGoalIdPatchResponseGoalSavingsFundedDefault = false
-
-export const updateGoalGoalsGoalIdPatchResponse = zod.object({
-  success: zod.boolean(),
-  goal: zod
-    .union([
-      zod
-        .object({
-          id: zod.string(),
-          title: zod.string(),
-          kind: zod.enum(['quantified', 'savings']).optional(),
-          template_id: zod.string(),
-          status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
-          priority: zod.enum(['critical', 'standard', 'aspirational']),
-          scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
-          scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
-          scope_value: zod.union([zod.string(), zod.null()]).optional(),
-          primary_metric: zod
-            .union([
-              zod
-                .object({
-                  metric_id: zod
-                    .string()
-                    .min(1)
-                    .max(updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricMetricIdMax),
-                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-                  target_value: zod.number(),
-                  unit: zod
-                    .union([
-                      zod
-                        .string()
-                        .max(updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricUnitMaxOne),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  label: zod
-                    .union([
-                      zod
-                        .string()
-                        .max(updateGoalGoalsGoalIdPatchResponseGoalPrimaryMetricLabelMaxOne),
-                      zod.null(),
-                    ])
-                    .optional(),
-                })
-                .describe('A metric threshold resolved from Quant/deepscan output.'),
-              zod.null(),
-            ])
-            .optional(),
-          guardrails: zod
+    funding: zod
+      .union([
+        zod.object({
+          binding_revision: zod.number(),
+          funding_mode: zod.enum(['existing', 'virtual']),
+          funding_account: zod.object({
+            id: zod.string(),
+            name: zod.string(),
+            currency_code: zod.string(),
+            is_virtual: zod.boolean(),
+            current_balance: zod
+              .string()
+              .regex(
+                bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp
+              ),
+          }),
+          current_amount: zod
+            .string()
+            .regex(
+              bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingCurrentAmountRegExp
+            ),
+          status: zod.enum(['open_ended', 'below_target', 'funded']),
+          source_breakdown: zod
             .array(
-              zod
-                .object({
-                  metric_id: zod
-                    .string()
-                    .min(1)
-                    .max(updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemMetricIdMax),
-                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-                  target_value: zod.number(),
-                  unit: zod
-                    .union([
-                      zod
-                        .string()
-                        .max(updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemUnitMaxOne),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  label: zod
-                    .union([
-                      zod
-                        .string()
-                        .max(updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemLabelMaxOne),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  enabled: zod
-                    .boolean()
-                    .default(updateGoalGoalsGoalIdPatchResponseGoalGuardrailsItemEnabledDefault),
-                })
-                .describe('Secondary diagnostic or guardrail metric for a goal.')
+              zod.object({
+                source_id: zod.string(),
+                account_id: zod.union([zod.string(), zod.null()]).optional(),
+                account_name: zod.string(),
+                contributed_amount: zod
+                  .string()
+                  .regex(
+                    bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp
+                  ),
+                outstanding_amount: zod
+                  .string()
+                  .regex(
+                    bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp
+                  ),
+              })
             )
             .optional(),
-          target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          savings: zod
-            .union([
-              zod.object({
-                funding_mode: zod.enum(['existing', 'virtual']),
-                funding_account: zod.object({
-                  id: zod.string(),
-                  name: zod.string(),
-                  currency_code: zod.string(),
-                  is_virtual: zod.boolean(),
-                  current_balance: zod.number(),
-                }),
-                target_amount: zod.union([zod.number(), zod.null()]).optional(),
-                current_amount: zod.number(),
-                percentage: zod.union([zod.number(), zod.null()]).optional(),
-                funded: zod.boolean().optional(),
-                source_breakdown: zod
-                  .array(
-                    zod.object({
-                      source_id: zod.string(),
-                      account_id: zod.union([zod.string(), zod.null()]).optional(),
-                      account_name: zod.string(),
-                      contributed_amount: zod.number(),
-                      outstanding_amount: zod.number(),
-                    })
-                  )
-                  .optional(),
-              }),
-              zod.null(),
-            ])
-            .optional(),
-          metadata: zod.record(zod.string(), zod.unknown()).optional(),
-          latest_snapshot: zod
-            .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-            .optional(),
-          created_at: zod.string().datetime({}),
-          updated_at: zod.string().datetime({}),
-        })
-        .describe('API projection of a goal definition.'),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          as_of: zod.string().date(),
+          captured_at: zod.string().datetime({}),
+          source_record_key: zod.string(),
+          source_revision: zod.string(),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_funding_progress'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            binding_revision: zod.number(),
+            funding_account_id: zod.string(),
+            currency: zod.string(),
+            as_of: zod.string().date(),
+            evaluator_version: zod.string(),
+          }),
+          scope_fingerprint: zod.string(),
+          evaluator_version: zod.string(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+  }),
+  message: zod.string(),
+  command_receipt: zod.object({
+    idempotency_key: zod.string(),
+    command_kind: zod.enum([
+      'create',
+      'definition_revision',
+      'lifecycle_transition',
+      'funding_bind',
+      'funding_rebind',
+      'funding_unbind',
+      'funded_archive',
+    ]),
+    payload_fingerprint: zod.string(),
+    replayed: zod.boolean(),
+    completed_at: zod.string().datetime({}),
+  }),
+})
+
+/**
+ * @summary Preview Goal Funding Binding
+ */
+export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostBodyExistingAccountIdMaxOne = 128
+
+export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostBody = zod.object({
+  action: zod.enum(['bind', 'rebind', 'unbind']),
+  funding_mode: zod.union([zod.enum(['existing', 'virtual']), zod.null()]).optional(),
+  existing_account_id: zod
+    .union([
+      zod
+        .string()
+        .max(
+          previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostBodyExistingAccountIdMaxOne
+        ),
       zod.null(),
     ])
     .optional(),
+})
+
+export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostResponseCurrentFundingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostResponse = zod.object({
+  goal_id: zod.string(),
+  goal_title: zod.string(),
+  action: zod.enum(['bind', 'rebind', 'unbind']),
+  funding_mode: zod.union([zod.enum(['existing', 'virtual']), zod.null()]).optional(),
+  plan_currency: zod.union([zod.string(), zod.null()]).optional(),
+  selected_account_id: zod.union([zod.string(), zod.null()]).optional(),
+  selected_account_name: zod.union([zod.string(), zod.null()]).optional(),
+  selected_account_currency: zod.union([zod.string(), zod.null()]).optional(),
+  current_binding_revision: zod.union([zod.number().min(1), zod.null()]).optional(),
+  current_funding_amount: zod
+    .string()
+    .regex(
+      previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostResponseCurrentFundingAmountRegExp
+    ),
+  expected_state: zod
+    .object({
+      definition_revision_id: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+      funding_binding_revision: zod.union([zod.number().min(1), zod.null()]).optional(),
+    })
+    .describe('Operational state a command must still observe while holding its lock.'),
+  can_execute: zod.boolean(),
+  blockers: zod.array(zod.string()),
+})
+
+/**
+ * @summary Rebind Goal Funding
+ */
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyExistingAccountIdMaxOne = 128
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyIdempotencyKeyMin = 8
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyIdempotencyKeyMax = 255
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyReasonMaxOne = 1000
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBody = zod.object({
+  funding_mode: zod.enum(['existing', 'virtual']),
+  existing_account_id: zod
+    .union([
+      zod
+        .string()
+        .max(rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyExistingAccountIdMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  expected_state: zod
+    .object({
+      definition_revision_id: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+      funding_binding_revision: zod.union([zod.number().min(1), zod.null()]).optional(),
+    })
+    .describe('Operational state a command must still observe while holding its lock.'),
+  idempotency_key: zod
+    .string()
+    .min(rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyIdempotencyKeyMin)
+    .max(rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyIdempotencyKeyMax),
+  reason: zod
+    .union([
+      zod.string().max(rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyReasonMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+})
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemMetricKeyMax = 64
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemEnabledDefault = true
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemScopeTypeDefault =
+  'ledger'
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne = 24
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFundingPlanCurrencyMin = 3
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFundingPlanCurrencyMax = 3
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod.object({
+    id: zod.string(),
+    lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+    allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+    definition: zod.object({
+      id: zod.string(),
+      revision_number: zod.number(),
+      title: zod.string(),
+      purpose: zod.union([zod.string(), zod.null()]).optional(),
+      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      effective_from: zod.string().date(),
+      factors: zod.array(
+        zod.object({
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(
+              rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemMetricKeyMax
+            ),
+          enabled: zod
+            .boolean()
+            .default(
+              rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemEnabledDefault
+            ),
+          scope: zod
+            .object({
+              type: zod
+                .literal('ledger')
+                .default(
+                  rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemScopeTypeDefault
+                ),
+            })
+            .optional(),
+          window: zod.object({
+            kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+            months: zod
+              .union([
+                zod
+                  .number()
+                  .min(1)
+                  .max(
+                    rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          presentation_role: zod.enum(['primary', 'supporting']).optional(),
+          health_effect: zod.enum(['required', 'informational']).optional(),
+          direction: zod.enum(['at_least', 'at_most']),
+          healthy_boundary: zod
+            .string()
+            .regex(
+              rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp
+            ),
+          critical_boundary: zod
+            .string()
+            .regex(
+              rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp
+            ),
+          id: zod.string(),
+          identity_key: zod.string(),
+          label: zod.string(),
+          unit: zod.string(),
+          position: zod.number(),
+        })
+      ),
+      funding_plan: zod
+        .union([
+          zod
+            .object({
+              currency: zod
+                .string()
+                .min(
+                  rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFundingPlanCurrencyMin
+                )
+                .max(
+                  rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFundingPlanCurrencyMax
+                ),
+              target_amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            })
+            .describe('Revisioned funding intent; account binding is an operational command.'),
+          zod.null(),
+        ])
+        .optional(),
+      metadata: zod.record(zod.string(), zod.unknown()),
+      recorded_at: zod.string().datetime({}),
+    }),
+    assessment: zod
+      .union([
+        zod.object({
+          assessed_at: zod.string().datetime({}),
+          data_as_of: zod.string().date(),
+          evaluator_version: zod.string(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_assessment'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            period_end: zod.string().date(),
+            period_state: zod.enum(['closed', 'current_partial']),
+            evaluator_version: zod.string(),
+            factor_rules: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                identity_key: zod.string(),
+                unit: zod.string(),
+                healthy_boundary: zod
+                  .string()
+                  .regex(
+                    rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                  ),
+                critical_boundary: zod
+                  .string()
+                  .regex(
+                    rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                  ),
+                direction: zod.enum(['at_least', 'at_most']),
+                health_effect: zod.enum(['required', 'informational']),
+              })
+            ),
+          }),
+          scope_fingerprint: zod.string(),
+          health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+          completeness: zod.enum(['complete', 'partial', 'none']),
+          weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+          health_inputs: zod.array(
+            zod
+              .object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                health_effect: zod.enum(['required', 'informational']),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+              })
+              .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+          ),
+          factors: zod.array(
+            zod.object({
+              factor_rule_id: zod.string(),
+              metric_key: zod.string(),
+              label: zod.string(),
+              health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+              signed_gap: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              normalized_margin: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              observation: zod.object({
+                id: zod.union([zod.string(), zod.null()]).optional(),
+                metric_key: zod.string(),
+                window_start: zod.string().date(),
+                window_end: zod.string().date(),
+                canonical_value: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                value_kind: zod.enum([
+                  'as_of_position',
+                  'closed_period_actual',
+                  'current_period_run_rate',
+                ]),
+                special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                period_state: zod.enum(['closed', 'current_partial']),
+                unit: zod.string(),
+                measure: zod.string(),
+                aggregation: zod.string(),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                unavailable_reason: zod
+                  .union([
+                    zod.enum([
+                      'missing_fx_rates',
+                      'position_basis_unavailable',
+                      'cashflow_buckets_unavailable',
+                      'non_positive_income',
+                      'non_positive_expense_basis',
+                      'reporting_currency_mismatch',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                unavailable_details: zod
+                  .union([
+                    zod.object({
+                      missing_fx_rates: zod
+                        .array(
+                          zod.object({
+                            from: zod.string(),
+                            to: zod.string(),
+                          })
+                        )
+                        .optional(),
+                      basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                      expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                source_kind: zod.string(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+                source_locator: zod.string(),
+                scope_payload: zod.object({
+                  scope_kind: zod.literal('goal_factor_observation'),
+                  ledger_id: zod.string(),
+                  metric_key: zod.string(),
+                  unit: zod.string(),
+                  reporting_currency: zod.string(),
+                  scope: zod.object({
+                    type: zod
+                      .literal('ledger')
+                      .default(
+                        rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                      ),
+                  }),
+                  window: zod.object({
+                    kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                    months: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  }),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  evaluator_version: zod.string(),
+                }),
+                scope_fingerprint: zod.string(),
+                evaluator_version: zod.string(),
+                calculated_at: zod.string().datetime({}),
+                captured_at: zod.string().datetime({}),
+                derivation: zod
+                  .union([
+                    zod.object({
+                      operation: zod.string(),
+                      expression: zod.string(),
+                      inputs: zod.record(
+                        zod.string(),
+                        zod
+                          .string()
+                          .regex(
+                            rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                          )
+                      ),
+                      evaluator_version: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            })
+          ),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    funding: zod
+      .union([
+        zod.object({
+          binding_revision: zod.number(),
+          funding_mode: zod.enum(['existing', 'virtual']),
+          funding_account: zod.object({
+            id: zod.string(),
+            name: zod.string(),
+            currency_code: zod.string(),
+            is_virtual: zod.boolean(),
+            current_balance: zod
+              .string()
+              .regex(
+                rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingFundingAccountCurrentBalanceRegExp
+              ),
+          }),
+          current_amount: zod
+            .string()
+            .regex(
+              rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingCurrentAmountRegExp
+            ),
+          status: zod.enum(['open_ended', 'below_target', 'funded']),
+          source_breakdown: zod
+            .array(
+              zod.object({
+                source_id: zod.string(),
+                account_id: zod.union([zod.string(), zod.null()]).optional(),
+                account_name: zod.string(),
+                contributed_amount: zod
+                  .string()
+                  .regex(
+                    rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp
+                  ),
+                outstanding_amount: zod
+                  .string()
+                  .regex(
+                    rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp
+                  ),
+              })
+            )
+            .optional(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          as_of: zod.string().date(),
+          captured_at: zod.string().datetime({}),
+          source_record_key: zod.string(),
+          source_revision: zod.string(),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_funding_progress'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            binding_revision: zod.number(),
+            funding_account_id: zod.string(),
+            currency: zod.string(),
+            as_of: zod.string().date(),
+            evaluator_version: zod.string(),
+          }),
+          scope_fingerprint: zod.string(),
+          evaluator_version: zod.string(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+  }),
   message: zod.string(),
+  command_receipt: zod.object({
+    idempotency_key: zod.string(),
+    command_kind: zod.enum([
+      'create',
+      'definition_revision',
+      'lifecycle_transition',
+      'funding_bind',
+      'funding_rebind',
+      'funding_unbind',
+      'funded_archive',
+    ]),
+    payload_fingerprint: zod.string(),
+    replayed: zod.boolean(),
+    completed_at: zod.string().datetime({}),
+  }),
+})
+
+/**
+ * @summary Unbind Goal Funding
+ */
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostBodyReasonMaxOne = 1000
+
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostBodyIdempotencyKeyMin = 8
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostBodyIdempotencyKeyMax = 255
+
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostBody = zod.object({
+  reason: zod
+    .union([
+      zod.string().max(unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostBodyReasonMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  expected_state: zod
+    .object({
+      definition_revision_id: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+      funding_binding_revision: zod.union([zod.number().min(1), zod.null()]).optional(),
+    })
+    .describe('Operational state a command must still observe while holding its lock.'),
+  idempotency_key: zod
+    .string()
+    .min(unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostBodyIdempotencyKeyMin)
+    .max(unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostBodyIdempotencyKeyMax),
+})
+
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemMetricKeyMax = 64
+
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemEnabledDefault = true
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemScopeTypeDefault =
+  'ledger'
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne = 24
+
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFundingPlanCurrencyMin = 3
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFundingPlanCurrencyMax = 3
+
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
+
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod.object({
+    id: zod.string(),
+    lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+    allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+    definition: zod.object({
+      id: zod.string(),
+      revision_number: zod.number(),
+      title: zod.string(),
+      purpose: zod.union([zod.string(), zod.null()]).optional(),
+      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      effective_from: zod.string().date(),
+      factors: zod.array(
+        zod.object({
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(
+              unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemMetricKeyMax
+            ),
+          enabled: zod
+            .boolean()
+            .default(
+              unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemEnabledDefault
+            ),
+          scope: zod
+            .object({
+              type: zod
+                .literal('ledger')
+                .default(
+                  unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemScopeTypeDefault
+                ),
+            })
+            .optional(),
+          window: zod.object({
+            kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+            months: zod
+              .union([
+                zod
+                  .number()
+                  .min(1)
+                  .max(
+                    unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          presentation_role: zod.enum(['primary', 'supporting']).optional(),
+          health_effect: zod.enum(['required', 'informational']).optional(),
+          direction: zod.enum(['at_least', 'at_most']),
+          healthy_boundary: zod
+            .string()
+            .regex(
+              unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp
+            ),
+          critical_boundary: zod
+            .string()
+            .regex(
+              unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp
+            ),
+          id: zod.string(),
+          identity_key: zod.string(),
+          label: zod.string(),
+          unit: zod.string(),
+          position: zod.number(),
+        })
+      ),
+      funding_plan: zod
+        .union([
+          zod
+            .object({
+              currency: zod
+                .string()
+                .min(
+                  unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFundingPlanCurrencyMin
+                )
+                .max(
+                  unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFundingPlanCurrencyMax
+                ),
+              target_amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            })
+            .describe('Revisioned funding intent; account binding is an operational command.'),
+          zod.null(),
+        ])
+        .optional(),
+      metadata: zod.record(zod.string(), zod.unknown()),
+      recorded_at: zod.string().datetime({}),
+    }),
+    assessment: zod
+      .union([
+        zod.object({
+          assessed_at: zod.string().datetime({}),
+          data_as_of: zod.string().date(),
+          evaluator_version: zod.string(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_assessment'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            period_end: zod.string().date(),
+            period_state: zod.enum(['closed', 'current_partial']),
+            evaluator_version: zod.string(),
+            factor_rules: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                identity_key: zod.string(),
+                unit: zod.string(),
+                healthy_boundary: zod
+                  .string()
+                  .regex(
+                    unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                  ),
+                critical_boundary: zod
+                  .string()
+                  .regex(
+                    unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                  ),
+                direction: zod.enum(['at_least', 'at_most']),
+                health_effect: zod.enum(['required', 'informational']),
+              })
+            ),
+          }),
+          scope_fingerprint: zod.string(),
+          health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+          completeness: zod.enum(['complete', 'partial', 'none']),
+          weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+          health_inputs: zod.array(
+            zod
+              .object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                health_effect: zod.enum(['required', 'informational']),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+              })
+              .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+          ),
+          factors: zod.array(
+            zod.object({
+              factor_rule_id: zod.string(),
+              metric_key: zod.string(),
+              label: zod.string(),
+              health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+              signed_gap: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              normalized_margin: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              observation: zod.object({
+                id: zod.union([zod.string(), zod.null()]).optional(),
+                metric_key: zod.string(),
+                window_start: zod.string().date(),
+                window_end: zod.string().date(),
+                canonical_value: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                value_kind: zod.enum([
+                  'as_of_position',
+                  'closed_period_actual',
+                  'current_period_run_rate',
+                ]),
+                special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                period_state: zod.enum(['closed', 'current_partial']),
+                unit: zod.string(),
+                measure: zod.string(),
+                aggregation: zod.string(),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                unavailable_reason: zod
+                  .union([
+                    zod.enum([
+                      'missing_fx_rates',
+                      'position_basis_unavailable',
+                      'cashflow_buckets_unavailable',
+                      'non_positive_income',
+                      'non_positive_expense_basis',
+                      'reporting_currency_mismatch',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                unavailable_details: zod
+                  .union([
+                    zod.object({
+                      missing_fx_rates: zod
+                        .array(
+                          zod.object({
+                            from: zod.string(),
+                            to: zod.string(),
+                          })
+                        )
+                        .optional(),
+                      basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                      expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                source_kind: zod.string(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+                source_locator: zod.string(),
+                scope_payload: zod.object({
+                  scope_kind: zod.literal('goal_factor_observation'),
+                  ledger_id: zod.string(),
+                  metric_key: zod.string(),
+                  unit: zod.string(),
+                  reporting_currency: zod.string(),
+                  scope: zod.object({
+                    type: zod
+                      .literal('ledger')
+                      .default(
+                        unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                      ),
+                  }),
+                  window: zod.object({
+                    kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                    months: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  }),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  evaluator_version: zod.string(),
+                }),
+                scope_fingerprint: zod.string(),
+                evaluator_version: zod.string(),
+                calculated_at: zod.string().datetime({}),
+                captured_at: zod.string().datetime({}),
+                derivation: zod
+                  .union([
+                    zod.object({
+                      operation: zod.string(),
+                      expression: zod.string(),
+                      inputs: zod.record(
+                        zod.string(),
+                        zod
+                          .string()
+                          .regex(
+                            unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                          )
+                      ),
+                      evaluator_version: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            })
+          ),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    funding: zod
+      .union([
+        zod.object({
+          binding_revision: zod.number(),
+          funding_mode: zod.enum(['existing', 'virtual']),
+          funding_account: zod.object({
+            id: zod.string(),
+            name: zod.string(),
+            currency_code: zod.string(),
+            is_virtual: zod.boolean(),
+            current_balance: zod
+              .string()
+              .regex(
+                unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingFundingAccountCurrentBalanceRegExp
+              ),
+          }),
+          current_amount: zod
+            .string()
+            .regex(
+              unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingCurrentAmountRegExp
+            ),
+          status: zod.enum(['open_ended', 'below_target', 'funded']),
+          source_breakdown: zod
+            .array(
+              zod.object({
+                source_id: zod.string(),
+                account_id: zod.union([zod.string(), zod.null()]).optional(),
+                account_name: zod.string(),
+                contributed_amount: zod
+                  .string()
+                  .regex(
+                    unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp
+                  ),
+                outstanding_amount: zod
+                  .string()
+                  .regex(
+                    unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp
+                  ),
+              })
+            )
+            .optional(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          as_of: zod.string().date(),
+          captured_at: zod.string().datetime({}),
+          source_record_key: zod.string(),
+          source_revision: zod.string(),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_funding_progress'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            binding_revision: zod.number(),
+            funding_account_id: zod.string(),
+            currency: zod.string(),
+            as_of: zod.string().date(),
+            evaluator_version: zod.string(),
+          }),
+          scope_fingerprint: zod.string(),
+          evaluator_version: zod.string(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+  }),
+  message: zod.string(),
+  command_receipt: zod.object({
+    idempotency_key: zod.string(),
+    command_kind: zod.enum([
+      'create',
+      'definition_revision',
+      'lifecycle_transition',
+      'funding_bind',
+      'funding_rebind',
+      'funding_unbind',
+      'funded_archive',
+    ]),
+    payload_fingerprint: zod.string(),
+    replayed: zod.boolean(),
+    completed_at: zod.string().datetime({}),
+  }),
 })
 
 /**
@@ -8404,45 +10889,295 @@ export const previewGoalContributionGoalsGoalIdContributionsPreviewPostHeader = 
 
 export const previewGoalContributionGoalsGoalIdContributionsPreviewPostBodySourceAccountIdMax = 128
 
-export const previewGoalContributionGoalsGoalIdContributionsPreviewPostBody = zod
-  .object({
-    source_account_id: zod
-      .string()
-      .min(1)
-      .max(previewGoalContributionGoalsGoalIdContributionsPreviewPostBodySourceAccountIdMax),
-    amount: zod.number().describe('Amount debited from the source account, in its currency.'),
-  })
-  .describe('Quote a transfer from a real account into a savings Goal account.')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostBodyAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostBodySettledAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostBodyExecutedFxRateRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostBodyFxFeeAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostBodyFxFeeCurrencyMinOne = 3
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostBodyFxFeeCurrencyMaxOne = 3
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostBody = zod.object({
+  source_account_id: zod
+    .string()
+    .min(1)
+    .max(previewGoalContributionGoalsGoalIdContributionsPreviewPostBodySourceAccountIdMax),
+  amount: zod
+    .string()
+    .regex(previewGoalContributionGoalsGoalIdContributionsPreviewPostBodyAmountRegExp),
+  settled_amount: zod
+    .union([
+      zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostBodySettledAmountRegExpOne
+        ),
+      zod.null(),
+    ])
+    .optional(),
+  executed_fx_rate: zod
+    .union([
+      zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostBodyExecutedFxRateRegExpOne
+        ),
+      zod.null(),
+    ])
+    .optional(),
+  fx_fee_amount: zod
+    .union([
+      zod
+        .string()
+        .regex(previewGoalContributionGoalsGoalIdContributionsPreviewPostBodyFxFeeAmountRegExpOne),
+      zod.null(),
+    ])
+    .optional(),
+  fx_fee_currency: zod
+    .union([
+      zod
+        .string()
+        .min(previewGoalContributionGoalsGoalIdContributionsPreviewPostBodyFxFeeCurrencyMinOne)
+        .max(previewGoalContributionGoalsGoalIdContributionsPreviewPostBodyFxFeeCurrencyMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+})
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewFundingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewSourceAvailableBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewSourceAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewSystemFxRateRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewEstimatedSettledAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewExecutedFxRateRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewSettledAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewFxFeeAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadGoalIdMax = 128
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadCounterpartyAccountIdMax = 128
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedDefinitionRevisionIdMax = 128
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedFundingAccountIdMax = 128
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedFundingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedSourceAvailableBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedSourceCurrencyMin = 3
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedSourceCurrencyMax = 3
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedDestinationCurrencyMin = 3
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedDestinationCurrencyMax = 3
+
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedSystemFxRateRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadSettledAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExecutedFxRateRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadFxFeeAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadFxFeeCurrencyMinOne = 3
+export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadFxFeeCurrencyMaxOne = 3
 
 export const previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse = zod
   .object({
-    direction: zod.enum(['contribution', 'release']),
-    source_account_id: zod.string(),
-    source_account_name: zod.string(),
-    source_currency: zod.string(),
-    destination_account_id: zod.string(),
-    destination_account_name: zod.string(),
-    destination_currency: zod.string(),
-    source_amount: zod.number(),
-    system_fx_rate: zod
-      .number()
-      .describe(
-        'System reference quote from source to destination currency. The confirmation request may override executed_fx_rate and settled_amount.'
-      ),
-    estimated_settled_amount: zod
-      .number()
-      .describe(
-        'Estimated destination credit. Send this or the actual received amount as settled_amount when confirming a cross-currency transfer.'
-      ),
-    is_cross_currency: zod.boolean(),
-    requires_settlement_confirmation: zod
-      .boolean()
-      .describe(
-        "True when confirmation must include settled_amount; the user may replace the estimate with the bank's actual received amount."
-      ),
-    rate_source: zod.string(),
+    preview: zod.object({
+      goal_id: zod.string(),
+      goal_title: zod.string(),
+      definition_revision_id: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused']),
+      binding_revision: zod.number().min(1),
+      funding_account_id: zod.string(),
+      funding_amount: zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewFundingAmountRegExp
+        ),
+      direction: zod.enum(['contribution', 'release']),
+      source_account_id: zod.string(),
+      source_account_name: zod.string(),
+      source_currency: zod.string(),
+      source_available_balance: zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewSourceAvailableBalanceRegExp
+        ),
+      destination_account_id: zod.string(),
+      destination_account_name: zod.string(),
+      destination_currency: zod.string(),
+      source_amount: zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewSourceAmountRegExp
+        ),
+      system_fx_rate: zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewSystemFxRateRegExp
+        ),
+      estimated_settled_amount: zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewEstimatedSettledAmountRegExp
+        ),
+      executed_fx_rate: zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewExecutedFxRateRegExp
+        ),
+      settled_amount: zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewSettledAmountRegExp
+        ),
+      is_cross_currency: zod.boolean(),
+      requires_settlement_confirmation: zod.boolean(),
+      rate_source: zod.enum(['identity', 'ledger_fx']),
+      settlement_source: zod.enum([
+        'identity',
+        'system_quote',
+        'user_rate_override',
+        'user_settlement_override',
+      ]),
+      quote_date: zod.string().date(),
+      fx_fee_amount: zod
+        .union([
+          zod
+            .string()
+            .regex(
+              previewGoalContributionGoalsGoalIdContributionsPreviewPostResponsePreviewFxFeeAmountRegExpOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
+    }),
+    write_payload: zod.object({
+      goal_id: zod
+        .string()
+        .min(1)
+        .max(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadGoalIdMax
+        ),
+      direction: zod.enum(['contribution', 'release']),
+      counterparty_account_id: zod
+        .string()
+        .min(1)
+        .max(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadCounterpartyAccountIdMax
+        ),
+      amount: zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadAmountRegExp
+        ),
+      expected_definition_revision_id: zod
+        .string()
+        .min(1)
+        .max(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedDefinitionRevisionIdMax
+        ),
+      expected_lifecycle_state: zod.enum(['draft', 'active', 'paused']),
+      expected_funding_account_id: zod
+        .string()
+        .min(1)
+        .max(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedFundingAccountIdMax
+        ),
+      expected_binding_revision: zod.number().min(1),
+      expected_funding_amount: zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedFundingAmountRegExp
+        ),
+      expected_source_available_balance: zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedSourceAvailableBalanceRegExp
+        ),
+      expected_source_currency: zod
+        .string()
+        .min(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedSourceCurrencyMin
+        )
+        .max(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedSourceCurrencyMax
+        ),
+      expected_destination_currency: zod
+        .string()
+        .min(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedDestinationCurrencyMin
+        )
+        .max(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedDestinationCurrencyMax
+        ),
+      expected_quote_date: zod.string().date(),
+      expected_system_fx_rate: zod
+        .string()
+        .regex(
+          previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedSystemFxRateRegExp
+        ),
+      settled_amount: zod
+        .union([
+          zod
+            .string()
+            .regex(
+              previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadSettledAmountRegExpOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      executed_fx_rate: zod
+        .union([
+          zod
+            .string()
+            .regex(
+              previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExecutedFxRateRegExpOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fx_fee_amount: zod
+        .union([
+          zod
+            .string()
+            .regex(
+              previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadFxFeeAmountRegExpOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fx_fee_currency: zod
+        .union([
+          zod
+            .string()
+            .min(
+              previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadFxFeeCurrencyMinOne
+            )
+            .max(
+              previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadFxFeeCurrencyMaxOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+    }),
   })
-  .describe('System FX quote used to populate, but not lock, transfer confirmation.')
+  .describe('One frozen transfer quote and its directly executable command.')
 
 /**
  * @summary Contribute To Goal
@@ -8455,188 +11190,547 @@ export const contributeToGoalGoalsGoalIdContributionsPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const contributeToGoalGoalsGoalIdContributionsPostBodySourceAccountIdMax = 128
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadGoalIdMax = 128
 
-export const contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeAmountMinOne = 0
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadCounterpartyAccountIdMax = 128
 
-export const contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeCurrencyMinOne = 3
-export const contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeCurrencyMaxOne = 3
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadAmountRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedDefinitionRevisionIdMax = 128
+
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedFundingAccountIdMax = 128
+
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedFundingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedSourceAvailableBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedSourceCurrencyMin = 3
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedSourceCurrencyMax = 3
+
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedDestinationCurrencyMin = 3
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedDestinationCurrencyMax = 3
+
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedSystemFxRateRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadSettledAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExecutedFxRateRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadFxFeeAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadFxFeeCurrencyMinOne = 3
+export const contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadFxFeeCurrencyMaxOne = 3
 
 export const contributeToGoalGoalsGoalIdContributionsPostBodyIdempotencyKeyMin = 8
 export const contributeToGoalGoalsGoalIdContributionsPostBodyIdempotencyKeyMax = 255
 
 export const contributeToGoalGoalsGoalIdContributionsPostBody = zod.object({
-  source_account_id: zod
-    .string()
-    .min(1)
-    .max(contributeToGoalGoalsGoalIdContributionsPostBodySourceAccountIdMax),
-  amount: zod.number(),
-  settled_amount: zod.union([zod.number(), zod.null()]).optional(),
-  executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
-  fx_fee_amount: zod
-    .union([
-      zod.number().min(contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeAmountMinOne),
-      zod.null(),
-    ])
-    .optional(),
-  fx_fee_currency: zod
-    .union([
-      zod
-        .string()
-        .min(contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeCurrencyMinOne)
-        .max(contributeToGoalGoalsGoalIdContributionsPostBodyFxFeeCurrencyMaxOne),
-      zod.null(),
-    ])
-    .optional(),
+  write_payload: zod.object({
+    goal_id: zod
+      .string()
+      .min(1)
+      .max(contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadGoalIdMax),
+    direction: zod.enum(['contribution', 'release']),
+    counterparty_account_id: zod
+      .string()
+      .min(1)
+      .max(contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadCounterpartyAccountIdMax),
+    amount: zod
+      .string()
+      .regex(contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadAmountRegExp),
+    expected_definition_revision_id: zod
+      .string()
+      .min(1)
+      .max(
+        contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedDefinitionRevisionIdMax
+      ),
+    expected_lifecycle_state: zod.enum(['draft', 'active', 'paused']),
+    expected_funding_account_id: zod
+      .string()
+      .min(1)
+      .max(contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedFundingAccountIdMax),
+    expected_binding_revision: zod.number().min(1),
+    expected_funding_amount: zod
+      .string()
+      .regex(
+        contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedFundingAmountRegExp
+      ),
+    expected_source_available_balance: zod
+      .string()
+      .regex(
+        contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedSourceAvailableBalanceRegExp
+      ),
+    expected_source_currency: zod
+      .string()
+      .min(contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedSourceCurrencyMin)
+      .max(contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedSourceCurrencyMax),
+    expected_destination_currency: zod
+      .string()
+      .min(
+        contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedDestinationCurrencyMin
+      )
+      .max(
+        contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedDestinationCurrencyMax
+      ),
+    expected_quote_date: zod.string().date(),
+    expected_system_fx_rate: zod
+      .string()
+      .regex(
+        contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedSystemFxRateRegExp
+      ),
+    settled_amount: zod
+      .union([
+        zod
+          .string()
+          .regex(
+            contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadSettledAmountRegExpOne
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    executed_fx_rate: zod
+      .union([
+        zod
+          .string()
+          .regex(
+            contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExecutedFxRateRegExpOne
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    fx_fee_amount: zod
+      .union([
+        zod
+          .string()
+          .regex(contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadFxFeeAmountRegExpOne),
+        zod.null(),
+      ])
+      .optional(),
+    fx_fee_currency: zod
+      .union([
+        zod
+          .string()
+          .min(contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadFxFeeCurrencyMinOne)
+          .max(contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadFxFeeCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+  }),
   idempotency_key: zod
     .string()
     .min(contributeToGoalGoalsGoalIdContributionsPostBodyIdempotencyKeyMin)
     .max(contributeToGoalGoalsGoalIdContributionsPostBodyIdempotencyKeyMax),
 })
 
-export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricMetricIdMax = 128
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemMetricKeyMax = 64
 
-export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricUnitMaxOne = 64
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemEnabledDefault = true
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemScopeTypeDefault =
+  'ledger'
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne = 24
 
-export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricLabelMaxOne = 255
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFundingPlanCurrencyMin = 3
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFundingPlanCurrencyMax = 3
 
-export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemMetricIdMax = 128
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
 
-export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemUnitMaxOne = 64
-
-export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemLabelMaxOne = 255
-
-export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemEnabledDefault = true
-export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalSavingsFundedDefault = false
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 
 export const contributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
   success: zod.boolean(),
-  goal: zod
-    .object({
+  goal: zod.object({
+    id: zod.string(),
+    lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+    allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+    definition: zod.object({
       id: zod.string(),
+      revision_number: zod.number(),
       title: zod.string(),
-      kind: zod.enum(['quantified', 'savings']).optional(),
-      template_id: zod.string(),
-      status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
-      priority: zod.enum(['critical', 'standard', 'aspirational']),
-      scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
-      scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
-      scope_value: zod.union([zod.string(), zod.null()]).optional(),
-      primary_metric: zod
-        .union([
-          zod
+      purpose: zod.union([zod.string(), zod.null()]).optional(),
+      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      effective_from: zod.string().date(),
+      factors: zod.array(
+        zod.object({
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(
+              contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemMetricKeyMax
+            ),
+          enabled: zod
+            .boolean()
+            .default(
+              contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemEnabledDefault
+            ),
+          scope: zod
             .object({
-              metric_id: zod
-                .string()
-                .min(1)
-                .max(
-                  contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricMetricIdMax
-                ),
-              operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-              target_value: zod.number(),
-              unit: zod
-                .union([
-                  zod
-                    .string()
-                    .max(
-                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricUnitMaxOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
-              label: zod
-                .union([
-                  zod
-                    .string()
-                    .max(
-                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalPrimaryMetricLabelMaxOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
-            })
-            .describe('A metric threshold resolved from Quant/deepscan output.'),
-          zod.null(),
-        ])
-        .optional(),
-      guardrails: zod
-        .array(
-          zod
-            .object({
-              metric_id: zod
-                .string()
-                .min(1)
-                .max(
-                  contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemMetricIdMax
-                ),
-              operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-              target_value: zod.number(),
-              unit: zod
-                .union([
-                  zod
-                    .string()
-                    .max(
-                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemUnitMaxOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
-              label: zod
-                .union([
-                  zod
-                    .string()
-                    .max(
-                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemLabelMaxOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
-              enabled: zod
-                .boolean()
+              type: zod
+                .literal('ledger')
                 .default(
-                  contributeToGoalGoalsGoalIdContributionsPostResponseGoalGuardrailsItemEnabledDefault
+                  contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemScopeTypeDefault
                 ),
             })
-            .describe('Secondary diagnostic or guardrail metric for a goal.')
-        )
-        .optional(),
-      target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-      savings: zod
-        .union([
-          zod.object({
-            funding_mode: zod.enum(['existing', 'virtual']),
-            funding_account: zod.object({
-              id: zod.string(),
-              name: zod.string(),
-              currency_code: zod.string(),
-              is_virtual: zod.boolean(),
-              current_balance: zod.number(),
-            }),
-            target_amount: zod.union([zod.number(), zod.null()]).optional(),
-            current_amount: zod.number(),
-            percentage: zod.union([zod.number(), zod.null()]).optional(),
-            funded: zod.boolean().optional(),
-            source_breakdown: zod
-              .array(
-                zod.object({
-                  source_id: zod.string(),
-                  account_id: zod.union([zod.string(), zod.null()]).optional(),
-                  account_name: zod.string(),
-                  contributed_amount: zod.number(),
-                  outstanding_amount: zod.number(),
-                })
-              )
+            .optional(),
+          window: zod.object({
+            kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+            months: zod
+              .union([
+                zod
+                  .number()
+                  .min(1)
+                  .max(
+                    contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne
+                  ),
+                zod.null(),
+              ])
               .optional(),
           }),
+          presentation_role: zod.enum(['primary', 'supporting']).optional(),
+          health_effect: zod.enum(['required', 'informational']).optional(),
+          direction: zod.enum(['at_least', 'at_most']),
+          healthy_boundary: zod
+            .string()
+            .regex(
+              contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp
+            ),
+          critical_boundary: zod
+            .string()
+            .regex(
+              contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp
+            ),
+          id: zod.string(),
+          identity_key: zod.string(),
+          label: zod.string(),
+          unit: zod.string(),
+          position: zod.number(),
+        })
+      ),
+      funding_plan: zod
+        .union([
+          zod
+            .object({
+              currency: zod
+                .string()
+                .min(
+                  contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFundingPlanCurrencyMin
+                )
+                .max(
+                  contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFundingPlanCurrencyMax
+                ),
+              target_amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            })
+            .describe('Revisioned funding intent; account binding is an operational command.'),
           zod.null(),
         ])
         .optional(),
-      metadata: zod.record(zod.string(), zod.unknown()).optional(),
-      latest_snapshot: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
-      created_at: zod.string().datetime({}),
-      updated_at: zod.string().datetime({}),
-    })
-    .describe('API projection of a goal definition.'),
+      metadata: zod.record(zod.string(), zod.unknown()),
+      recorded_at: zod.string().datetime({}),
+    }),
+    assessment: zod
+      .union([
+        zod.object({
+          assessed_at: zod.string().datetime({}),
+          data_as_of: zod.string().date(),
+          evaluator_version: zod.string(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_assessment'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            period_end: zod.string().date(),
+            period_state: zod.enum(['closed', 'current_partial']),
+            evaluator_version: zod.string(),
+            factor_rules: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                identity_key: zod.string(),
+                unit: zod.string(),
+                healthy_boundary: zod
+                  .string()
+                  .regex(
+                    contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                  ),
+                critical_boundary: zod
+                  .string()
+                  .regex(
+                    contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                  ),
+                direction: zod.enum(['at_least', 'at_most']),
+                health_effect: zod.enum(['required', 'informational']),
+              })
+            ),
+          }),
+          scope_fingerprint: zod.string(),
+          health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+          completeness: zod.enum(['complete', 'partial', 'none']),
+          weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+          health_inputs: zod.array(
+            zod
+              .object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                health_effect: zod.enum(['required', 'informational']),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+              })
+              .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+          ),
+          factors: zod.array(
+            zod.object({
+              factor_rule_id: zod.string(),
+              metric_key: zod.string(),
+              label: zod.string(),
+              health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+              signed_gap: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              normalized_margin: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              observation: zod.object({
+                id: zod.union([zod.string(), zod.null()]).optional(),
+                metric_key: zod.string(),
+                window_start: zod.string().date(),
+                window_end: zod.string().date(),
+                canonical_value: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                value_kind: zod.enum([
+                  'as_of_position',
+                  'closed_period_actual',
+                  'current_period_run_rate',
+                ]),
+                special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                period_state: zod.enum(['closed', 'current_partial']),
+                unit: zod.string(),
+                measure: zod.string(),
+                aggregation: zod.string(),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                unavailable_reason: zod
+                  .union([
+                    zod.enum([
+                      'missing_fx_rates',
+                      'position_basis_unavailable',
+                      'cashflow_buckets_unavailable',
+                      'non_positive_income',
+                      'non_positive_expense_basis',
+                      'reporting_currency_mismatch',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                unavailable_details: zod
+                  .union([
+                    zod.object({
+                      missing_fx_rates: zod
+                        .array(
+                          zod.object({
+                            from: zod.string(),
+                            to: zod.string(),
+                          })
+                        )
+                        .optional(),
+                      basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                      expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                source_kind: zod.string(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+                source_locator: zod.string(),
+                scope_payload: zod.object({
+                  scope_kind: zod.literal('goal_factor_observation'),
+                  ledger_id: zod.string(),
+                  metric_key: zod.string(),
+                  unit: zod.string(),
+                  reporting_currency: zod.string(),
+                  scope: zod.object({
+                    type: zod
+                      .literal('ledger')
+                      .default(
+                        contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                      ),
+                  }),
+                  window: zod.object({
+                    kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                    months: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  }),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  evaluator_version: zod.string(),
+                }),
+                scope_fingerprint: zod.string(),
+                evaluator_version: zod.string(),
+                calculated_at: zod.string().datetime({}),
+                captured_at: zod.string().datetime({}),
+                derivation: zod
+                  .union([
+                    zod.object({
+                      operation: zod.string(),
+                      expression: zod.string(),
+                      inputs: zod.record(
+                        zod.string(),
+                        zod
+                          .string()
+                          .regex(
+                            contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                          )
+                      ),
+                      evaluator_version: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            })
+          ),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    funding: zod
+      .union([
+        zod.object({
+          binding_revision: zod.number(),
+          funding_mode: zod.enum(['existing', 'virtual']),
+          funding_account: zod.object({
+            id: zod.string(),
+            name: zod.string(),
+            currency_code: zod.string(),
+            is_virtual: zod.boolean(),
+            current_balance: zod
+              .string()
+              .regex(
+                contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp
+              ),
+          }),
+          current_amount: zod
+            .string()
+            .regex(
+              contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingCurrentAmountRegExp
+            ),
+          status: zod.enum(['open_ended', 'below_target', 'funded']),
+          source_breakdown: zod
+            .array(
+              zod.object({
+                source_id: zod.string(),
+                account_id: zod.union([zod.string(), zod.null()]).optional(),
+                account_name: zod.string(),
+                contributed_amount: zod
+                  .string()
+                  .regex(
+                    contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp
+                  ),
+                outstanding_amount: zod
+                  .string()
+                  .regex(
+                    contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp
+                  ),
+              })
+            )
+            .optional(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          as_of: zod.string().date(),
+          captured_at: zod.string().datetime({}),
+          source_record_key: zod.string(),
+          source_revision: zod.string(),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_funding_progress'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            binding_revision: zod.number(),
+            funding_account_id: zod.string(),
+            currency: zod.string(),
+            as_of: zod.string().date(),
+            evaluator_version: zod.string(),
+          }),
+          scope_fingerprint: zod.string(),
+          evaluator_version: zod.string(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+  }),
   transaction: zod.record(zod.string(), zod.unknown()),
   message: zod.string(),
 })
@@ -8654,45 +11748,275 @@ export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostHeader = zod.object
 
 export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyDestinationAccountIdMax = 128
 
-export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostBody = zod
-  .object({
-    destination_account_id: zod
-      .string()
-      .min(1)
-      .max(previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyDestinationAccountIdMax),
-    amount: zod.number().describe('Amount debited from the Goal account, in its currency.'),
-  })
-  .describe('Quote a transfer from a savings Goal account into a real account.')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyAmountRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodySettledAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyExecutedFxRateRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyFxFeeAmountRegExpOne = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyFxFeeCurrencyMinOne = 3
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyFxFeeCurrencyMaxOne = 3
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostBody = zod.object({
+  destination_account_id: zod
+    .string()
+    .min(1)
+    .max(previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyDestinationAccountIdMax),
+  amount: zod.string().regex(previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyAmountRegExp),
+  settled_amount: zod
+    .union([
+      zod
+        .string()
+        .regex(previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodySettledAmountRegExpOne),
+      zod.null(),
+    ])
+    .optional(),
+  executed_fx_rate: zod
+    .union([
+      zod
+        .string()
+        .regex(previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyExecutedFxRateRegExpOne),
+      zod.null(),
+    ])
+    .optional(),
+  fx_fee_amount: zod
+    .union([
+      zod.string().regex(previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyFxFeeAmountRegExpOne),
+      zod.null(),
+    ])
+    .optional(),
+  fx_fee_currency: zod
+    .union([
+      zod
+        .string()
+        .min(previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyFxFeeCurrencyMinOne)
+        .max(previewGoalReleaseGoalsGoalIdReleasesPreviewPostBodyFxFeeCurrencyMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+})
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewFundingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewSourceAvailableBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewSourceAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewSystemFxRateRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewEstimatedSettledAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewExecutedFxRateRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewSettledAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewFxFeeAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadGoalIdMax = 128
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadCounterpartyAccountIdMax = 128
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedDefinitionRevisionIdMax = 128
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedFundingAccountIdMax = 128
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedFundingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedSourceAvailableBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedSourceCurrencyMin = 3
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedSourceCurrencyMax = 3
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedDestinationCurrencyMin = 3
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedDestinationCurrencyMax = 3
+
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedSystemFxRateRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadSettledAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExecutedFxRateRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadFxFeeAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadFxFeeCurrencyMinOne = 3
+export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadFxFeeCurrencyMaxOne = 3
 
 export const previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse = zod
   .object({
-    direction: zod.enum(['contribution', 'release']),
-    source_account_id: zod.string(),
-    source_account_name: zod.string(),
-    source_currency: zod.string(),
-    destination_account_id: zod.string(),
-    destination_account_name: zod.string(),
-    destination_currency: zod.string(),
-    source_amount: zod.number(),
-    system_fx_rate: zod
-      .number()
-      .describe(
-        'System reference quote from source to destination currency. The confirmation request may override executed_fx_rate and settled_amount.'
-      ),
-    estimated_settled_amount: zod
-      .number()
-      .describe(
-        'Estimated destination credit. Send this or the actual received amount as settled_amount when confirming a cross-currency transfer.'
-      ),
-    is_cross_currency: zod.boolean(),
-    requires_settlement_confirmation: zod
-      .boolean()
-      .describe(
-        "True when confirmation must include settled_amount; the user may replace the estimate with the bank's actual received amount."
-      ),
-    rate_source: zod.string(),
+    preview: zod.object({
+      goal_id: zod.string(),
+      goal_title: zod.string(),
+      definition_revision_id: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused']),
+      binding_revision: zod.number().min(1),
+      funding_account_id: zod.string(),
+      funding_amount: zod
+        .string()
+        .regex(previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewFundingAmountRegExp),
+      direction: zod.enum(['contribution', 'release']),
+      source_account_id: zod.string(),
+      source_account_name: zod.string(),
+      source_currency: zod.string(),
+      source_available_balance: zod
+        .string()
+        .regex(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewSourceAvailableBalanceRegExp
+        ),
+      destination_account_id: zod.string(),
+      destination_account_name: zod.string(),
+      destination_currency: zod.string(),
+      source_amount: zod
+        .string()
+        .regex(previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewSourceAmountRegExp),
+      system_fx_rate: zod
+        .string()
+        .regex(previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewSystemFxRateRegExp),
+      estimated_settled_amount: zod
+        .string()
+        .regex(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewEstimatedSettledAmountRegExp
+        ),
+      executed_fx_rate: zod
+        .string()
+        .regex(previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewExecutedFxRateRegExp),
+      settled_amount: zod
+        .string()
+        .regex(previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewSettledAmountRegExp),
+      is_cross_currency: zod.boolean(),
+      requires_settlement_confirmation: zod.boolean(),
+      rate_source: zod.enum(['identity', 'ledger_fx']),
+      settlement_source: zod.enum([
+        'identity',
+        'system_quote',
+        'user_rate_override',
+        'user_settlement_override',
+      ]),
+      quote_date: zod.string().date(),
+      fx_fee_amount: zod
+        .union([
+          zod
+            .string()
+            .regex(
+              previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponsePreviewFxFeeAmountRegExpOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
+    }),
+    write_payload: zod.object({
+      goal_id: zod
+        .string()
+        .min(1)
+        .max(previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadGoalIdMax),
+      direction: zod.enum(['contribution', 'release']),
+      counterparty_account_id: zod
+        .string()
+        .min(1)
+        .max(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadCounterpartyAccountIdMax
+        ),
+      amount: zod
+        .string()
+        .regex(previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadAmountRegExp),
+      expected_definition_revision_id: zod
+        .string()
+        .min(1)
+        .max(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedDefinitionRevisionIdMax
+        ),
+      expected_lifecycle_state: zod.enum(['draft', 'active', 'paused']),
+      expected_funding_account_id: zod
+        .string()
+        .min(1)
+        .max(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedFundingAccountIdMax
+        ),
+      expected_binding_revision: zod.number().min(1),
+      expected_funding_amount: zod
+        .string()
+        .regex(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedFundingAmountRegExp
+        ),
+      expected_source_available_balance: zod
+        .string()
+        .regex(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedSourceAvailableBalanceRegExp
+        ),
+      expected_source_currency: zod
+        .string()
+        .min(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedSourceCurrencyMin
+        )
+        .max(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedSourceCurrencyMax
+        ),
+      expected_destination_currency: zod
+        .string()
+        .min(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedDestinationCurrencyMin
+        )
+        .max(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedDestinationCurrencyMax
+        ),
+      expected_quote_date: zod.string().date(),
+      expected_system_fx_rate: zod
+        .string()
+        .regex(
+          previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedSystemFxRateRegExp
+        ),
+      settled_amount: zod
+        .union([
+          zod
+            .string()
+            .regex(
+              previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadSettledAmountRegExpOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      executed_fx_rate: zod
+        .union([
+          zod
+            .string()
+            .regex(
+              previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExecutedFxRateRegExpOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fx_fee_amount: zod
+        .union([
+          zod
+            .string()
+            .regex(
+              previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadFxFeeAmountRegExpOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+      fx_fee_currency: zod
+        .union([
+          zod
+            .string()
+            .min(
+              previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadFxFeeCurrencyMinOne
+            )
+            .max(
+              previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadFxFeeCurrencyMaxOne
+            ),
+          zod.null(),
+        ])
+        .optional(),
+    }),
   })
-  .describe('System FX quote used to populate, but not lock, transfer confirmation.')
+  .describe('One frozen transfer quote and its directly executable command.')
 
 /**
  * @summary Release From Goal
@@ -8705,522 +12029,2338 @@ export const releaseFromGoalGoalsGoalIdReleasesPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const releaseFromGoalGoalsGoalIdReleasesPostBodyDestinationAccountIdMax = 128
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadGoalIdMax = 128
 
-export const releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeAmountMinOne = 0
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadCounterpartyAccountIdMax = 128
 
-export const releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeCurrencyMinOne = 3
-export const releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeCurrencyMaxOne = 3
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadAmountRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedDefinitionRevisionIdMax = 128
+
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedFundingAccountIdMax = 128
+
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedFundingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedSourceAvailableBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedSourceCurrencyMin = 3
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedSourceCurrencyMax = 3
+
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedDestinationCurrencyMin = 3
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedDestinationCurrencyMax = 3
+
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedSystemFxRateRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadSettledAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExecutedFxRateRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadFxFeeAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadFxFeeCurrencyMinOne = 3
+export const releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadFxFeeCurrencyMaxOne = 3
 
 export const releaseFromGoalGoalsGoalIdReleasesPostBodyIdempotencyKeyMin = 8
 export const releaseFromGoalGoalsGoalIdReleasesPostBodyIdempotencyKeyMax = 255
 
 export const releaseFromGoalGoalsGoalIdReleasesPostBody = zod.object({
-  destination_account_id: zod
-    .string()
-    .min(1)
-    .max(releaseFromGoalGoalsGoalIdReleasesPostBodyDestinationAccountIdMax),
-  amount: zod.number(),
-  settled_amount: zod.union([zod.number(), zod.null()]).optional(),
-  executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
-  fx_fee_amount: zod
-    .union([
-      zod.number().min(releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeAmountMinOne),
-      zod.null(),
-    ])
-    .optional(),
-  fx_fee_currency: zod
-    .union([
-      zod
-        .string()
-        .min(releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeCurrencyMinOne)
-        .max(releaseFromGoalGoalsGoalIdReleasesPostBodyFxFeeCurrencyMaxOne),
-      zod.null(),
-    ])
-    .optional(),
+  write_payload: zod.object({
+    goal_id: zod
+      .string()
+      .min(1)
+      .max(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadGoalIdMax),
+    direction: zod.enum(['contribution', 'release']),
+    counterparty_account_id: zod
+      .string()
+      .min(1)
+      .max(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadCounterpartyAccountIdMax),
+    amount: zod.string().regex(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadAmountRegExp),
+    expected_definition_revision_id: zod
+      .string()
+      .min(1)
+      .max(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedDefinitionRevisionIdMax),
+    expected_lifecycle_state: zod.enum(['draft', 'active', 'paused']),
+    expected_funding_account_id: zod
+      .string()
+      .min(1)
+      .max(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedFundingAccountIdMax),
+    expected_binding_revision: zod.number().min(1),
+    expected_funding_amount: zod
+      .string()
+      .regex(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedFundingAmountRegExp),
+    expected_source_available_balance: zod
+      .string()
+      .regex(
+        releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedSourceAvailableBalanceRegExp
+      ),
+    expected_source_currency: zod
+      .string()
+      .min(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedSourceCurrencyMin)
+      .max(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedSourceCurrencyMax),
+    expected_destination_currency: zod
+      .string()
+      .min(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedDestinationCurrencyMin)
+      .max(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedDestinationCurrencyMax),
+    expected_quote_date: zod.string().date(),
+    expected_system_fx_rate: zod
+      .string()
+      .regex(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedSystemFxRateRegExp),
+    settled_amount: zod
+      .union([
+        zod
+          .string()
+          .regex(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadSettledAmountRegExpOne),
+        zod.null(),
+      ])
+      .optional(),
+    executed_fx_rate: zod
+      .union([
+        zod
+          .string()
+          .regex(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExecutedFxRateRegExpOne),
+        zod.null(),
+      ])
+      .optional(),
+    fx_fee_amount: zod
+      .union([
+        zod
+          .string()
+          .regex(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadFxFeeAmountRegExpOne),
+        zod.null(),
+      ])
+      .optional(),
+    fx_fee_currency: zod
+      .union([
+        zod
+          .string()
+          .min(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadFxFeeCurrencyMinOne)
+          .max(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadFxFeeCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+  }),
   idempotency_key: zod
     .string()
     .min(releaseFromGoalGoalsGoalIdReleasesPostBodyIdempotencyKeyMin)
     .max(releaseFromGoalGoalsGoalIdReleasesPostBodyIdempotencyKeyMax),
 })
 
-export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricMetricIdMax = 128
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemMetricKeyMax = 64
 
-export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricUnitMaxOne = 64
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemEnabledDefault = true
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemScopeTypeDefault =
+  'ledger'
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne = 24
 
-export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricLabelMaxOne = 255
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFundingPlanCurrencyMin = 3
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFundingPlanCurrencyMax = 3
 
-export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemMetricIdMax = 128
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
 
-export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemUnitMaxOne = 64
-
-export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemLabelMaxOne = 255
-
-export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemEnabledDefault = true
-export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalSavingsFundedDefault = false
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 
 export const releaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
   success: zod.boolean(),
-  goal: zod
-    .object({
+  goal: zod.object({
+    id: zod.string(),
+    lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+    allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+    definition: zod.object({
       id: zod.string(),
+      revision_number: zod.number(),
       title: zod.string(),
-      kind: zod.enum(['quantified', 'savings']).optional(),
-      template_id: zod.string(),
-      status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
-      priority: zod.enum(['critical', 'standard', 'aspirational']),
-      scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
-      scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
-      scope_value: zod.union([zod.string(), zod.null()]).optional(),
-      primary_metric: zod
-        .union([
-          zod
+      purpose: zod.union([zod.string(), zod.null()]).optional(),
+      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      effective_from: zod.string().date(),
+      factors: zod.array(
+        zod.object({
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(
+              releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemMetricKeyMax
+            ),
+          enabled: zod
+            .boolean()
+            .default(
+              releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemEnabledDefault
+            ),
+          scope: zod
             .object({
-              metric_id: zod
-                .string()
-                .min(1)
-                .max(releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricMetricIdMax),
-              operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-              target_value: zod.number(),
-              unit: zod
-                .union([
-                  zod
-                    .string()
-                    .max(releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricUnitMaxOne),
-                  zod.null(),
-                ])
-                .optional(),
-              label: zod
-                .union([
-                  zod
-                    .string()
-                    .max(
-                      releaseFromGoalGoalsGoalIdReleasesPostResponseGoalPrimaryMetricLabelMaxOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
-            })
-            .describe('A metric threshold resolved from Quant/deepscan output.'),
-          zod.null(),
-        ])
-        .optional(),
-      guardrails: zod
-        .array(
-          zod
-            .object({
-              metric_id: zod
-                .string()
-                .min(1)
-                .max(releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemMetricIdMax),
-              operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-              target_value: zod.number(),
-              unit: zod
-                .union([
-                  zod
-                    .string()
-                    .max(
-                      releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemUnitMaxOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
-              label: zod
-                .union([
-                  zod
-                    .string()
-                    .max(
-                      releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemLabelMaxOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
-              enabled: zod
-                .boolean()
+              type: zod
+                .literal('ledger')
                 .default(
-                  releaseFromGoalGoalsGoalIdReleasesPostResponseGoalGuardrailsItemEnabledDefault
+                  releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemScopeTypeDefault
                 ),
             })
-            .describe('Secondary diagnostic or guardrail metric for a goal.')
-        )
-        .optional(),
-      target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-      savings: zod
-        .union([
-          zod.object({
-            funding_mode: zod.enum(['existing', 'virtual']),
-            funding_account: zod.object({
-              id: zod.string(),
-              name: zod.string(),
-              currency_code: zod.string(),
-              is_virtual: zod.boolean(),
-              current_balance: zod.number(),
-            }),
-            target_amount: zod.union([zod.number(), zod.null()]).optional(),
-            current_amount: zod.number(),
-            percentage: zod.union([zod.number(), zod.null()]).optional(),
-            funded: zod.boolean().optional(),
-            source_breakdown: zod
-              .array(
-                zod.object({
-                  source_id: zod.string(),
-                  account_id: zod.union([zod.string(), zod.null()]).optional(),
-                  account_name: zod.string(),
-                  contributed_amount: zod.number(),
-                  outstanding_amount: zod.number(),
-                })
-              )
+            .optional(),
+          window: zod.object({
+            kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+            months: zod
+              .union([
+                zod
+                  .number()
+                  .min(1)
+                  .max(
+                    releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne
+                  ),
+                zod.null(),
+              ])
               .optional(),
           }),
+          presentation_role: zod.enum(['primary', 'supporting']).optional(),
+          health_effect: zod.enum(['required', 'informational']).optional(),
+          direction: zod.enum(['at_least', 'at_most']),
+          healthy_boundary: zod
+            .string()
+            .regex(
+              releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp
+            ),
+          critical_boundary: zod
+            .string()
+            .regex(
+              releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp
+            ),
+          id: zod.string(),
+          identity_key: zod.string(),
+          label: zod.string(),
+          unit: zod.string(),
+          position: zod.number(),
+        })
+      ),
+      funding_plan: zod
+        .union([
+          zod
+            .object({
+              currency: zod
+                .string()
+                .min(
+                  releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFundingPlanCurrencyMin
+                )
+                .max(
+                  releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFundingPlanCurrencyMax
+                ),
+              target_amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            })
+            .describe('Revisioned funding intent; account binding is an operational command.'),
           zod.null(),
         ])
         .optional(),
-      metadata: zod.record(zod.string(), zod.unknown()).optional(),
-      latest_snapshot: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
-      created_at: zod.string().datetime({}),
-      updated_at: zod.string().datetime({}),
-    })
-    .describe('API projection of a goal definition.'),
+      metadata: zod.record(zod.string(), zod.unknown()),
+      recorded_at: zod.string().datetime({}),
+    }),
+    assessment: zod
+      .union([
+        zod.object({
+          assessed_at: zod.string().datetime({}),
+          data_as_of: zod.string().date(),
+          evaluator_version: zod.string(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_assessment'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            period_end: zod.string().date(),
+            period_state: zod.enum(['closed', 'current_partial']),
+            evaluator_version: zod.string(),
+            factor_rules: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                identity_key: zod.string(),
+                unit: zod.string(),
+                healthy_boundary: zod
+                  .string()
+                  .regex(
+                    releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                  ),
+                critical_boundary: zod
+                  .string()
+                  .regex(
+                    releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                  ),
+                direction: zod.enum(['at_least', 'at_most']),
+                health_effect: zod.enum(['required', 'informational']),
+              })
+            ),
+          }),
+          scope_fingerprint: zod.string(),
+          health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+          completeness: zod.enum(['complete', 'partial', 'none']),
+          weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+          health_inputs: zod.array(
+            zod
+              .object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                health_effect: zod.enum(['required', 'informational']),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+              })
+              .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+          ),
+          factors: zod.array(
+            zod.object({
+              factor_rule_id: zod.string(),
+              metric_key: zod.string(),
+              label: zod.string(),
+              health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+              signed_gap: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              normalized_margin: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              observation: zod.object({
+                id: zod.union([zod.string(), zod.null()]).optional(),
+                metric_key: zod.string(),
+                window_start: zod.string().date(),
+                window_end: zod.string().date(),
+                canonical_value: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                value_kind: zod.enum([
+                  'as_of_position',
+                  'closed_period_actual',
+                  'current_period_run_rate',
+                ]),
+                special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                period_state: zod.enum(['closed', 'current_partial']),
+                unit: zod.string(),
+                measure: zod.string(),
+                aggregation: zod.string(),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                unavailable_reason: zod
+                  .union([
+                    zod.enum([
+                      'missing_fx_rates',
+                      'position_basis_unavailable',
+                      'cashflow_buckets_unavailable',
+                      'non_positive_income',
+                      'non_positive_expense_basis',
+                      'reporting_currency_mismatch',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                unavailable_details: zod
+                  .union([
+                    zod.object({
+                      missing_fx_rates: zod
+                        .array(
+                          zod.object({
+                            from: zod.string(),
+                            to: zod.string(),
+                          })
+                        )
+                        .optional(),
+                      basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                      expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                source_kind: zod.string(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+                source_locator: zod.string(),
+                scope_payload: zod.object({
+                  scope_kind: zod.literal('goal_factor_observation'),
+                  ledger_id: zod.string(),
+                  metric_key: zod.string(),
+                  unit: zod.string(),
+                  reporting_currency: zod.string(),
+                  scope: zod.object({
+                    type: zod
+                      .literal('ledger')
+                      .default(
+                        releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                      ),
+                  }),
+                  window: zod.object({
+                    kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                    months: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  }),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  evaluator_version: zod.string(),
+                }),
+                scope_fingerprint: zod.string(),
+                evaluator_version: zod.string(),
+                calculated_at: zod.string().datetime({}),
+                captured_at: zod.string().datetime({}),
+                derivation: zod
+                  .union([
+                    zod.object({
+                      operation: zod.string(),
+                      expression: zod.string(),
+                      inputs: zod.record(
+                        zod.string(),
+                        zod
+                          .string()
+                          .regex(
+                            releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                          )
+                      ),
+                      evaluator_version: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            })
+          ),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    funding: zod
+      .union([
+        zod.object({
+          binding_revision: zod.number(),
+          funding_mode: zod.enum(['existing', 'virtual']),
+          funding_account: zod.object({
+            id: zod.string(),
+            name: zod.string(),
+            currency_code: zod.string(),
+            is_virtual: zod.boolean(),
+            current_balance: zod
+              .string()
+              .regex(
+                releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingFundingAccountCurrentBalanceRegExp
+              ),
+          }),
+          current_amount: zod
+            .string()
+            .regex(releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingCurrentAmountRegExp),
+          status: zod.enum(['open_ended', 'below_target', 'funded']),
+          source_breakdown: zod
+            .array(
+              zod.object({
+                source_id: zod.string(),
+                account_id: zod.union([zod.string(), zod.null()]).optional(),
+                account_name: zod.string(),
+                contributed_amount: zod
+                  .string()
+                  .regex(
+                    releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp
+                  ),
+                outstanding_amount: zod
+                  .string()
+                  .regex(
+                    releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp
+                  ),
+              })
+            )
+            .optional(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          as_of: zod.string().date(),
+          captured_at: zod.string().datetime({}),
+          source_record_key: zod.string(),
+          source_revision: zod.string(),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_funding_progress'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            binding_revision: zod.number(),
+            funding_account_id: zod.string(),
+            currency: zod.string(),
+            as_of: zod.string().date(),
+            evaluator_version: zod.string(),
+          }),
+          scope_fingerprint: zod.string(),
+          evaluator_version: zod.string(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+  }),
   transaction: zod.record(zod.string(), zod.unknown()),
   message: zod.string(),
 })
 
 /**
- * @summary Preview Savings Goal Archive
+ * @summary Preview Funded Goal Archive
  */
-export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostParams = zod.object({
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostParams = zod.object({
   goal_id: zod.string(),
 })
 
-export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostHeader = zod.object({
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostBody = zod.object({
-  replacement_account_ids: zod.record(zod.string(), zod.string()).optional(),
-})
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostBodyFxOverridesSettledAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostBodyFxOverridesExecutedFxRateRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 
-export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseReturnLegsItemIsCrossCurrencyDefault = false
-export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseReturnLegsItemRequiresReplacementDefault = false
-
-export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse = zod.object({
-  funding_mode: zod.enum(['existing', 'virtual']),
-  current_amount: zod.number(),
-  currency: zod.string(),
-  can_archive: zod.boolean(),
-  return_legs: zod
-    .array(
-      zod.object({
-        source_id: zod.string(),
-        original_account_id: zod.union([zod.string(), zod.null()]).optional(),
-        original_account_name: zod.string(),
-        destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
-        destination_account_name: zod.union([zod.string(), zod.null()]).optional(),
-        source_amount: zod.number(),
-        source_currency: zod.string(),
-        destination_currency: zod.union([zod.string(), zod.null()]).optional(),
-        system_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
-        estimated_settled_amount: zod.union([zod.number(), zod.null()]).optional(),
-        is_cross_currency: zod.boolean().optional(),
-        requires_replacement: zod.boolean().optional(),
-      })
-    )
-    .optional(),
-  blockers: zod.array(zod.string()).optional(),
-})
-
-/**
- * @summary Archive Savings Goal
- */
-export const archiveSavingsGoalGoalsGoalIdArchivePostParams = zod.object({
-  goal_id: zod.string(),
-})
-
-export const archiveSavingsGoalGoalsGoalIdArchivePostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const archiveSavingsGoalGoalsGoalIdArchivePostBody = zod.object({
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostBody = zod.object({
   replacement_account_ids: zod.record(zod.string(), zod.string()).optional(),
   fx_overrides: zod
     .record(
       zod.string(),
-      zod
-        .object({
-          settled_amount: zod.union([zod.number(), zod.null()]).optional(),
-          executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
-        })
-        .describe('Bank-confirmed settlement for one source-return leg.')
+      zod.object({
+        settled_amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostBodyFxOverridesSettledAmountRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        executed_fx_rate: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostBodyFxOverridesExecutedFxRateRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+      })
     )
     .optional(),
 })
 
-export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricMetricIdMax = 128
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemSourceAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemSystemFxRateRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemEstimatedSettledAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemExecutedFxRateRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemSettledAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemIsCrossCurrencyDefault = false
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemRequiresSettlementConfirmationDefault = false
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemRequiresReplacementDefault = false
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadGoalIdMax = 128
 
-export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricUnitMaxOne = 64
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadFxOverridesSettledAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadFxOverridesExecutedFxRateRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadExpectedDefinitionRevisionIdMax = 128
 
-export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricLabelMaxOne = 255
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadExpectedFundingAccountIdMax = 128
 
-export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemMetricIdMax = 128
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadExpectedFundingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadExpectedSourceOutstandingAmountsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadExpectedSystemFxRatesRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 
-export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemUnitMaxOne = 64
-
-export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemLabelMaxOne = 255
-
-export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemEnabledDefault = true
-export const archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalSavingsFundedDefault = false
-
-export const archiveSavingsGoalGoalsGoalIdArchivePostResponse = zod.object({
-  success: zod.boolean(),
-  goal: zod
-    .union([
-      zod
-        .object({
-          id: zod.string(),
-          title: zod.string(),
-          kind: zod.enum(['quantified', 'savings']).optional(),
-          template_id: zod.string(),
-          status: zod.enum(['draft', 'active', 'paused', 'completed', 'archived']),
-          priority: zod.enum(['critical', 'standard', 'aspirational']),
-          scope_type: zod.enum(['ledger', 'account', 'category', 'tag']),
-          scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
-          scope_value: zod.union([zod.string(), zod.null()]).optional(),
-          primary_metric: zod
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponse = zod
+  .object({
+    preview: zod.object({
+      goal_id: zod.string(),
+      goal_title: zod.string(),
+      definition_revision_id: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused']),
+      binding_revision: zod.number().min(1),
+      funding_account_id: zod.string(),
+      funding_mode: zod.enum(['existing', 'virtual']),
+      current_amount: zod
+        .string()
+        .regex(
+          previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewCurrentAmountRegExp
+        ),
+      currency: zod.string(),
+      quote_date: zod.string().date(),
+      can_archive: zod.boolean(),
+      return_legs: zod.array(
+        zod.object({
+          source_id: zod.string(),
+          original_account_id: zod.union([zod.string(), zod.null()]).optional(),
+          original_account_name: zod.string(),
+          destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
+          destination_account_name: zod.union([zod.string(), zod.null()]).optional(),
+          source_amount: zod
+            .string()
+            .regex(
+              previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemSourceAmountRegExp
+            ),
+          source_currency: zod.string(),
+          destination_currency: zod.union([zod.string(), zod.null()]).optional(),
+          system_fx_rate: zod
             .union([
               zod
-                .object({
-                  metric_id: zod
-                    .string()
-                    .min(1)
-                    .max(
-                      archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricMetricIdMax
-                    ),
-                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-                  target_value: zod.number(),
-                  unit: zod
-                    .union([
-                      zod
-                        .string()
-                        .max(
-                          archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricUnitMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  label: zod
-                    .union([
-                      zod
-                        .string()
-                        .max(
-                          archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalPrimaryMetricLabelMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
-                })
-                .describe('A metric threshold resolved from Quant/deepscan output.'),
+                .string()
+                .regex(
+                  previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemSystemFxRateRegExpOne
+                ),
               zod.null(),
             ])
             .optional(),
-          guardrails: zod
-            .array(
-              zod
-                .object({
-                  metric_id: zod
-                    .string()
-                    .min(1)
-                    .max(
-                      archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemMetricIdMax
-                    ),
-                  operator: zod.enum(['gte', 'lte', 'eq']).optional(),
-                  target_value: zod.number(),
-                  unit: zod
-                    .union([
-                      zod
-                        .string()
-                        .max(
-                          archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemUnitMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  label: zod
-                    .union([
-                      zod
-                        .string()
-                        .max(
-                          archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemLabelMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  enabled: zod
-                    .boolean()
-                    .default(
-                      archiveSavingsGoalGoalsGoalIdArchivePostResponseGoalGuardrailsItemEnabledDefault
-                    ),
-                })
-                .describe('Secondary diagnostic or guardrail metric for a goal.')
-            )
-            .optional(),
-          target_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          savings: zod
+          estimated_settled_amount: zod
             .union([
-              zod.object({
-                funding_mode: zod.enum(['existing', 'virtual']),
-                funding_account: zod.object({
-                  id: zod.string(),
-                  name: zod.string(),
-                  currency_code: zod.string(),
-                  is_virtual: zod.boolean(),
-                  current_balance: zod.number(),
-                }),
-                target_amount: zod.union([zod.number(), zod.null()]).optional(),
-                current_amount: zod.number(),
-                percentage: zod.union([zod.number(), zod.null()]).optional(),
-                funded: zod.boolean().optional(),
-                source_breakdown: zod
-                  .array(
-                    zod.object({
-                      source_id: zod.string(),
-                      account_id: zod.union([zod.string(), zod.null()]).optional(),
-                      account_name: zod.string(),
-                      contributed_amount: zod.number(),
-                      outstanding_amount: zod.number(),
-                    })
-                  )
-                  .optional(),
-              }),
+              zod
+                .string()
+                .regex(
+                  previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemEstimatedSettledAmountRegExpOne
+                ),
               zod.null(),
             ])
             .optional(),
-          metadata: zod.record(zod.string(), zod.unknown()).optional(),
-          latest_snapshot: zod
-            .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+          executed_fx_rate: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemExecutedFxRateRegExpOne
+                ),
+              zod.null(),
+            ])
             .optional(),
-          created_at: zod.string().datetime({}),
-          updated_at: zod.string().datetime({}),
+          settled_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewReturnLegsItemSettledAmountRegExpOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          settlement_source: zod
+            .union([
+              zod.enum([
+                'identity',
+                'system_quote',
+                'user_rate_override',
+                'user_settlement_override',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          is_cross_currency: zod.boolean().optional(),
+          requires_settlement_confirmation: zod.boolean().optional(),
+          requires_replacement: zod.boolean().optional(),
         })
-        .describe('API projection of a goal definition.'),
+      ),
+      blockers: zod.array(zod.string()),
+    }),
+    write_payload: zod.union([
+      zod.object({
+        goal_id: zod
+          .string()
+          .min(1)
+          .max(previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadGoalIdMax),
+        replacement_account_ids: zod.record(zod.string(), zod.string()),
+        fx_overrides: zod.record(
+          zod.string(),
+          zod.object({
+            settled_amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadFxOverridesSettledAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            executed_fx_rate: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadFxOverridesExecutedFxRateRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+        ),
+        expected_definition_revision_id: zod
+          .string()
+          .min(1)
+          .max(
+            previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadExpectedDefinitionRevisionIdMax
+          ),
+        expected_lifecycle_state: zod.enum(['draft', 'active', 'paused']),
+        expected_funding_account_id: zod
+          .string()
+          .min(1)
+          .max(
+            previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadExpectedFundingAccountIdMax
+          ),
+        expected_binding_revision: zod.number().min(1),
+        expected_funding_amount: zod
+          .string()
+          .regex(
+            previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadExpectedFundingAmountRegExp
+          ),
+        expected_source_outstanding_amounts: zod.record(
+          zod.string(),
+          zod
+            .string()
+            .regex(
+              previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadExpectedSourceOutstandingAmountsRegExpOne
+            )
+        ),
+        expected_replacement_currencies: zod.record(zod.string(), zod.string()),
+        expected_quote_date: zod.string().date(),
+        expected_system_fx_rates: zod.record(
+          zod.string(),
+          zod
+            .string()
+            .regex(
+              previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponseWritePayloadExpectedSystemFxRatesRegExpOne
+            )
+        ),
+      }),
       zod.null(),
-    ])
-    .optional(),
-  message: zod.string(),
-})
+    ]),
+  })
+  .describe('Funded-archive preview plus its frozen executable command.')
 
 /**
- * @summary Evaluate Goals
+ * @summary Archive Funded Goal
  */
-export const evaluateGoalsGoalsEvaluatePostHeader = zod.object({
+export const archiveFundedGoalGoalsGoalIdArchivePostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const archiveFundedGoalGoalsGoalIdArchivePostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const evaluateGoalsGoalsEvaluatePostBodyLimitDefault = 500
-export const evaluateGoalsGoalsEvaluatePostBodyLimitMax = 1000
+export const archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadGoalIdMax = 128
 
-export const evaluateGoalsGoalsEvaluatePostBodyMaxPagesDefault = 10
-export const evaluateGoalsGoalsEvaluatePostBodyMaxPagesMax = 50
+export const archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadFxOverridesSettledAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadFxOverridesExecutedFxRateRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadExpectedDefinitionRevisionIdMax = 128
 
-export const evaluateGoalsGoalsEvaluatePostBodyCashFlowMonthsDefault = 3
-export const evaluateGoalsGoalsEvaluatePostBodyCashFlowMonthsMax = 60
+export const archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadExpectedFundingAccountIdMax = 128
 
-export const evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctDefault = 0.2
-export const evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctMin = 0
-export const evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctMax = 1
+export const archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadExpectedFundingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadExpectedSourceOutstandingAmountsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadExpectedSystemFxRatesRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostBodyIdempotencyKeyMin = 8
+export const archiveFundedGoalGoalsGoalIdArchivePostBodyIdempotencyKeyMax = 255
 
-export const evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctDefault = 0.15
-export const evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctMin = 0
-export const evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctMax = 1
-
-export const evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysDefault = 30
-export const evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysMin = 7
-export const evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysMax = 365
-
-export const evaluateGoalsGoalsEvaluatePostBody = zod
-  .object({
-    limit: zod
-      .number()
+export const archiveFundedGoalGoalsGoalIdArchivePostBody = zod.object({
+  write_payload: zod.object({
+    goal_id: zod
+      .string()
       .min(1)
-      .max(evaluateGoalsGoalsEvaluatePostBodyLimitMax)
-      .default(evaluateGoalsGoalsEvaluatePostBodyLimitDefault)
-      .describe('Number of transactions per page to fetch'),
-    max_pages: zod
-      .number()
+      .max(archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadGoalIdMax),
+    replacement_account_ids: zod.record(zod.string(), zod.string()),
+    fx_overrides: zod.record(
+      zod.string(),
+      zod.object({
+        settled_amount: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadFxOverridesSettledAmountRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        executed_fx_rate: zod
+          .union([
+            zod
+              .string()
+              .regex(
+                archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadFxOverridesExecutedFxRateRegExpOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+      })
+    ),
+    expected_definition_revision_id: zod
+      .string()
       .min(1)
-      .max(evaluateGoalsGoalsEvaluatePostBodyMaxPagesMax)
-      .default(evaluateGoalsGoalsEvaluatePostBodyMaxPagesDefault)
-      .describe('Maximum number of pages to fetch'),
-    cash_flow_months: zod
-      .number()
+      .max(archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadExpectedDefinitionRevisionIdMax),
+    expected_lifecycle_state: zod.enum(['draft', 'active', 'paused']),
+    expected_funding_account_id: zod
+      .string()
       .min(1)
-      .max(evaluateGoalsGoalsEvaluatePostBodyCashFlowMonthsMax)
-      .default(evaluateGoalsGoalsEvaluatePostBodyCashFlowMonthsDefault)
-      .describe('Number of months to analyze for cash flow'),
-    shock_income_drop_pct: zod
-      .number()
-      .min(evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctMin)
-      .max(evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctMax)
-      .default(evaluateGoalsGoalsEvaluatePostBodyShockIncomeDropPctDefault)
-      .describe('Income drop percentage for stress test (0-1)'),
-    shock_expense_increase_pct: zod
-      .number()
-      .min(evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctMin)
-      .max(evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctMax)
-      .default(evaluateGoalsGoalsEvaluatePostBodyShockExpenseIncreasePctDefault)
-      .describe('Expense increase percentage for stress test (0-1)'),
-    fx_rates: zod
-      .union([zod.record(zod.string(), zod.number()), zod.null()])
-      .optional()
-      .describe('Custom FX rates (currency -> HKD rate)'),
-    account_id: zod
-      .union([zod.string(), zod.null()])
-      .optional()
-      .describe(
-        'When set, response metrics include account_activity (daily gross in reporting currency).'
-      ),
-    account_activity_days: zod
-      .number()
-      .min(evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysMin)
-      .max(evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysMax)
-      .default(evaluateGoalsGoalsEvaluatePostBodyAccountActivityDaysDefault)
-      .describe('Calendar days of daily account_activity when account_id is set'),
-    tag: zod
-      .union([zod.string(), zod.null()])
-      .optional()
-      .describe(
-        'Optional business tag filter (matches stored transaction tags / aliases); omit for all activity.'
-      ),
-    overview_anchor_date: zod
-      .union([zod.string(), zod.null()])
-      .optional()
-      .describe(
-        'ISO YYYY-MM-DD end date for 1M overview daily windows. Defaults to today when omitted.'
-      ),
-    overview_range_start: zod
-      .union([zod.string(), zod.null()])
-      .optional()
-      .describe(
-        "ISO YYYY-MM-DD start date for overview daily windows. When set with overview_anchor_date, days span [overview_range_start, overview_anchor_date] instead of the anchor's full calendar month (powers Overview 30d / custom ranges)."
-      ),
-  })
-  .describe('Request parameters for Quant deep scan.')
+      .max(archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadExpectedFundingAccountIdMax),
+    expected_binding_revision: zod.number().min(1),
+    expected_funding_amount: zod
+      .string()
+      .regex(archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadExpectedFundingAmountRegExp),
+    expected_source_outstanding_amounts: zod.record(
+      zod.string(),
+      zod
+        .string()
+        .regex(
+          archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadExpectedSourceOutstandingAmountsRegExpOne
+        )
+    ),
+    expected_replacement_currencies: zod.record(zod.string(), zod.string()),
+    expected_quote_date: zod.string().date(),
+    expected_system_fx_rates: zod.record(
+      zod.string(),
+      zod
+        .string()
+        .regex(
+          archiveFundedGoalGoalsGoalIdArchivePostBodyWritePayloadExpectedSystemFxRatesRegExpOne
+        )
+    ),
+  }),
+  idempotency_key: zod
+    .string()
+    .min(archiveFundedGoalGoalsGoalIdArchivePostBodyIdempotencyKeyMin)
+    .max(archiveFundedGoalGoalsGoalIdArchivePostBodyIdempotencyKeyMax),
+})
 
-export const evaluateGoalsGoalsEvaluatePostResponse = zod.object({
-  snapshots: zod.array(
-    zod.object({
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemMetricKeyMax = 64
+
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemEnabledDefault = true
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemScopeTypeDefault =
+  'ledger'
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne = 24
+
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFundingPlanCurrencyMin = 3
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFundingPlanCurrencyMax = 3
+
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemSignedGapRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
+
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const archiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod.object({
+    id: zod.string(),
+    lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+    allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+    definition: zod.object({
       id: zod.string(),
-      goal_id: zod.string(),
-      evaluated_at: zod.string().datetime({}),
-      primary_metric_value: zod.record(zod.string(), zod.unknown()).optional(),
-      guardrail_values: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
-      health_score: zod.union([zod.number(), zod.null()]).optional(),
-      status: zod.string(),
-      blockers: zod.array(zod.record(zod.string(), zod.unknown())).optional(),
-      quant_meta: zod.record(zod.string(), zod.unknown()).optional(),
-      created_at: zod.string().datetime({}),
+      revision_number: zod.number(),
+      title: zod.string(),
+      purpose: zod.union([zod.string(), zod.null()]).optional(),
+      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      effective_from: zod.string().date(),
+      factors: zod.array(
+        zod.object({
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(
+              archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemMetricKeyMax
+            ),
+          enabled: zod
+            .boolean()
+            .default(
+              archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemEnabledDefault
+            ),
+          scope: zod
+            .object({
+              type: zod
+                .literal('ledger')
+                .default(
+                  archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemScopeTypeDefault
+                ),
+            })
+            .optional(),
+          window: zod.object({
+            kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+            months: zod
+              .union([
+                zod
+                  .number()
+                  .min(1)
+                  .max(
+                    archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          presentation_role: zod.enum(['primary', 'supporting']).optional(),
+          health_effect: zod.enum(['required', 'informational']).optional(),
+          direction: zod.enum(['at_least', 'at_most']),
+          healthy_boundary: zod
+            .string()
+            .regex(
+              archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp
+            ),
+          critical_boundary: zod
+            .string()
+            .regex(
+              archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp
+            ),
+          id: zod.string(),
+          identity_key: zod.string(),
+          label: zod.string(),
+          unit: zod.string(),
+          position: zod.number(),
+        })
+      ),
+      funding_plan: zod
+        .union([
+          zod
+            .object({
+              currency: zod
+                .string()
+                .min(
+                  archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFundingPlanCurrencyMin
+                )
+                .max(
+                  archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFundingPlanCurrencyMax
+                ),
+              target_amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            })
+            .describe('Revisioned funding intent; account binding is an operational command.'),
+          zod.null(),
+        ])
+        .optional(),
+      metadata: zod.record(zod.string(), zod.unknown()),
+      recorded_at: zod.string().datetime({}),
+    }),
+    assessment: zod
+      .union([
+        zod.object({
+          assessed_at: zod.string().datetime({}),
+          data_as_of: zod.string().date(),
+          evaluator_version: zod.string(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_assessment'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            period_end: zod.string().date(),
+            period_state: zod.enum(['closed', 'current_partial']),
+            evaluator_version: zod.string(),
+            factor_rules: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                identity_key: zod.string(),
+                unit: zod.string(),
+                healthy_boundary: zod
+                  .string()
+                  .regex(
+                    archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                  ),
+                critical_boundary: zod
+                  .string()
+                  .regex(
+                    archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                  ),
+                direction: zod.enum(['at_least', 'at_most']),
+                health_effect: zod.enum(['required', 'informational']),
+              })
+            ),
+          }),
+          scope_fingerprint: zod.string(),
+          health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+          completeness: zod.enum(['complete', 'partial', 'none']),
+          weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+          health_inputs: zod.array(
+            zod
+              .object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                health_effect: zod.enum(['required', 'informational']),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+              })
+              .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+          ),
+          factors: zod.array(
+            zod.object({
+              factor_rule_id: zod.string(),
+              metric_key: zod.string(),
+              label: zod.string(),
+              health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+              signed_gap: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemSignedGapRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              normalized_margin: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              observation: zod.object({
+                id: zod.union([zod.string(), zod.null()]).optional(),
+                metric_key: zod.string(),
+                window_start: zod.string().date(),
+                window_end: zod.string().date(),
+                canonical_value: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                value_kind: zod.enum([
+                  'as_of_position',
+                  'closed_period_actual',
+                  'current_period_run_rate',
+                ]),
+                special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                period_state: zod.enum(['closed', 'current_partial']),
+                unit: zod.string(),
+                measure: zod.string(),
+                aggregation: zod.string(),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                unavailable_reason: zod
+                  .union([
+                    zod.enum([
+                      'missing_fx_rates',
+                      'position_basis_unavailable',
+                      'cashflow_buckets_unavailable',
+                      'non_positive_income',
+                      'non_positive_expense_basis',
+                      'reporting_currency_mismatch',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                unavailable_details: zod
+                  .union([
+                    zod.object({
+                      missing_fx_rates: zod
+                        .array(
+                          zod.object({
+                            from: zod.string(),
+                            to: zod.string(),
+                          })
+                        )
+                        .optional(),
+                      basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                      expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                source_kind: zod.string(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+                source_locator: zod.string(),
+                scope_payload: zod.object({
+                  scope_kind: zod.literal('goal_factor_observation'),
+                  ledger_id: zod.string(),
+                  metric_key: zod.string(),
+                  unit: zod.string(),
+                  reporting_currency: zod.string(),
+                  scope: zod.object({
+                    type: zod
+                      .literal('ledger')
+                      .default(
+                        archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                      ),
+                  }),
+                  window: zod.object({
+                    kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                    months: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  }),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  evaluator_version: zod.string(),
+                }),
+                scope_fingerprint: zod.string(),
+                evaluator_version: zod.string(),
+                calculated_at: zod.string().datetime({}),
+                captured_at: zod.string().datetime({}),
+                derivation: zod
+                  .union([
+                    zod.object({
+                      operation: zod.string(),
+                      expression: zod.string(),
+                      inputs: zod.record(
+                        zod.string(),
+                        zod
+                          .string()
+                          .regex(
+                            archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                          )
+                      ),
+                      evaluator_version: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            })
+          ),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    funding: zod
+      .union([
+        zod.object({
+          binding_revision: zod.number(),
+          funding_mode: zod.enum(['existing', 'virtual']),
+          funding_account: zod.object({
+            id: zod.string(),
+            name: zod.string(),
+            currency_code: zod.string(),
+            is_virtual: zod.boolean(),
+            current_balance: zod
+              .string()
+              .regex(
+                archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingFundingAccountCurrentBalanceRegExp
+              ),
+          }),
+          current_amount: zod
+            .string()
+            .regex(archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingCurrentAmountRegExp),
+          status: zod.enum(['open_ended', 'below_target', 'funded']),
+          source_breakdown: zod
+            .array(
+              zod.object({
+                source_id: zod.string(),
+                account_id: zod.union([zod.string(), zod.null()]).optional(),
+                account_name: zod.string(),
+                contributed_amount: zod
+                  .string()
+                  .regex(
+                    archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp
+                  ),
+                outstanding_amount: zod
+                  .string()
+                  .regex(
+                    archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp
+                  ),
+              })
+            )
+            .optional(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          as_of: zod.string().date(),
+          captured_at: zod.string().datetime({}),
+          source_record_key: zod.string(),
+          source_revision: zod.string(),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_funding_progress'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            binding_revision: zod.number(),
+            funding_account_id: zod.string(),
+            currency: zod.string(),
+            as_of: zod.string().date(),
+            evaluator_version: zod.string(),
+          }),
+          scope_fingerprint: zod.string(),
+          evaluator_version: zod.string(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+  }),
+  message: zod.string(),
+  command_receipt: zod.object({
+    idempotency_key: zod.string(),
+    command_kind: zod.enum([
+      'create',
+      'definition_revision',
+      'lifecycle_transition',
+      'funding_bind',
+      'funding_rebind',
+      'funding_unbind',
+      'funded_archive',
+    ]),
+    payload_fingerprint: zod.string(),
+    replayed: zod.boolean(),
+    completed_at: zod.string().datetime({}),
+  }),
+})
+
+/**
+ * @summary Create Goal Definition Revision
+ */
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyIdempotencyKeyMin = 8
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyIdempotencyKeyMax = 255
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionTitleMax = 255
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionPurposeMaxOne = 2000
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemMetricKeyMax = 64
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemEnabledDefault = true
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemScopeTypeDefault =
+  'ledger'
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemWindowMonthsMaxOne = 24
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsMax = 12
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFundingPlanCurrencyMin = 3
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFundingPlanCurrencyMax = 3
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFundingPlanTargetAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBody = zod.object({
+  idempotency_key: zod
+    .string()
+    .min(createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyIdempotencyKeyMin)
+    .max(createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyIdempotencyKeyMax),
+  expected_state: zod
+    .object({
+      definition_revision_id: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+      funding_binding_revision: zod.union([zod.number().min(1), zod.null()]).optional(),
     })
-  ),
-  total: zod.number(),
+    .describe('Operational state a command must still observe while holding its lock.'),
+  definition: zod.object({
+    title: zod
+      .string()
+      .min(1)
+      .max(createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionTitleMax),
+    purpose: zod
+      .union([
+        zod
+          .string()
+          .max(
+            createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionPurposeMaxOne
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    importance: zod.enum(['essential', 'standard', 'aspirational']).optional(),
+    effective_from: zod.string().date(),
+    factors: zod
+      .array(
+        zod.object({
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(
+              createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemMetricKeyMax
+            ),
+          enabled: zod
+            .boolean()
+            .default(
+              createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemEnabledDefault
+            ),
+          scope: zod
+            .object({
+              type: zod
+                .literal('ledger')
+                .default(
+                  createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemScopeTypeDefault
+                ),
+            })
+            .optional(),
+          window: zod.object({
+            kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+            months: zod
+              .union([
+                zod
+                  .number()
+                  .min(1)
+                  .max(
+                    createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemWindowMonthsMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          presentation_role: zod.enum(['primary', 'supporting']).optional(),
+          health_effect: zod.enum(['required', 'informational']).optional(),
+          direction: zod.enum(['at_least', 'at_most']),
+          healthy_boundary: zod
+            .string()
+            .regex(
+              createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemHealthyBoundaryRegExp
+            ),
+          critical_boundary: zod
+            .string()
+            .regex(
+              createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsItemCriticalBoundaryRegExp
+            ),
+        })
+      )
+      .max(createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFactorsMax)
+      .optional(),
+    funding_plan: zod
+      .union([
+        zod
+          .object({
+            currency: zod
+              .string()
+              .min(
+                createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFundingPlanCurrencyMin
+              )
+              .max(
+                createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFundingPlanCurrencyMax
+              ),
+            target_amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFundingPlanTargetAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+          .describe('Revisioned funding intent; account binding is an operational command.'),
+        zod.null(),
+      ])
+      .optional(),
+  }),
+})
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemMetricKeyMax = 64
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemEnabledDefault = true
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemScopeTypeDefault =
+  'ledger'
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne = 24
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFundingPlanCurrencyMin = 3
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFundingPlanCurrencyMax = 3
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod.object({
+    id: zod.string(),
+    lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+    allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+    definition: zod.object({
+      id: zod.string(),
+      revision_number: zod.number(),
+      title: zod.string(),
+      purpose: zod.union([zod.string(), zod.null()]).optional(),
+      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      effective_from: zod.string().date(),
+      factors: zod.array(
+        zod.object({
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(
+              createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemMetricKeyMax
+            ),
+          enabled: zod
+            .boolean()
+            .default(
+              createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemEnabledDefault
+            ),
+          scope: zod
+            .object({
+              type: zod
+                .literal('ledger')
+                .default(
+                  createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemScopeTypeDefault
+                ),
+            })
+            .optional(),
+          window: zod.object({
+            kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+            months: zod
+              .union([
+                zod
+                  .number()
+                  .min(1)
+                  .max(
+                    createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          presentation_role: zod.enum(['primary', 'supporting']).optional(),
+          health_effect: zod.enum(['required', 'informational']).optional(),
+          direction: zod.enum(['at_least', 'at_most']),
+          healthy_boundary: zod
+            .string()
+            .regex(
+              createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp
+            ),
+          critical_boundary: zod
+            .string()
+            .regex(
+              createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp
+            ),
+          id: zod.string(),
+          identity_key: zod.string(),
+          label: zod.string(),
+          unit: zod.string(),
+          position: zod.number(),
+        })
+      ),
+      funding_plan: zod
+        .union([
+          zod
+            .object({
+              currency: zod
+                .string()
+                .min(
+                  createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFundingPlanCurrencyMin
+                )
+                .max(
+                  createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFundingPlanCurrencyMax
+                ),
+              target_amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            })
+            .describe('Revisioned funding intent; account binding is an operational command.'),
+          zod.null(),
+        ])
+        .optional(),
+      metadata: zod.record(zod.string(), zod.unknown()),
+      recorded_at: zod.string().datetime({}),
+    }),
+    assessment: zod
+      .union([
+        zod.object({
+          assessed_at: zod.string().datetime({}),
+          data_as_of: zod.string().date(),
+          evaluator_version: zod.string(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_assessment'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            period_end: zod.string().date(),
+            period_state: zod.enum(['closed', 'current_partial']),
+            evaluator_version: zod.string(),
+            factor_rules: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                identity_key: zod.string(),
+                unit: zod.string(),
+                healthy_boundary: zod
+                  .string()
+                  .regex(
+                    createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                  ),
+                critical_boundary: zod
+                  .string()
+                  .regex(
+                    createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                  ),
+                direction: zod.enum(['at_least', 'at_most']),
+                health_effect: zod.enum(['required', 'informational']),
+              })
+            ),
+          }),
+          scope_fingerprint: zod.string(),
+          health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+          completeness: zod.enum(['complete', 'partial', 'none']),
+          weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+          health_inputs: zod.array(
+            zod
+              .object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                health_effect: zod.enum(['required', 'informational']),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+              })
+              .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+          ),
+          factors: zod.array(
+            zod.object({
+              factor_rule_id: zod.string(),
+              metric_key: zod.string(),
+              label: zod.string(),
+              health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+              signed_gap: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              normalized_margin: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              observation: zod.object({
+                id: zod.union([zod.string(), zod.null()]).optional(),
+                metric_key: zod.string(),
+                window_start: zod.string().date(),
+                window_end: zod.string().date(),
+                canonical_value: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                value_kind: zod.enum([
+                  'as_of_position',
+                  'closed_period_actual',
+                  'current_period_run_rate',
+                ]),
+                special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                period_state: zod.enum(['closed', 'current_partial']),
+                unit: zod.string(),
+                measure: zod.string(),
+                aggregation: zod.string(),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                unavailable_reason: zod
+                  .union([
+                    zod.enum([
+                      'missing_fx_rates',
+                      'position_basis_unavailable',
+                      'cashflow_buckets_unavailable',
+                      'non_positive_income',
+                      'non_positive_expense_basis',
+                      'reporting_currency_mismatch',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                unavailable_details: zod
+                  .union([
+                    zod.object({
+                      missing_fx_rates: zod
+                        .array(
+                          zod.object({
+                            from: zod.string(),
+                            to: zod.string(),
+                          })
+                        )
+                        .optional(),
+                      basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                      expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                source_kind: zod.string(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+                source_locator: zod.string(),
+                scope_payload: zod.object({
+                  scope_kind: zod.literal('goal_factor_observation'),
+                  ledger_id: zod.string(),
+                  metric_key: zod.string(),
+                  unit: zod.string(),
+                  reporting_currency: zod.string(),
+                  scope: zod.object({
+                    type: zod
+                      .literal('ledger')
+                      .default(
+                        createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                      ),
+                  }),
+                  window: zod.object({
+                    kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                    months: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  }),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  evaluator_version: zod.string(),
+                }),
+                scope_fingerprint: zod.string(),
+                evaluator_version: zod.string(),
+                calculated_at: zod.string().datetime({}),
+                captured_at: zod.string().datetime({}),
+                derivation: zod
+                  .union([
+                    zod.object({
+                      operation: zod.string(),
+                      expression: zod.string(),
+                      inputs: zod.record(
+                        zod.string(),
+                        zod
+                          .string()
+                          .regex(
+                            createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                          )
+                      ),
+                      evaluator_version: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            })
+          ),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    funding: zod
+      .union([
+        zod.object({
+          binding_revision: zod.number(),
+          funding_mode: zod.enum(['existing', 'virtual']),
+          funding_account: zod.object({
+            id: zod.string(),
+            name: zod.string(),
+            currency_code: zod.string(),
+            is_virtual: zod.boolean(),
+            current_balance: zod
+              .string()
+              .regex(
+                createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp
+              ),
+          }),
+          current_amount: zod
+            .string()
+            .regex(
+              createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingCurrentAmountRegExp
+            ),
+          status: zod.enum(['open_ended', 'below_target', 'funded']),
+          source_breakdown: zod
+            .array(
+              zod.object({
+                source_id: zod.string(),
+                account_id: zod.union([zod.string(), zod.null()]).optional(),
+                account_name: zod.string(),
+                contributed_amount: zod
+                  .string()
+                  .regex(
+                    createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp
+                  ),
+                outstanding_amount: zod
+                  .string()
+                  .regex(
+                    createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp
+                  ),
+              })
+            )
+            .optional(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          as_of: zod.string().date(),
+          captured_at: zod.string().datetime({}),
+          source_record_key: zod.string(),
+          source_revision: zod.string(),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_funding_progress'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            binding_revision: zod.number(),
+            funding_account_id: zod.string(),
+            currency: zod.string(),
+            as_of: zod.string().date(),
+            evaluator_version: zod.string(),
+          }),
+          scope_fingerprint: zod.string(),
+          evaluator_version: zod.string(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+  }),
+  message: zod.string(),
+  command_receipt: zod.object({
+    idempotency_key: zod.string(),
+    command_kind: zod.enum([
+      'create',
+      'definition_revision',
+      'lifecycle_transition',
+      'funding_bind',
+      'funding_rebind',
+      'funding_unbind',
+      'funded_archive',
+    ]),
+    payload_fingerprint: zod.string(),
+    replayed: zod.boolean(),
+    completed_at: zod.string().datetime({}),
+  }),
+})
+
+/**
+ * @summary Transition Goal Lifecycle
+ */
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostBodyReasonMaxOne = 1000
+
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostBodyIdempotencyKeyMin = 8
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostBodyIdempotencyKeyMax = 255
+
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostBody = zod.object({
+  to_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+  reason: zod
+    .union([
+      zod.string().max(transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostBodyReasonMaxOne),
+      zod.null(),
+    ])
+    .optional(),
+  expected_state: zod
+    .object({
+      definition_revision_id: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+      funding_binding_revision: zod.union([zod.number().min(1), zod.null()]).optional(),
+    })
+    .describe('Operational state a command must still observe while holding its lock.'),
+  idempotency_key: zod
+    .string()
+    .min(transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostBodyIdempotencyKeyMin)
+    .max(transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostBodyIdempotencyKeyMax),
+})
+
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemMetricKeyMax = 64
+
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemEnabledDefault = true
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemScopeTypeDefault =
+  'ledger'
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne = 24
+
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFundingPlanCurrencyMin = 3
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFundingPlanCurrencyMax = 3
+
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
+
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse = zod.object({
+  success: zod.boolean(),
+  goal: zod.object({
+    id: zod.string(),
+    lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+    allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+    definition: zod.object({
+      id: zod.string(),
+      revision_number: zod.number(),
+      title: zod.string(),
+      purpose: zod.union([zod.string(), zod.null()]).optional(),
+      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      effective_from: zod.string().date(),
+      factors: zod.array(
+        zod.object({
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(
+              transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemMetricKeyMax
+            ),
+          enabled: zod
+            .boolean()
+            .default(
+              transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemEnabledDefault
+            ),
+          scope: zod
+            .object({
+              type: zod
+                .literal('ledger')
+                .default(
+                  transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemScopeTypeDefault
+                ),
+            })
+            .optional(),
+          window: zod.object({
+            kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+            months: zod
+              .union([
+                zod
+                  .number()
+                  .min(1)
+                  .max(
+                    transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          presentation_role: zod.enum(['primary', 'supporting']).optional(),
+          health_effect: zod.enum(['required', 'informational']).optional(),
+          direction: zod.enum(['at_least', 'at_most']),
+          healthy_boundary: zod
+            .string()
+            .regex(
+              transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp
+            ),
+          critical_boundary: zod
+            .string()
+            .regex(
+              transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp
+            ),
+          id: zod.string(),
+          identity_key: zod.string(),
+          label: zod.string(),
+          unit: zod.string(),
+          position: zod.number(),
+        })
+      ),
+      funding_plan: zod
+        .union([
+          zod
+            .object({
+              currency: zod
+                .string()
+                .min(
+                  transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFundingPlanCurrencyMin
+                )
+                .max(
+                  transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFundingPlanCurrencyMax
+                ),
+              target_amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            })
+            .describe('Revisioned funding intent; account binding is an operational command.'),
+          zod.null(),
+        ])
+        .optional(),
+      metadata: zod.record(zod.string(), zod.unknown()),
+      recorded_at: zod.string().datetime({}),
+    }),
+    assessment: zod
+      .union([
+        zod.object({
+          assessed_at: zod.string().datetime({}),
+          data_as_of: zod.string().date(),
+          evaluator_version: zod.string(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_assessment'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            period_end: zod.string().date(),
+            period_state: zod.enum(['closed', 'current_partial']),
+            evaluator_version: zod.string(),
+            factor_rules: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                identity_key: zod.string(),
+                unit: zod.string(),
+                healthy_boundary: zod
+                  .string()
+                  .regex(
+                    transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                  ),
+                critical_boundary: zod
+                  .string()
+                  .regex(
+                    transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                  ),
+                direction: zod.enum(['at_least', 'at_most']),
+                health_effect: zod.enum(['required', 'informational']),
+              })
+            ),
+          }),
+          scope_fingerprint: zod.string(),
+          health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+          completeness: zod.enum(['complete', 'partial', 'none']),
+          weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+          health_inputs: zod.array(
+            zod
+              .object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                health_effect: zod.enum(['required', 'informational']),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+              })
+              .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+          ),
+          factors: zod.array(
+            zod.object({
+              factor_rule_id: zod.string(),
+              metric_key: zod.string(),
+              label: zod.string(),
+              health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+              signed_gap: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              normalized_margin: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              observation: zod.object({
+                id: zod.union([zod.string(), zod.null()]).optional(),
+                metric_key: zod.string(),
+                window_start: zod.string().date(),
+                window_end: zod.string().date(),
+                canonical_value: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                value_kind: zod.enum([
+                  'as_of_position',
+                  'closed_period_actual',
+                  'current_period_run_rate',
+                ]),
+                special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                period_state: zod.enum(['closed', 'current_partial']),
+                unit: zod.string(),
+                measure: zod.string(),
+                aggregation: zod.string(),
+                availability: zod.enum(['available', 'partial', 'unavailable']),
+                is_partial: zod.boolean(),
+                unavailable_reason: zod
+                  .union([
+                    zod.enum([
+                      'missing_fx_rates',
+                      'position_basis_unavailable',
+                      'cashflow_buckets_unavailable',
+                      'non_positive_income',
+                      'non_positive_expense_basis',
+                      'reporting_currency_mismatch',
+                    ]),
+                    zod.null(),
+                  ])
+                  .optional(),
+                unavailable_details: zod
+                  .union([
+                    zod.object({
+                      missing_fx_rates: zod
+                        .array(
+                          zod.object({
+                            from: zod.string(),
+                            to: zod.string(),
+                          })
+                        )
+                        .optional(),
+                      basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                      expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+                source_kind: zod.string(),
+                source_record_key: zod.string(),
+                source_revision: zod.string(),
+                source_locator: zod.string(),
+                scope_payload: zod.object({
+                  scope_kind: zod.literal('goal_factor_observation'),
+                  ledger_id: zod.string(),
+                  metric_key: zod.string(),
+                  unit: zod.string(),
+                  reporting_currency: zod.string(),
+                  scope: zod.object({
+                    type: zod
+                      .literal('ledger')
+                      .default(
+                        transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                      ),
+                  }),
+                  window: zod.object({
+                    kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                    months: zod
+                      .union([
+                        zod
+                          .number()
+                          .min(1)
+                          .max(
+                            transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                          ),
+                        zod.null(),
+                      ])
+                      .optional(),
+                  }),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  evaluator_version: zod.string(),
+                }),
+                scope_fingerprint: zod.string(),
+                evaluator_version: zod.string(),
+                calculated_at: zod.string().datetime({}),
+                captured_at: zod.string().datetime({}),
+                derivation: zod
+                  .union([
+                    zod.object({
+                      operation: zod.string(),
+                      expression: zod.string(),
+                      inputs: zod.record(
+                        zod.string(),
+                        zod
+                          .string()
+                          .regex(
+                            transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                          )
+                      ),
+                      evaluator_version: zod.string(),
+                    }),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+            })
+          ),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    funding: zod
+      .union([
+        zod.object({
+          binding_revision: zod.number(),
+          funding_mode: zod.enum(['existing', 'virtual']),
+          funding_account: zod.object({
+            id: zod.string(),
+            name: zod.string(),
+            currency_code: zod.string(),
+            is_virtual: zod.boolean(),
+            current_balance: zod
+              .string()
+              .regex(
+                transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp
+              ),
+          }),
+          current_amount: zod
+            .string()
+            .regex(
+              transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingCurrentAmountRegExp
+            ),
+          status: zod.enum(['open_ended', 'below_target', 'funded']),
+          source_breakdown: zod
+            .array(
+              zod.object({
+                source_id: zod.string(),
+                account_id: zod.union([zod.string(), zod.null()]).optional(),
+                account_name: zod.string(),
+                contributed_amount: zod
+                  .string()
+                  .regex(
+                    transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp
+                  ),
+                outstanding_amount: zod
+                  .string()
+                  .regex(
+                    transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp
+                  ),
+              })
+            )
+            .optional(),
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          as_of: zod.string().date(),
+          captured_at: zod.string().datetime({}),
+          source_record_key: zod.string(),
+          source_revision: zod.string(),
+          scope_payload: zod.object({
+            scope_kind: zod.literal('goal_funding_progress'),
+            ledger_id: zod.string(),
+            goal_id: zod.string(),
+            definition_revision_id: zod.string(),
+            binding_revision: zod.number(),
+            funding_account_id: zod.string(),
+            currency: zod.string(),
+            as_of: zod.string().date(),
+            evaluator_version: zod.string(),
+          }),
+          scope_fingerprint: zod.string(),
+          evaluator_version: zod.string(),
+        }),
+        zod.null(),
+      ])
+      .optional(),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+  }),
+  message: zod.string(),
+  command_receipt: zod.object({
+    idempotency_key: zod.string(),
+    command_kind: zod.enum([
+      'create',
+      'definition_revision',
+      'lifecycle_transition',
+      'funding_bind',
+      'funding_rebind',
+      'funding_unbind',
+      'funded_archive',
+    ]),
+    payload_fingerprint: zod.string(),
+    replayed: zod.boolean(),
+    completed_at: zod.string().datetime({}),
+  }),
 })
 
 /**
@@ -9316,6 +14456,9 @@ export const createSubscriptionSubscriptionsPostBodyNameMax = 255
 
 export const createSubscriptionSubscriptionsPostBodySourceUrlMaxOne = 2000
 
+export const createSubscriptionSubscriptionsPostBodyAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
 export const createSubscriptionSubscriptionsPostBodyCurrencyMin = 3
 export const createSubscriptionSubscriptionsPostBodyCurrencyMax = 3
 
@@ -9347,7 +14490,10 @@ export const createSubscriptionSubscriptionsPostBody = zod.object({
   source_url: zod
     .union([zod.string().max(createSubscriptionSubscriptionsPostBodySourceUrlMaxOne), zod.null()])
     .optional(),
-  amount: zod.number(),
+  amount: zod.union([
+    zod.number(),
+    zod.string().regex(createSubscriptionSubscriptionsPostBodyAmountRegExpTwo),
+  ]),
   currency: zod
     .string()
     .min(createSubscriptionSubscriptionsPostBodyCurrencyMin)
@@ -9551,8 +14697,15 @@ export const readSubscriptionsSummarySubscriptionsReadSummaryGetResponse = zod.o
       card_last4: zod.union([zod.string(), zod.null()]).optional(),
       id: zod.string(),
       name: zod.string(),
+      source_url: zod.union([zod.string(), zod.null()]).optional(),
       amount: zod.number(),
       currency: zod.string(),
+      frequency: zod.string(),
+      next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+      category_id: zod.union([zod.string(), zod.null()]).optional(),
+      tags: zod.array(zod.string()),
+      auto_post: zod.boolean(),
+      active: zod.boolean(),
     })
   ),
   count: zod.number(),
@@ -9570,8 +14723,15 @@ export const readSubscriptionsSummarySubscriptionsReadSummaryGetResponse = zod.o
           card_last4: zod.union([zod.string(), zod.null()]).optional(),
           id: zod.string(),
           name: zod.string(),
+          source_url: zod.union([zod.string(), zod.null()]).optional(),
           amount: zod.number(),
           currency: zod.string(),
+          frequency: zod.string(),
+          next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+          category_id: zod.union([zod.string(), zod.null()]).optional(),
+          tags: zod.array(zod.string()),
+          auto_post: zod.boolean(),
+          active: zod.boolean(),
         })
       ),
     })
@@ -9636,6 +14796,8 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchNameMax 
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchSourceUrlMaxOne = 2000
 
+export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchAmountRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchCurrencyMin = 3
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchCurrencyMax = 3
 
@@ -9679,7 +14841,15 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod.object
             zod.null(),
           ])
           .optional(),
-        amount: zod.number().optional(),
+        amount: zod
+          .union([
+            zod.number(),
+            zod
+              .string()
+              .regex(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchAmountRegExpTwo),
+            zod.null(),
+          ])
+          .optional(),
         currency: zod
           .string()
           .min(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchCurrencyMin)
@@ -10041,8 +15211,14 @@ export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostBody = zod.objec
   as_of: zod.string().date(),
 })
 
+export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponseStatusDefault = 'available'
+export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponseFailureCountDefault = 0
+
 export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse = zod.object({
   as_of: zod.string(),
+  status: zod
+    .enum(['available', 'partial', 'unavailable'])
+    .default(runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponseStatusDefault),
   posted_count: zod.number(),
   posted: zod.array(
     zod.object({
@@ -10056,6 +15232,18 @@ export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse = zod.o
       next_due_date: zod.union([zod.string(), zod.null()]),
     })
   ),
+  failure_count: zod.number().optional(),
+  failures: zod
+    .array(
+      zod.object({
+        subscription_id: zod.string(),
+        occurrence_key: zod.union([zod.string(), zod.null()]).optional(),
+        name: zod.string(),
+        code: zod.enum(['contract_invalid', 'account_unavailable', 'posting_failed']),
+        message: zod.string(),
+      })
+    )
+    .optional(),
 })
 
 /**
@@ -10798,9 +15986,7 @@ export const quantDeepscanQuantDeepscanPostBody = zod
     tag: zod
       .union([zod.string(), zod.null()])
       .optional()
-      .describe(
-        'Optional business tag filter (matches stored transaction tags / aliases); omit for all activity.'
-      ),
+      .describe('Optional exact canonical business tag filter; omit for all activity.'),
     overview_anchor_date: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -12430,7 +17616,7 @@ export const getRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse 
       ),
     run_id: zod.string(),
     session_id: zod.string(),
-    terminal_event: zod.enum(['run_completed', 'run_failed']),
+    terminal_event: zod.enum(['run_completed', 'run_interrupted', 'run_failed']),
     sealed: zod.boolean(),
     quiescent: zod.boolean(),
     expected_jobs: zod
@@ -14091,6 +19277,7 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
           zod
             .object({
               source: zod.enum(['quant', 'calc', 'scout', 'ledger', 'web', 'user']),
+              source_revision: zod.union([zod.string().min(1), zod.null()]).optional(),
               kind: zod.enum([
                 'metric',
                 'price',
@@ -14334,6 +19521,7 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
           zod
             .object({
               source: zod.enum(['quant', 'calc', 'scout', 'ledger', 'web', 'user']),
+              source_revision: zod.union([zod.string().min(1), zod.null()]).optional(),
               kind: zod.enum([
                 'metric',
                 'price',
@@ -14580,6 +19768,7 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
       zod
         .object({
           source: zod.enum(['quant', 'calc', 'scout', 'ledger', 'web', 'user']),
+          source_revision: zod.union([zod.string().min(1), zod.null()]).optional(),
           kind: zod.enum([
             'metric',
             'price',
@@ -17399,6 +22588,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                   'semantic_confirmation_required',
                   'missing_category',
                   'category_type_mismatch',
+                  'source_parent_category_requires_leaf',
                   'unapproved_counter_account',
                   'same_transfer_account',
                   'withdrawal_account_unresolved',
@@ -17450,6 +22640,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                     'same_transfer_account',
                     'missing_category',
                     'category_type_mismatch',
+                    'source_parent_category_requires_leaf',
                     'fx_settlement',
                     'ledger_rejected',
                   ]),
@@ -18482,6 +23673,7 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
               'semantic_confirmation_required',
               'missing_category',
               'category_type_mismatch',
+              'source_parent_category_requires_leaf',
               'unapproved_counter_account',
               'same_transfer_account',
               'withdrawal_account_unresolved',
@@ -18533,6 +23725,7 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                 'same_transfer_account',
                 'missing_category',
                 'category_type_mismatch',
+                'source_parent_category_requires_leaf',
                 'fx_settlement',
                 'ledger_rejected',
               ]),
@@ -19541,6 +24734,7 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
               'semantic_confirmation_required',
               'missing_category',
               'category_type_mismatch',
+              'source_parent_category_requires_leaf',
               'unapproved_counter_account',
               'same_transfer_account',
               'withdrawal_account_unresolved',
@@ -19592,6 +24786,7 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                 'same_transfer_account',
                 'missing_category',
                 'category_type_mismatch',
+                'source_parent_category_requires_leaf',
                 'fx_settlement',
                 'ledger_rejected',
               ]),
@@ -21663,6 +26858,1066 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
     ),
     created_at: zod.string().datetime({}),
     updated_at: zod.string().datetime({}),
+  })
+
+/**
+ * @summary Accept Csv Review Resolution Items
+ */
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostParams =
+  zod.object({
+    session_id: zod.string().uuid(),
+  })
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostBodyItemIdsMax = 500
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostBodyIdempotencyKeyMin = 8
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostBodyIdempotencyKeyMax = 255
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostBody =
+  zod.object({
+    version: zod.number().min(1),
+    item_ids: zod
+      .array(zod.string().uuid())
+      .min(1)
+      .max(
+        acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostBodyItemIdsMax
+      ),
+    idempotency_key: zod
+      .string()
+      .min(
+        acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostBodyIdempotencyKeyMin
+      )
+      .max(
+        acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostBodyIdempotencyKeyMax
+      ),
+  })
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionCountsToReviewDefault = 0
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionCountsPendingDefault = 0
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionMappingRequiresHistoricalFxInputDefault = false
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemAmountRegExpOne =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMax = 64
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleWeekdayMin = 0
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleWeekdayMax = 6
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemAmountRegExpFour =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsInstallmentsTotalMinOne = 2
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsInstallmentsPaidMinOne = 0
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemAmountRegExpSeven =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsCurrencyRegExpOne =
+  new RegExp('^[A-Z]{3}$')
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMax = 64
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleWeekdayMin = 0
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleWeekdayMax = 6
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxOne = 64
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxOne = 31
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxTwo = 64
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxFour = 31
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxThree = 64
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleMonthOfYearMax = 12
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsCurrencyRegExpFour =
+  new RegExp('^[A-Z]{3}$')
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsAmountRegExpFour =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsFeeAmountRegExpOne =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsInstallmentsTotalMinOne = 2
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsInstallmentsPaidMinOne = 0
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsStartDateRegExpOne =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionAssignmentsItemEntityCardLast4RegExpOne =
+  new RegExp('^\\d{4}$')
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionAssignmentsItemEntityStatementDayMaxOne = 31
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionAssignmentsItemEntityPaymentDueDayMaxOne = 31
+
+export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponse =
+  zod.object({
+    session: zod.object({
+      id: zod.string().uuid(),
+      status: zod.enum([
+        'uploaded',
+        'queued',
+        'parsing',
+        'analyzing',
+        'needs_input',
+        'ready',
+        'committing',
+        'committed',
+        'failed',
+      ]),
+      version: zod.number(),
+      ai_enabled: zod.boolean(),
+      ai_used: zod.boolean(),
+      filename: zod.string(),
+      file_size: zod.number(),
+      row_count: zod.union([zod.number(), zod.null()]),
+      date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
+      currencies: zod.array(zod.string()),
+      counts: zod.object({
+        total: zod.number(),
+        importable: zod.number(),
+        included: zod.number(),
+        excluded: zod.number(),
+        duplicates: zod.number(),
+        exceptions: zod.number(),
+        to_review: zod.number().optional(),
+        pending: zod.number().optional(),
+        committed: zod.union([zod.number(), zod.null()]).optional(),
+      }),
+      progress: zod.object({
+        stage: zod.enum([
+          'upload',
+          'parse',
+          'profile',
+          'analyze',
+          'resolve',
+          'validate',
+          'commit',
+          'complete',
+        ]),
+        completed: zod.number(),
+        total: zod.number(),
+        percent: zod.number(),
+        message: zod.union([zod.string(), zod.null()]).optional(),
+      }),
+      mapping: zod.union([
+        zod.object({
+          fields: zod.array(
+            zod.object({
+              canonical_field: zod.string(),
+              source_columns: zod.array(zod.string()),
+              transformation: zod.union([zod.string(), zod.null()]).optional(),
+              confidence: zod.union([zod.number(), zod.null()]).optional(),
+            })
+          ),
+          date_format: zod.union([zod.string(), zod.null()]).optional(),
+          decimal_separator: zod.union([zod.enum(['.', ',']), zod.null()]).optional(),
+          amount_direction: zod.union([zod.string(), zod.null()]).optional(),
+          default_currency: zod.union([zod.string(), zod.null()]).optional(),
+          default_account_id: zod.union([zod.string(), zod.null()]).optional(),
+          answers: zod.record(zod.string(), zod.string()).optional(),
+          requires_historical_fx_input: zod.boolean().optional(),
+        }),
+        zod.null(),
+      ]),
+      account_matches: zod.array(
+        zod.object({
+          source_value: zod.string(),
+          entity_id: zod.union([zod.string(), zod.null()]).optional(),
+          entity_name: zod.union([zod.string(), zod.null()]).optional(),
+          path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+          resolution: zod.enum(['reuse', 'create', 'unresolved']),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+          proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+          entity_type: zod.union([zod.string(), zod.null()]).optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      category_matches: zod.array(
+        zod.object({
+          source_value: zod.string(),
+          entity_id: zod.union([zod.string(), zod.null()]).optional(),
+          entity_name: zod.union([zod.string(), zod.null()]).optional(),
+          path: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+          resolution: zod.enum(['reuse', 'create', 'unresolved']),
+          confidence: zod.union([zod.number(), zod.null()]).optional(),
+          proposal_key: zod.union([zod.string(), zod.null()]).optional(),
+          entity_type: zod.union([zod.string(), zod.null()]).optional(),
+          currency: zod.union([zod.string(), zod.null()]).optional(),
+          transaction_count: zod.union([zod.number(), zod.null()]).optional(),
+        })
+      ),
+      entity_setup: zod.object({
+        mapping_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+        accounts_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+        categories_confirmed_at: zod.union([zod.string(), zod.null()]).optional(),
+        category_source: zod.union([zod.enum(['csv', 'strategy']), zod.null()]).optional(),
+        strategy_id: zod.union([zod.string(), zod.null()]).optional(),
+      }),
+      questions: zod.array(
+        zod.object({
+          id: zod.string(),
+          prompt: zod.string(),
+          options: zod.array(zod.record(zod.string(), zod.string())).optional(),
+        })
+      ),
+      recurring_candidates: zod.array(
+        zod.union([
+          zod.object({
+            id: zod.string(),
+            detected_kind: zod.enum(['subscription', 'installment']),
+            review_status: zod.enum(['pending', 'confirmed']),
+            merchant: zod.string(),
+            cadence: zod.union([zod.string(), zod.null()]),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemAmountRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            currency: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod.number(),
+            occurrences: zod.number(),
+            row_numbers: zod.array(zod.number()),
+            confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+            required_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+            classification: zod.enum(['subscription']),
+            details: zod.object({
+              name: zod.union([zod.string().min(1), zod.null()]).optional(),
+              currency: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsCurrencyRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              schedule: zod
+                .union([
+                  zod.union([
+                    zod.object({
+                      effective_from: zod.string().date(),
+                      timezone: zod
+                        .string()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMax
+                        ),
+                      frequency: zod.literal('weekly'),
+                      weekday: zod
+                        .number()
+                        .min(
+                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleWeekdayMin
+                        )
+                        .max(
+                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleWeekdayMax
+                        ),
+                    }),
+                    zod.object({
+                      effective_from: zod.string().date(),
+                      timezone: zod
+                        .string()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
+                        ),
+                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                      day_of_month: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      frequency: zod.literal('monthly'),
+                    }),
+                    zod.object({
+                      effective_from: zod.string().date(),
+                      timezone: zod
+                        .string()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
+                        ),
+                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                      day_of_month: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      frequency: zod.literal('quarterly'),
+                      quarter_phase_month: zod
+                        .number()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax
+                        ),
+                    }),
+                    zod.object({
+                      effective_from: zod.string().date(),
+                      timezone: zod
+                        .string()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
+                        ),
+                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                      day_of_month: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      frequency: zod.literal('yearly'),
+                      month_of_year: zod
+                        .number()
+                        .min(1)
+                        .max(
+                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleMonthOfYearMax
+                        ),
+                    }),
+                  ]),
+                  zod.null(),
+                ])
+                .optional(),
+            }),
+          }),
+          zod.object({
+            id: zod.string(),
+            detected_kind: zod.enum(['subscription', 'installment']),
+            review_status: zod.enum(['pending', 'confirmed']),
+            merchant: zod.string(),
+            cadence: zod.union([zod.string(), zod.null()]),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemAmountRegExpFour
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            currency: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod.number(),
+            occurrences: zod.number(),
+            row_numbers: zod.array(zod.number()),
+            confirmed_fields: zod.array(
+              zod.enum([
+                'recurring_type',
+                'frequency',
+                'amount_basis',
+                'amount',
+                'fee_basis',
+                'fee_amount',
+                'installments_total',
+                'installments_paid',
+              ])
+            ),
+            required_fields: zod.array(
+              zod.enum([
+                'recurring_type',
+                'frequency',
+                'amount_basis',
+                'amount',
+                'fee_basis',
+                'fee_amount',
+                'installments_total',
+                'installments_paid',
+              ])
+            ),
+            classification: zod.enum(['installment']),
+            details: zod.object({
+              name: zod.union([zod.string().min(1), zod.null()]).optional(),
+              currency: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsCurrencyRegExpFour
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              frequency: zod
+                .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+                .optional(),
+              amount_basis: zod
+                .union([
+                  zod.enum([
+                    'repayment_total',
+                    'repayment_per_period',
+                    'principal_total',
+                    'principal_per_period',
+                  ]),
+                  zod.null(),
+                ])
+                .optional(),
+              amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsAmountRegExpFour
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              fee_basis: zod
+                .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+                .optional(),
+              fee_amount: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsFeeAmountRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              installments_total: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsInstallmentsTotalMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              installments_paid: zod
+                .union([
+                  zod
+                    .number()
+                    .min(
+                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsInstallmentsPaidMinOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              start_date: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsStartDateRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            }),
+          }),
+          zod.object({
+            id: zod.string(),
+            detected_kind: zod.enum(['subscription', 'installment']),
+            review_status: zod.enum(['pending', 'confirmed']),
+            merchant: zod.string(),
+            cadence: zod.union([zod.string(), zod.null()]),
+            amount: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemAmountRegExpSeven
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            currency: zod.union([zod.string(), zod.null()]).optional(),
+            confidence: zod.number(),
+            occurrences: zod.number(),
+            row_numbers: zod.array(zod.number()),
+            confirmed_fields: zod.array(zod.literal('recurring_type')),
+            required_fields: zod.array(zod.literal('recurring_type')),
+            classification: zod.enum(['not_recurring']),
+            details: zod.object({}),
+          }),
+        ])
+      ),
+      proposal_groups: zod.array(
+        zod.object({
+          group_id: zod.string(),
+          kind: zod.string(),
+          title: zod.string(),
+          status: zod.string(),
+          item_count: zod.number(),
+        })
+      ),
+      proposal_warnings: zod.array(zod.string()),
+      reconciliation_accounts: zod.array(
+        zod.object({
+          account_id: zod.string(),
+          name: zod.string(),
+        })
+      ),
+      allowed_actions: zod.array(zod.string()),
+      error: zod.union([zod.string(), zod.null()]),
+      failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
+      created_at: zod.string().datetime({}),
+      updated_at: zod.string().datetime({}),
+      content_type: zod.union([zod.string(), zod.null()]),
+      file_sha256: zod.string(),
+      schema_fingerprint: zod.union([zod.string(), zod.null()]),
+      encoding: zod.union([zod.string(), zod.null()]),
+      delimiter: zod.union([zod.string(), zod.null()]),
+      header_row: zod.union([zod.number(), zod.null()]),
+      task_id: zod.union([zod.string(), zod.null()]),
+      raw_expires_at: zod.string().datetime({}),
+    }),
+    receipt: zod.object({
+      id: zod.string().uuid(),
+      session_id: zod.string().uuid(),
+      idempotency_key: zod.string(),
+      requested_item_ids: zod.array(zod.string().uuid()),
+      before_version: zod.number(),
+      after_version: zod.number(),
+      units: zod.array(
+        zod.object({
+          key: zod.string(),
+          item_ids: zod.array(zod.string().uuid()),
+          status: zod.enum([
+            'accepted',
+            'already_accepted',
+            'stale',
+            'not_actionable',
+            'requires_individual_action',
+          ]),
+          result: zod.union([
+            zod.object({
+              event: zod.literal('resolution_result'),
+              contract_version: zod.literal('csv-review-action-v1'),
+              run_id: zod.string().uuid(),
+              session_id: zod.string().uuid(),
+              affected_row_ids: zod.array(zod.string().uuid()),
+              row_statuses: zod.record(
+                zod.string(),
+                zod.enum([
+                  'unprocessed',
+                  'queued',
+                  'working',
+                  'ready',
+                  'needs_user',
+                  'accepted',
+                  'stale',
+                  'failed',
+                ])
+              ),
+              items: zod.array(
+                zod.object({
+                  id: zod.string().uuid(),
+                  run_id: zod.string().uuid(),
+                  row_id: zod.union([zod.string().uuid(), zod.null()]),
+                  capability_id: zod.enum([
+                    'mapping_parser',
+                    'source_account_currency',
+                    'type_semantic',
+                    'category',
+                    'transfer_relationship',
+                    'fx_settlement',
+                    'duplicate',
+                    'recurring',
+                    'ledger_precision',
+                    'unsupported_review_capability',
+                  ]),
+                  scope: zod.object({
+                    kind: zod.enum([
+                      'row',
+                      'row_group',
+                      'session',
+                      'duplicate_match',
+                      'recurring_candidate',
+                    ]),
+                    row_ids: zod.array(zod.string().uuid()),
+                    target_id: zod.union([zod.string(), zod.null()]),
+                  }),
+                  action: zod.union([
+                    zod.object({
+                      kind: zod.literal('classify_row'),
+                      transaction_type: zod.enum(['expense', 'income', 'transfer']),
+                      source_account: zod
+                        .union([
+                          zod.object({
+                            reference_kind: zod.literal('existing_account'),
+                            id: zod.string().min(1),
+                            name: zod.string().min(1),
+                            currency: zod.string(),
+                          }),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      category: zod
+                        .union([
+                          zod.object({
+                            reference_kind: zod.literal('existing_category'),
+                            id: zod.string().min(1),
+                            name: zod.string().min(1),
+                            path: zod.array(zod.string()).min(1),
+                            transaction_type: zod.enum(['expense', 'income']),
+                          }),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      destination_account: zod
+                        .union([
+                          zod.object({
+                            reference_kind: zod.literal('existing_account'),
+                            id: zod.string().min(1),
+                            name: zod.string().min(1),
+                            currency: zod.string(),
+                          }),
+                          zod.null(),
+                        ])
+                        .optional(),
+                    }),
+                    zod.object({
+                      kind: zod.literal('set_disposition'),
+                      decision: zod.enum(['include', 'exclude']),
+                    }),
+                    zod.object({
+                      kind: zod.literal('set_currency'),
+                      currency: zod.string(),
+                    }),
+                    zod.object({
+                      kind: zod.literal('set_settlement'),
+                      settled_amount: zod.string(),
+                      settled_currency: zod.string(),
+                      confirmed: zod.boolean(),
+                    }),
+                    zod.object({
+                      kind: zod.literal('decide_duplicate'),
+                      match_transaction_id: zod.string(),
+                      decision: zod.enum(['confirmed_duplicate', 'not_duplicate']),
+                    }),
+                    zod.union([
+                      zod.object({
+                        kind: zod.literal('review_recurring'),
+                        candidate_id: zod.string().min(1),
+                        classification: zod.literal('subscription'),
+                        confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+                        details: zod.object({
+                          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          currency: zod
+                            .union([
+                              zod
+                                .string()
+                                .regex(
+                                  acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsCurrencyRegExpOne
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          amount: zod
+                            .union([
+                              zod
+                                .string()
+                                .regex(
+                                  acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsAmountRegExpOne
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          schedule: zod
+                            .union([
+                              zod.union([
+                                zod.object({
+                                  effective_from: zod.string().date(),
+                                  timezone: zod
+                                    .string()
+                                    .min(1)
+                                    .max(
+                                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMax
+                                    ),
+                                  frequency: zod.literal('weekly'),
+                                  weekday: zod
+                                    .number()
+                                    .min(
+                                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleWeekdayMin
+                                    )
+                                    .max(
+                                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleWeekdayMax
+                                    ),
+                                }),
+                                zod.object({
+                                  effective_from: zod.string().date(),
+                                  timezone: zod
+                                    .string()
+                                    .min(1)
+                                    .max(
+                                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxOne
+                                    ),
+                                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                                  day_of_month: zod
+                                    .union([
+                                      zod
+                                        .number()
+                                        .min(1)
+                                        .max(
+                                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxOne
+                                        ),
+                                      zod.null(),
+                                    ])
+                                    .optional(),
+                                  frequency: zod.literal('monthly'),
+                                }),
+                                zod.object({
+                                  effective_from: zod.string().date(),
+                                  timezone: zod
+                                    .string()
+                                    .min(1)
+                                    .max(
+                                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxTwo
+                                    ),
+                                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                                  day_of_month: zod
+                                    .union([
+                                      zod
+                                        .number()
+                                        .min(1)
+                                        .max(
+                                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxFour
+                                        ),
+                                      zod.null(),
+                                    ])
+                                    .optional(),
+                                  frequency: zod.literal('quarterly'),
+                                  quarter_phase_month: zod
+                                    .number()
+                                    .min(1)
+                                    .max(
+                                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleQuarterPhaseMonthMax
+                                    ),
+                                }),
+                                zod.object({
+                                  effective_from: zod.string().date(),
+                                  timezone: zod
+                                    .string()
+                                    .min(1)
+                                    .max(
+                                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxThree
+                                    ),
+                                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
+                                  day_of_month: zod
+                                    .union([
+                                      zod
+                                        .number()
+                                        .min(1)
+                                        .max(
+                                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxSeven
+                                        ),
+                                      zod.null(),
+                                    ])
+                                    .optional(),
+                                  frequency: zod.literal('yearly'),
+                                  month_of_year: zod
+                                    .number()
+                                    .min(1)
+                                    .max(
+                                      acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleMonthOfYearMax
+                                    ),
+                                }),
+                              ]),
+                              zod.null(),
+                            ])
+                            .optional(),
+                        }),
+                      }),
+                      zod.object({
+                        kind: zod.literal('review_recurring'),
+                        candidate_id: zod.string().min(1),
+                        classification: zod.literal('installment'),
+                        confirmed_fields: zod.array(
+                          zod.enum([
+                            'recurring_type',
+                            'frequency',
+                            'amount_basis',
+                            'amount',
+                            'fee_basis',
+                            'fee_amount',
+                            'installments_total',
+                            'installments_paid',
+                          ])
+                        ),
+                        details: zod.object({
+                          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          currency: zod
+                            .union([
+                              zod
+                                .string()
+                                .regex(
+                                  acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsCurrencyRegExpFour
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          frequency: zod
+                            .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
+                            .optional(),
+                          amount_basis: zod
+                            .union([
+                              zod.enum([
+                                'repayment_total',
+                                'repayment_per_period',
+                                'principal_total',
+                                'principal_per_period',
+                              ]),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          amount: zod
+                            .union([
+                              zod
+                                .string()
+                                .regex(
+                                  acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsAmountRegExpFour
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          fee_basis: zod
+                            .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
+                            .optional(),
+                          fee_amount: zod
+                            .union([
+                              zod
+                                .string()
+                                .regex(
+                                  acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsFeeAmountRegExpOne
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          installments_total: zod
+                            .union([
+                              zod
+                                .number()
+                                .min(
+                                  acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsInstallmentsTotalMinOne
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          installments_paid: zod
+                            .union([
+                              zod
+                                .number()
+                                .min(
+                                  acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsInstallmentsPaidMinOne
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                          start_date: zod
+                            .union([
+                              zod
+                                .string()
+                                .regex(
+                                  acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsStartDateRegExpOne
+                                ),
+                              zod.null(),
+                            ])
+                            .optional(),
+                        }),
+                      }),
+                      zod.object({
+                        kind: zod.literal('review_recurring'),
+                        candidate_id: zod.string().min(1),
+                        classification: zod.literal('not_recurring'),
+                        confirmed_fields: zod.array(zod.literal('recurring_type')),
+                        details: zod.object({}),
+                      }),
+                    ]),
+                    zod.object({
+                      kind: zod.literal('update_mapping'),
+                      mapping: zod.record(zod.string(), zod.unknown()),
+                      reanalyze: zod.boolean(),
+                    }),
+                    zod.object({
+                      kind: zod.literal('confirm_entities'),
+                      entity_kind: zod.enum(['account', 'category']),
+                      assignments: zod
+                        .array(
+                          zod.object({
+                            row_id: zod.string().uuid(),
+                            field: zod.enum(['account', 'counter_account', 'category']),
+                            source_value: zod.string().min(1),
+                            entity: zod.union([
+                              zod.object({
+                                reference_kind: zod.literal('existing_account'),
+                                id: zod.string().min(1),
+                                name: zod.string().min(1),
+                                currency: zod.string(),
+                              }),
+                              zod.object({
+                                reference_kind: zod.literal('pending_account'),
+                                proposal_key: zod.string().min(1),
+                                name: zod.string().min(1),
+                                currency: zod.string(),
+                                account_type: zod.enum(['asset', 'liability', 'credit_card']),
+                                card_last4: zod
+                                  .union([
+                                    zod
+                                      .string()
+                                      .regex(
+                                        acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionAssignmentsItemEntityCardLast4RegExpOne
+                                      ),
+                                    zod.null(),
+                                  ])
+                                  .optional(),
+                                card_network: zod
+                                  .union([zod.string().min(1), zod.null()])
+                                  .optional(),
+                                statement_day: zod
+                                  .union([
+                                    zod
+                                      .number()
+                                      .min(1)
+                                      .max(
+                                        acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionAssignmentsItemEntityStatementDayMaxOne
+                                      ),
+                                    zod.null(),
+                                  ])
+                                  .optional(),
+                                payment_due_day: zod
+                                  .union([
+                                    zod
+                                      .number()
+                                      .min(1)
+                                      .max(
+                                        acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionAssignmentsItemEntityPaymentDueDayMaxOne
+                                      ),
+                                    zod.null(),
+                                  ])
+                                  .optional(),
+                              }),
+                              zod.object({
+                                reference_kind: zod.literal('existing_category'),
+                                id: zod.string().min(1),
+                                name: zod.string().min(1),
+                                path: zod.array(zod.string()).min(1),
+                                transaction_type: zod.enum(['expense', 'income']),
+                              }),
+                              zod.object({
+                                reference_kind: zod.literal('pending_category'),
+                                proposal_key: zod.string().min(1),
+                                name: zod.string().min(1),
+                                path: zod.array(zod.string()).min(1),
+                                transaction_type: zod.enum(['expense', 'income']),
+                              }),
+                            ]),
+                          })
+                        )
+                        .min(1),
+                    }),
+                    zod.null(),
+                  ]),
+                  required_input: zod.union([
+                    zod.object({
+                      reason_code: zod.string().min(1),
+                      fields: zod.array(zod.string()),
+                      prompt: zod.string().min(1),
+                    }),
+                    zod.null(),
+                  ]),
+                  basis: zod.object({
+                    fingerprint: zod.string(),
+                    snapshot: zod.record(zod.string(), zod.unknown()),
+                  }),
+                  contract_version: zod.literal('csv-review-action-v1'),
+                  idempotency_key: zod.string(),
+                  atomic_group_id: zod.union([zod.string(), zod.null()]),
+                  source: zod.enum(['deterministic', 'resolution_agent']),
+                  provider: zod.union([zod.string(), zod.null()]).optional(),
+                  model: zod.union([zod.string(), zod.null()]).optional(),
+                  confidence: zod.union([zod.number(), zod.null()]),
+                  evidence: zod.union([zod.string(), zod.null()]),
+                  status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
+                })
+              ),
+              resolution_status_counts: zod.record(zod.string(), zod.number()),
+              persisted_at: zod.string().datetime({}),
+              published_at: zod.union([zod.string().datetime({}), zod.null()]),
+            }),
+            zod.null(),
+          ]),
+          detail: zod.union([zod.string(), zod.null()]),
+        })
+      ),
+      created_at: zod.string().datetime({}),
+    }),
   })
 
 /**

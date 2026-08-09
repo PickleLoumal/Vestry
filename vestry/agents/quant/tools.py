@@ -40,7 +40,6 @@ from vestry.domain.health import DataHealthReport
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.repositories.account import LedgerAccountRepository
-from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.orchestrator.runtime_context import get_runtime_user_id
 
@@ -1148,17 +1147,22 @@ async def quant_account_snapshot_impl(
         account, "current_balance", context="account"
     )
     name = str(account.get("name") or normalized_account_id)
-    recent_transactions = preview.get("recent_transactions", [])
+    account_snapshot = {
+        "id": account.get("id"),
+        "name": name,
+        "type": account.get("type"),
+        "currency_code": currency,
+        "current_balance": balance,
+        "account_role": account.get("account_role"),
+        "include_net_worth": bool(account.get("include_net_worth")),
+        "card_network": str(account.get("card_network") or "generic"),
+        "last_activity_date": account.get("last_activity_date"),
+    }
     return _normalize_output(
         {
-            "account": account,
-            "recent_transactions": recent_transactions,
-            "summary": f"Account snapshot for {name}: {currency} {balance:,.2f}",
+            "account": account_snapshot,
         }
     )
-
-
-_GOAL_OPERATOR_SYMBOL = {"gte": ">=", "lte": "<=", "eq": "="}
 
 
 async def _agent_ledger_scope(agent: "QuantAgent") -> tuple[str, str | None]:
@@ -1175,121 +1179,6 @@ async def _agent_ledger_scope(agent: "QuantAgent") -> tuple[str, str | None]:
         or get_ledger_owner_user_id()
     )
     return ledger_id, owner_user_id
-
-
-async def _resolve_goal_repository(agent: "QuantAgent") -> LedgerGoalRepository:
-    # Bind the goal read to the exact ledger resolved by this Quant agent.
-    ledger_id, owner_user_id = await _agent_ledger_scope(agent)
-    return LedgerGoalRepository(
-        ledger_id=ledger_id,
-        owner_user_id=owner_user_id,
-    )
-
-
-def _format_goal_metric(metric: dict[str, Any] | None) -> str | None:
-    if not isinstance(metric, dict) or not metric:
-        return None
-    metric_id = str(metric.get("metric_id") or "metric")
-    operator = _GOAL_OPERATOR_SYMBOL.get(str(metric.get("operator") or "gte"), ">=")
-    target_value = metric.get("target_value")
-    unit = str(metric.get("unit") or "").strip()
-    text = f"{metric_id} {operator} {target_value}"
-    return f"{text} {unit}".strip()
-
-
-def _goal_payload(row: dict[str, Any]) -> dict[str, Any]:
-    latest = row.get("latest_snapshot")
-    current_status = None
-    if isinstance(latest, dict):
-        current_status = str(latest.get("status") or "").strip() or None
-    kind = str(row.get("kind") or "quantified")
-    payload = {
-        "id": str(row.get("id") or ""),
-        "title": str(row.get("title") or "Untitled goal"),
-        "kind": kind,
-        "status": str(row.get("status") or "unknown"),
-        "priority": str(row.get("priority") or "standard"),
-        "scope_type": str(row.get("scope_type") or "ledger"),
-        "primary_metric": _format_goal_metric(row.get("primary_metric")),
-        "primary_metric_detail": (
-            dict(row["primary_metric"])
-            if isinstance(row.get("primary_metric"), dict)
-            else None
-        ),
-        "target_date": row.get("target_date"),
-        "current_status": current_status or "not_evaluated",
-    }
-    savings = row.get("savings")
-    if kind == "savings" and isinstance(savings, dict):
-        account = savings.get("funding_account")
-        funding_account = None
-        if isinstance(account, dict):
-            funding_account = {
-                "id": str(account.get("id") or ""),
-                "name": str(account.get("name") or "Goal account"),
-                "currency_code": str(account.get("currency_code") or "").upper(),
-                "is_virtual": bool(account.get("is_virtual", False)),
-                "current_balance": account.get("current_balance"),
-            }
-        funded = bool(savings.get("funded", False))
-        payload["savings"] = {
-            "funding_mode": savings.get("funding_mode"),
-            "funding_account": funding_account,
-            "target_amount": savings.get("target_amount"),
-            "current_amount": savings.get("current_amount"),
-            "percentage": savings.get("percentage"),
-            "funded": funded,
-            "source_breakdown": [
-                {
-                    "source_id": str(source.get("source_id") or ""),
-                    "account_id": source.get("account_id"),
-                    "account_name": str(source.get("account_name") or ""),
-                    "contributed_amount": source.get("contributed_amount"),
-                    "outstanding_amount": source.get("outstanding_amount"),
-                }
-                for source in (savings.get("source_breakdown") or [])[:50]
-                if isinstance(source, dict)
-            ],
-        }
-        payload["current_status"] = "funded" if funded else "in_progress"
-    return payload
-
-
-async def quant_get_goals_impl(
-    agent: "QuantAgent",
-    include_inactive: bool = False,
-) -> dict[str, Any]:
-    """List the user's quantified and account-backed savings Goals.
-
-    Deterministic read path so the agent never has to infer goals from
-    balances, budgets, or transaction matches. Defaults to active goals only.
-    """
-    repository = await _resolve_goal_repository(agent)
-    rows = await repository.list(active_only=not include_inactive)
-    goals = [_goal_payload(row) for row in rows]
-    scope_label = "goal" if len(goals) == 1 else "goals"
-    if not goals:
-        summary = (
-            "No goals are recorded for this account."
-            if include_inactive
-            else "No active goals are recorded for this account."
-        )
-    else:
-        qualifier = "" if include_inactive else "active "
-        titles = ", ".join(goal["title"] for goal in goals[:5])
-        summary = f"{len(goals)} {qualifier}{scope_label}: {titles}"
-    return _normalize_output(
-        {
-            "goals": goals,
-            "count": len(goals),
-            "include_inactive": include_inactive,
-            "summary": summary,
-            "summary_text": (
-                "Financial goals and their current progress were retrieved."
-            ),
-            "availability": "available",
-        }
-    )
 
 
 async def cashflow_project_runway_impl(
@@ -2107,13 +1996,6 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         return await quant_account_snapshot_impl(agent=agent, account_id=account_id)
 
     @tool
-    async def quant_get_goals(include_inactive: bool = False) -> dict[str, Any]:
-        """List the user's quantified financial goals from the ledger."""
-        return await quant_get_goals_impl(
-            agent=agent, include_inactive=include_inactive
-        )
-
-    @tool
     async def cashflow_project_runway(
         liquid_assets: float | None = None,
         monthly_income: float | None = None,
@@ -2326,7 +2208,6 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         quant_analyze_drawdown,
         quant_get_accounts,
         quant_account_snapshot,
-        quant_get_goals,
         cashflow_project_runway,
         cashflow_simulate_life_event,
         cashflow_bankruptcy_prob,

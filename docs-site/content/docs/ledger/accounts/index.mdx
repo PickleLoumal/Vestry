@@ -113,6 +113,8 @@ Turn it off when the account is intentionally excluded from personal net-worth r
 
 Open the saved account and compare its displayed position with the source record using the same date and activity assumptions.
 
+During creation, **Continue** and Enter advance only after the current step is valid. If the form stays on the same step, read the field-level message rather than clicking repeatedly or creating a second account.
+
 ## Native and reporting currencies
 
 An account keeps its own native currency. Vestry may also show a reporting-currency value for consolidated views such as total assets, liabilities, and net worth.
@@ -157,11 +159,19 @@ Type, currency, and opening balance are structural. Vestry restricts structural 
 4. use reconciliation only for a known balance difference;
 5. avoid deleting and recreating history to bypass a restriction.
 
-## Delete an account
+## Archive, restore, or delete an account
 
-An account can be deleted only when it has no financial history or active dependencies. An account with transactions, postings, statements, reconciliation history, subscriptions, installments, goals, or funding relationships must retain its identity.
+Archive an account when it should leave active balances and account pickers without losing its identity or history. Open the account settings and select **Archive account**. Vestry returns to the active account list after the archive completes.
 
-If a historical account is no longer used, stop posting new activity to it and keep the record for historical continuity. Vestry does not currently provide a separate archive state for ordinary accounts.
+Archived accounts:
+
+- stay out of active account lists, balance summaries, and account pickers;
+- retain their opening snapshot, transactions, statements, reconciliation history, and dependencies;
+- can be restored from **Accounts → Archived accounts**.
+
+Restore an account before using it for new activity. Restoring makes the same account identity active again; it does not create a copy or rewrite history.
+
+Permanent deletion is a different operation. Vestry allows it only when the account has no protected financial history or active dependencies. An account with transactions, postings, statements, reconciliation history, subscriptions, installments, goals, or funding relationships must retain its identity even while archived.
 
 ## Credit-card accounts
 

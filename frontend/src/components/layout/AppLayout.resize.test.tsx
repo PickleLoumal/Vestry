@@ -43,7 +43,11 @@ vi.mock('@/shared/api/runtime', async (importOriginal) => ({
 }))
 
 vi.mock('@/components/layout/AppLayoutSpendToolbar', () => ({
-  AppLayoutSpendToolbar: () => null,
+  AppLayoutSpendToolbar: () => <div data-testid="app-layout-spend-toolbar" />,
+}))
+
+vi.mock('@/components/layout/AppGlobalSearch', () => ({
+  AppGlobalSearch: () => null,
 }))
 
 vi.mock('@/components/dev/PerformanceMonitor', () => ({
@@ -110,5 +114,21 @@ describe('AppLayout sidebar resize', () => {
     fireEvent.pointerUp(window)
     expect(routeRenderCount).toBe(1)
     expect(document.documentElement).not.toHaveAttribute('data-app-sidebar-resizing')
+  })
+
+  it('lets the center drag gap collapse before the spend toolbar overflows', () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/chat']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/chat" element={<RouteProbe />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(screen.getByTestId('app-layout-spend-toolbar')).toBeInTheDocument()
+    expect(container.querySelector('[data-app-toolbar-spacer]')).toHaveClass('min-w-3')
+    expect(container.querySelector('[data-app-toolbar-spacer]')).not.toHaveClass('min-w-[192px]')
   })
 })

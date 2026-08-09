@@ -25,11 +25,7 @@ const thoughtLabel = (durationMs: number | null | undefined): string => {
 }
 
 const completedLabel = (item: ThinkingItem): string => {
-  const duration = thoughtLabel(item.durationMs)
-  if (item.status === 'truncated') return `${duration} · truncated`
-  if (item.status === 'error') return `${duration} · interrupted`
-  if (item.status === 'cancelled') return `${duration} · cancelled`
-  return duration
+  return thoughtLabel(item.durationMs)
 }
 
 /**
@@ -50,17 +46,17 @@ export const ThinkingTimelineRow = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const followLatestRef = useRef(true)
   const lastUserScrollIntentRef = useRef(0)
-  const streaming = item.status === 'streaming'
-  const live = streaming && isActive
+  const completed = item.completedAtMs !== null
+  const live = !completed && isActive
   const hasText = Boolean(item.text.trim())
   const expanded = userExpanded ?? live
 
   // Auto-collapse when the window seals, unless the user pinned it open.
   useLayoutEffect(() => {
-    if (!streaming) {
+    if (completed) {
       setUserExpanded((current) => (current === true ? current : null))
     }
-  }, [streaming])
+  }, [completed])
 
   useLayoutEffect(() => {
     const container = scrollContainerRef.current
@@ -95,7 +91,7 @@ export const ThinkingTimelineRow = ({
       <div
         className="vestry-type-normal py-0"
         data-thinking-timeline-row
-        data-thinking-status={item.status}
+        data-thinking-active={live ? 'true' : 'false'}
         data-work-status-text
       >
         <Shimmer as="span" className="text-sm text-zinc-500" textSwapOnChange={false}>
@@ -106,7 +102,7 @@ export const ThinkingTimelineRow = ({
   }
 
   return (
-    <div className="py-0" data-thinking-timeline-row data-thinking-status={item.status}>
+    <div className="py-0" data-thinking-timeline-row data-thinking-active={live ? 'true' : 'false'}>
       <button
         type="button"
         onClick={() => setUserExpanded((current) => !(current ?? live))}
@@ -119,7 +115,7 @@ export const ThinkingTimelineRow = ({
           <Shimmer as="span" className="text-sm text-zinc-500">
             Thinking
           </Shimmer>
-        ) : streaming ? (
+        ) : !completed ? (
           <span className="text-sm text-zinc-500">Thinking</span>
         ) : (
           <span className="text-sm text-zinc-500 group-hover:text-zinc-700 transition-colors">

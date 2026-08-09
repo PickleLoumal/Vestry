@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import and_, exists, func, or_, select, union_all
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
@@ -28,15 +28,16 @@ from vestry.ledger.models import (
     AccountReconciliationModel,
     CreditCardProfileModel,
     CreditCardStatementModel,
+    CurrentTransactionModel,
+    GoalFundingBindingModel,
     GoalFundingSourceModel,
-    GoalSavingsProfileModel,
     InstallmentModel,
     JournalEntryModel,
     LedgerModel,
     PostingModel,
     SubscriptionModel,
-    TransactionModel,
 )
+from vestry.ledger.reporting_context import load_reporting_currency
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
@@ -104,7 +105,6 @@ def compute_credit_card_statement_summary(
     payment_due_day: int | None,
     as_of: date,
     flows: list[dict[str, Any]],
-    account_id: Any,
     first_cycle_start: date,
     opening_owed: Decimal = Decimal("0.00"),
     minimum_payment_rule: str | None = None,
@@ -126,7 +126,6 @@ def compute_credit_card_statement_summary(
         minimum_payment_fixed_amount=minimum_payment_fixed_amount,
         as_of=as_of,
         flows=flows,
-        account_id=account_id,
         first_cycle_start=first_cycle_start,
         minimum_payment_rule=minimum_payment_rule,
         carry_forward_disabled_closing_dates=carry_forward_disabled_closing_dates,
@@ -248,13 +247,14 @@ def _normalize_credit_card_payload(
         "planned_monthly_payment": payload.get("planned_monthly_payment"),
     }
     if normalized["credit_limit"] is not None and normalized["credit_limit"] != "":
-        limit = Decimal(str(normalized["credit_limit"]))
+        limit = LedgerAccountRepository._validated_exact_money(
+            normalized["credit_limit"],
+            currency=currency,
+            field="credit_limit",
+        )
         if limit < 0:
             raise ValueError("credit_limit must be non-negative")
-        normalized["credit_limit"] = validate_currency_amount_precision(
-            limit,
-            currency,
-        )
+        normalized["credit_limit"] = limit
     else:
         normalized["credit_limit"] = None
     if normalized["minimum_payment_rule"] == "fixed_amount":
@@ -264,22 +264,34 @@ def _normalize_credit_card_payload(
                 "minimum_payment_fixed_amount is required when "
                 "minimum_payment_rule='fixed_amount'"
             )
-        amount = Decimal(str(fixed_amount))
+        amount = LedgerAccountRepository._validated_exact_money(
+            fixed_amount,
+            currency=currency,
+            field="minimum_payment_fixed_amount",
+        )
         if amount <= 0:
             raise ValueError("minimum_payment_fixed_amount must be greater than zero")
-        normalized["minimum_payment_fixed_amount"] = validate_currency_amount_precision(
-            amount, currency
-        )
+        normalized["minimum_payment_fixed_amount"] = amount
     else:
         normalized["minimum_payment_fixed_amount"] = None
     if normalized["repayment_behavior"] not in {None, "full", "minimum", "custom"}:
         raise ValueError("repayment_behavior must be full, minimum, or custom")
-    for field in ("apr", "planned_monthly_payment"):
+    for field in ("apr",):
         value = normalized[field]
         if value is not None and value != "":
             normalized[field] = Decimal(str(value))
         else:
             normalized[field] = None
+    planned_payment = normalized["planned_monthly_payment"]
+    normalized["planned_monthly_payment"] = (
+        LedgerAccountRepository._validated_exact_money(
+            planned_payment,
+            currency=currency,
+            field="planned_monthly_payment",
+        )
+        if planned_payment not in (None, "")
+        else None
+    )
     return normalized
 
 
@@ -310,9 +322,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             return and_(AccountModel.is_system.is_(False), archive_predicate)
 
         has_active_goal_binding = exists().where(
-            GoalSavingsProfileModel.funding_account_id == AccountModel.id,
-            GoalSavingsProfileModel.ledger_id == AccountModel.ledger_id,
-            GoalSavingsProfileModel.active_binding.is_(True),
+            GoalFundingBindingModel.funding_account_id == AccountModel.id,
+            GoalFundingBindingModel.ledger_id == AccountModel.ledger_id,
+            GoalFundingBindingModel.active_binding.is_(True),
         )
         return and_(
             archive_predicate,
@@ -320,7 +332,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 AccountModel.is_system.is_(False),
                 and_(
                     AccountModel.is_system.is_(True),
-                    AccountModel.system_purpose == "goal_savings",
+                    AccountModel.system_purpose == "goal_funding",
                     has_active_goal_binding,
                 ),
             ),
@@ -376,7 +388,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         account_id,
         *,
         confirmed_statements_only: bool,
-        effective_postings_only: bool = False,
     ):
         statement_ids = select(CreditCardStatementModel.id).where(
             CreditCardStatementModel.account_id == account_id
@@ -389,19 +400,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         posting_ids = select(PostingModel.id).where(
             PostingModel.account_id == account_id
         )
-        if effective_postings_only:
-            posting_ids = posting_ids.join(
-                JournalEntryModel,
-                JournalEntryModel.id == PostingModel.journal_entry_id,
-            ).where(JournalEntryModel.status == "posted")
-
         return union_all(
-            select(TransactionModel.id).where(
-                or_(
-                    TransactionModel.account_id == account_id,
-                    TransactionModel.counter_account_id == account_id,
-                )
-            ),
             posting_ids,
             statement_ids,
             select(AccountReconciliationModel.id).where(
@@ -413,8 +412,8 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             select(InstallmentModel.id).where(
                 InstallmentModel.account_id == account_id
             ),
-            select(GoalSavingsProfileModel.goal_id).where(
-                GoalSavingsProfileModel.funding_account_id == account_id
+            select(GoalFundingBindingModel.goal_id).where(
+                GoalFundingBindingModel.funding_account_id == account_id
             ),
             select(GoalFundingSourceModel.id).where(
                 GoalFundingSourceModel.source_account_id == account_id
@@ -433,12 +432,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         *,
         account_id,
         confirmed_statements_only: bool,
-        effective_postings_only: bool = False,
     ) -> int:
         dependency_ids = self._account_dependency_ids(
             account_id,
             confirmed_statements_only=confirmed_statements_only,
-            effective_postings_only=effective_postings_only,
         ).subquery()
         dependency_count = await session.scalar(
             select(func.count()).select_from(dependency_ids)
@@ -483,7 +480,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 session,
                 account_id=account.id,
                 confirmed_statements_only=True,
-                effective_postings_only=True,
             )
             > 0
         ):
@@ -492,34 +488,12 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 "cannot be deleted"
             )
 
-    async def _delete_inactive_journal_history(
-        self,
-        session,
-        *,
-        account_id,
-    ) -> None:
-        """Purge audit-only entries after explicit permanent account deletion."""
-        stmt = (
-            select(JournalEntryModel)
-            .join(
-                PostingModel,
-                PostingModel.journal_entry_id == JournalEntryModel.id,
-            )
-            .where(
-                PostingModel.account_id == account_id,
-                JournalEntryModel.status.in_(("voided", "superseded")),
-            )
-            .distinct()
-        )
-        for journal_entry in (await session.execute(stmt)).scalars().all():
-            await session.delete(journal_entry)
-
     async def create_account(
         self,
         name: str,
         currency_code: str,
         account_type: str = "asset",
-        opening_balance: float = 0.0,
+        opening_balance: Decimal = Decimal("0"),
         opening_balance_as_of: date | None = None,
         include_net_worth: bool = True,
         notes: str | None = None,
@@ -530,6 +504,13 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         seed_statement: dict[str, Any] | None = None,
         business_date: date | None = None,
     ) -> dict[str, Any]:
+        account_type = _normalize_account_type(account_type)
+        currency_code = normalize_currency_code(currency_code)
+        normalized_opening_balance = self._validated_opening_balance(
+            account_type=account_type,
+            opening_balance=opening_balance,
+            currency=currency_code,
+        )
         async with session_scope() as session:
             # Use resolved ledger_id only for the FK constraint
             ledger_id = await self._resolve_ledger_id(session)
@@ -539,8 +520,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 name=account_name,
             )
-            account_type = _normalize_account_type(account_type)
-            currency_code = normalize_currency_code(currency_code)
             normalized_credit_card = _normalize_credit_card_payload(
                 credit_card,
                 currency=currency_code,
@@ -560,10 +539,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         "default_funding_account_id"
                     ),
                 )
-            normalized_opening_balance = self._normalize_opening_balance(
-                account_type=account_type,
-                opening_balance=self._to_decimal(opening_balance),
-            )
             effective_business_date = business_date or ledger_business_date()
             if (
                 opening_balance_as_of is not None
@@ -612,10 +587,16 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         seed_statement["due_date"],
                         field_name="seed_statement.due_date",
                     )
-                    statement_balance = self._to_decimal(
-                        seed_statement["statement_balance"]
+                    statement_balance = self._validated_exact_money(
+                        seed_statement["statement_balance"],
+                        currency=currency_code,
+                        field="seed_statement.statement_balance",
                     )
-                    minimum_due = self._to_decimal(seed_statement["minimum_due"])
+                    minimum_due = self._validated_exact_money(
+                        seed_statement["minimum_due"],
+                        currency=currency_code,
+                        field="seed_statement.minimum_due",
+                    )
                 except KeyError as exc:
                     raise ValueError(
                         f"seed_statement.{exc.args[0]} is required"
@@ -675,6 +656,36 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         if account_type.strip().lower() in {"liability", "credit_card"}:
             return -abs(opening_balance)
         return opening_balance
+
+    @classmethod
+    def _validated_exact_money(
+        cls,
+        value: Decimal | int | str,
+        *,
+        currency: str,
+        field: str,
+    ) -> Decimal:
+        if isinstance(value, bool | float):
+            raise ValueError(f"{field} must use an exact decimal value")
+        return validate_currency_amount_precision(cls._to_decimal(value), currency)
+
+    @classmethod
+    def _validated_opening_balance(
+        cls,
+        *,
+        account_type: str,
+        opening_balance: Decimal | int | str,
+        currency: str,
+    ) -> Decimal:
+        amount = cls._normalize_opening_balance(
+            account_type=account_type,
+            opening_balance=cls._validated_exact_money(
+                opening_balance,
+                currency=currency,
+                field="opening_balance",
+            ),
+        )
+        return amount
 
     async def get_account_by_id(
         self,
@@ -758,29 +769,50 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 last_activity_date=activity_by_id.get(account.id),
             )
 
+            source_account = aliased(AccountModel)
+            destination_account = aliased(AccountModel)
             tx_stmt = (
-                select(TransactionModel)
-                .options(
-                    selectinload(TransactionModel.account),
-                    selectinload(TransactionModel.counter_account),
+                select(
+                    CurrentTransactionModel,
+                    source_account.name.label("source_account_name"),
+                    destination_account.name.label("destination_account_name"),
+                )
+                .join(
+                    source_account,
+                    (source_account.id == CurrentTransactionModel.account_id)
+                    & (source_account.ledger_id == CurrentTransactionModel.ledger_id),
+                )
+                .outerjoin(
+                    destination_account,
+                    (destination_account.id == CurrentTransactionModel.counter_account_id)
+                    & (
+                        destination_account.ledger_id
+                        == CurrentTransactionModel.ledger_id
+                    ),
                 )
                 .where(
+                    CurrentTransactionModel.ledger_id == account.ledger_id,
                     or_(
-                        TransactionModel.account_id == account.id,
-                        TransactionModel.counter_account_id == account.id,
+                        CurrentTransactionModel.account_id == account.id,
+                        CurrentTransactionModel.counter_account_id == account.id,
                     )
                 )
                 .order_by(
-                    TransactionModel.date.desc(),
-                    TransactionModel.created_at.desc(),
+                    CurrentTransactionModel.date.desc(),
+                    CurrentTransactionModel.created_at.desc(),
                 )
                 .limit(3)
             )
-            transactions = (await session.execute(tx_stmt)).scalars().all()
+            transactions = (await session.execute(tx_stmt)).all()
             return {
                 "account": account_payload,
                 "recent_transactions": [
-                    self._to_preview_transaction_dict(tx) for tx in transactions
+                    self._to_preview_transaction_dict(
+                        tx,
+                        source_account_name=source_name,
+                        destination_account_name=destination_name,
+                    )
+                    for tx, source_name, destination_name in transactions
                 ],
             }
 
@@ -791,7 +823,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         currency_code: str | None = None,
         include_net_worth: bool | None = None,
         notes: str | None = None,
-        opening_balance: float | None = None,
+        opening_balance: Decimal | None = None,
         account_type: str | None = None,
         card_network: str | None = None,
         card_last4: str | None | object = _UNSET,
@@ -820,12 +852,24 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 if currency_code is not None
                 else account.currency
             )
+            next_opening_balance = (
+                self._validated_opening_balance(
+                    account_type=next_account_type,
+                    opening_balance=opening_balance,
+                    currency=next_currency,
+                )
+                if opening_balance is not None
+                else validate_currency_amount_precision(
+                    Decimal(account.opening_balance),
+                    next_currency,
+                )
+            )
             if (
                 next_account_type != account.type
                 or next_currency != account.currency
                 or (
                     opening_balance is not None
-                    and self._to_decimal(opening_balance) != account.opening_balance
+                    and next_opening_balance != account.opening_balance
                 )
             ):
                 await self._assert_structural_change_allowed(
@@ -851,10 +895,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             if notes is not None:
                 account.notes = notes
             if opening_balance is not None:
-                account.opening_balance = self._normalize_opening_balance(
-                    account_type=next_account_type,
-                    opening_balance=self._to_decimal(opening_balance),
-                )
+                account.opening_balance = next_opening_balance
                 if account.opening_balance != Decimal("0"):
                     account.opening_balance_as_of = ledger_business_date()
                     account.opening_balance_recorded_at = datetime.now(UTC)
@@ -928,25 +969,20 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         session,
         account_ids: list,
     ) -> dict:
-        """Latest transaction posting date per account (primary or counter account)."""
+        """Latest posted economic activity date per account."""
         if not account_ids:
             return {}
-        touches_primary = select(
-            TransactionModel.account_id.label("aid"),
-            TransactionModel.date.label("activity_date"),
-        ).where(TransactionModel.account_id.in_(account_ids))
-        touches_counter = select(
-            TransactionModel.counter_account_id.label("aid"),
-            TransactionModel.date.label("activity_date"),
-        ).where(
-            TransactionModel.counter_account_id.isnot(None),
-            TransactionModel.counter_account_id.in_(account_ids),
-        )
-        union_sq = union_all(touches_primary, touches_counter).subquery()
         stmt = select(
-            union_sq.c.aid,
-            func.max(union_sq.c.activity_date),
-        ).group_by(union_sq.c.aid)
+            PostingModel.account_id,
+            func.max(JournalEntryModel.occurred_at),
+        ).join(
+            JournalEntryModel,
+            (JournalEntryModel.ledger_id == PostingModel.ledger_id)
+            & (JournalEntryModel.id == PostingModel.journal_entry_id),
+        ).where(
+            PostingModel.account_id.in_(account_ids),
+            JournalEntryModel.status == "posted",
+        ).group_by(PostingModel.account_id)
         out: dict = {}
         for aid, max_date in (await session.execute(stmt)).all():
             if aid is not None and max_date is not None:
@@ -986,14 +1022,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             rows = (await session.execute(stmt)).scalars().all()
 
             ledger_id = await self._resolve_ledger_id(session)
-            reporting_currency = await session.scalar(
-                select(LedgerModel.reporting_currency).where(
-                    LedgerModel.id == ledger_id
-                )
-            )
-            if not reporting_currency:
-                raise RuntimeError("canonical ledger reporting currency is missing")
-            reporting_currency = reporting_currency.upper()
+            reporting_currency = await load_reporting_currency(session, ledger_id)
             fx_service = LedgerFxService(self._ledger_id)
             today = ledger_business_date()
             rate_cache: dict[tuple[str, str], Decimal] = {}
@@ -1065,10 +1094,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     "Account has financial history or active dependencies and "
                     "cannot be deleted"
                 ) from exc
-            await self._delete_inactive_journal_history(
-                session,
-                account_id=account.id,
-            )
             await session.delete(account)
             return True
 
@@ -1102,8 +1127,8 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         }
 
     async def get_all_accounts(self) -> list[dict[str, Any]]:
-        # This compatibility API feeds generic transaction, onboarding, and agent
-        # account pickers. Goal-owned virtual accounts are intentionally excluded.
+        # Generic transaction, onboarding, and agent pickers intentionally exclude
+        # Goal-owned virtual accounts.
         return await self.list_accounts(
             account_type=None,
             include_goal_virtual=False,
@@ -1114,7 +1139,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         session,
         accounts: list[AccountModel],
     ) -> dict:
-        """Ledger-scoped balances (legacy + journal), grouped by `account.ledger_id`."""
+        """Ledger-scoped balances from the canonical posted-Posting Module."""
         by_ledger: dict = defaultdict(list)
         for account in accounts:
             by_ledger[account.ledger_id].append(account)
@@ -1226,29 +1251,29 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         rows = (
             await session.execute(
                 select(
-                    TransactionModel.date,
-                    TransactionModel.type,
-                    TransactionModel.amount,
-                    TransactionModel.account_id,
-                    TransactionModel.counter_account_id,
-                    TransactionModel.ledger_id,
-                    JournalEntryModel.entry_kind,
-                    func.coalesce(
-                        JournalEntryModel.source_type,
-                        TransactionModel.source_type,
-                    ).label("source_type"),
+                    CurrentTransactionModel.date,
+                    CurrentTransactionModel.ledger_id,
+                    CurrentTransactionModel.entry_kind,
+                    CurrentTransactionModel.source_type,
+                    PostingModel.account_id.label("touch_account_id"),
+                    PostingModel.amount_signed.label("card_amount_signed"),
+                    PostingModel.currency.label("card_currency"),
                 )
-                .outerjoin(
-                    JournalEntryModel,
-                    JournalEntryModel.id == TransactionModel.journal_entry_id,
+                .join(
+                    PostingModel,
+                    (PostingModel.ledger_id == CurrentTransactionModel.ledger_id)
+                    & (
+                        PostingModel.journal_entry_id
+                        == CurrentTransactionModel.journal_entry_id
+                    ),
                 )
                 .where(
-                    TransactionModel.date >= min_start,
-                    TransactionModel.date <= today,
-                    TransactionModel.ledger_id.in_(ledger_ids),
-                    or_(
-                        TransactionModel.account_id.in_(account_ids),
-                        TransactionModel.counter_account_id.in_(account_ids),
+                    CurrentTransactionModel.date >= min_start,
+                    CurrentTransactionModel.date <= today,
+                    CurrentTransactionModel.ledger_id.in_(ledger_ids),
+                    PostingModel.account_id.in_(account_ids),
+                    PostingModel.posting_role.in_(
+                        ("source", "destination", "settlement", "primary")
                     ),
                 )
             )
@@ -1266,23 +1291,16 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         for row in rows:
             flow = {
                 "date": row.date,
-                "type": row.type,
-                "amount": row.amount,
-                "source_account_id": row.account_id,
-                "destination_account_id": row.counter_account_id,
+                "card_amount_signed": row.card_amount_signed,
+                "card_currency": row.card_currency,
                 "entry_kind": row.entry_kind,
                 "source_type": row.source_type,
             }
             if (
-                row.account_id in flows_by_account
-                and row.ledger_id == account_ledger[row.account_id]
+                row.touch_account_id in flows_by_account
+                and row.ledger_id == account_ledger[row.touch_account_id]
             ):
-                flows_by_account[row.account_id].append(flow)
-            if (
-                row.counter_account_id in flows_by_account
-                and row.ledger_id == account_ledger[row.counter_account_id]
-            ):
-                flows_by_account[row.counter_account_id].append(flow)
+                flows_by_account[row.touch_account_id].append(flow)
 
         no_carry_rows = (
             await session.execute(
@@ -1326,7 +1344,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 payment_due_day=profile.payment_due_day,
                 as_of=today,
                 flows=flows_by_account.get(account.id, []),
-                account_id=account.id,
                 first_cycle_start=first_cycle_starts[account.id],
                 opening_owed=opening_owed,
                 minimum_payment_rule=profile.minimum_payment_rule,
@@ -1386,7 +1403,13 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "last_activity_date": last_activity_date,
         }
 
-    def _to_preview_transaction_dict(self, tx: TransactionModel) -> dict[str, Any]:
+    def _to_preview_transaction_dict(
+        self,
+        tx: CurrentTransactionModel,
+        *,
+        source_account_name: str,
+        destination_account_name: str | None,
+    ) -> dict[str, Any]:
         return {
             "id": self._uuid_str(tx.id),
             "transaction_type": tx.type,
@@ -1395,10 +1418,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "transaction_date": tx.date.isoformat(),
             "description": tx.description,
             "source_account_id": self._uuid_str(tx.account_id),
-            "source_account": tx.account.name if tx.account is not None else "",
+            "source_account": source_account_name,
             "destination_account_id": self._uuid_str(tx.counter_account_id),
             "destination_account": (
-                tx.counter_account.name if tx.counter_account is not None else ""
+                destination_account_name or ""
             ),
         }
 

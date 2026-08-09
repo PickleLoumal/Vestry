@@ -65,6 +65,8 @@ class BudgetPlanCategoryItem(BaseModel):
     spent: float
     remaining: float
     utilization_pct: float
+    overspend_amount: float
+    overspend_pct: float
     allocation_pct: float
     period_daily_budget_amount: float
     daily_budget_amount: float
@@ -87,6 +89,8 @@ class BudgetPlanTagItem(BaseModel):
     spent: float
     remaining: float
     utilization_pct: float
+    overspend_amount: float
+    overspend_pct: float
     allocation_pct: float
     period_daily_budget_amount: float
     daily_budget_amount: float

@@ -5,12 +5,12 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { BudgetPlanTagAllocationAmount } from './budgetPlanTagAllocationAmount'
 
 /**
  * Editable allocation for one required business tag.
  */
 export interface BudgetPlanTagAllocation {
   tag: string
-  /** @minimum 0 */
-  amount: number
+  amount: BudgetPlanTagAllocationAmount
 }

@@ -91,42 +91,17 @@ export const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldCon
     { key: 'exclude_from_ei', label: 'Exclude From EI', kind: 'boolean' },
     { key: 'notes', label: 'Notes', kind: 'text' },
   ],
-  create_goal: [
-    { key: 'title', label: 'Title', kind: 'text' },
+  create_goal: [{ key: 'definition', label: 'Definition', kind: 'json' }],
+  revise_goal_definition: [{ key: 'definition', label: 'Definition', kind: 'json' }],
+  transition_goal_lifecycle: [
     {
-      key: 'kind',
-      label: 'Goal type',
+      key: 'to_state',
+      label: 'Lifecycle',
       kind: 'select',
-      options: ['quantified', 'savings'],
+      options: ['active', 'paused', 'archived'],
     },
-    { key: 'template_id', label: 'Template', kind: 'text' },
-    {
-      key: 'status',
-      label: 'Status',
-      kind: 'select',
-      options: ['draft', 'active', 'paused', 'completed', 'archived'],
-    },
-    {
-      key: 'priority',
-      label: 'Priority',
-      kind: 'select',
-      options: ['critical', 'standard', 'aspirational'],
-    },
-    {
-      key: 'scope_type',
-      label: 'Scope',
-      kind: 'select',
-      options: ['ledger', 'account', 'category', 'tag'],
-    },
-    { key: 'scope_ref_id', label: 'Scope reference', kind: 'text' },
-    { key: 'scope_value', label: 'Scope value', kind: 'text' },
-    { key: 'primary_metric', label: 'Primary metric', kind: 'json' },
-    { key: 'guardrails', label: 'Guardrails', kind: 'json' },
-    { key: 'target_date', label: 'Target date', kind: 'date' },
-    { key: 'savings', label: 'Savings funding', kind: 'json' },
-    { key: 'metadata', label: 'Metadata', kind: 'json' },
+    { key: 'reason', label: 'Reason', kind: 'text' },
   ],
-  update_goal: [{ key: 'patch', label: 'Patch', kind: 'json' }],
   contribute_goal_funds: [
     { key: 'source_account_id', label: 'Source account', kind: 'text' },
     { key: 'amount', label: 'Amount', kind: 'number' },
@@ -140,6 +115,30 @@ export const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldCon
     { key: 'settled_amount', label: 'Settled amount', kind: 'number' },
     { key: 'executed_fx_rate', label: 'FX rate', kind: 'number' },
     { key: 'fx_fee_amount', label: 'FX fee', kind: 'number' },
+  ],
+  bind_goal_funding: [
+    {
+      key: 'funding_mode',
+      label: 'Funding mode',
+      kind: 'select',
+      options: ['existing', 'virtual'],
+    },
+    { key: 'existing_account_id', label: 'Existing account', kind: 'text' },
+  ],
+  rebind_goal_funding: [
+    {
+      key: 'funding_mode',
+      label: 'Funding mode',
+      kind: 'select',
+      options: ['existing', 'virtual'],
+    },
+    { key: 'existing_account_id', label: 'Existing account', kind: 'text' },
+    { key: 'reason', label: 'Reason', kind: 'text' },
+  ],
+  unbind_goal_funding: [{ key: 'reason', label: 'Reason', kind: 'text' }],
+  archive_goal: [
+    { key: 'replacement_account_ids', label: 'Replacement accounts', kind: 'json' },
+    { key: 'fx_overrides', label: 'FX overrides', kind: 'json' },
   ],
 }
 

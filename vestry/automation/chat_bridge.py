@@ -80,6 +80,7 @@ def build_automation_event_listener(
         lifecycle_error = _event_error(record.event)
         terminal_or_pause_events = {
             "run_completed",
+            "run_interrupted",
             "run_failed",
             "tool_permission_request",
         }
@@ -96,12 +97,20 @@ def build_automation_event_listener(
         try:
             with ledger_owner_scope(record.user_id):
                 if lifecycle_event in terminal_or_pause_events:
-                    if lifecycle_event == "run_failed":
+                    if lifecycle_event in {"run_interrupted", "run_failed"}:
                         await service.handle_chat_runtime_event(
                             chat_run_id=record.run_id,
                             event_type=lifecycle_event,
-                            error=lifecycle_error,
-                            retryable=_event_retryable(record.event),
+                            error=(
+                                lifecycle_error
+                                if lifecycle_event == "run_failed"
+                                else None
+                            ),
+                            retryable=(
+                                _event_retryable(record.event)
+                                if lifecycle_event == "run_failed"
+                                else False
+                            ),
                         )
                     elif lifecycle_event == "run_completed":
                         terminal = RunCompletedEvent.model_validate_json(

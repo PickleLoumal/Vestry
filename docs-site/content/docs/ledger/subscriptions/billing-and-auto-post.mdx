@@ -7,20 +7,22 @@ Every active subscription has a canonical billing schedule. Vestry uses that sch
 
 ## How the schedule is calculated
 
-The billing anchor and frequency define the recurring sequence:
+The effective-dated schedule revision defines the recurring sequence:
 
-- weekly occurrences remain on the anchor weekday;
-- monthly occurrences remain on the anchor day where possible;
-- quarterly occurrences repeat every three months from the anchor phase;
-- yearly occurrences repeat in the anchor month and day.
+- weekly occurrences remain on the selected weekday;
+- monthly occurrences preserve a selected day or explicit end-of-month rule;
+- quarterly occurrences preserve the selected month within the quarter and its day rule;
+- yearly occurrences preserve the selected month of year and its day rule.
 
-For month-end anchors, Vestry clamps the date to the last valid day of shorter months.
+A specific day that does not exist in a shorter month uses the last valid day without losing the original day intent. An explicit end-of-month rule stays tied to month end, and a February 29 yearly rule stays yearly across non-leap years.
 
 When a subscription is first recorded with an old anchor, Vestry establishes an effective schedule start instead of automatically generating its entire historical sequence. This prevents a newly created definition from producing years of artificial overdue charges.
 
 ## How a charge is related to the schedule
 
 Auto-posted transactions carry stable subscription and occurrence identities. Vestry can therefore recognize their exact schedule slot even after the transaction is viewed elsewhere.
+
+They also retain the schedule revision and business date used by the posting run. A later schedule edit therefore does not detach a historical transaction from the rule and occurrence that produced it.
 
 For compatible historical or manually entered transactions, the subscription repository can recognize a charge using:
 

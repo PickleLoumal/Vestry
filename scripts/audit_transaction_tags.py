@@ -42,7 +42,7 @@ except ImportError:
 from sqlalchemy import select
 
 from vestry.ledger.db import initialize_ledger_engine, session_scope
-from vestry.ledger.models import TransactionModel
+from vestry.ledger.models import CurrentTransactionModel
 from vestry.ledger.tag_query import (
     _ALL_BUSINESS_TAGS,
     SYSTEM_AND_IMPORT_TAGS,
@@ -89,8 +89,9 @@ async def run_audit(*, fmt: str, strict: bool) -> int:
     violations_by_id: dict[str, list[str]] = {}
 
     async with session_scope() as session:
-        stmt = select(TransactionModel).order_by(
-            TransactionModel.date.desc(), TransactionModel.created_at.desc()
+        stmt = select(CurrentTransactionModel).order_by(
+            CurrentTransactionModel.date.desc(),
+            CurrentTransactionModel.created_at.desc(),
         )
         rows = (await session.execute(stmt)).scalars().all()
 

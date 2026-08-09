@@ -7,6 +7,6 @@
  */
 
 /**
- * Compatibility settlement currency for same-currency writes
+ * Account currency for a same-currency write
  */
 export type TransactionCreateRequestCurrency = string | null

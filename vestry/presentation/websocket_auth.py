@@ -15,7 +15,7 @@ from vestry.presentation.dependencies.auth import USER_SESSION_COOKIE_NAME
 
 logger = get_logger(__name__)
 
-WS_MARKER_SUBPROTOCOL = "vestry.v1"
+WS_MARKER_SUBPROTOCOL = "vestry.v2"
 
 
 def parse_ws_subprotocols(websocket: WebSocket) -> list[str]:
@@ -28,7 +28,7 @@ def accepted_ws_subprotocol(websocket: WebSocket) -> str | None:
     return WS_MARKER_SUBPROTOCOL if WS_MARKER_SUBPROTOCOL in offered else None
 
 
-def has_legacy_bearer_subprotocol(websocket: WebSocket) -> bool:
+def has_bearer_subprotocol(websocket: WebSocket) -> bool:
     return any(
         protocol.startswith("bearer.") for protocol in parse_ws_subprotocols(websocket)
     )
@@ -95,7 +95,7 @@ __all__ = [
     "accepted_ws_subprotocol",
     "authorize_ws",
     "desktop_startup_token_valid",
-    "has_legacy_bearer_subprotocol",
+    "has_bearer_subprotocol",
     "parse_ws_subprotocols",
     "ws_origin_allowed",
 ]

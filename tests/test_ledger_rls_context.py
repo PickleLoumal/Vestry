@@ -107,3 +107,33 @@ async def test_session_scope_rejects_unsafe_schema_identifier(monkeypatch) -> No
     with pytest.raises(ValueError, match="LEDGER_DB_SCHEMA"):
         async with ledger_db.session_scope():
             pass
+
+
+@pytest.mark.asyncio
+async def test_session_scope_borrows_caller_owned_unit_of_work(monkeypatch) -> None:
+    session = _FakeSession()
+
+    async def _must_not_initialize() -> object:
+        raise AssertionError("borrowed Ledger session must not initialize an engine")
+
+    monkeypatch.setattr(ledger_db, "initialize_ledger_engine", _must_not_initialize)
+
+    with ledger_db.ledger_unit_of_work_scope(session):  # type: ignore[arg-type]
+        async with ledger_db.session_scope() as yielded:
+            assert yielded is session
+
+    assert session.executed == []
+    assert session.committed is False
+    assert session.rolled_back is False
+
+
+def test_ledger_unit_of_work_rejects_a_different_nested_session() -> None:
+    first = _FakeSession()
+    second = _FakeSession()
+
+    with (
+        ledger_db.ledger_unit_of_work_scope(first),  # type: ignore[arg-type]
+        pytest.raises(RuntimeError, match="cannot mix"),
+        ledger_db.ledger_unit_of_work_scope(second),  # type: ignore[arg-type]
+    ):
+        pass

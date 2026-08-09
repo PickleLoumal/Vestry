@@ -71,14 +71,7 @@ const completedTool = ({
   },
 })
 
-const exampleTimeline: RunTimelineItem[] = [
-  {
-    kind: 'commentary',
-    itemId: 'commentary-plan',
-    phase: 'commentary',
-    status: 'completed',
-    text: 'I’ll reconcile the account position, recent cash flow, and recurring commitments before drawing a conclusion.',
-  },
+const exampleTimeline: Exclude<RunTimelineItem, { kind: 'commentary' }>[] = [
   completedTool({
     callId: 'call-financial-position',
     toolName: 'ledger_financial_position_read',
@@ -86,13 +79,6 @@ const exampleTimeline: RunTimelineItem[] = [
     durationMs: 420,
     detail: 'Loaded balances across 4 active accounts',
   }),
-  {
-    kind: 'commentary',
-    itemId: 'commentary-cash-flow',
-    phase: 'commentary',
-    status: 'completed',
-    text: 'The balance snapshot is clear. Next I’m checking whether the recent surplus is stable or driven by a one-off month.',
-  },
   completedTool({
     callId: 'call-cash-flow',
     toolName: 'ledger_cash_flow_read',
@@ -110,20 +96,13 @@ const exampleTimeline: RunTimelineItem[] = [
   {
     kind: 'thinking',
     itemId: 'thinking-synthesis',
-    status: 'streaming',
+    completedAtMs: null,
     durationMs: 2_800,
     text: [
       'The account balances provide enough liquidity for the near term.',
       'Recent cash flow is positive in four of the last six months, so I should avoid treating the strongest month as the baseline.',
       'Recurring commitments reduce the usable monthly surplus; the recommendation should preserve a buffer before allocating the remainder.',
     ].join('\n\n'),
-  },
-  {
-    kind: 'commentary',
-    itemId: 'commentary-synthesis',
-    phase: 'commentary',
-    status: 'streaming',
-    text: 'I have the evidence I need and I’m turning it into a concise recommendation.',
   },
 ]
 

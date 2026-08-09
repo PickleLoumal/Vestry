@@ -76,6 +76,12 @@ For any proposal-capable or mutating workflow, inspect the owning product page a
 - **Display contract** describes how a result may be presented.
 - **Result** in the inspector describes the registered result contract, not necessarily the latest data alone.
 
+The registered result is validated as a typed contract. Tools can retain a complete structured output and its supporting Evidence rather than cutting it at a fixed character count. A large result can still be projected into a smaller model-facing view for the current task, so a concise Chat answer does not prove that the saved tool snapshot was incomplete.
+
+Internal model references are not part of the public contract. Run-local aliases, private tool plumbing, and call identifiers can appear in developer diagnostics but are stripped from ordinary answer prose and user-facing Evidence. Use the saved run ID, call ID, payload, availability state, and typed validation issues when diagnosing a tool; do not copy private references into a user instruction.
+
+A failed tool closes with an explicit result state. Valid Evidence returned by sibling tools remains available to the answer, while malformed output, an unknown capability, or an invalid Evidence contract fails locally instead of leaving the complete Chat run permanently active.
+
 ## Safety guidance
 
 - Prefer read-only tools for diagnosis.

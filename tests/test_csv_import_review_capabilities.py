@@ -107,6 +107,9 @@ def test_every_live_issue_has_exactly_one_capability_owner() -> None:
         ),
         ("missing_category", "category"): ReviewCapabilityId.CATEGORY,
         ("category_type_mismatch", "category"): ReviewCapabilityId.CATEGORY,
+        ("source_parent_category_requires_leaf", "category"): (
+            ReviewCapabilityId.CATEGORY
+        ),
         ("unapproved_counter_account", "counter_account"): (
             ReviewCapabilityId.TRANSFER_RELATIONSHIP
         ),
@@ -145,7 +148,7 @@ def test_every_live_issue_has_exactly_one_capability_owner() -> None:
         ("ledger_rejected", "commit"): ReviewCapabilityId.LEDGER_PRECISION,
     }
 
-    assert len({code for code, _field in expected}) == 30
+    assert len({code for code, _field in expected}) == 31
     assert CSV_REVIEW_CAPABILITY_REGISTRY.supported_issue_codes == frozenset(
         code for code, _field in expected
     )
@@ -167,11 +170,12 @@ def test_every_readiness_blocker_reuses_an_existing_capability_owner() -> None:
         "same_transfer_account": ReviewCapabilityId.TRANSFER_RELATIONSHIP,
         "missing_category": ReviewCapabilityId.CATEGORY,
         "category_type_mismatch": ReviewCapabilityId.CATEGORY,
+        "source_parent_category_requires_leaf": ReviewCapabilityId.CATEGORY,
         "fx_settlement": ReviewCapabilityId.FX_SETTLEMENT,
         "ledger_rejected": ReviewCapabilityId.LEDGER_PRECISION,
     }
 
-    assert len(expected) == 11
+    assert len(expected) == 12
     assert CSV_REVIEW_CAPABILITY_REGISTRY.supported_blocker_codes == frozenset(
         expected
     )
@@ -358,9 +362,9 @@ def test_each_capability_declares_the_complete_dispatch_contract() -> None:
 
 
 def test_production_review_sets_are_the_registry_sets() -> None:
-    assert len(REVIEW_ISSUE_CODES) == 30
+    assert len(REVIEW_ISSUE_CODES) == 31
     assert CSV_REVIEW_CAPABILITY_REGISTRY.supported_issue_codes == REVIEW_ISSUE_CODES
-    assert len(READINESS_BLOCKER_CODES) == 11
+    assert len(READINESS_BLOCKER_CODES) == 12
     assert (
         CSV_REVIEW_CAPABILITY_REGISTRY.supported_blocker_codes
         == READINESS_BLOCKER_CODES

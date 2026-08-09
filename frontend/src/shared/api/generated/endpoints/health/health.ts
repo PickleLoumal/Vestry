@@ -29,23 +29,12 @@ Returns:
     Health status with timestamp and service checks.
  * @summary Health
  */
-export type healthHealthGetResponse200 = {
-  data: HealthHealthGet200
-  status: 200
-}
-
-export type healthHealthGetResponseSuccess = healthHealthGetResponse200 & {
-  headers: Headers
-}
-
-export type healthHealthGetResponse = healthHealthGetResponseSuccess
-
 export const getHealthHealthGetUrl = () => {
   return `/health`
 }
 
-export const healthHealthGet = async (options?: RequestInit): Promise<healthHealthGetResponse> => {
-  return customFetch<healthHealthGetResponse>(getHealthHealthGetUrl(), {
+export const healthHealthGet = async (options?: RequestInit): Promise<HealthHealthGet200> => {
+  return customFetch<HealthHealthGet200>(getHealthHealthGetUrl(), {
     ...options,
     method: 'GET',
   })
@@ -65,8 +54,8 @@ export const getHealthHealthGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getHealthHealthGetQueryKey()
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof healthHealthGet>>> = ({ signal }) =>
-    healthHealthGet(signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof healthHealthGet>>> = () =>
+    healthHealthGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof healthHealthGet>>,
@@ -149,25 +138,12 @@ export function useHealthHealthGet<
  * Report whether every required local runtime dependency is usable.
  * @summary Readiness
  */
-export type readinessReadyGetResponse200 = {
-  data: ReadinessReadyGet200
-  status: 200
-}
-
-export type readinessReadyGetResponseSuccess = readinessReadyGetResponse200 & {
-  headers: Headers
-}
-
-export type readinessReadyGetResponse = readinessReadyGetResponseSuccess
-
 export const getReadinessReadyGetUrl = () => {
   return `/ready`
 }
 
-export const readinessReadyGet = async (
-  options?: RequestInit
-): Promise<readinessReadyGetResponse> => {
-  return customFetch<readinessReadyGetResponse>(getReadinessReadyGetUrl(), {
+export const readinessReadyGet = async (options?: RequestInit): Promise<ReadinessReadyGet200> => {
+  return customFetch<ReadinessReadyGet200>(getReadinessReadyGetUrl(), {
     ...options,
     method: 'GET',
   })
@@ -187,8 +163,8 @@ export const getReadinessReadyGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getReadinessReadyGetQueryKey()
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof readinessReadyGet>>> = ({ signal }) =>
-    readinessReadyGet(signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof readinessReadyGet>>> = () =>
+    readinessReadyGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readinessReadyGet>>,

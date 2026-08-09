@@ -517,7 +517,7 @@ def test_deep_scan_emits_liquid_assets_fact() -> None:
 # ---------------------------------------------------------------------------
 
 
-_QUANT_EVIDENCE_ONLY_TOOL_NAMES = (
+_EVIDENCE_ONLY_TOOL_NAMES = (
     "quant_deep_scan",
     "quant_get_balance",
     "quant_get_expenses",
@@ -527,7 +527,9 @@ _QUANT_EVIDENCE_ONLY_TOOL_NAMES = (
     "quant_simulate_spending",
     "quant_analyze_drawdown",
     "quant_account_snapshot",
-    "quant_get_goals",
+    "goal_portfolio_read",
+    "goal_definition_read",
+    "goal_health_series_read",
     "quant_eval_formula",
 )
 
@@ -543,7 +545,7 @@ def test_quant_tools_opt_into_evidence_only() -> None:
     )
     defs_by_name = {td.name: td for td in reg.tool_defs}
 
-    for name in _QUANT_EVIDENCE_ONLY_TOOL_NAMES:
+    for name in _EVIDENCE_ONLY_TOOL_NAMES:
         tool_def = defs_by_name.get(name)
         assert tool_def is not None, f"missing tool def: {name}"
         assert tool_def.results.model_view == "evidence_only", name

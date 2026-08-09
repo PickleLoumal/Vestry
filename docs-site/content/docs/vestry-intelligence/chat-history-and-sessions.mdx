@@ -74,6 +74,10 @@ Switching to another session does not stop the active turn. Vestry can continue 
 
 A temporary network interruption also does not require the completed part of the turn to be sent again. Runtime events are saved before they are delivered to the interface, so Vestry can replay missed activity after the connection returns.
 
+Long-running tools can publish ordered progress from durable, idempotent checkpoints before the provider finishes. A checkpoint records committed work; it is not itself permission for an ordinary write tool to expose a half-finished mutation. When a supported tool resumes, it continues from the saved frontier instead of intentionally repeating an accepted action.
+
+The Working timeline coalesces high-frequency progress while preserving causal order, stable tool-row identity, and terminal states. Unchanged completed rows remain settled instead of being remounted for every streamed update. A smoother timeline is presentation behavior; the saved runtime events and final result remain the recovery source of truth.
+
 Use **Stop** when you intend to cancel the active execution. Leaving the session and stopping the turn are different actions.
 
 ## Continue after a permission request
@@ -81,6 +85,8 @@ Use **Stop** when you intend to cancel the active execution. Leaving the session
 A tool permission request pauses the current turn at a controlled boundary. Approving or rejecting it continues the same turn; it does not submit the original question as a new request.
 
 Vestry saves the continuation state needed to resume after the decision. Work and tool results already committed before the pause are not supposed to run again. If Vestry cannot safely recover that continuation, it fails the turn instead of knowingly repeating a completed side effect.
+
+The resumed request restores deterministic tool discovery and merges into the existing tool frontier. It should not create a duplicate tool row, call, result, answer, or business action merely because the permission decision arrived after a reconnect.
 
 This distinction is separate from proposal approval. Tool permission authorizes a capability to run. A proposal decision authorizes, rejects, or edits the resulting product change. See the documentation for the feature that owns that proposal for its complete workflow.
 
@@ -121,6 +127,12 @@ The transcript you can reopen is not identical to the bounded context sent to th
 
 In a long session, Vestry can compact older model-facing material into a checkpoint. The checkpoint preserves the objective, relevant earlier work, unresolved items, and recent conversation needed to continue. Compaction does not create a new session and does not, by itself, remove the visible transcript.
 
+The active request—not an older superseded request—owns the compacted turn. Vestry retains the current model and reasoning choice, committed tool state, permission continuation, business context, and the complete Evidence ledger outside the smaller model-facing view. Large active requests are bounded without restoring an earlier objective. Visible Thinking can pause while this maintenance step runs and resume when provider work continues; that pause is not a new answer or a lost session.
+
+One turn also pins one ledger business date from admission through tool calls, permission resumes, and final answer generation. A long-running request therefore does not silently cross into a different financial day halfway through its calculations. Starting a new turn can resolve a new business date.
+
+Provider-reported active-context usage is combined with Vestry's own additions to decide when compaction is needed. This reduces both premature compaction and late failures without changing the visible transcript. After recovery, the provider receives one coherent continuation rather than a synthesized duplicate user request or an already-consumed tool result.
+
 Important instructions should still live in the appropriate durable product record or be stated again when exact wording matters. Current balances, prices, dates, and other changing facts should be read again rather than treated as permanently valid because they appeared earlier in the conversation.
 
 ## Edit an earlier request
@@ -160,6 +172,8 @@ As with edit, regeneration changes the active branch from the selected point. A 
 ## Use feedback
 
 Thumbs feedback belongs to the specific answer on which it was given. You can mark an answer useful, mark it unhelpful, or clear the selection without rewriting the answer.
+
+When an answer is unhelpful, you can select more than one reason. The reasons remain attached to that answer as one feedback record; adding a second reason does not submit a second financial action or alter the answer's Evidence.
 
 Feedback can also influence future assistance:
 

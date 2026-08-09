@@ -4,6 +4,7 @@ import base64
 import json
 from decimal import Decimal
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -144,11 +145,13 @@ def test_build_row_payload_marks_foreign_purchase_estimates():
     payload = cookie_import._build_row_payload(
         row,
         account,
+        category_id="category-1",
         settled_amount=Decimal("88.20"),
         estimated_rate=Decimal("0.0525"),
     )
 
     assert payload["type"] == "expense"
+    assert payload["category_id"] == "category-1"
     assert payload["entry_kind"] == "foreign_purchase"
     assert payload["original_amount"] == Decimal("1680")
     assert payload["original_currency"] == "JPY"
@@ -281,6 +284,19 @@ def test_normalize_installment_overrides_preserves_zero_regular_payment():
     )
 
     assert overrides["Kyoto/2026"].regular_payment_amount == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_cookie_import_uses_canonical_ledger_resolver() -> None:
+    ledger_id = uuid4()
+
+    class _LedgerRepository:
+        async def ensure_primary_ledger(self):
+            return ledger_id
+
+    resolved = await cookie_import._ensure_primary_ledger(_LedgerRepository())
+
+    assert resolved == str(ledger_id)
 
 
 @pytest.mark.asyncio

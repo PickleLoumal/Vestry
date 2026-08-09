@@ -30,7 +30,7 @@ export interface TransactionCreateRequest {
   type: TransactionCreateRequestType
   /** Transaction amount (positive) */
   amount: TransactionCreateRequestAmount
-  /** Compatibility settlement currency for same-currency writes */
+  /** Account currency for a same-currency write */
   currency?: TransactionCreateRequestCurrency
   /** Journal entry kind for journal-backed writes */
   entry_kind?: TransactionCreateRequestEntryKind

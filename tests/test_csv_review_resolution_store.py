@@ -22,6 +22,7 @@ from vestry.imports.errors import (
     CsvImportStateError,
     CsvReviewResolutionLeaseConflict,
 )
+from vestry.imports.models import CsvReviewResolutionBatchReceiptModel
 from vestry.imports.parser import parse_csv
 from vestry.imports.recurring import recurring_candidate_id
 from vestry.imports.review_action_engine import (
@@ -50,6 +51,7 @@ from vestry.imports.review_actions import (
 from vestry.imports.service import CsvImportService
 from vestry.imports.store import (
     InMemoryCsvImportStore,
+    PostgresCsvImportStore,
     _duplicate_candidate_records_match,
     _duplicate_candidate_snapshots,
     _review_action_catalog_records_match,
@@ -356,6 +358,275 @@ async def test_accept_applies_typed_action_once_and_retry_returns_same_result() 
     assert retried_session.version == accepted_session.version
     assert retried_update == accepted_update
     assert not newly_accepted
+
+
+async def test_batch_accepts_resolved_items_from_a_partially_failed_run_once() -> None:
+    first = _row(1)
+    second = _row(2)
+    failed = _row(3)
+    store, session = await _seed_store(first, second, failed)
+    claim = await store.begin_review_resolution_run(
+        session_id=session.id,
+        owner_user_id=OWNER,
+        version=session.version,
+        row_ids=(first.id, second.id, failed.id),
+        provider="deepseek",
+        model="deepseek-chat",
+        provider_mode="direct",
+        prompt_version="csv-review-v1",
+    )
+    run = await store.mark_review_resolution_working(
+        run_id=claim.run.id,
+        owner_user_id=OWNER,
+        lease_owner=str(claim.run.id),
+    )
+    first_item = _action_item(
+        run=run,
+        session=session,
+        scope=ReviewScope(kind="row", row_ids=(first.id,), target_id=None),
+        basis_rows=(first,),
+        action=SetCurrencyAction(kind="set_currency", currency="CNY"),
+    )
+    second_item = _action_item(
+        run=run,
+        session=session,
+        scope=ReviewScope(kind="row", row_ids=(second.id,), target_id=None),
+        basis_rows=(second,),
+        action=SetCurrencyAction(kind="set_currency", currency="CNY"),
+    )
+    await store.record_review_resolution_result(
+        run_id=run.id,
+        owner_user_id=OWNER,
+        affected_row_ids=(first.id,),
+        items=(first_item,),
+        row_statuses={str(first.id): "ready"},
+    )
+    await store.record_review_resolution_result(
+        run_id=run.id,
+        owner_user_id=OWNER,
+        affected_row_ids=(second.id,),
+        items=(second_item,),
+        row_statuses={str(second.id): "ready"},
+    )
+    await store.fail_review_resolution_run(
+        run_id=run.id,
+        owner_user_id=OWNER,
+        error="The third row could not be resolved",
+    )
+
+    accepted_session, receipt = await store.accept_review_resolution_items(
+        session_id=session.id,
+        item_ids=(first_item.id, second_item.id),
+        owner_user_id=OWNER,
+        version=session.version,
+        idempotency_key="apply-ready-rows-1",
+    )
+
+    assert accepted_session.version == session.version + 1
+    assert receipt.before_version == session.version
+    assert receipt.after_version == accepted_session.version
+    assert [unit.status.value for unit in receipt.units] == ["accepted", "accepted"]
+    assert {item.id for unit in receipt.units for item in unit.result.items} == {
+        first_item.id,
+        second_item.id,
+    }
+    accepted_rows = await store.get_rows_by_ids(
+        session_id=session.id,
+        owner_user_id=OWNER,
+        row_ids={first.id, second.id},
+    )
+    assert {row.normalized_data["currency"] for row in accepted_rows} == {"CNY"}
+
+    replayed_session, replayed_receipt = await store.accept_review_resolution_items(
+        session_id=session.id,
+        item_ids=(first_item.id, second_item.id),
+        owner_user_id=OWNER,
+        version=session.version,
+        idempotency_key="apply-ready-rows-1",
+    )
+
+    assert replayed_session == accepted_session
+    assert replayed_receipt == receipt
+
+    persisted = CsvReviewResolutionBatchReceiptModel(
+        id=receipt.id,
+        session_id=receipt.session_id,
+        owner_user_id=OWNER,
+        idempotency_key=receipt.idempotency_key,
+        requested_item_ids=[str(item_id) for item_id in receipt.requested_item_ids],
+        before_version=receipt.before_version,
+        after_version=receipt.after_version,
+        units=PostgresCsvImportStore._batch_receipt_units_to_json(receipt.units),
+        created_at=receipt.created_at,
+    )
+    assert persisted.units[0]["result"]["row_statuses"] == (
+        receipt.units[0].result.row_statuses
+    )
+    assert "basis" not in persisted.units[0]["result"]
+
+
+async def test_batch_keeps_groups_whole_and_mapping_as_a_barrier() -> None:
+    first = _row(1)
+    second = _row(2)
+    store, session = await _seed_store(first, second)
+    _run, items = await _terminal_run(
+        store,
+        session,
+        selected_rows=(first, second),
+        item_factory=lambda current_run: (
+            _action_item(
+                run=current_run,
+                session=session,
+                scope=ReviewScope(kind="row", row_ids=(first.id,), target_id=None),
+                basis_rows=(first,),
+                action=SetCurrencyAction(kind="set_currency", currency="CNY"),
+                atomic_group_id="currency-pair",
+            ),
+            _action_item(
+                run=current_run,
+                session=session,
+                scope=ReviewScope(kind="row", row_ids=(second.id,), target_id=None),
+                basis_rows=(second,),
+                action=SetCurrencyAction(kind="set_currency", currency="CNY"),
+                atomic_group_id="currency-pair",
+            ),
+            _action_item(
+                run=current_run,
+                session=session,
+                scope=ReviewScope(kind="session", row_ids=(), target_id=None),
+                basis_rows=(first, second),
+                action=UpdateMappingAction(
+                    kind="update_mapping",
+                    mapping={
+                        **session.mapping,
+                        "currency": {"column": "Currency"},
+                    },
+                    reanalyze=True,
+                ),
+            ),
+        ),
+    )
+
+    accepted_session, receipt = await store.accept_review_resolution_items(
+        session_id=session.id,
+        item_ids=(items[0].id, items[2].id),
+        owner_user_id=OWNER,
+        version=session.version,
+        idempotency_key="atomic-and-mapping-barrier",
+    )
+
+    assert accepted_session.version == session.version + 1
+    assert [unit.status.value for unit in receipt.units] == [
+        "accepted",
+        "requires_individual_action",
+    ]
+    assert receipt.units[0].item_ids == (items[0].id, items[1].id)
+    assert receipt.units[1].item_ids == (items[2].id,)
+    assert "currency" not in accepted_session.mapping
+    assert store._review_resolution_items[items[2].id].status is (
+        CsvReviewResolutionItemStatus.RESOLVED
+    )
+
+
+async def test_batch_isolates_a_stale_unit_and_accepts_its_valid_sibling() -> None:
+    stale_row = _row(1)
+    valid_row = _row(2)
+    store, session = await _seed_store(stale_row, valid_row)
+    _run, items = await _terminal_run(
+        store,
+        session,
+        selected_rows=(stale_row, valid_row),
+        item_factory=lambda current_run: (
+            _action_item(
+                run=current_run,
+                session=session,
+                scope=ReviewScope(kind="row", row_ids=(stale_row.id,), target_id=None),
+                basis_rows=(stale_row,),
+                action=SetCurrencyAction(kind="set_currency", currency="CNY"),
+            ),
+            _action_item(
+                run=current_run,
+                session=session,
+                scope=ReviewScope(kind="row", row_ids=(valid_row.id,), target_id=None),
+                basis_rows=(valid_row,),
+                action=SetCurrencyAction(kind="set_currency", currency="CNY"),
+            ),
+        ),
+    )
+    store._rows[session.id] = [
+        replace(
+            stale_row,
+            raw_data={**stale_row.raw_data, "Description": "Changed after resolve"},
+        ),
+        valid_row,
+    ]
+
+    accepted_session, receipt = await store.accept_review_resolution_items(
+        session_id=session.id,
+        item_ids=(items[0].id, items[1].id),
+        owner_user_id=OWNER,
+        version=session.version,
+        idempotency_key="isolate-one-stale-unit",
+    )
+
+    assert accepted_session.version == session.version + 1
+    assert [unit.status.value for unit in receipt.units] == ["stale", "accepted"]
+    current_rows = await store.get_rows_by_ids(
+        session_id=session.id,
+        owner_user_id=OWNER,
+        row_ids={stale_row.id, valid_row.id},
+    )
+    rows_by_id = {row.id: row for row in current_rows}
+    assert "currency" not in rows_by_id[stale_row.id].normalized_data
+    assert rows_by_id[valid_row.id].normalized_data["currency"] == "CNY"
+
+
+async def test_batch_accepts_exact_items_across_resolution_runs_once() -> None:
+    first = _row(1)
+    second = _row(2)
+    store, session = await _seed_store(first, second)
+    _first_run, first_items = await _terminal_run(
+        store,
+        session,
+        selected_rows=(first,),
+        item_factory=lambda current_run: (
+            _action_item(
+                run=current_run,
+                session=session,
+                scope=ReviewScope(kind="row", row_ids=(first.id,), target_id=None),
+                basis_rows=(first,),
+                action=SetCurrencyAction(kind="set_currency", currency="CNY"),
+            ),
+        ),
+    )
+    _second_run, second_items = await _terminal_run(
+        store,
+        session,
+        selected_rows=(second,),
+        item_factory=lambda current_run: (
+            _action_item(
+                run=current_run,
+                session=session,
+                scope=ReviewScope(kind="row", row_ids=(second.id,), target_id=None),
+                basis_rows=(second,),
+                action=SetCurrencyAction(kind="set_currency", currency="CNY"),
+            ),
+        ),
+    )
+
+    accepted_session, receipt = await store.accept_review_resolution_items(
+        session_id=session.id,
+        item_ids=(first_items[0].id, second_items[0].id),
+        owner_user_id=OWNER,
+        version=session.version,
+        idempotency_key="cross-run-ready-items",
+    )
+
+    assert accepted_session.version == session.version + 1
+    assert [unit.result.run_id for unit in receipt.units if unit.result] == [
+        first_items[0].run_id,
+        second_items[0].run_id,
+    ]
 
 
 async def test_accepts_a_result_while_the_same_run_is_still_streaming() -> None:

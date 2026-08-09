@@ -22,169 +22,171 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
+  GetGoalHealthSeriesBatchGoalsHealthSeriesGetParams,
+  GetGoalPortfolioGoalsPortfolioGetParams,
+  GoalArchiveActionability,
   GoalArchivePreviewRequest,
-  GoalArchivePreviewResponse,
   GoalArchiveRequest,
   GoalContributionPreviewRequest,
   GoalContributionRequest,
   GoalCreateRequest,
-  GoalEvaluationResponse,
+  GoalDefinitionRevisionRequest,
+  GoalFactorCatalogResponse,
+  GoalFundingBindRequest,
+  GoalFundingBindingActionability,
+  GoalFundingBindingPreviewRequest,
+  GoalFundingRebindRequest,
+  GoalFundingUnbindRequest,
   GoalFundsMutationResponse,
-  GoalFundsPreviewResponse,
-  GoalListResponse,
+  GoalHealthSeriesBatchResponse,
+  GoalLifecycleTransitionRequest,
   GoalMutationResponse,
+  GoalPortfolioResponse,
   GoalReleasePreviewRequest,
   GoalReleaseRequest,
   GoalResponse,
-  GoalUpdateRequest,
+  GoalTransferQuote,
   HTTPValidationError,
-  ListGoalsGoalsGetParams,
-  QuantDeepScanRequest,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
 
 /**
- * @summary List Goals
+ * @summary Get Goal Factor Catalog
  */
-export type listGoalsGoalsGetResponse200 = {
-  data: GoalListResponse
-  status: 200
+export const getGetGoalFactorCatalogGoalsFactorsCatalogGetUrl = () => {
+  return `/goals/factors/catalog`
 }
 
-export type listGoalsGoalsGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type listGoalsGoalsGetResponseSuccess = listGoalsGoalsGetResponse200 & {
-  headers: Headers
-}
-export type listGoalsGoalsGetResponseError = listGoalsGoalsGetResponse422 & {
-  headers: Headers
-}
-
-export type listGoalsGoalsGetResponse =
-  | listGoalsGoalsGetResponseSuccess
-  | listGoalsGoalsGetResponseError
-
-export const getListGoalsGoalsGetUrl = (params?: ListGoalsGoalsGetParams) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0 ? `/goals?${stringifiedParams}` : `/goals`
-}
-
-export const listGoalsGoalsGet = async (
-  params?: ListGoalsGoalsGetParams,
+export const getGoalFactorCatalogGoalsFactorsCatalogGet = async (
   options?: RequestInit
-): Promise<listGoalsGoalsGetResponse> => {
-  return customFetch<listGoalsGoalsGetResponse>(getListGoalsGoalsGetUrl(params), {
-    ...options,
-    method: 'GET',
-  })
+): Promise<GoalFactorCatalogResponse> => {
+  return customFetch<GoalFactorCatalogResponse>(
+    getGetGoalFactorCatalogGoalsFactorsCatalogGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
 }
 
-export const getListGoalsGoalsGetQueryKey = (params?: ListGoalsGoalsGetParams) => {
-  return [`/goals`, ...(params ? [params] : [])] as const
+export const getGetGoalFactorCatalogGoalsFactorsCatalogGetQueryKey = () => {
+  return [`/goals/factors/catalog`] as const
 }
 
-export const getListGoalsGoalsGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof listGoalsGoalsGet>>,
+export const getGetGoalFactorCatalogGoalsFactorsCatalogGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
   TError = HTTPValidationError,
->(
-  params?: ListGoalsGoalsGetParams,
-  options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listGoalsGoalsGet>>, TError, TData>>
-  }
-) => {
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
   const { query: queryOptions } = options ?? {}
 
-  const queryKey = queryOptions?.queryKey ?? getListGoalsGoalsGetQueryKey(params)
+  const queryKey = queryOptions?.queryKey ?? getGetGoalFactorCatalogGoalsFactorsCatalogGetQueryKey()
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof listGoalsGoalsGet>>> = ({ signal }) =>
-    listGoalsGoalsGet(params, signal)
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>
+  > = () => getGoalFactorCatalogGoalsFactorsCatalogGet()
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof listGoalsGoalsGet>>,
+    Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
     TError,
     TData
   > & { queryKey: DataTag<QueryKey, TData> }
 }
 
-export type ListGoalsGoalsGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof listGoalsGoalsGet>>
+export type GetGoalFactorCatalogGoalsFactorsCatalogGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>
 >
-export type ListGoalsGoalsGetQueryError = HTTPValidationError
+export type GetGoalFactorCatalogGoalsFactorsCatalogGetQueryError = HTTPValidationError
 
-export function useListGoalsGoalsGet<
-  TData = Awaited<ReturnType<typeof listGoalsGoalsGet>>,
+export function useGetGoalFactorCatalogGoalsFactorsCatalogGet<
+  TData = Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
   TError = HTTPValidationError,
 >(
-  params: undefined | ListGoalsGoalsGetParams,
   options: {
-    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listGoalsGoalsGet>>, TError, TData>> &
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
+        TError,
+        TData
+      >
+    > &
       Pick<
         DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listGoalsGoalsGet>>,
+          Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
           TError,
-          Awaited<ReturnType<typeof listGoalsGoalsGet>>
+          Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>
         >,
         'initialData'
       >
   },
   queryClient?: QueryClient
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useListGoalsGoalsGet<
-  TData = Awaited<ReturnType<typeof listGoalsGoalsGet>>,
+export function useGetGoalFactorCatalogGoalsFactorsCatalogGet<
+  TData = Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListGoalsGoalsGetParams,
   options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listGoalsGoalsGet>>, TError, TData>> &
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
+        TError,
+        TData
+      >
+    > &
       Pick<
         UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listGoalsGoalsGet>>,
+          Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
           TError,
-          Awaited<ReturnType<typeof listGoalsGoalsGet>>
+          Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>
         >,
         'initialData'
       >
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useListGoalsGoalsGet<
-  TData = Awaited<ReturnType<typeof listGoalsGoalsGet>>,
+export function useGetGoalFactorCatalogGoalsFactorsCatalogGet<
+  TData = Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListGoalsGoalsGetParams,
   options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listGoalsGoalsGet>>, TError, TData>>
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
+        TError,
+        TData
+      >
+    >
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
 /**
- * @summary List Goals
+ * @summary Get Goal Factor Catalog
  */
 
-export function useListGoalsGoalsGet<
-  TData = Awaited<ReturnType<typeof listGoalsGoalsGet>>,
+export function useGetGoalFactorCatalogGoalsFactorsCatalogGet<
+  TData = Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListGoalsGoalsGetParams,
   options?: {
-    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listGoalsGoalsGet>>, TError, TData>>
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalFactorCatalogGoalsFactorsCatalogGet>>,
+        TError,
+        TData
+      >
+    >
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
-  const queryOptions = getListGoalsGoalsGetQueryOptions(params, options)
+  const queryOptions = getGetGoalFactorCatalogGoalsFactorsCatalogGetQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>
@@ -196,133 +198,342 @@ export function useListGoalsGoalsGet<
 }
 
 /**
- * @summary Create Goal
+ * @summary Get Goal Portfolio
  */
-export type createGoalGoalsPostResponse200 = {
-  data: GoalMutationResponse
-  status: 200
+export const getGetGoalPortfolioGoalsPortfolioGetUrl = (
+  params?: GetGoalPortfolioGoalsPortfolioGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ['lifecycle_states']
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : v.toString())
+      })
+      return
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0 ? `/goals/portfolio?${stringifiedParams}` : `/goals/portfolio`
 }
 
-export type createGoalGoalsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type createGoalGoalsPostResponseSuccess = createGoalGoalsPostResponse200 & {
-  headers: Headers
-}
-export type createGoalGoalsPostResponseError = createGoalGoalsPostResponse422 & {
-  headers: Headers
-}
-
-export type createGoalGoalsPostResponse =
-  | createGoalGoalsPostResponseSuccess
-  | createGoalGoalsPostResponseError
-
-export const getCreateGoalGoalsPostUrl = () => {
-  return `/goals`
-}
-
-export const createGoalGoalsPost = async (
-  goalCreateRequest: GoalCreateRequest,
+export const getGoalPortfolioGoalsPortfolioGet = async (
+  params?: GetGoalPortfolioGoalsPortfolioGetParams,
   options?: RequestInit
-): Promise<createGoalGoalsPostResponse> => {
-  return customFetch<createGoalGoalsPostResponse>(getCreateGoalGoalsPostUrl(), {
+): Promise<GoalPortfolioResponse> => {
+  return customFetch<GoalPortfolioResponse>(getGetGoalPortfolioGoalsPortfolioGetUrl(params), {
     ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(goalCreateRequest),
+    method: 'GET',
   })
 }
 
-export const getCreateGoalGoalsPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof createGoalGoalsPost>>,
-    TError,
-    { data: GoalCreateRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof createGoalGoalsPost>>,
-  TError,
-  { data: GoalCreateRequest },
-  TContext
-> => {
-  const mutationKey = ['createGoalGoalsPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof createGoalGoalsPost>>,
-    { data: GoalCreateRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return createGoalGoalsPost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
+export const getGetGoalPortfolioGoalsPortfolioGetQueryKey = (
+  params?: GetGoalPortfolioGoalsPortfolioGetParams
+) => {
+  return [`/goals/portfolio`, ...(params ? [params] : [])] as const
 }
 
-export type CreateGoalGoalsPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof createGoalGoalsPost>>
->
-export type CreateGoalGoalsPostMutationBody = GoalCreateRequest
-export type CreateGoalGoalsPostMutationError = HTTPValidationError
-
-/**
- * @summary Create Goal
- */
-export const useCreateGoalGoalsPost = <TError = HTTPValidationError, TContext = unknown>(
+export const getGetGoalPortfolioGoalsPortfolioGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: GetGoalPortfolioGoalsPortfolioGetParams,
   options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof createGoalGoalsPost>>,
-      TError,
-      { data: GoalCreateRequest },
-      TContext
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>, TError, TData>
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getGetGoalPortfolioGoalsPortfolioGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>
+  > = () => getGoalPortfolioGoalsPortfolioGet(params)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetGoalPortfolioGoalsPortfolioGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>
+>
+export type GetGoalPortfolioGoalsPortfolioGetQueryError = HTTPValidationError
+
+export function useGetGoalPortfolioGoalsPortfolioGet<
+  TData = Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | GetGoalPortfolioGoalsPortfolioGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>,
+          TError,
+          Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetGoalPortfolioGoalsPortfolioGet<
+  TData = Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: GetGoalPortfolioGoalsPortfolioGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>,
+          TError,
+          Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetGoalPortfolioGoalsPortfolioGet<
+  TData = Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: GetGoalPortfolioGoalsPortfolioGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>, TError, TData>
     >
   },
   queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof createGoalGoalsPost>>,
-  TError,
-  { data: GoalCreateRequest },
-  TContext
-> => {
-  const mutationOptions = getCreateGoalGoalsPostMutationOptions(options)
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Goal Portfolio
+ */
 
-  return useMutation(mutationOptions, queryClient)
+export function useGetGoalPortfolioGoalsPortfolioGet<
+  TData = Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: GetGoalPortfolioGoalsPortfolioGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getGoalPortfolioGoalsPortfolioGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetGoalPortfolioGoalsPortfolioGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
 }
+
+/**
+ * @summary Get Goal Health Series Batch
+ */
+export const getGetGoalHealthSeriesBatchGoalsHealthSeriesGetUrl = (
+  params: GetGoalHealthSeriesBatchGoalsHealthSeriesGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ['goal_ids']
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : v.toString())
+      })
+      return
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/goals/health-series?${stringifiedParams}`
+    : `/goals/health-series`
+}
+
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGet = async (
+  params: GetGoalHealthSeriesBatchGoalsHealthSeriesGetParams,
+  options?: RequestInit
+): Promise<GoalHealthSeriesBatchResponse> => {
+  return customFetch<GoalHealthSeriesBatchResponse>(
+    getGetGoalHealthSeriesBatchGoalsHealthSeriesGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetGoalHealthSeriesBatchGoalsHealthSeriesGetQueryKey = (
+  params?: GetGoalHealthSeriesBatchGoalsHealthSeriesGetParams
+) => {
+  return [`/goals/health-series`, ...(params ? [params] : [])] as const
+}
+
+export const getGetGoalHealthSeriesBatchGoalsHealthSeriesGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetGoalHealthSeriesBatchGoalsHealthSeriesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetGoalHealthSeriesBatchGoalsHealthSeriesGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>
+  > = () => getGoalHealthSeriesBatchGoalsHealthSeriesGet(params)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetGoalHealthSeriesBatchGoalsHealthSeriesGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>
+>
+export type GetGoalHealthSeriesBatchGoalsHealthSeriesGetQueryError = HTTPValidationError
+
+export function useGetGoalHealthSeriesBatchGoalsHealthSeriesGet<
+  TData = Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetGoalHealthSeriesBatchGoalsHealthSeriesGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+          TError,
+          Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetGoalHealthSeriesBatchGoalsHealthSeriesGet<
+  TData = Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetGoalHealthSeriesBatchGoalsHealthSeriesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+          TError,
+          Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetGoalHealthSeriesBatchGoalsHealthSeriesGet<
+  TData = Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetGoalHealthSeriesBatchGoalsHealthSeriesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Goal Health Series Batch
+ */
+
+export function useGetGoalHealthSeriesBatchGoalsHealthSeriesGet<
+  TData = Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetGoalHealthSeriesBatchGoalsHealthSeriesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalHealthSeriesBatchGoalsHealthSeriesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetGoalHealthSeriesBatchGoalsHealthSeriesGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
 /**
  * @summary Get Goal
  */
-export type getGoalGoalsGoalIdGetResponse200 = {
-  data: GoalResponse
-  status: 200
-}
-
-export type getGoalGoalsGoalIdGetResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type getGoalGoalsGoalIdGetResponseSuccess = getGoalGoalsGoalIdGetResponse200 & {
-  headers: Headers
-}
-export type getGoalGoalsGoalIdGetResponseError = getGoalGoalsGoalIdGetResponse422 & {
-  headers: Headers
-}
-
-export type getGoalGoalsGoalIdGetResponse =
-  | getGoalGoalsGoalIdGetResponseSuccess
-  | getGoalGoalsGoalIdGetResponseError
-
 export const getGetGoalGoalsGoalIdGetUrl = (goalId: string) => {
   return `/goals/${goalId}`
 }
@@ -330,8 +541,8 @@ export const getGetGoalGoalsGoalIdGetUrl = (goalId: string) => {
 export const getGoalGoalsGoalIdGet = async (
   goalId: string,
   options?: RequestInit
-): Promise<getGoalGoalsGoalIdGetResponse> => {
-  return customFetch<getGoalGoalsGoalIdGetResponse>(getGetGoalGoalsGoalIdGetUrl(goalId), {
+): Promise<GoalResponse> => {
+  return customFetch<GoalResponse>(getGetGoalGoalsGoalIdGetUrl(goalId), {
     ...options,
     method: 'GET',
   })
@@ -356,8 +567,8 @@ export const getGetGoalGoalsGoalIdGetQueryOptions = <
 
   const queryKey = queryOptions?.queryKey ?? getGetGoalGoalsGoalIdGetQueryKey(goalId)
 
-  const queryFn: QueryFunction<Awaited<ReturnType<typeof getGoalGoalsGoalIdGet>>> = ({ signal }) =>
-    getGoalGoalsGoalIdGet(goalId, signal)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getGoalGoalsGoalIdGet>>> = () =>
+    getGoalGoalsGoalIdGet(goalId)
 
   return { queryKey, queryFn, enabled: !!goalId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getGoalGoalsGoalIdGet>>,
@@ -451,63 +662,41 @@ export function useGetGoalGoalsGoalIdGet<
 }
 
 /**
- * @summary Update Goal
+ * @summary Create Goal
  */
-export type updateGoalGoalsGoalIdPatchResponse200 = {
-  data: GoalMutationResponse
-  status: 200
+export const getCreateGoalGoalsPostUrl = () => {
+  return `/goals`
 }
 
-export type updateGoalGoalsGoalIdPatchResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type updateGoalGoalsGoalIdPatchResponseSuccess = updateGoalGoalsGoalIdPatchResponse200 & {
-  headers: Headers
-}
-export type updateGoalGoalsGoalIdPatchResponseError = updateGoalGoalsGoalIdPatchResponse422 & {
-  headers: Headers
-}
-
-export type updateGoalGoalsGoalIdPatchResponse =
-  | updateGoalGoalsGoalIdPatchResponseSuccess
-  | updateGoalGoalsGoalIdPatchResponseError
-
-export const getUpdateGoalGoalsGoalIdPatchUrl = (goalId: string) => {
-  return `/goals/${goalId}`
-}
-
-export const updateGoalGoalsGoalIdPatch = async (
-  goalId: string,
-  goalUpdateRequest: GoalUpdateRequest,
+export const createGoalGoalsPost = async (
+  goalCreateRequest: GoalCreateRequest,
   options?: RequestInit
-): Promise<updateGoalGoalsGoalIdPatchResponse> => {
-  return customFetch<updateGoalGoalsGoalIdPatchResponse>(getUpdateGoalGoalsGoalIdPatchUrl(goalId), {
+): Promise<GoalMutationResponse> => {
+  return customFetch<GoalMutationResponse>(getCreateGoalGoalsPostUrl(), {
     ...options,
-    method: 'PATCH',
+    method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(goalUpdateRequest),
+    body: JSON.stringify(goalCreateRequest),
   })
 }
 
-export const getUpdateGoalGoalsGoalIdPatchMutationOptions = <
+export const getCreateGoalGoalsPostMutationOptions = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof updateGoalGoalsGoalIdPatch>>,
+    Awaited<ReturnType<typeof createGoalGoalsPost>>,
     TError,
-    { goalId: string; data: GoalUpdateRequest },
+    { data: GoalCreateRequest },
     TContext
   >
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof updateGoalGoalsGoalIdPatch>>,
+  Awaited<ReturnType<typeof createGoalGoalsPost>>,
   TError,
-  { goalId: string; data: GoalUpdateRequest },
+  { data: GoalCreateRequest },
   TContext
 > => {
-  const mutationKey = ['updateGoalGoalsGoalIdPatch']
+  const mutationKey = ['createGoalGoalsPost']
   const { mutation: mutationOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -515,72 +704,419 @@ export const getUpdateGoalGoalsGoalIdPatchMutationOptions = <
     : { mutation: { mutationKey } }
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof updateGoalGoalsGoalIdPatch>>,
-    { goalId: string; data: GoalUpdateRequest }
+    Awaited<ReturnType<typeof createGoalGoalsPost>>,
+    { data: GoalCreateRequest }
   > = (props) => {
-    const { goalId, data } = props ?? {}
+    const { data } = props ?? {}
 
-    return updateGoalGoalsGoalIdPatch(goalId, data)
+    return createGoalGoalsPost(data)
   }
 
   return { mutationFn, ...mutationOptions }
 }
 
-export type UpdateGoalGoalsGoalIdPatchMutationResult = NonNullable<
-  Awaited<ReturnType<typeof updateGoalGoalsGoalIdPatch>>
+export type CreateGoalGoalsPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createGoalGoalsPost>>
 >
-export type UpdateGoalGoalsGoalIdPatchMutationBody = GoalUpdateRequest
-export type UpdateGoalGoalsGoalIdPatchMutationError = HTTPValidationError
+export type CreateGoalGoalsPostMutationBody = GoalCreateRequest
+export type CreateGoalGoalsPostMutationError = HTTPValidationError
 
 /**
- * @summary Update Goal
+ * @summary Create Goal
  */
-export const useUpdateGoalGoalsGoalIdPatch = <TError = HTTPValidationError, TContext = unknown>(
+export const useCreateGoalGoalsPost = <TError = HTTPValidationError, TContext = unknown>(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof updateGoalGoalsGoalIdPatch>>,
+      Awaited<ReturnType<typeof createGoalGoalsPost>>,
       TError,
-      { goalId: string; data: GoalUpdateRequest },
+      { data: GoalCreateRequest },
       TContext
     >
   },
   queryClient?: QueryClient
 ): UseMutationResult<
-  Awaited<ReturnType<typeof updateGoalGoalsGoalIdPatch>>,
+  Awaited<ReturnType<typeof createGoalGoalsPost>>,
   TError,
-  { goalId: string; data: GoalUpdateRequest },
+  { data: GoalCreateRequest },
   TContext
 > => {
-  const mutationOptions = getUpdateGoalGoalsGoalIdPatchMutationOptions(options)
+  const mutationOptions = getCreateGoalGoalsPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Bind Goal Funding
+ */
+export const getBindGoalFundingGoalsGoalIdFundingBindingsPostUrl = (goalId: string) => {
+  return `/goals/${goalId}/funding-bindings`
+}
+
+export const bindGoalFundingGoalsGoalIdFundingBindingsPost = async (
+  goalId: string,
+  goalFundingBindRequest: GoalFundingBindRequest,
+  options?: RequestInit
+): Promise<GoalMutationResponse> => {
+  return customFetch<GoalMutationResponse>(
+    getBindGoalFundingGoalsGoalIdFundingBindingsPostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalFundingBindRequest),
+    }
+  )
+}
+
+export const getBindGoalFundingGoalsGoalIdFundingBindingsPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof bindGoalFundingGoalsGoalIdFundingBindingsPost>>,
+    TError,
+    { goalId: string; data: GoalFundingBindRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof bindGoalFundingGoalsGoalIdFundingBindingsPost>>,
+  TError,
+  { goalId: string; data: GoalFundingBindRequest },
+  TContext
+> => {
+  const mutationKey = ['bindGoalFundingGoalsGoalIdFundingBindingsPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof bindGoalFundingGoalsGoalIdFundingBindingsPost>>,
+    { goalId: string; data: GoalFundingBindRequest }
+  > = (props) => {
+    const { goalId, data } = props ?? {}
+
+    return bindGoalFundingGoalsGoalIdFundingBindingsPost(goalId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type BindGoalFundingGoalsGoalIdFundingBindingsPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof bindGoalFundingGoalsGoalIdFundingBindingsPost>>
+>
+export type BindGoalFundingGoalsGoalIdFundingBindingsPostMutationBody = GoalFundingBindRequest
+export type BindGoalFundingGoalsGoalIdFundingBindingsPostMutationError = HTTPValidationError
+
+/**
+ * @summary Bind Goal Funding
+ */
+export const useBindGoalFundingGoalsGoalIdFundingBindingsPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof bindGoalFundingGoalsGoalIdFundingBindingsPost>>,
+      TError,
+      { goalId: string; data: GoalFundingBindRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof bindGoalFundingGoalsGoalIdFundingBindingsPost>>,
+  TError,
+  { goalId: string; data: GoalFundingBindRequest },
+  TContext
+> => {
+  const mutationOptions = getBindGoalFundingGoalsGoalIdFundingBindingsPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Preview Goal Funding Binding
+ */
+export const getPreviewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostUrl = (
+  goalId: string
+) => {
+  return `/goals/${goalId}/funding-bindings/preview`
+}
+
+export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost = async (
+  goalId: string,
+  goalFundingBindingPreviewRequest: GoalFundingBindingPreviewRequest,
+  options?: RequestInit
+): Promise<GoalFundingBindingActionability> => {
+  return customFetch<GoalFundingBindingActionability>(
+    getPreviewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalFundingBindingPreviewRequest),
+    }
+  )
+}
+
+export const getPreviewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost>>,
+    TError,
+    { goalId: string; data: GoalFundingBindingPreviewRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost>>,
+  TError,
+  { goalId: string; data: GoalFundingBindingPreviewRequest },
+  TContext
+> => {
+  const mutationKey = ['previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost>>,
+    { goalId: string; data: GoalFundingBindingPreviewRequest }
+  > = (props) => {
+    const { goalId, data } = props ?? {}
+
+    return previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost(goalId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PreviewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost>>
+  >
+export type PreviewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostMutationBody =
+  GoalFundingBindingPreviewRequest
+export type PreviewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Preview Goal Funding Binding
+ */
+export const usePreviewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost>>,
+      TError,
+      { goalId: string; data: GoalFundingBindingPreviewRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPost>>,
+  TError,
+  { goalId: string; data: GoalFundingBindingPreviewRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getPreviewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Rebind Goal Funding
+ */
+export const getRebindGoalFundingGoalsGoalIdFundingBindingsRebindPostUrl = (goalId: string) => {
+  return `/goals/${goalId}/funding-bindings/rebind`
+}
+
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost = async (
+  goalId: string,
+  goalFundingRebindRequest: GoalFundingRebindRequest,
+  options?: RequestInit
+): Promise<GoalMutationResponse> => {
+  return customFetch<GoalMutationResponse>(
+    getRebindGoalFundingGoalsGoalIdFundingBindingsRebindPostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalFundingRebindRequest),
+    }
+  )
+}
+
+export const getRebindGoalFundingGoalsGoalIdFundingBindingsRebindPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost>>,
+    TError,
+    { goalId: string; data: GoalFundingRebindRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost>>,
+  TError,
+  { goalId: string; data: GoalFundingRebindRequest },
+  TContext
+> => {
+  const mutationKey = ['rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost>>,
+    { goalId: string; data: GoalFundingRebindRequest }
+  > = (props) => {
+    const { goalId, data } = props ?? {}
+
+    return rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost(goalId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost>>
+>
+export type RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostMutationBody =
+  GoalFundingRebindRequest
+export type RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostMutationError = HTTPValidationError
+
+/**
+ * @summary Rebind Goal Funding
+ */
+export const useRebindGoalFundingGoalsGoalIdFundingBindingsRebindPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost>>,
+      TError,
+      { goalId: string; data: GoalFundingRebindRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost>>,
+  TError,
+  { goalId: string; data: GoalFundingRebindRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getRebindGoalFundingGoalsGoalIdFundingBindingsRebindPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Unbind Goal Funding
+ */
+export const getUnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostUrl = (goalId: string) => {
+  return `/goals/${goalId}/funding-bindings/unbind`
+}
+
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost = async (
+  goalId: string,
+  goalFundingUnbindRequest: GoalFundingUnbindRequest,
+  options?: RequestInit
+): Promise<GoalMutationResponse> => {
+  return customFetch<GoalMutationResponse>(
+    getUnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalFundingUnbindRequest),
+    }
+  )
+}
+
+export const getUnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost>>,
+    TError,
+    { goalId: string; data: GoalFundingUnbindRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost>>,
+  TError,
+  { goalId: string; data: GoalFundingUnbindRequest },
+  TContext
+> => {
+  const mutationKey = ['unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost>>,
+    { goalId: string; data: GoalFundingUnbindRequest }
+  > = (props) => {
+    const { goalId, data } = props ?? {}
+
+    return unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost(goalId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost>>
+>
+export type UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostMutationBody =
+  GoalFundingUnbindRequest
+export type UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostMutationError = HTTPValidationError
+
+/**
+ * @summary Unbind Goal Funding
+ */
+export const useUnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost>>,
+      TError,
+      { goalId: string; data: GoalFundingUnbindRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost>>,
+  TError,
+  { goalId: string; data: GoalFundingUnbindRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getUnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }
 /**
  * @summary Preview Goal Contribution
  */
-export type previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse200 = {
-  data: GoalFundsPreviewResponse
-  status: 200
-}
-
-export type previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseSuccess =
-  previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse200 & {
-    headers: Headers
-  }
-export type previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseError =
-  previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse422 & {
-    headers: Headers
-  }
-
-export type previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse =
-  | previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseSuccess
-  | previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseError
-
 export const getPreviewGoalContributionGoalsGoalIdContributionsPreviewPostUrl = (
   goalId: string
 ) => {
@@ -591,8 +1127,8 @@ export const previewGoalContributionGoalsGoalIdContributionsPreviewPost = async 
   goalId: string,
   goalContributionPreviewRequest: GoalContributionPreviewRequest,
   options?: RequestInit
-): Promise<previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse> => {
-  return customFetch<previewGoalContributionGoalsGoalIdContributionsPreviewPostResponse>(
+): Promise<GoalTransferQuote> => {
+  return customFetch<GoalTransferQuote>(
     getPreviewGoalContributionGoalsGoalIdContributionsPreviewPostUrl(goalId),
     {
       ...options,
@@ -676,29 +1212,6 @@ export const usePreviewGoalContributionGoalsGoalIdContributionsPreviewPost = <
 /**
  * @summary Contribute To Goal
  */
-export type contributeToGoalGoalsGoalIdContributionsPostResponse200 = {
-  data: GoalFundsMutationResponse
-  status: 200
-}
-
-export type contributeToGoalGoalsGoalIdContributionsPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type contributeToGoalGoalsGoalIdContributionsPostResponseSuccess =
-  contributeToGoalGoalsGoalIdContributionsPostResponse200 & {
-    headers: Headers
-  }
-export type contributeToGoalGoalsGoalIdContributionsPostResponseError =
-  contributeToGoalGoalsGoalIdContributionsPostResponse422 & {
-    headers: Headers
-  }
-
-export type contributeToGoalGoalsGoalIdContributionsPostResponse =
-  | contributeToGoalGoalsGoalIdContributionsPostResponseSuccess
-  | contributeToGoalGoalsGoalIdContributionsPostResponseError
-
 export const getContributeToGoalGoalsGoalIdContributionsPostUrl = (goalId: string) => {
   return `/goals/${goalId}/contributions`
 }
@@ -707,8 +1220,8 @@ export const contributeToGoalGoalsGoalIdContributionsPost = async (
   goalId: string,
   goalContributionRequest: GoalContributionRequest,
   options?: RequestInit
-): Promise<contributeToGoalGoalsGoalIdContributionsPostResponse> => {
-  return customFetch<contributeToGoalGoalsGoalIdContributionsPostResponse>(
+): Promise<GoalFundsMutationResponse> => {
+  return customFetch<GoalFundsMutationResponse>(
     getContributeToGoalGoalsGoalIdContributionsPostUrl(goalId),
     {
       ...options,
@@ -789,29 +1302,6 @@ export const useContributeToGoalGoalsGoalIdContributionsPost = <
 /**
  * @summary Preview Goal Release
  */
-export type previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse200 = {
-  data: GoalFundsPreviewResponse
-  status: 200
-}
-
-export type previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseSuccess =
-  previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse200 & {
-    headers: Headers
-  }
-export type previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseError =
-  previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse422 & {
-    headers: Headers
-  }
-
-export type previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse =
-  | previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseSuccess
-  | previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseError
-
 export const getPreviewGoalReleaseGoalsGoalIdReleasesPreviewPostUrl = (goalId: string) => {
   return `/goals/${goalId}/releases/preview`
 }
@@ -820,8 +1310,8 @@ export const previewGoalReleaseGoalsGoalIdReleasesPreviewPost = async (
   goalId: string,
   goalReleasePreviewRequest: GoalReleasePreviewRequest,
   options?: RequestInit
-): Promise<previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse> => {
-  return customFetch<previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse>(
+): Promise<GoalTransferQuote> => {
+  return customFetch<GoalTransferQuote>(
     getPreviewGoalReleaseGoalsGoalIdReleasesPreviewPostUrl(goalId),
     {
       ...options,
@@ -903,29 +1393,6 @@ export const usePreviewGoalReleaseGoalsGoalIdReleasesPreviewPost = <
 /**
  * @summary Release From Goal
  */
-export type releaseFromGoalGoalsGoalIdReleasesPostResponse200 = {
-  data: GoalFundsMutationResponse
-  status: 200
-}
-
-export type releaseFromGoalGoalsGoalIdReleasesPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type releaseFromGoalGoalsGoalIdReleasesPostResponseSuccess =
-  releaseFromGoalGoalsGoalIdReleasesPostResponse200 & {
-    headers: Headers
-  }
-export type releaseFromGoalGoalsGoalIdReleasesPostResponseError =
-  releaseFromGoalGoalsGoalIdReleasesPostResponse422 & {
-    headers: Headers
-  }
-
-export type releaseFromGoalGoalsGoalIdReleasesPostResponse =
-  | releaseFromGoalGoalsGoalIdReleasesPostResponseSuccess
-  | releaseFromGoalGoalsGoalIdReleasesPostResponseError
-
 export const getReleaseFromGoalGoalsGoalIdReleasesPostUrl = (goalId: string) => {
   return `/goals/${goalId}/releases`
 }
@@ -934,8 +1401,8 @@ export const releaseFromGoalGoalsGoalIdReleasesPost = async (
   goalId: string,
   goalReleaseRequest: GoalReleaseRequest,
   options?: RequestInit
-): Promise<releaseFromGoalGoalsGoalIdReleasesPostResponse> => {
-  return customFetch<releaseFromGoalGoalsGoalIdReleasesPostResponse>(
+): Promise<GoalFundsMutationResponse> => {
+  return customFetch<GoalFundsMutationResponse>(
     getReleaseFromGoalGoalsGoalIdReleasesPostUrl(goalId),
     {
       ...options,
@@ -1014,42 +1481,19 @@ export const useReleaseFromGoalGoalsGoalIdReleasesPost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * @summary Preview Savings Goal Archive
+ * @summary Preview Funded Goal Archive
  */
-export type previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse200 = {
-  data: GoalArchivePreviewResponse
-  status: 200
-}
-
-export type previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseSuccess =
-  previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse200 & {
-    headers: Headers
-  }
-export type previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseError =
-  previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse422 & {
-    headers: Headers
-  }
-
-export type previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse =
-  | previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseSuccess
-  | previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponseError
-
-export const getPreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostUrl = (goalId: string) => {
+export const getPreviewFundedGoalArchiveGoalsGoalIdArchivePreviewPostUrl = (goalId: string) => {
   return `/goals/${goalId}/archive/preview`
 }
 
-export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost = async (
+export const previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost = async (
   goalId: string,
   goalArchivePreviewRequest: GoalArchivePreviewRequest,
   options?: RequestInit
-): Promise<previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse> => {
-  return customFetch<previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostResponse>(
-    getPreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostUrl(goalId),
+): Promise<GoalArchiveActionability> => {
+  return customFetch<GoalArchiveActionability>(
+    getPreviewFundedGoalArchiveGoalsGoalIdArchivePreviewPostUrl(goalId),
     {
       ...options,
       method: 'POST',
@@ -1059,23 +1503,23 @@ export const previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost = async (
   )
 }
 
-export const getPreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostMutationOptions = <
+export const getPreviewFundedGoalArchiveGoalsGoalIdArchivePreviewPostMutationOptions = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>,
+    Awaited<ReturnType<typeof previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost>>,
     TError,
     { goalId: string; data: GoalArchivePreviewRequest },
     TContext
   >
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>,
+  Awaited<ReturnType<typeof previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost>>,
   TError,
   { goalId: string; data: GoalArchivePreviewRequest },
   TContext
 > => {
-  const mutationKey = ['previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost']
+  const mutationKey = ['previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost']
   const { mutation: mutationOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -1083,35 +1527,34 @@ export const getPreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostMutationOp
     : { mutation: { mutationKey } }
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>,
+    Awaited<ReturnType<typeof previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost>>,
     { goalId: string; data: GoalArchivePreviewRequest }
   > = (props) => {
     const { goalId, data } = props ?? {}
 
-    return previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost(goalId, data)
+    return previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost(goalId, data)
   }
 
   return { mutationFn, ...mutationOptions }
 }
 
-export type PreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>
+export type PreviewFundedGoalArchiveGoalsGoalIdArchivePreviewPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost>>
 >
-export type PreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostMutationBody =
+export type PreviewFundedGoalArchiveGoalsGoalIdArchivePreviewPostMutationBody =
   GoalArchivePreviewRequest
-export type PreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostMutationError =
-  HTTPValidationError
+export type PreviewFundedGoalArchiveGoalsGoalIdArchivePreviewPostMutationError = HTTPValidationError
 
 /**
- * @summary Preview Savings Goal Archive
+ * @summary Preview Funded Goal Archive
  */
-export const usePreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost = <
+export const usePreviewFundedGoalArchiveGoalsGoalIdArchivePreviewPost = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>,
+      Awaited<ReturnType<typeof previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost>>,
       TError,
       { goalId: string; data: GoalArchivePreviewRequest },
       TContext
@@ -1119,79 +1562,53 @@ export const usePreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost = <
   },
   queryClient?: QueryClient
 ): UseMutationResult<
-  Awaited<ReturnType<typeof previewSavingsGoalArchiveGoalsGoalIdArchivePreviewPost>>,
+  Awaited<ReturnType<typeof previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost>>,
   TError,
   { goalId: string; data: GoalArchivePreviewRequest },
   TContext
 > => {
   const mutationOptions =
-    getPreviewSavingsGoalArchiveGoalsGoalIdArchivePreviewPostMutationOptions(options)
+    getPreviewFundedGoalArchiveGoalsGoalIdArchivePreviewPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * @summary Archive Savings Goal
+ * @summary Archive Funded Goal
  */
-export type archiveSavingsGoalGoalsGoalIdArchivePostResponse200 = {
-  data: GoalMutationResponse
-  status: 200
-}
-
-export type archiveSavingsGoalGoalsGoalIdArchivePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type archiveSavingsGoalGoalsGoalIdArchivePostResponseSuccess =
-  archiveSavingsGoalGoalsGoalIdArchivePostResponse200 & {
-    headers: Headers
-  }
-export type archiveSavingsGoalGoalsGoalIdArchivePostResponseError =
-  archiveSavingsGoalGoalsGoalIdArchivePostResponse422 & {
-    headers: Headers
-  }
-
-export type archiveSavingsGoalGoalsGoalIdArchivePostResponse =
-  | archiveSavingsGoalGoalsGoalIdArchivePostResponseSuccess
-  | archiveSavingsGoalGoalsGoalIdArchivePostResponseError
-
-export const getArchiveSavingsGoalGoalsGoalIdArchivePostUrl = (goalId: string) => {
+export const getArchiveFundedGoalGoalsGoalIdArchivePostUrl = (goalId: string) => {
   return `/goals/${goalId}/archive`
 }
 
-export const archiveSavingsGoalGoalsGoalIdArchivePost = async (
+export const archiveFundedGoalGoalsGoalIdArchivePost = async (
   goalId: string,
   goalArchiveRequest: GoalArchiveRequest,
   options?: RequestInit
-): Promise<archiveSavingsGoalGoalsGoalIdArchivePostResponse> => {
-  return customFetch<archiveSavingsGoalGoalsGoalIdArchivePostResponse>(
-    getArchiveSavingsGoalGoalsGoalIdArchivePostUrl(goalId),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(goalArchiveRequest),
-    }
-  )
+): Promise<GoalMutationResponse> => {
+  return customFetch<GoalMutationResponse>(getArchiveFundedGoalGoalsGoalIdArchivePostUrl(goalId), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(goalArchiveRequest),
+  })
 }
 
-export const getArchiveSavingsGoalGoalsGoalIdArchivePostMutationOptions = <
+export const getArchiveFundedGoalGoalsGoalIdArchivePostMutationOptions = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>,
+    Awaited<ReturnType<typeof archiveFundedGoalGoalsGoalIdArchivePost>>,
     TError,
     { goalId: string; data: GoalArchiveRequest },
     TContext
   >
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>,
+  Awaited<ReturnType<typeof archiveFundedGoalGoalsGoalIdArchivePost>>,
   TError,
   { goalId: string; data: GoalArchiveRequest },
   TContext
 > => {
-  const mutationKey = ['archiveSavingsGoalGoalsGoalIdArchivePost']
+  const mutationKey = ['archiveFundedGoalGoalsGoalIdArchivePost']
   const { mutation: mutationOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -1199,33 +1616,33 @@ export const getArchiveSavingsGoalGoalsGoalIdArchivePostMutationOptions = <
     : { mutation: { mutationKey } }
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>,
+    Awaited<ReturnType<typeof archiveFundedGoalGoalsGoalIdArchivePost>>,
     { goalId: string; data: GoalArchiveRequest }
   > = (props) => {
     const { goalId, data } = props ?? {}
 
-    return archiveSavingsGoalGoalsGoalIdArchivePost(goalId, data)
+    return archiveFundedGoalGoalsGoalIdArchivePost(goalId, data)
   }
 
   return { mutationFn, ...mutationOptions }
 }
 
-export type ArchiveSavingsGoalGoalsGoalIdArchivePostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>
+export type ArchiveFundedGoalGoalsGoalIdArchivePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof archiveFundedGoalGoalsGoalIdArchivePost>>
 >
-export type ArchiveSavingsGoalGoalsGoalIdArchivePostMutationBody = GoalArchiveRequest
-export type ArchiveSavingsGoalGoalsGoalIdArchivePostMutationError = HTTPValidationError
+export type ArchiveFundedGoalGoalsGoalIdArchivePostMutationBody = GoalArchiveRequest
+export type ArchiveFundedGoalGoalsGoalIdArchivePostMutationError = HTTPValidationError
 
 /**
- * @summary Archive Savings Goal
+ * @summary Archive Funded Goal
  */
-export const useArchiveSavingsGoalGoalsGoalIdArchivePost = <
+export const useArchiveFundedGoalGoalsGoalIdArchivePost = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>,
+      Awaited<ReturnType<typeof archiveFundedGoalGoalsGoalIdArchivePost>>,
       TError,
       { goalId: string; data: GoalArchiveRequest },
       TContext
@@ -1233,77 +1650,57 @@ export const useArchiveSavingsGoalGoalsGoalIdArchivePost = <
   },
   queryClient?: QueryClient
 ): UseMutationResult<
-  Awaited<ReturnType<typeof archiveSavingsGoalGoalsGoalIdArchivePost>>,
+  Awaited<ReturnType<typeof archiveFundedGoalGoalsGoalIdArchivePost>>,
   TError,
   { goalId: string; data: GoalArchiveRequest },
   TContext
 > => {
-  const mutationOptions = getArchiveSavingsGoalGoalsGoalIdArchivePostMutationOptions(options)
+  const mutationOptions = getArchiveFundedGoalGoalsGoalIdArchivePostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * @summary Evaluate Goals
+ * @summary Create Goal Definition Revision
  */
-export type evaluateGoalsGoalsEvaluatePostResponse200 = {
-  data: GoalEvaluationResponse
-  status: 200
+export const getCreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostUrl = (
+  goalId: string
+) => {
+  return `/goals/${goalId}/definition-revisions`
 }
 
-export type evaluateGoalsGoalsEvaluatePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type evaluateGoalsGoalsEvaluatePostResponseSuccess =
-  evaluateGoalsGoalsEvaluatePostResponse200 & {
-    headers: Headers
-  }
-export type evaluateGoalsGoalsEvaluatePostResponseError =
-  evaluateGoalsGoalsEvaluatePostResponse422 & {
-    headers: Headers
-  }
-
-export type evaluateGoalsGoalsEvaluatePostResponse =
-  | evaluateGoalsGoalsEvaluatePostResponseSuccess
-  | evaluateGoalsGoalsEvaluatePostResponseError
-
-export const getEvaluateGoalsGoalsEvaluatePostUrl = () => {
-  return `/goals/evaluate`
-}
-
-export const evaluateGoalsGoalsEvaluatePost = async (
-  quantDeepScanRequest: QuantDeepScanRequest,
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost = async (
+  goalId: string,
+  goalDefinitionRevisionRequest: GoalDefinitionRevisionRequest,
   options?: RequestInit
-): Promise<evaluateGoalsGoalsEvaluatePostResponse> => {
-  return customFetch<evaluateGoalsGoalsEvaluatePostResponse>(
-    getEvaluateGoalsGoalsEvaluatePostUrl(),
+): Promise<GoalMutationResponse> => {
+  return customFetch<GoalMutationResponse>(
+    getCreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostUrl(goalId),
     {
       ...options,
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(quantDeepScanRequest),
+      body: JSON.stringify(goalDefinitionRevisionRequest),
     }
   )
 }
 
-export const getEvaluateGoalsGoalsEvaluatePostMutationOptions = <
+export const getCreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostMutationOptions = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof evaluateGoalsGoalsEvaluatePost>>,
+    Awaited<ReturnType<typeof createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost>>,
     TError,
-    { data: QuantDeepScanRequest },
+    { goalId: string; data: GoalDefinitionRevisionRequest },
     TContext
   >
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof evaluateGoalsGoalsEvaluatePost>>,
+  Awaited<ReturnType<typeof createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost>>,
   TError,
-  { data: QuantDeepScanRequest },
+  { goalId: string; data: GoalDefinitionRevisionRequest },
   TContext
 > => {
-  const mutationKey = ['evaluateGoalsGoalsEvaluatePost']
+  const mutationKey = ['createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost']
   const { mutation: mutationOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -1311,43 +1708,145 @@ export const getEvaluateGoalsGoalsEvaluatePostMutationOptions = <
     : { mutation: { mutationKey } }
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof evaluateGoalsGoalsEvaluatePost>>,
-    { data: QuantDeepScanRequest }
+    Awaited<ReturnType<typeof createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost>>,
+    { goalId: string; data: GoalDefinitionRevisionRequest }
   > = (props) => {
-    const { data } = props ?? {}
+    const { goalId, data } = props ?? {}
 
-    return evaluateGoalsGoalsEvaluatePost(data)
+    return createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost(goalId, data)
   }
 
   return { mutationFn, ...mutationOptions }
 }
 
-export type EvaluateGoalsGoalsEvaluatePostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof evaluateGoalsGoalsEvaluatePost>>
->
-export type EvaluateGoalsGoalsEvaluatePostMutationBody = QuantDeepScanRequest
-export type EvaluateGoalsGoalsEvaluatePostMutationError = HTTPValidationError
+export type CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost>>
+  >
+export type CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostMutationBody =
+  GoalDefinitionRevisionRequest
+export type CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostMutationError =
+  HTTPValidationError
 
 /**
- * @summary Evaluate Goals
+ * @summary Create Goal Definition Revision
  */
-export const useEvaluateGoalsGoalsEvaluatePost = <TError = HTTPValidationError, TContext = unknown>(
+export const useCreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof evaluateGoalsGoalsEvaluatePost>>,
+      Awaited<ReturnType<typeof createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost>>,
       TError,
-      { data: QuantDeepScanRequest },
+      { goalId: string; data: GoalDefinitionRevisionRequest },
       TContext
     >
   },
   queryClient?: QueryClient
 ): UseMutationResult<
-  Awaited<ReturnType<typeof evaluateGoalsGoalsEvaluatePost>>,
+  Awaited<ReturnType<typeof createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost>>,
   TError,
-  { data: QuantDeepScanRequest },
+  { goalId: string; data: GoalDefinitionRevisionRequest },
   TContext
 > => {
-  const mutationOptions = getEvaluateGoalsGoalsEvaluatePostMutationOptions(options)
+  const mutationOptions =
+    getCreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Transition Goal Lifecycle
+ */
+export const getTransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostUrl = (
+  goalId: string
+) => {
+  return `/goals/${goalId}/lifecycle-transitions`
+}
+
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost = async (
+  goalId: string,
+  goalLifecycleTransitionRequest: GoalLifecycleTransitionRequest,
+  options?: RequestInit
+): Promise<GoalMutationResponse> => {
+  return customFetch<GoalMutationResponse>(
+    getTransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalLifecycleTransitionRequest),
+    }
+  )
+}
+
+export const getTransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost>>,
+    TError,
+    { goalId: string; data: GoalLifecycleTransitionRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost>>,
+  TError,
+  { goalId: string; data: GoalLifecycleTransitionRequest },
+  TContext
+> => {
+  const mutationKey = ['transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost>>,
+    { goalId: string; data: GoalLifecycleTransitionRequest }
+  > = (props) => {
+    const { goalId, data } = props ?? {}
+
+    return transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost(goalId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost>>
+>
+export type TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostMutationBody =
+  GoalLifecycleTransitionRequest
+export type TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Transition Goal Lifecycle
+ */
+export const useTransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost>>,
+      TError,
+      { goalId: string; data: GoalLifecycleTransitionRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost>>,
+  TError,
+  { goalId: string; data: GoalLifecycleTransitionRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getTransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

@@ -1,4 +1,4 @@
-import { parseRuntimeStreamEvent } from '@/shared/api/sse'
+import { parseRuntimeStreamEvent } from '@/shared/api/streaming'
 import type { UsageSummary } from '@/shared/api/streaming'
 import { setActiveProfileTimezone } from '@/shared/profileTimezone'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
@@ -19,15 +19,13 @@ import {
   isAbortError,
   isToolPermissionHistoryRow,
   mergeRunTimelineItems,
-  metadataForRuntimeToolResult,
   normalizeStoredProposalGroups,
   normalizeStoredToolPermissions,
   normalizeThinkingTimeline,
   proposalGroupFromToolOutput,
-  reasoningDeltaToTimelineEvent,
   resolveLlmPricingTier,
   resolveTimelineToolPermission,
-  runtimeEventToThinkingTimeline,
+  retrievalSidecarToActivitySteps,
   scopedChatStorageKey,
   setStorageItem,
   settleRunningRunTimelineTools,
@@ -35,6 +33,7 @@ import {
   toolPermissionFromRuntimeResolved,
   upsertProposalGroups,
   upsertToolPermissions,
+  verificationSidecarToActivityStep,
 } from '../chatStreamUtils'
 import type { ProposalGroupView, RunTimelineItem, ToolPermissionState } from '../types'
 
@@ -142,6 +141,7 @@ describe('runtime timeline projection', () => {
           itemId: 'message-1',
           phase: 'commentary',
           text: 'Still working.',
+          completedAtMs: null,
         },
       ],
       [
@@ -206,6 +206,7 @@ describe('runtime timeline projection', () => {
         itemId: 'message-1',
         phase: 'commentary',
         text: 'Checking the ledger.',
+        completedAtMs: null,
       },
       {
         kind: 'tool',
@@ -316,21 +317,7 @@ describe('runtime timeline projection', () => {
     ])
   })
 
-  it('projects current tool, verification, artifact and completion events', () => {
-    const answer = attributedAnswerFixture('Runway is 11 months.', { runId: 'run-1' })
-    const tool = parseRuntimeStreamEvent({
-      event: 'tool_result',
-      run_id: 'run-1',
-      sequence: 1,
-      call_id: 'call-1',
-      tool_name: 'ledger_read',
-      status: 'success',
-      summary: 'Ledger loaded.',
-      output: { count: 2 },
-      artifacts: [],
-      duration_ms: 12,
-      display: { ...display, state: 'success', label: 'Ledger loaded' },
-    })
+  it('projects the verification product sidecar', () => {
     const verification = parseRuntimeStreamEvent({
       event: 'verification',
       run_id: 'run-1',
@@ -344,50 +331,8 @@ describe('runtime timeline projection', () => {
       checked_mention_count: 1,
       checked_formula_count: 0,
     })
-    const artifactEvent = parseRuntimeStreamEvent({
-      event: 'artifact',
-      run_id: 'run-1',
-      sequence: 3,
-      artifact: {
-        artifact_id: 'artifact-1',
-        kind: 'table',
-        title: 'Runway inputs',
-        mime_type: 'application/json',
-        data: { rows: [] },
-        source_ids: [],
-        metadata: {},
-      },
-    })
-    const completed = parseRuntimeStreamEvent({
-      event: 'run_completed',
-      run_id: 'run-1',
-      sequence: 4,
-      output: {
-        document: answer.document,
-        attribution: answer.attribution,
-        artifacts: [],
-        usage: {
-          input_tokens: 10,
-          cached_input_tokens: 0,
-          output_tokens: 20,
-          reasoning_tokens: 30,
-        },
-        duration_ms: 1200,
-        provider_model: 'grok-4.3-latest',
-      },
-    })
-
-    expect(runtimeEventToThinkingTimeline(tool)[0]).toMatchObject({
-      type: 'log',
-      action: 'Ledger loaded',
-      metadata: {
-        tool: 'ledger_read',
-        call_id: 'call-1',
-        status: 'success',
-        summary: 'Ledger loaded.',
-      },
-    })
-    expect(runtimeEventToThinkingTimeline(verification)[0]).toMatchObject({
+    if (verification.event !== 'verification') throw new Error('Expected verification')
+    expect(verificationSidecarToActivityStep(verification)).toMatchObject({
       agent: 'guardian',
       action: 'Verified 1 evidence reference',
       metadata: {
@@ -398,45 +343,6 @@ describe('runtime timeline projection', () => {
         checked_citation_group_count: 0,
       },
     })
-    expect(runtimeEventToThinkingTimeline(artifactEvent)[0]).toMatchObject({
-      action: 'Generated Runway inputs artifact',
-      metadata: { artifact_id: 'artifact-1', source_ids: [] },
-    })
-    expect(runtimeEventToThinkingTimeline(completed)[0]).toMatchObject({
-      action: 'Response ready',
-      metadata: {
-        duration_ms: 1200,
-        provider_model: 'grok-4.3-latest',
-      },
-    })
-  })
-
-  it('keeps provider reasoning out of the generic activity-log timeline', () => {
-    const delta = parseRuntimeStreamEvent({
-      event: 'reasoning_delta',
-      run_id: 'run-1',
-      sequence: 1,
-      window_id: 'run-1:reasoning:0',
-      provider_turn: 0,
-      chunk_seq: 0,
-      delta: 'private reasoning',
-      elapsed_ms: 12,
-    })
-    const summary = parseRuntimeStreamEvent({
-      event: 'reasoning_window_completed',
-      run_id: 'run-1',
-      sequence: 2,
-      window_id: 'run-1:reasoning:0',
-      provider_turn: 0,
-      duration_ms: 20,
-      reasoning_tokens: 30,
-      finish_reason: 'stop',
-      status: 'completed',
-    })
-
-    expect(runtimeEventToThinkingTimeline(delta)).toEqual([])
-    expect(runtimeEventToThinkingTimeline(summary)).toEqual([])
-    expect(normalizeThinkingTimeline([delta, summary])).toEqual([])
   })
 
   it('shows matched skills and suppresses non-skill retrieval', () => {
@@ -474,13 +380,16 @@ describe('runtime timeline projection', () => {
       items: [],
     })
 
-    expect(runtimeEventToThinkingTimeline(skill)).toMatchObject([
+    if (skill.event !== 'retrieval' || memory.event !== 'retrieval') {
+      throw new Error('Expected retrieval sidecars')
+    }
+    expect(retrievalSidecarToActivitySteps(skill)).toMatchObject([
       {
         action: 'Matched 1 skill',
         metadata: { source: 'skill', skills: ['financial-modeling'] },
       },
     ])
-    expect(runtimeEventToThinkingTimeline(memory)).toEqual([])
+    expect(retrievalSidecarToActivitySteps(memory)).toEqual([])
   })
 
   it('suppresses structural work activities while preserving persisted log rows', () => {
@@ -539,93 +448,7 @@ describe('runtime timeline projection', () => {
   })
 })
 
-describe('tool result and permission contracts', () => {
-  it('derives user-visible tool metadata only from the current result contract', () => {
-    const event = parseRuntimeStreamEvent({
-      event: 'tool_result',
-      run_id: 'run-1',
-      sequence: 1,
-      call_id: 'call-1',
-      tool_name: 'remember',
-      status: 'success',
-      output: { ok: true, title: 'Emergency buffer preference' },
-      artifacts: [],
-      duration_ms: 25,
-      display: {
-        ...display,
-        user_facing_name: 'Remember',
-        capability_kind: 'action',
-        label: 'Saving memory',
-        state: 'success',
-      },
-    })
-    if (event.event !== 'tool_result') throw new Error('Expected a tool result')
-
-    expect(metadataForRuntimeToolResult(event)).toMatchObject({
-      tool: 'remember',
-      call_id: 'call-1',
-      duration_ms: 25,
-      status: 'success',
-      summary: 'Saved Emergency buffer preference',
-      display: { schema_version: 2, label: 'Saved Emergency buffer preference' },
-    })
-  })
-
-  it('does not replay free-form validation internals from failed tool results', () => {
-    const event = parseRuntimeStreamEvent({
-      event: 'tool_result',
-      run_id: 'run-legacy-validation',
-      sequence: 1,
-      call_id: 'call-invalid-plan',
-      tool_name: 'submit_attribution_plan',
-      status: 'error',
-      summary:
-        "Tool 'submit_attribution_plan' failed: ValidationError: input_value={'answer_units': []}",
-      output: {
-        error: true,
-        error_type: 'tool_contract_validation',
-        error_message: 'Tool input or output did not satisfy its contract.',
-      },
-      artifacts: [],
-      duration_ms: 4,
-      display: {
-        ...display,
-        user_facing_name: 'Submit Attribution Plan',
-        state: 'error',
-        label:
-          "Tool 'submit_attribution_plan' failed: ValidationError: input_value={'answer_units': []}",
-      },
-    })
-    if (event.event !== 'tool_result') throw new Error('Expected a tool result')
-
-    const metadata = metadataForRuntimeToolResult(event)
-
-    expect(metadata).toMatchObject({
-      tool: 'submit_attribution_plan',
-      status: 'error',
-      error_code: 'tool_contract_validation',
-      display: {
-        state: 'error',
-        label: 'Failed Submit Attribution Plan',
-      },
-    })
-    expect(metadata).not.toHaveProperty('summary')
-    expect(JSON.stringify(metadata)).not.toContain('ValidationError')
-    expect(JSON.stringify(metadata)).not.toContain('input_value')
-
-    const timeline = runtimeEventToThinkingTimeline(event)
-    expect(timeline).toMatchObject([
-      {
-        type: 'log',
-        action: 'Failed Submit Attribution Plan',
-        metadata: {
-          error_code: 'tool_contract_validation',
-        },
-      },
-    ])
-    expect(JSON.stringify(timeline)).not.toContain('ValidationError')
-  })
-
+describe('tool permission contracts', () => {
   it('maps permission request and resolution without losing call identity', () => {
     const request = parseRuntimeStreamEvent({
       event: 'tool_permission_request',
@@ -954,27 +777,6 @@ describe('streaming utilities', () => {
     expect(retained).toHaveLength(MAX_THINKING_STEPS)
     expect(retained[0]).toMatchObject({ action: 'step-0' })
     expect(retained.at(-1)).toMatchObject({ action: `step-${MAX_THINKING_STEPS + 1}` })
-  })
-
-  it('maps reasoning deltas to the aggregate timeline helper', () => {
-    const delta = parseRuntimeStreamEvent({
-      event: 'reasoning_delta',
-      run_id: 'run-1',
-      sequence: 1,
-      window_id: 'run-1:reasoning:0',
-      provider_turn: 0,
-      chunk_seq: 0,
-      delta: 'chunk',
-      elapsed_ms: 12,
-    })
-    if (delta.event !== 'reasoning_delta') throw new Error('Expected reasoning delta')
-
-    expect(reasoningDeltaToTimelineEvent(delta, { timestamp: 100 })).toEqual({
-      type: 'reasoning_delta',
-      text: 'chunk',
-      timestamp: 100,
-      elapsed_ms: 12,
-    })
   })
 
   it('builds optimistic user and loading rows with typed-answer placeholders', () => {

@@ -327,11 +327,20 @@ export default function ChatPage({
     sessionRefreshTrigger,
     chatHistory,
     isProcessing,
+    turnQueueSnapshot,
     isSessionHistoryLoading,
     isEmptySession,
     isEditingMessage,
     composerFocusKey,
     abortActiveStream,
+    handleSteerQueuedTurn,
+    handleRetryQueuedTurn,
+    handleResumeQueuedTurns,
+    handleReorderQueuedTurns,
+    handleDeleteQueuedTurn,
+    handleEditQueuedTurn,
+    handleOpenQueuedTurnInSideChat,
+    handleQueueingPreferenceChange,
     handleSend,
     handleEditMessage,
     handleCancelMessageEdit,
@@ -389,7 +398,7 @@ export default function ChatPage({
       document: answer.document,
       attribution: answer.attribution,
       timestamp: 'onboarding-guide',
-      sseComplete: true,
+      streamComplete: true,
     }
   }, [fixedSessionId, onboardingIntro])
 
@@ -411,7 +420,12 @@ export default function ChatPage({
       }
 
       for (const item of message.runTimeline ?? []) {
-        if (item.kind !== 'tool' || item.step.metadata?.status !== 'success') continue
+        if (
+          item.kind !== 'tool' ||
+          !['success', 'completed'].includes(String(item.step.metadata?.status))
+        ) {
+          continue
+        }
         notifyDraftUpdate(item.callId, item.toolName)
       }
     }
@@ -659,7 +673,8 @@ export default function ChatPage({
         if (
           proposalGroup?.kind === 'transaction_batch' ||
           proposalGroup?.kind === 'create_installment' ||
-          proposalGroup?.kind === 'credit_card_payment'
+          proposalGroup?.kind === 'credit_card_payment' ||
+          proposalGroup?.kind === 'account_reconciliation'
         ) {
           return { message, proposalGroup }
         }
@@ -682,13 +697,13 @@ export default function ChatPage({
 
     const activeMessage = [...chatHistory]
       .reverse()
-      .find((message) => message.role === 'strategist' && message.sseComplete === false)
+      .find((message) => message.role === 'strategist' && message.streamComplete === false)
     const timeline = activeMessage?.runTimeline ?? []
 
     if (timeline.some((item) => item.kind === 'tool' && !isToolTimelineItemTerminal(item))) {
       return 'solving'
     }
-    if (timeline.some((item) => item.kind === 'thinking' && item.status === 'streaming')) {
+    if (timeline.some((item) => item.kind === 'thinking' && item.completedAtMs === null)) {
       return 'thinking'
     }
     if (
@@ -926,7 +941,7 @@ export default function ChatPage({
                 <ToolPermissionCard
                   proposalGroup={latestComposerProposal.proposalGroup}
                   messageId={latestComposerProposal.message.id}
-                  canAct={latestComposerProposal.message.sseComplete !== false}
+                  canAct={latestComposerProposal.message.streamComplete !== false}
                   decisionOnly
                   onApproveProposalGroup={handleApproveProposalGroup}
                   onApproveProposalGroupItem={handleApproveProposalGroupItem}
@@ -945,6 +960,15 @@ export default function ChatPage({
             isProcessing={isProcessing}
             handleSend={handleSend}
             onStopGeneration={abortActiveStream}
+            turnQueue={turnQueueSnapshot}
+            onSteerQueuedTurn={handleSteerQueuedTurn}
+            onRetryQueuedTurn={handleRetryQueuedTurn}
+            onResumeQueuedTurns={handleResumeQueuedTurns}
+            onReorderQueuedTurns={handleReorderQueuedTurns}
+            onDeleteQueuedTurn={handleDeleteQueuedTurn}
+            onEditQueuedTurn={handleEditQueuedTurn}
+            onOpenQueuedTurnInSideChat={handleOpenQueuedTurnInSideChat}
+            onQueueingPreferenceChange={handleQueueingPreferenceChange}
             isEditingMessage={isEditingMessage}
             onCancelEdit={handleCancelMessageEdit}
             focusKey={composerFocusKey}

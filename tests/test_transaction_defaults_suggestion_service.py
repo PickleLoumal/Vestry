@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from decimal import Decimal
 from typing import Any
 from unittest.mock import ANY
@@ -10,6 +11,7 @@ import pytest
 from vestry.application.services.transaction_defaults_suggestion import (
     TransactionDefaultsSuggestionService,
 )
+from vestry.ledger.business_date import business_date_scope
 
 
 def _fallback() -> dict[str, Any]:
@@ -156,17 +158,19 @@ async def test_model_selects_only_canonical_candidates_with_binding_mode() -> No
         repository=_CanonicalRepository(),
     )
 
-    result = await service.suggest(
-        query="Client coffee",
-        amount=Decimal("48.00"),
-        transaction_type="expense",
-    )
+    with business_date_scope(date(2026, 8, 8)):
+        result = await service.suggest(
+            query="Client coffee",
+            amount=Decimal("48.00"),
+            transaction_type="expense",
+        )
 
     assert deterministic.calls == [
         {
             "query": "Client coffee",
             "amount": Decimal("48.00"),
             "transaction_type": "expense",
+            "as_of": date(2026, 8, 8),
         }
     ]
     assert result["top_account"] == {

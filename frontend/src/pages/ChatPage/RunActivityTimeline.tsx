@@ -4,6 +4,7 @@ import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { NormalizedToolDisplay } from '@/shared/api/streaming'
 import { Fragment, useId, useState } from 'react'
 import type { ReactNode } from 'react'
+import { StreamingAgentMessage } from './StreamingAgentMessage'
 import type { RunTimelineItem } from './types'
 
 type ToolTimelineItem = Extract<RunTimelineItem, { kind: 'tool' }>
@@ -76,7 +77,7 @@ const isActiveTimelineCandidate = (item: RunTimelineItem): boolean => {
     case 'tool':
       return !isToolTimelineItemTerminal(item)
     case 'thinking':
-      return item.status === 'streaming'
+      return item.completedAtMs === null
     case 'ask_question':
     case 'permission':
       return item.permission.status === 'pending'
@@ -430,9 +431,10 @@ export const RunActivityTimeline = ({
         if (item.kind === 'commentary') {
           return (
             <div key={timelineItemKey(item)} className="my-4" data-run-timeline-item="commentary">
-              <p className="whitespace-pre-wrap text-[14px] font-normal leading-7 text-zinc-900">
-                {item.text}
-              </p>
+              <StreamingAgentMessage
+                markdown={item.text}
+                isStreaming={active && item.completedAtMs === null}
+              />
             </div>
           )
         }

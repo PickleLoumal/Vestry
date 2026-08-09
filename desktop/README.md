@@ -53,7 +53,15 @@ npm install
 cd ../frontend && npm run build:desktop
 ```
 
-Run:
+Run the complete development app from the repository root:
+
+```bash
+just vestry
+```
+
+This is the normal Electron + Vite + Python sidecar + embedded PostgreSQL
+development path. From `desktop/`, the underlying shell can also be started
+directly:
 
 ```bash
 npm run dev        # Vite renderer HMR + tsup --watch + Electron

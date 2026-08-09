@@ -1,387 +1,501 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ProposalGroupCard } from '@/components/tool-permission/ToolPermissionCard/controller'
+import { buildGoalDefinitionProposalGroup } from '@/components/tool-permission/ToolPermissionCard/fixtures'
+import { renderGoalCard } from '@/components/tool-permission/ToolPermissionCard/goal'
+import {
+  buildGoalCardModel,
+  formatGoalValue,
+} from '@/components/tool-permission/ToolPermissionCard/goal/helpers'
+import type { ProposalItemView } from '@/components/tool-permission/proposals/types'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 
-import './ToolPermissionCard.testSupport'
-import { ToolPermissionCard } from '../ToolPermissionCard'
-import type { ProposalGroupView } from '../proposals/types'
-import { setupToolPermissionCardMocks } from './ToolPermissionCard.testSupport'
-
-const savingsGoalGroup = (): ProposalGroupView => ({
-  group_id: 'grp_savings_goal',
-  kind: 'goal',
-  status: 'pending',
-  title: 'Japan trip',
-  summary: 'Create a dedicated account and move real money into it.',
-  version: 1,
-  items: [
-    {
-      item_id: 'itm_savings_goal',
-      display_order: 1,
-      action_type: 'create_goal',
-      status: 'pending',
-      execution_result: null,
-      current_revision: {
-        revision_id: 'rev_savings_goal',
-        summary: 'Japan trip',
-        details: {
-          savings: {
-            funding_mode: 'virtual',
-            currency: 'JPY',
-            target_amount: 500_000,
-            initial_contribution: {
-              source_account_id: 'acct_income',
-              source_account_display: 'HSBC One',
-              source_currency: 'HKD',
-              destination_account_display: 'Japan trip · Goal account',
-              destination_currency: 'JPY',
-              amount: 1_000,
-              settled_amount: 19_000,
-              executed_fx_rate: 19,
-            },
-          },
-        },
-        impact_snapshot: {},
-        payload: {
-          title: 'Japan trip',
-          kind: 'savings',
-          status: 'active',
-          priority: 'standard',
-          scope_type: 'ledger',
-          primary_metric: null,
-          guardrails: [],
-          target_date: '2027-04-01',
-          savings: {
-            funding_mode: 'virtual',
-            currency: 'JPY',
-            target_amount: 500_000,
-            initial_contribution: {
-              source_account_id: 'acct_income',
-              amount: 1_000,
-              settled_amount: 19_000,
-              executed_fx_rate: 19,
-            },
-          },
-        },
-        status: 'pending',
-      },
-    },
-  ],
-})
-
-const goalFundsGroup = (direction: 'contribute' | 'release'): ProposalGroupView => {
-  const contribute = direction === 'contribute'
+function item(
+  actionType: string,
+  payload: Record<string, unknown>,
+  details: Record<string, unknown>
+): ProposalItemView {
   return {
-    group_id: `grp_goal_${direction}`,
-    kind: 'goal_funds',
+    item_id: `item-${actionType}`,
+    display_order: 1,
+    action_type: actionType,
     status: 'pending',
-    title: contribute ? 'Goal contribution' : 'Goal release',
-    summary: contribute ? 'Move money into the Goal account.' : 'Move money back to HSBC One.',
-    version: 1,
-    items: [
-      {
-        item_id: `itm_goal_${direction}`,
-        display_order: 1,
-        action_type: contribute ? 'contribute_goal_funds' : 'release_goal_funds',
-        status: 'pending',
-        execution_result: null,
-        current_revision: {
-          revision_id: `rev_goal_${direction}`,
-          summary: contribute ? 'Contribute to Japan trip' : 'Release from Japan trip',
-          details: {
-            goal_id: 'goal-japan',
-            goal_display: 'Japan trip',
-            source_account_id: contribute ? 'acct_income' : 'goal-account-jpy',
-            source_account_display: contribute ? 'HSBC One' : 'Japan trip · Goal account',
-            source_currency: contribute ? 'HKD' : 'JPY',
-            destination_account_id: contribute ? 'goal-account-jpy' : 'acct_expense',
-            destination_account_display: contribute ? 'Japan trip · Goal account' : 'HSBC One',
-            destination_currency: contribute ? 'JPY' : 'HKD',
-            amount: contribute ? 1_000 : 10_000,
-            settled_amount: contribute ? 19_000 : 520,
-            executed_fx_rate: contribute ? 19 : 0.052,
-          },
-          impact_snapshot: {},
-          payload: {
-            goal_id: 'goal-japan',
-            ...(contribute
-              ? { source_account_id: 'acct_income' }
-              : { destination_account_id: 'acct_expense' }),
-            amount: contribute ? 1_000 : 10_000,
-            settled_amount: contribute ? 19_000 : 520,
-            executed_fx_rate: contribute ? 19 : 0.052,
-            idempotency_key: `goal-japan-${direction}`,
-          },
-          status: 'pending',
-        },
-      },
-    ],
-  }
-}
-
-const savingsGoalUpdateGroup = (): ProposalGroupView => {
-  const group = savingsGoalGroup()
-  const item = group.items[0]
-  group.group_id = 'grp_savings_goal_update'
-  group.title = 'Japan trip target update'
-  item.action_type = 'update_goal'
-  item.current_revision.summary = 'Raise the Japan trip target'
-  item.current_revision.payload = {
-    goal_id: 'goal-japan',
-    patch: { savings: { target_amount: 600_000 } },
-  }
-  item.current_revision.details = {
-    title: 'Japan trip',
-    kind: 'savings',
-    savings: {
-      funding_mode: 'virtual',
-      funding_account_display: 'Japan trip · Goal account',
-      funding_account_currency: 'JPY',
-      target_amount: 600_000,
-    },
-  }
-  return group
-}
-
-const quantifiedCurrencyGoalGroup = (): ProposalGroupView => ({
-  group_id: 'grp_quantified_usd',
-  kind: 'goal',
-  status: 'pending',
-  title: 'USD reserve',
-  summary: 'Track an explicit USD reserve.',
-  version: 1,
-  items: [
-    {
-      item_id: 'itm_quantified_usd',
-      display_order: 1,
-      action_type: 'create_goal',
+    execution_result: null,
+    current_revision: {
+      revision_id: `revision-${actionType}`,
+      supersedes_revision_id: null,
+      summary: 'Emergency resilience',
+      payload,
+      details,
+      impact_snapshot: {},
       status: 'pending',
-      execution_result: null,
-      current_revision: {
-        revision_id: 'rev_quantified_usd',
-        summary: 'USD reserve',
-        details: {
-          metric_snapshot: {
-            primary_metric: { current_value: 1234.567, progress_ratio: 0.25, passed: false },
-          },
-        },
-        impact_snapshot: {},
-        payload: {
-          title: 'USD reserve',
-          kind: 'quantified',
-          status: 'active',
-          priority: 'standard',
-          scope_type: 'ledger',
-          primary_metric: {
-            metric_id: 'usd_reserve',
-            operator: 'gte',
-            target_value: 5000.125,
-            unit: 'USD',
-          },
-          guardrails: [],
-        },
-        status: 'pending',
-      },
+      created_at: '2026-08-07T00:00:00Z',
     },
-  ],
-})
+  }
+}
 
-describe('ToolPermissionCard.goal', () => {
-  beforeEach(setupToolPermissionCardMocks)
+function proposalFactor(months: number, id: string, role: 'primary' | 'supporting' = 'primary') {
+  return {
+    proposal_factor_rule_id: id,
+    identity_key: `savings_rate_percent:ledger:trailing_months:${months}`,
+    metric_key: 'savings_rate_percent',
+    label: 'Savings rate',
+    unit: 'percent',
+    scope: { type: 'ledger' },
+    window: { kind: 'trailing_months', months },
+    enabled: true,
+    presentation_role: role,
+    health_effect: role === 'primary' ? 'required' : 'informational',
+    direction: 'at_least',
+    healthy_boundary: role === 'primary' ? '20' : '18',
+    critical_boundary: role === 'primary' ? '10' : '8',
+  }
+}
 
-  it('renders quantified ISO units with currency-aware MoneyParts', () => {
+describe('Goal proposal card model', () => {
+  it('renders a concise definition card with the shared money contract', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
     render(
-      <ToolPermissionCard
-        proposalGroup={quantifiedCurrencyGoalGroup()}
-        messageId={42}
-        canAct
-        onApproveProposalGroup={vi.fn()}
-        onRejectProposalGroup={vi.fn()}
-      />
-    )
-
-    expect(screen.getByLabelText('5,000.13 USD')).toBeInTheDocument()
-    expect(screen.getAllByLabelText('1,234.57 USD')).not.toHaveLength(0)
-    expect(screen.queryByLabelText('5,000.13 HKD')).not.toBeInTheDocument()
-  })
-
-  it('renders a savings Goal as account-backed funding with MoneyParts amounts', () => {
-    render(
-      <ToolPermissionCard
-        proposalGroup={savingsGoalGroup()}
-        messageId={42}
-        canAct
-        onApproveProposalGroup={vi.fn()}
-        onRejectProposalGroup={vi.fn()}
-        onEditProposalGroupItem={vi.fn()}
-      />
-    )
-
-    expect(screen.getByRole('heading', { name: 'Japan trip' })).toBeInTheDocument()
-    expect(screen.getByText('Savings funding')).toBeInTheDocument()
-    expect(screen.getByText(/Virtual Goal account/)).toHaveTextContent('JPY')
-    expect(screen.getByLabelText('500,000 JPY')).toBeInTheDocument()
-    expect(screen.getByLabelText('1,000 HKD')).toBeInTheDocument()
-    expect(screen.getByLabelText('19,000 JPY')).toBeInTheDocument()
-    expect(screen.getByText('HSBC One')).toBeInTheDocument()
-    expect(screen.queryByText('Primary target')).not.toBeInTheDocument()
-  })
-
-  it('edits savings Goal funding through structured money and account controls', () => {
-    render(
-      <ToolPermissionCard
-        proposalGroup={savingsGoalGroup()}
-        messageId={42}
-        canAct
-        onApproveProposalGroup={vi.fn()}
-        onRejectProposalGroup={vi.fn()}
-        onEditProposalGroupItem={vi.fn()}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Edit goal' }))
-
-    expect(screen.getByText('Goal type')).toBeInTheDocument()
-    expect(screen.getByText('Savings funding')).toBeInTheDocument()
-    expect(screen.getByText('savings')).toBeInTheDocument()
-    const statusField = screen.getByText('Status').parentElement
-    expect(statusField).not.toBeNull()
-    fireEvent.click(within(statusField as HTMLElement).getByRole('combobox'))
-    expect(screen.queryByRole('option', { name: 'Archived' })).not.toBeInTheDocument()
-    fireEvent.keyDown(document, { key: 'Escape' })
-    expect(screen.getByLabelText('Savings target amount')).toHaveValue('500000')
-    expect(screen.getByRole('combobox', { name: 'Initial transfer source' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Initial contribution amount')).toHaveValue('1000')
-    expect(screen.getByLabelText('Initial settled amount')).toHaveValue('19000')
-    expect(screen.getByLabelText('Initial executed FX rate')).toHaveValue('19')
-    expect(screen.getByLabelText('Initial settled amount')).toHaveAttribute('inputmode', 'decimal')
-    expect(screen.queryByDisplayValue(/"funding_mode": "virtual"/)).not.toBeInTheDocument()
-
-    fireEvent.change(screen.getByLabelText('Initial contribution amount'), {
-      target: { value: '1001' },
-    })
-
-    expect(screen.getByLabelText('Initial settled amount')).toHaveValue('')
-    expect(screen.getByLabelText('Initial executed FX rate')).toHaveValue('')
-    expect(screen.getByLabelText('Initial FX fee')).toHaveValue('')
-  })
-
-  it('renders a savings target update with the hydrated Goal account currency', () => {
-    render(
-      <ToolPermissionCard
-        proposalGroup={savingsGoalUpdateGroup()}
-        messageId={42}
-        canAct
-        onApproveProposalGroup={vi.fn()}
-        onRejectProposalGroup={vi.fn()}
-        onEditProposalGroupItem={vi.fn()}
-      />
-    )
-
-    expect(screen.getByRole('heading', { name: 'Japan trip' })).toBeInTheDocument()
-    expect(screen.getByText('Virtual account')).toBeInTheDocument()
-    expect(screen.getByLabelText('600,000 JPY')).toBeInTheDocument()
-  })
-
-  it('edits a savings target update without exposing the raw patch JSON', () => {
-    render(
-      <ToolPermissionCard
-        proposalGroup={savingsGoalUpdateGroup()}
-        messageId={42}
-        canAct
-        onApproveProposalGroup={vi.fn()}
-        onRejectProposalGroup={vi.fn()}
-        onEditProposalGroupItem={vi.fn()}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Edit goal' }))
-
-    expect(screen.getByLabelText('Savings target amount')).toHaveValue('600000')
-    expect(screen.queryByRole('textbox', { name: /patch/i })).not.toBeInTheDocument()
-    expect(screen.getByText(/Goal account remains fixed in JPY/)).toBeInTheDocument()
-  })
-
-  it.each([
-    ['contribute', 'Goal contribution', '1,000 HKD', '19,000 JPY'],
-    ['release', 'Goal release', '10,000 JPY', '520 HKD'],
-  ] as const)(
-    'renders %s as a Goal-owned transfer card with currency-aware amounts',
-    (direction, label, amount, settled) => {
-      render(
-        <ToolPermissionCard
-          proposalGroup={goalFundsGroup(direction)}
-          messageId={42}
-          canAct
-          onApproveProposalGroup={vi.fn()}
-          onRejectProposalGroup={vi.fn()}
-          onEditProposalGroupItem={vi.fn()}
+      <QueryClientProvider client={queryClient}>
+        <ProposalGroupCard
+          proposalGroup={buildGoalDefinitionProposalGroup()}
+          messageId={1}
+          canAct={false}
+          hideActions
         />
-      )
-
-      expect(screen.getByText(label)).toBeInTheDocument()
-      expect(screen.getByRole('heading', { name: 'Japan trip' })).toBeInTheDocument()
-      expect(screen.getByLabelText(amount)).toBeInTheDocument()
-      expect(screen.getByLabelText(settled)).toBeInTheDocument()
-      expect(screen.queryByText('Proposal')).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument()
-    }
-  )
-
-  it('edits Goal funds accounts through canonical account controls', () => {
-    render(
-      <ToolPermissionCard
-        proposalGroup={goalFundsGroup('contribute')}
-        messageId={42}
-        canAct
-        onApproveProposalGroup={vi.fn()}
-        onRejectProposalGroup={vi.fn()}
-        onEditProposalGroupItem={vi.fn()}
-      />
+      </QueryClientProvider>
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Goal funds transfer' }))
-
-    expect(screen.getByText('Source account')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Source account' })).toHaveTextContent('汇丰One')
-    expect(screen.getByLabelText('56,000.00 HKD')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('combobox', { name: 'Source account' }))
-    expect(screen.queryByRole('option', { name: /花呗/ })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('180,000 HKD')).toBeInTheDocument()
+    expect(screen.queryByText('New Goal definition')).not.toBeInTheDocument()
+    expect(screen.queryByText(/complete data/i)).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Account binding and funding transfers are reviewed as separate commands.')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        'Create a measurable emergency-resilience goal from the current ledger position.'
+      )
+    ).not.toBeInTheDocument()
   })
 
-  it('edits Goal funds with ISO-aware money fields and a fixed debit fee currency', async () => {
-    const onEdit = vi.fn().mockResolvedValue(undefined)
-    render(
-      <ToolPermissionCard
-        proposalGroup={goalFundsGroup('contribute')}
-        messageId={42}
-        canAct
-        onApproveProposalGroup={vi.fn()}
-        onRejectProposalGroup={vi.fn()}
-        onEditProposalGroupItem={onEdit}
-      />
+  it('joins factor preview evidence only through the canonical proposal rule ID', () => {
+    const factor = {
+      ...proposalFactor(3, 'preview:0'),
+      metric_key: 'liquidity_coverage_months',
+      identity_key: 'liquidity_coverage_months:ledger:trailing_months:3',
+      label: 'Liquidity coverage',
+      unit: 'months',
+      healthy_boundary: '6',
+      critical_boundary: '4',
+    }
+    const definition = {
+      title: 'Emergency resilience',
+      purpose: 'Maintain liquid coverage.',
+      importance: 'essential',
+      effective_from: '2026-08-07',
+      factors: [factor],
+    }
+    const model = buildGoalCardModel(
+      item(
+        'create_goal',
+        { action: 'create', definition },
+        {
+          factors: [factor],
+          metric_snapshot: {
+            health: 'at_risk',
+            completeness: 'partial',
+            factors: [
+              {
+                factor_rule_id: 'preview:0',
+                metric_key: 'liquidity_coverage_months',
+                label: 'Liquidity coverage',
+                health: 'at_risk',
+                observation: { canonical_value: '5.4', unit: 'months' },
+              },
+            ],
+          },
+        }
+      )
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Goal funds transfer' }))
+    expect(model).toMatchObject({
+      mode: 'definition',
+      action: 'create',
+      importance: 'essential',
+      previewHealth: 'at_risk',
+      previewCompleteness: 'partial',
+    })
+    if (model.mode !== 'definition') throw new Error('Expected definition model')
+    expect(model.factors[0]).toMatchObject({
+      key: 'preview:0',
+      enabled: true,
+      currentValue: '5.4',
+      healthyBoundary: '6',
+      criticalBoundary: '4',
+      health: 'at_risk',
+    })
+    expect(formatGoalValue(model.factors[0].currentValue, 'months')).toBe('5.4 months')
+  })
 
-    expect(screen.getByLabelText('Amount')).toHaveValue('1000')
-    expect(screen.getByLabelText('Settled amount')).toHaveValue('19000')
-    expect(screen.getByLabelText('FX fee')).toHaveValue('')
-    expect(screen.getByText('Fixed to the debit account · HKD')).toBeInTheDocument()
-    expect(screen.queryByText('Goal ID')).not.toBeInTheDocument()
-    expect(screen.queryByDisplayValue('goal-japan')).not.toBeInTheDocument()
+  it('keeps same-metric factor windows separate without a metric-only fallback', () => {
+    const factors = [proposalFactor(3, 'preview:0'), proposalFactor(12, 'preview:1', 'supporting')]
+    const model = buildGoalCardModel(
+      item(
+        'create_goal',
+        {
+          action: 'create',
+          definition: {
+            title: 'Sustainable saving',
+            importance: 'essential',
+            effective_from: '2026-08-07',
+            factors,
+          },
+        },
+        {
+          factors,
+          metric_snapshot: {
+            health: 'healthy',
+            completeness: 'complete',
+            factors: [
+              {
+                factor_rule_id: 'preview:0',
+                label: 'Savings rate',
+                health: 'at_risk',
+                observation: { canonical_value: '17', unit: 'percent' },
+              },
+              {
+                factor_rule_id: 'preview:1',
+                label: 'Savings rate',
+                health: 'healthy',
+                observation: { canonical_value: '22', unit: 'percent' },
+              },
+            ],
+          },
+        }
+      )
+    )
 
-    fireEvent.change(screen.getByLabelText('Settled amount'), { target: { value: '19000.5' } })
-    expect(screen.getByRole('alert')).toHaveTextContent('0 decimal places for JPY')
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    if (model.mode !== 'definition') throw new Error('Expected definition model')
+    expect(model.factors.map((factor) => [factor.key, factor.currentValue, factor.window])).toEqual(
+      [
+        ['preview:0', '17', '3 trailing months'],
+        ['preview:1', '22', '12 trailing months'],
+      ]
+    )
+  })
 
-    fireEvent.change(screen.getByLabelText('Settled amount'), { target: { value: '19000' } })
-    fireEvent.change(screen.getByLabelText('FX fee'), { target: { value: '2.5' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  it('renders funding intent without binding or initial-transfer drift fields', () => {
+    const model = buildGoalCardModel(
+      item(
+        'create_goal',
+        {
+          action: 'create',
+          definition: {
+            title: 'Japan trip',
+            importance: 'standard',
+            effective_from: '2026-08-07',
+            factors: [],
+            funding_plan: { currency: 'JPY', target_amount: '500000' },
+          },
+        },
+        { factors: [], metric_snapshot: {} }
+      )
+    )
 
-    await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1))
-    const patch = onEdit.mock.calls[0]?.[4]
-    expect(patch).toMatchObject({ fx_fee_amount: 2.5 })
-    expect(patch).not.toHaveProperty('fx_fee_currency')
-    expect(patch).not.toHaveProperty('goal_id')
+    expect(model).toMatchObject({
+      mode: 'definition',
+      fundingPlan: { currency: 'JPY', targetAmount: '500000' },
+      factors: [],
+    })
+    expect(model).not.toHaveProperty('funding')
+  })
+
+  it('renders the frozen flat funding-binding proposal contract', () => {
+    const model = buildGoalCardModel(
+      item(
+        'rebind_goal_funding',
+        {
+          action: 'rebind',
+          goal_id: 'goal-1',
+          funding_mode: 'existing',
+          existing_account_id: 'account-jpy-2',
+          reason: 'Use dedicated travel account',
+        },
+        {
+          action: 'rebind',
+          goal_id: 'goal-1',
+          goal_title: 'Japan trip',
+          funding_mode: 'existing',
+          plan_currency: 'JPY',
+          selected_account_id: 'account-jpy-2',
+          selected_account_name: 'Travel reserve',
+          selected_account_currency: 'JPY',
+          current_binding_revision: 1,
+          current_funding_amount: '0',
+          expected_state: {
+            definition_revision_id: 'definition-2',
+            lifecycle_state: 'active',
+            funding_binding_revision: 1,
+          },
+          can_execute: true,
+          blockers: [],
+          reason: 'Use dedicated travel account',
+        }
+      )
+    )
+
+    expect(model).toMatchObject({
+      mode: 'binding',
+      action: 'rebind',
+      goalId: 'goal-1',
+      fundingMode: 'existing',
+      planCurrency: 'JPY',
+      selectedAccountId: 'account-jpy-2',
+      selectedAccountName: 'Travel reserve',
+      selectedAccountCurrency: 'JPY',
+      currentBindingRevision: 1,
+      currentFundingAmount: '0',
+      expectedDefinitionRevisionId: 'definition-2',
+      expectedLifecycleState: 'active',
+      expectedFundingBindingRevision: 1,
+      canExecute: true,
+      blockers: [],
+      reason: 'Use dedicated travel account',
+    })
+  })
+
+  it('renders lifecycle independently from definition, health, and funding', () => {
+    const model = buildGoalCardModel(
+      item(
+        'transition_goal_lifecycle',
+        { goal_id: 'goal-1', to_state: 'paused', reason: 'Review assumptions' },
+        { title: 'Emergency resilience', from_state: 'active' }
+      )
+    )
+
+    expect(model).toMatchObject({
+      mode: 'lifecycle',
+      goalId: 'goal-1',
+      fromState: 'active',
+      lifecycleState: 'paused',
+      reason: 'Review assumptions',
+    })
+  })
+
+  it('preserves canonical source, destination, frozen quote, settlement, and fee details', () => {
+    const model = buildGoalCardModel(
+      item(
+        'contribute_goal_funds',
+        {
+          action: 'contribute',
+          goal_id: 'goal-1',
+          source_account_id: 'account-hkd',
+          amount: '999',
+          settled_amount: '999',
+          executed_fx_rate: '1',
+          fx_fee_amount: '999',
+          fx_fee_currency: 'USD',
+          idempotency_key: 'goal-contribution-1',
+        },
+        {
+          goal_id: 'goal-1',
+          goal_title: 'Japan trip',
+          definition_revision_id: 'definition-2',
+          lifecycle_state: 'active',
+          binding_revision: 3,
+          funding_account_id: 'goal-jpy',
+          funding_amount: '100000',
+          direction: 'contribution',
+          source_account_id: 'account-hkd',
+          source_account_name: 'HSBC One',
+          source_currency: 'HKD',
+          source_available_balance: '25000',
+          destination_account_id: 'goal-jpy',
+          destination_account_name: 'Japan trip account',
+          destination_currency: 'JPY',
+          source_amount: '1000',
+          settled_amount: '19000',
+          executed_fx_rate: '19',
+          fx_fee_amount: '25',
+          fx_fee_currency: 'HKD',
+          is_cross_currency: true,
+          quote_date: '2026-08-07',
+          system_fx_rate: '18.9',
+          estimated_settled_amount: '18900',
+          rate_source: 'ecb-reference',
+          settlement_source: 'ecb',
+          requires_settlement_confirmation: true,
+        }
+      )
+    )
+
+    expect(model).toMatchObject({
+      mode: 'funds',
+      funds: {
+        direction: 'contribution',
+        title: 'Japan trip',
+        definitionRevisionId: 'definition-2',
+        lifecycleState: 'active',
+        bindingRevision: 3,
+        fundingAccountId: 'goal-jpy',
+        fundingAmount: '100000',
+        sourceId: 'account-hkd',
+        source: 'HSBC One',
+        destinationId: 'goal-jpy',
+        destination: 'Japan trip account',
+        amount: '1000',
+        sourceCurrency: 'HKD',
+        settledAmount: '19000',
+        destinationCurrency: 'JPY',
+        executedRate: '19',
+        feeAmount: '25',
+        sourceAvailableBalance: '25000',
+        systemFxRate: '18.9',
+        systemSettledAmount: '18900',
+        rateSource: 'ecb-reference',
+        quoteDate: '2026-08-07',
+        feeCurrency: 'HKD',
+        requiresSettlementConfirmation: true,
+      },
+    })
+  })
+
+  it('renders the canonical archive preview and return legs without payload aliases', () => {
+    const model = buildGoalCardModel(
+      item(
+        'archive_goal',
+        {
+          goal_id: 'goal-1',
+          replacement_account_ids: { 'source-1': 'account-2' },
+          fx_overrides: {
+            'source-1': {
+              settled_amount: '1580',
+              executed_fx_rate: '0.1264',
+              fx_fee_amount: '3',
+              fx_fee_currency: 'HKD',
+            },
+          },
+        },
+        {
+          goal_id: 'goal-1',
+          goal_title: 'Japan trip',
+          definition_revision_id: 'definition-2',
+          lifecycle_state: 'active',
+          binding_revision: 3,
+          funding_account_id: 'goal-jpy',
+          funding_mode: 'virtual',
+          current_amount: '12500',
+          currency: 'JPY',
+          quote_date: '2026-08-07',
+          can_archive: true,
+          blockers: [],
+          return_legs: [
+            {
+              source_id: 'source-1',
+              original_account_id: 'original-1',
+              original_account_name: 'HSBC One',
+              destination_account_id: 'account-2',
+              destination_account_name: 'DBS Multiplier',
+              source_amount: '12500',
+              source_currency: 'JPY',
+              destination_currency: 'HKD',
+              system_fx_rate: '0.052',
+              estimated_settled_amount: '650',
+              executed_fx_rate: '0.0525',
+              settled_amount: '656.25',
+              settlement_source: 'bank-confirmed',
+              is_cross_currency: true,
+              requires_settlement_confirmation: true,
+              requires_replacement: false,
+            },
+          ],
+        }
+      )
+    )
+
+    expect(model).toMatchObject({
+      mode: 'archive',
+      goalId: 'goal-1',
+      title: 'Japan trip',
+      definitionRevisionId: 'definition-2',
+      lifecycleState: 'active',
+      bindingRevision: 3,
+      fundingAccountId: 'goal-jpy',
+      fundingMode: 'virtual',
+      currentAmount: '12500',
+      currency: 'JPY',
+      quoteDate: '2026-08-07',
+      canArchive: true,
+      blockers: [],
+      returnLegs: [
+        {
+          sourceId: 'source-1',
+          originalAccountId: 'original-1',
+          originalAccountName: 'HSBC One',
+          destinationAccountId: 'account-2',
+          destinationAccountName: 'DBS Multiplier',
+          sourceAmount: '12500',
+          settledAmount: '656.25',
+          executedRate: '0.0525',
+          requiresSettlementConfirmation: true,
+        },
+      ],
+    })
+  })
+
+  it('renders the canonical binding card without a generic fallback', () => {
+    const proposal = item(
+      'bind_goal_funding',
+      { action: 'bind', goal_id: 'goal-1', funding_mode: 'virtual' },
+      {
+        goal_id: 'goal-1',
+        goal_title: 'Japan trip',
+        action: 'bind',
+        funding_mode: 'virtual',
+        plan_currency: 'JPY',
+        selected_account_id: null,
+        selected_account_name: 'Japan trip account',
+        selected_account_currency: 'JPY',
+        current_binding_revision: null,
+        current_funding_amount: '0',
+        expected_state: {
+          definition_revision_id: 'definition-1',
+          lifecycle_state: 'draft',
+          funding_binding_revision: null,
+        },
+        can_execute: true,
+        blockers: [],
+        reason: null,
+      }
+    )
+
+    render(
+      renderGoalCard(
+        proposal,
+        false,
+        [],
+        {},
+        vi.fn(),
+        vi.fn(),
+        vi.fn(),
+        vi.fn().mockResolvedValue(undefined),
+        false,
+        false
+      )
+    )
+
+    expect(screen.getByText('Goal funding binding · bind · goal-1')).toBeInTheDocument()
+    expect(screen.getByText('Japan trip account')).toBeInTheDocument()
+    expect(screen.getAllByText('Unbound').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Unsupported Goal command/)).not.toBeInTheDocument()
+  })
+
+  it('formats canonical Decimal strings without crossing the JS number boundary', () => {
+    expect(formatGoalValue('9007199254740993.123456', null)).toBe('9,007,199,254,740,993.123456')
+    expect(formatGoalValue('9007199254740993.12', 'HKD')).toBe('HK$9,007,199,254,740,993.12')
+    expect(formatGoalValue('-0.000001', 'percent')).toBe('-0.000001%')
+    expect(formatGoalValue('1.2300', null)).toBe('1.2300')
   })
 })

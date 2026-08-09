@@ -22,7 +22,8 @@ def test_ledger_models_expose_journal_fx_and_projection_tables() -> None:
     assert hasattr(ledger_models, "PostingModel")
     assert hasattr(ledger_models, "FxExecutionContextModel")
     assert hasattr(ledger_models, "FxRateModel")
-    assert "journal_entry_id" in ledger_models.TransactionModel.__dict__
+    assert "journal_entry_id" in ledger_models.CurrentTransactionModel.__dict__
+    assert "journal_entry_id" not in ledger_models.TransactionAggregateModel.__dict__
     for field_name in (
         "reference_rate",
         "reference_rate_source",
@@ -70,8 +71,8 @@ def test_transaction_schemas_lock_multi_currency_write_contract() -> None:
     assert "category_path" in response_fields
     assert "idempotency_key" in create_fields
     assert "idempotency_key" not in update_fields
-    assert "idempotency_key" in ledger_models.TransactionModel.__dict__
-    assert "request_fingerprint" in ledger_models.TransactionModel.__dict__
+    assert "idempotency_key" in ledger_models.TransactionAggregateModel.__dict__
+    assert "request_fingerprint" in ledger_models.TransactionAggregateModel.__dict__
 
 
 def test_transaction_parse_response_exposes_category_identity_fields() -> None:
@@ -137,8 +138,6 @@ def test_foreign_purchase_builds_settlement_postings_and_fx_context() -> None:
             fx_rate_source="statement",
             fx_fee_money=Money(amount=Decimal("2.50"), currency="hkd"),
             fx_fee_category_id="fx-fee-category",
-            source_type="transaction",
-            source_id="tx-command-1",
             external_ref="foreign-purchase-1",
             status="posted",
         ),
@@ -185,8 +184,6 @@ def test_cross_currency_transfer_keeps_cash_postings_and_records_fx_loss_context
             fx_rate_source="actual_received_amount",
             fx_fee_money=None,
             fx_fee_category_id=None,
-            source_type="transaction",
-            source_id="tx-command-fx-transfer",
             external_ref=None,
             reference_fx_rate=Decimal("0.93"),
             reference_fx_rate_source="fx_rates",
@@ -224,8 +221,6 @@ def test_transfer_fee_is_posted_to_the_source_account() -> None:
             fx_rate_source=None,
             fx_fee_money=Money(amount=Decimal("5"), currency="HKD"),
             fx_fee_category_id="bank-fee",
-            source_type="transaction",
-            source_id="transfer-with-fee",
             external_ref=None,
         ),
         account_currency_map={
@@ -260,8 +255,6 @@ def test_reconciliation_entry_builds_transfer_postings() -> None:
             fx_rate_source=None,
             fx_fee_money=None,
             fx_fee_category_id=None,
-            source_type="reconciliation",
-            source_id="idemp-1",
             external_ref=None,
             status="posted",
         ),
@@ -293,8 +286,6 @@ def test_posting_currency_must_match_account_default_currency() -> None:
                 fx_rate_source=None,
                 fx_fee_money=None,
                 fx_fee_category_id=None,
-                source_type="transaction",
-                source_id="tx-command-2",
                 external_ref="expense-1",
                 status="posted",
             ),

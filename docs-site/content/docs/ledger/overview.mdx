@@ -50,9 +50,13 @@ Compare used budget with the time already elapsed in the month. A high utilizati
 
 Select an item to inspect the underlying transaction or account. Verify source records before making a correction.
 
+Recent activity belongs to the spending workspace rather than acting as a second independent transaction total. The expert and Automation preview is ordered by the most recent verified work, so recency changes presentation without changing the selected period or its ledger calculations.
+
 ## Change the period
 
 Use the period controls available in the overview or chart to change the displayed range. A period change affects trend and activity comparisons; it does not change stored records.
+
+The selected range is one canonical read contract. Position metrics use actual ledger snapshots, flow metrics use date-clipped buckets, and comparisons use the immediately preceding equal-length range. Net worth and liquid cash are not reconstructed from income minus expense. Headline KPIs, trends, detail routes, recent activity, and the Automation preview should therefore agree on the same period before you compare them.
 
 When comparing months:
 

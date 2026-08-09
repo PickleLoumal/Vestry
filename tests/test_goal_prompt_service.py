@@ -6,93 +6,102 @@ from vestry.application.services.goal_prompt import GoalPromptService
 from vestry.ledger.tenancy import ledger_owner_scope
 
 
+def _funding_goal(title: str) -> dict:
+    return {
+        "id": f"goal-{title}",
+        "lifecycle_state": "active",
+        "definition": {
+            "id": f"revision-{title}",
+            "revision_number": 1,
+            "title": title,
+            "purpose": None,
+            "importance": "essential",
+            "effective_from": "2026-08-07",
+            "factors": [],
+            "funding_plan": {"currency": "HKD", "target_amount": "100000"},
+            "metadata": {},
+            "recorded_at": "2026-08-07T00:00:00Z",
+        },
+        "assessment": None,
+        "funding": {
+            "binding_revision": 1,
+            "funding_mode": "virtual",
+            "funding_account": {
+                "id": f"account-{title}",
+                "name": f"{title} funds",
+                "currency_code": "HKD",
+                "is_virtual": True,
+                "current_balance": "0",
+            },
+            "current_amount": "0",
+            "status": "below_target",
+            "source_breakdown": [],
+            "availability": "available",
+            "as_of": "2026-08-07",
+            "captured_at": "2026-08-07T00:00:00Z",
+            "source_record_key": f"goal-funding:goal-{title}:1:2026-08-07",
+            "source_revision": "1" * 64,
+            "scope_payload": {
+                "scope_kind": "goal_funding_progress",
+                "ledger_id": "ledger-1",
+                "goal_id": f"goal-{title}",
+                "definition_revision_id": f"revision-{title}",
+                "binding_revision": 1,
+                "funding_account_id": f"account-{title}",
+                "currency": "HKD",
+                "as_of": "2026-08-07",
+                "evaluator_version": "goal-funding-progress@1",
+            },
+            "scope_fingerprint": "2" * 64,
+            "evaluator_version": "goal-funding-progress@1",
+        },
+        "created_at": "2026-08-07T00:00:00Z",
+        "updated_at": "2026-08-07T00:00:00Z",
+    }
+
+
 @pytest.mark.asyncio
-async def test_goal_prompt_service_builds_active_goal_summaries() -> None:
-    class _Repo:
-        async def list(self, *, active_only: bool = False):
-            assert active_only is True
-            return [
-                {
-                    "title": "Keep runway above 5 months",
-                    "priority": "critical",
-                    "scope_type": "ledger",
-                    "scope_ref_id": None,
-                    "scope_value": None,
-                    "primary_metric": {
-                        "metric_id": "survival_runway.months",
-                        "operator": "gte",
-                        "target_value": 5,
-                        "unit": "months",
-                    },
-                    "guardrails": [
-                        {
-                            "metric_id": "savings_rate_percent",
-                            "operator": "gte",
-                            "target_value": 20,
-                            "unit": "percent",
-                            "enabled": True,
-                        },
-                        {
-                            "metric_id": "expense_volatility",
-                            "operator": "lte",
-                            "target_value": 1,
-                            "enabled": False,
-                        },
-                    ],
-                }
-            ]
+async def test_goal_prompt_summary_contains_state_names_but_no_numeric_boundaries() -> (
+    None
+):
+    class Repo:
+        async def list(self, *, lifecycle_states: tuple[str, ...]):
+            assert lifecycle_states == ("active", "paused")
+            return [_funding_goal("Emergency resilience")]
 
-    summaries = await GoalPromptService(repository=_Repo()).active_goal_summaries()
+    summary = (await GoalPromptService(repository=Repo()).active_goal_summaries())[0]
 
-    assert len(summaries) == 1
-    summary = summaries[0]
-    assert summary.title == "Keep runway above 5 months"
-    assert summary.priority == "critical"
+    assert summary.title == "Emergency resilience"
+    assert summary.importance == "essential"
+    assert summary.lifecycle_state == "active"
+    assert summary.factor_monitoring is False
+    assert summary.health_status is None
+    assert summary.availability is None
+    assert summary.funding_status == "below_target"
     assert summary.scope == "ledger"
-    assert summary.primary_metric == "survival_runway.months >= 5 months"
-    assert summary.current_status == "not_evaluated"
-    assert summary.guardrails == ("savings_rate_percent >= 20 percent",)
+    assert summary.enabled_factor_keys == ()
+    assert summary.as_of
+    assert not hasattr(summary, "primary_metric")
+    assert not hasattr(summary, "guardrails")
 
 
 @pytest.mark.asyncio
-async def test_goal_prompt_service_singleton_resolves_owner_per_call(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A process-singleton service must scope goals to the active request owner.
-
-    Regression: the service used to freeze ``LedgerGoalRepository()`` at
-    construction time (owner=None during DI startup), so every user's chat
-    resolved goals to the first-created ledger — a cross-user goal leak.
-    """
+async def test_goal_prompt_service_resolves_owner_per_call(monkeypatch) -> None:
     constructed_owners: list[str | None] = []
 
-    class _Repo:
+    class Repo:
         def __init__(self, *, owner_user_id: str | None = None, **_: object) -> None:
             self.owner_user_id = owner_user_id
             constructed_owners.append(owner_user_id)
 
-        async def list(self, *, active_only: bool = False):
-            assert active_only is True
-            return [
-                {
-                    "title": f"goal-for-{self.owner_user_id}",
-                    "priority": "standard",
-                    "scope_type": "ledger",
-                    "primary_metric": {
-                        "metric_id": "liquid_assets",
-                        "operator": "gte",
-                        "target_value": 100000,
-                    },
-                    "guardrails": [],
-                }
-            ]
+        async def list(self, *, lifecycle_states: tuple[str, ...]):
+            assert lifecycle_states == ("active", "paused")
+            return [_funding_goal(f"goal-for-{self.owner_user_id}")]
 
     monkeypatch.setattr(
         "vestry.application.services.goal_prompt.LedgerGoalRepository",
-        _Repo,
+        Repo,
     )
-
-    # No injected repository -> behaves like the DI singleton.
     service = GoalPromptService()
 
     with ledger_owner_scope("user-a"):
@@ -102,6 +111,4 @@ async def test_goal_prompt_service_singleton_resolves_owner_per_call(
 
     assert summaries_a[0].title == "goal-for-user-a"
     assert summaries_b[0].title == "goal-for-user-b"
-    # A fresh, owner-scoped repository is built per call rather than reused.
-    assert "user-a" in constructed_owners
-    assert "user-b" in constructed_owners
+    assert constructed_owners == ["user-a", "user-b"]

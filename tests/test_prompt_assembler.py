@@ -85,9 +85,12 @@ class TestPromptRegistry:
     def test_strategist_prompt_separates_visible_progress_from_reasoning(self) -> None:
         prompt = get_prompt("strategist/unified-system-v1")
 
-        assert "Visible progress is distinct from the Thinking surface" in prompt
-        assert "single-step and short operational" in prompt
-        assert "do not copy, paraphrase, or reference that reasoning" in prompt
+        assert "Tool-call preambles are commentary" in prompt
+        assert "Long-task progress is commentary" in prompt
+        assert "Skip a preamble for an isolated trivial read" in prompt
+        assert (
+            "Never copy, paraphrase, summarize, or reference that reasoning" in prompt
+        )
         assert "Never present an uncertain financial conclusion as verified" in prompt
 
     def test_strategist_prompt_requires_financial_analysis_shape(self) -> None:

@@ -558,7 +558,7 @@ async def test_parallel_display_group_reindexes_visible_members_around_hidden_sk
                 (
                     ("call_hidden_skill", "Skill", {"skill": "fact-citation"}),
                     ("call_visible_1", "quant_get_expenses", {}),
-                    ("call_visible_2", "ledger_recent_spending_read", {}),
+                    ("call_visible_2", "ledger_transactions_query", {}),
                 )
             )
         ),

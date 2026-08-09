@@ -98,16 +98,16 @@ def test_latency_contract_tracks_server_pipeline_and_client_paint_separately() -
     )
     registry.start("run", milestone="run_started", at_ns=1_005_000_000)
     registry.mark("run", "first_text_delta", at_ns=1_125_000_000)
-    registry.mark("run", "preview_broadcast", at_ns=1_127_000_000)
+    registry.mark("run", "agent_message_broadcast", at_ns=1_127_000_000)
 
     assert registry.observe_elapsed(
         "run",
-        "browser_first_preview_paint",
+        "browser_first_agent_message_paint",
         elapsed_ms=155.25,
     )
     assert not registry.observe_elapsed(
         "run",
-        "browser_first_preview_paint",
+        "browser_first_agent_message_paint",
         elapsed_ms=999.0,
     )
 
@@ -116,8 +116,8 @@ def test_latency_contract_tracks_server_pipeline_and_client_paint_separately() -
         "ws_received": 0.0,
         "run_started": 5.0,
         "first_text_delta": 125.0,
-        "preview_broadcast": 127.0,
-        "browser_first_preview_paint": 155.25,
+        "agent_message_broadcast": 127.0,
+        "browser_first_agent_message_paint": 155.25,
     }
 
 
@@ -134,26 +134,27 @@ def test_browser_paint_observation_can_arrive_just_after_run_completion() -> Non
 
     assert not registry.observe_elapsed(
         "run",
-        "browser_first_preview_paint",
+        "browser_first_agent_message_paint",
         elapsed_ms=120,
         required_attributes={"client_turn_id": "another-turn"},
     )
     assert registry.observe_elapsed(
         "run",
-        "browser_first_preview_paint",
+        "browser_first_agent_message_paint",
         elapsed_ms=120,
         required_attributes={"client_turn_id": "turn-1"},
     )
-    assert registry.percentiles()["browser_first_preview_paint"] == {
+    assert registry.percentiles()["browser_first_agent_message_paint"] == {
         "count": 1,
         "p50_ms": 120.0,
         "p90_ms": 120.0,
     }
 
 
-def test_ws_browser_paint_observation_bypasses_the_session_actor(monkeypatch) -> None:
-    from vestry.presentation.routers.agents import _submit_ws_op
-    from vestry.presentation.schemas.ws import LatencyObservationOpModel
+@pytest.mark.asyncio
+async def test_ws_browser_paint_observation_bypasses_the_session_actor(monkeypatch) -> None:
+    from vestry.presentation.routers.agents import _execute_ws_request
+    from vestry.presentation.schemas.ws import LatencyObservationRequestModel
 
     registry = RunLatencyRegistry(clock_ns=lambda: 0)
     registry.start(
@@ -170,20 +171,24 @@ def test_ws_browser_paint_observation_bypasses_the_session_actor(monkeypatch) ->
         def submit(self, _op) -> None:
             raise AssertionError("latency telemetry must not enter the turn queue")
 
-    _submit_ws_op(
+    await _execute_ws_request(
         _ActorHandle(),
-        LatencyObservationOpModel(
-            op="latency_observation",
-            run_id="run",
-            client_turn_id="turn-1",
-            milestone="browser_first_preview_paint",
-            elapsed_ms=87.5,
+        LatencyObservationRequestModel(
+            id="latency-1",
+            method="vestry/latencyObservation",
+            params={
+                "runId": "run",
+                "clientTurnId": "turn-1",
+                "milestone": "browser_first_agent_message_paint",
+                "elapsedMs": 87.5,
+            },
         ),
         actor="user-1",
+        thread_id="thread-1",
     )
 
     assert registry.snapshot("run").observed_elapsed_ms == {
-        "browser_first_preview_paint": 87.5
+        "browser_first_agent_message_paint": 87.5
     }
 
 

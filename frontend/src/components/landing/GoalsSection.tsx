@@ -5,25 +5,20 @@ import { FeatureBlock, SectionTitle } from './primitives'
 
 const noop = () => undefined
 
-/**
- * Goals as a product capability — not a workflow walkthrough. The point is
- * that a goal in Vestry is quantified, guarded, and continuously scored from
- * the ledger, rather than a wish you note down once. One real goal card
- * carries the visual; three short columns name the properties.
- */
+/** Goals as one composable, ledger-backed domain contract. */
 
 const GOAL_TRAITS = [
   {
-    title: 'Quantified, not aspirational.',
-    body: 'Every goal is a measurable target — months of runway, a savings rate, a balance — scored from your ledger, not a checkbox you tick by hand.',
+    title: 'Factors with defined boundaries.',
+    body: 'Enable the factors that define success, then set a healthy and critical boundary for each one.',
   },
   {
-    title: 'Guardrails, not just targets.',
-    body: 'A goal can carry conditions that must hold while you chase it — so you don’t hit the headline number by quietly breaking something else.',
+    title: 'The right window for each factor.',
+    body: 'Measure a current position, a calendar month, or a trailing period without collapsing different windows into one metric.',
   },
   {
-    title: 'Re-scored as your money moves.',
-    body: 'Progress is recomputed from the books as your position changes — and Vestry tells you the moment a goal slips off track.',
+    title: 'Funding when the Goal needs it.',
+    body: 'Add a currency and funding target when capital must accumulate; factor health and funding progress remain distinct.',
   },
 ]
 
@@ -32,14 +27,14 @@ export function GoalsSection() {
     <section id="goals" className="bg-white px-6 md:px-12 py-20 md:py-28">
       <div className="max-w-[1200px] mx-auto">
         <SectionTitle
-          title="Goals, scored against your books."
-          sub="Set a target Vestry can actually measure. It tracks progress from the ledger, holds the guardrails you set, and re-scores the goal every night as your money moves."
+          title="Goals, measured from your books."
+          sub="Combine ledger-backed factors with explicit healthy and critical boundaries, choose the window each factor measures, and add a funding plan when the Goal needs dedicated capital."
         />
 
         <div className="mt-12">
           <FeatureBlock
-            title="A goal Vestry can measure."
-            body="A primary metric to reach, a guardrail to hold, and a date to reach it by — scored from the ledger the moment it’s set, and every night after."
+            title="One Goal, one clear definition."
+            body="This Goal combines an enabled liquidity factor, its measurement window and boundaries, with an optional funding plan—each sourced from the ledger."
           >
             <ToolPermissionCard
               proposalGroup={DEMO_GOAL_CREATE_GROUP}

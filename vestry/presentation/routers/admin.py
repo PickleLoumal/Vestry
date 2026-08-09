@@ -27,7 +27,6 @@ from vestry.application.admin.import_cookie import import_cookie_csv
 from vestry.application.admin.reset_ledger import reset_from_cookie_csv
 from vestry.config import settings as _settings
 from vestry.infrastructure.rag.models import CuratedMemory
-from vestry.ledger.reconcile import reconcile_opening_balances
 from vestry.logging import get_logger
 from vestry.presentation.dependencies.auth import (
     AdminPrincipal,
@@ -46,8 +45,6 @@ from vestry.presentation.schemas.admin import (
     EditCuratedRequest,
     EditCuratedResponse,
     ImportCookieResponse,
-    ReconcileOpeningRequest,
-    ReconcileOpeningResponse,
     ResetLedgerResponse,
     SupersedeChainResponse,
 )
@@ -90,29 +87,6 @@ def _persist_upload_to_temp(upload: UploadFile) -> Path:
         if temp_path is not None and temp_path.exists():
             os.unlink(temp_path)
         raise
-
-
-@router.post(
-    "/accounts/reconcile-opening",
-    response_model=ReconcileOpeningResponse,
-    dependencies=[Depends(require_csrf_header)],
-)
-async def admin_reconcile_opening(
-    request: ReconcileOpeningRequest,
-) -> ReconcileOpeningResponse:
-    target_balances = {
-        str(target.account_id): (target.amount, target.currency)
-        for target in request.targets
-    }
-    try:
-        payload = await reconcile_opening_balances(
-            target_balances,
-            owner_user_id=request.owner_user_id,
-            ledger_id=str(request.ledger_id),
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return ReconcileOpeningResponse.model_validate(payload)
 
 
 @router.post(

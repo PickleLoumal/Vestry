@@ -55,7 +55,7 @@ export interface QuantDeepScanRequest {
    * @maximum 365
    */
   account_activity_days?: number
-  /** Optional business tag filter (matches stored transaction tags / aliases); omit for all activity. */
+  /** Optional exact canonical business tag filter; omit for all activity. */
   tag?: QuantDeepScanRequestTag
   /** ISO YYYY-MM-DD end date for 1M overview daily windows. Defaults to today when omitted. */
   overview_anchor_date?: QuantDeepScanRequestOverviewAnchorDate
