@@ -9,25 +9,28 @@
  * is mounted, so navigating away or switching sessions mid-turn no longer
  * drops thinking steps or freezes the run.
  *
- * Cold session → full replay (`after_seq=0`) buffered then rebuilt via
- * `buildChatHistoryFromEvents`. Warm session (cached in the store) → incremental
- * tail from the remembered cursor; missed events ingest live onto the existing
- * transcript. Replay never re-hydrates a warm session.
+ * Cold session → full canonical replay (`after_seq=0`). Warm sessions resume
+ * from their durable cursor. Owner changes and reconnects cross the same replay
+ * barrier before any forwarded mutation or queued follow-up can use transport.
  */
 
+import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   invalidateChatSessionList,
   isChatSessionAttentionEvent,
 } from '@/features/chat/sessionListLifecycle'
-import { type TelemetryEventProperties, captureTelemetryEvent } from '@/lib/telemetry'
-import { ChatTranscriptStore } from '@/pages/ChatPage/chatTranscriptStore'
-import type { RuntimeStreamEvent } from '@/shared/api/streaming'
+import { captureTelemetryEvent } from '@/lib/telemetry'
 import {
-  type ChatClientOp,
+  type ChatTranscriptReplica,
+  ChatTranscriptStore,
+} from '@/pages/ChatPage/chatTranscriptStore'
+import {
+  type ChatClientRequest,
+  type ChatTurnWire,
   ChatWsClient,
   type ChatWsHandlers,
+  ChatWsRequestError,
   type ChatWsStatus,
-  type ProposalDecisionMessage,
 } from '@/shared/api/ws'
 import {
   type ReactNode,
@@ -39,6 +42,42 @@ import {
   useRef,
   useState,
 } from 'react'
+import {
+  type ChatQueueingPreference,
+  type ChatTurnSubmission,
+  QueuedFollowUpsStore,
+} from './chatTurnQueue'
+import { ChatWindowCoordinator } from './chatWindowCoordinator'
+
+type ChatOwnerIntent =
+  | { kind: 'submit'; payload: ChatTurnSubmission }
+  | { kind: 'fork'; payload: { beforeTurnId?: string } }
+  | { kind: 'interrupt'; payload: Record<string, never> }
+  | { kind: 'steer-queued'; payload: { clientUserMessageId: string } }
+  | { kind: 'retry-queued'; payload: { clientUserMessageId: string } }
+  | { kind: 'resume-queue'; payload: Record<string, never> }
+  | { kind: 'reorder-queue'; payload: { orderedIds: readonly string[] } }
+  | { kind: 'restore-queued'; payload: { index: number; submission: ChatTurnSubmission } }
+  | { kind: 'remove-queued'; payload: { clientUserMessageId: string } }
+  | { kind: 'delete-queued'; payload: { clientUserMessageId: string } }
+  | { kind: 'set-queueing-preference'; payload: { preference: ChatQueueingPreference } }
+  | {
+      kind: 'tool-permission'
+      payload: Extract<ChatClientRequest, { method: 'vestry/toolPermission/resolve' }>['params']
+    }
+
+type ChatThreadFrame =
+  | { kind: 'canonical'; message: Parameters<ChatTranscriptStore['ingestCanonical']>[1] }
+  | { kind: 'sidecar'; envelope: Parameters<ChatTranscriptStore['ingestSidecarEnvelope']>[1] }
+  | { kind: 'session-state'; message: Parameters<ChatTranscriptStore['applySessionState']>[1] }
+  | { kind: 'replica'; replica: ChatTranscriptReplica }
+  | { kind: 'local-start'; submission: ChatTurnSubmission }
+  | { kind: 'local-steer'; submission: ChatTurnSubmission; turnId: string }
+  | { kind: 'local-steer-rejected'; clientUserMessageId: string }
+  | { kind: 'local-missing-active-turn'; turnId: string }
+
+const isMissingActiveTurnInterruptError = (error: unknown): boolean =>
+  error instanceof ChatWsRequestError && error.message.trim() === 'no active turn to interrupt'
 
 const monotonicNow = (): number =>
   typeof performance === 'undefined' ? Date.now() : performance.now()
@@ -53,103 +92,151 @@ const afterNextBrowserPaint = (callback: () => void): void => {
   window.requestAnimationFrame(() => window.requestAnimationFrame(callback))
 }
 
-const tokenTelemetryProperties = (
-  usage:
-    | {
-        input_tokens?: number
-        cached_input_tokens?: number
-        output_tokens?: number
-        reasoning_tokens?: number
-      }
-    | null
-    | undefined
-): TelemetryEventProperties => ({
-  ...(usage
-    ? {
-        input_tokens: usage.input_tokens ?? 0,
-        cached_input_tokens: usage.cached_input_tokens ?? 0,
-        output_tokens: usage.output_tokens ?? 0,
-        reasoning_tokens: usage.reasoning_tokens ?? 0,
-      }
-    : {}),
-})
+type TurnCompletedMessage = Parameters<NonNullable<ChatWsHandlers['onTurnCompleted']>>[0]
 
-const reportRunTelemetry = (
-  event: RuntimeStreamEvent,
-  {
-    historyReady,
-    reportedKeys,
-  }: {
-    historyReady: boolean
-    reportedKeys: Set<string>
-  }
-): void => {
-  if (!historyReady) return
-  if (
-    event.event !== 'run_started' &&
-    event.event !== 'run_completed' &&
-    event.event !== 'run_failed'
-  ) {
-    return
-  }
-
-  const key = `${event.run_id}:${event.event}`
+function reportTurnCompletedTelemetry(
+  sessionId: string,
+  message: TurnCompletedMessage,
+  store: ChatTranscriptStore,
+  reportedKeys: Set<string>
+): void {
+  if (!store.getSnapshot(sessionId).historyReady) return
+  const key = `${message.turn.id}:${message.turn.status}`
   if (reportedKeys.has(key)) return
   reportedKeys.add(key)
-  if (reportedKeys.size > 2_048) {
-    const oldest = reportedKeys.values().next().value
-    if (oldest) reportedKeys.delete(oldest)
-  }
+  if (message.turn.status === 'inProgress') return
+  const eventName =
+    message.turn.status === 'completed'
+      ? 'chat_run_completed'
+      : message.turn.status === 'interrupted'
+        ? 'chat_run_interrupted'
+        : 'chat_run_failed'
+  captureTelemetryEvent(eventName, { result: message.turn.status })
+}
 
-  if (event.event === 'run_started') {
-    captureTelemetryEvent('chat_run_started')
+function clearTurnTiming(
+  turnId: string,
+  scheduledPaintRunIds: ReadonlySet<string>,
+  runClientTurnIds: Map<string, string>,
+  clientTurnTimings: Map<string, { sessionId: string; startedAt: number }>
+): void {
+  if (scheduledPaintRunIds.has(turnId)) return
+  const clientTurnId = runClientTurnIds.get(turnId)
+  if (clientTurnId) clientTurnTimings.delete(clientTurnId)
+  runClientTurnIds.delete(turnId)
+}
+
+function handleTerminalAttention(
+  sessionId: string,
+  status: TurnCompletedMessage['turn']['status'],
+  replayingSessionIds: ReadonlySet<string>,
+  replayAttentionSessionIds: Set<string>
+): void {
+  if (status !== 'completed' && status !== 'failed') return
+  if (replayingSessionIds.has(sessionId)) {
+    replayAttentionSessionIds.add(sessionId)
     return
   }
-  if (event.event === 'run_completed') {
-    captureTelemetryEvent('chat_run_completed', {
-      result: 'completed',
-      ...tokenTelemetryProperties(event.output.usage),
-    })
-    return
-  }
+  invalidateChatSessionList()
+}
 
-  const cancelled = event.error.code === 'TURN_ABORTED'
-  const cancellationReason = event.error.details?.reason
-  captureTelemetryEvent(cancelled ? 'chat_run_cancelled' : 'chat_run_failed', {
-    result: cancelled
-      ? cancellationReason === 'interrupted'
-        ? 'user_cancelled'
-        : 'cancelled'
-      : 'failed',
-    error_code: event.error.code,
-    ...tokenTelemetryProperties(event.usage),
-  })
+function handleStartRequestFailure(
+  sessionId: string,
+  submission: ChatTurnSubmission,
+  error: unknown,
+  queue: QueuedFollowUpsStore,
+  store: ChatTranscriptStore
+): boolean {
+  if (error instanceof ChatWsRequestError && error.code === 'TRANSPORT_DISCONNECTED') return true
+  const rejected = queue.rejectStart(sessionId, submission.clientUserMessageId)
+  if (rejected) {
+    store.rejectLocalTurn(
+      sessionId,
+      error instanceof Error ? error.message : 'Failed to start the turn'
+    )
+  }
+  return false
 }
 
 export interface ChatStreamContextValue {
   status: ChatWsStatus
   /** The resident transcript store (subscribe via `useSyncExternalStore`). */
   store: ChatTranscriptStore
+  /** The single observable input-queue state shared by transport and composer UI. */
+  turnQueue: QueuedFollowUpsStore
   /**
    * Bind the resident socket to a session. Cold sessions trigger a full replay
    * + rebuild; warm (cached) sessions resume the incremental tail.
    */
   connect: (sessionId: string) => void
-  /** Install a proposal approve/reject result handler (null to clear). */
-  setProposalDecisionHandler: (handler: ((m: ProposalDecisionMessage) => void) | null) => void
-  sendUserTurn: (op: Extract<ChatClientOp, { op: 'user_turn' }>) => void
-  sendInterrupt: (runId: string) => void
-  sendToolPermission: (op: Extract<ChatClientOp, { op: 'tool_permission' }>) => void
-  sendProposalDecision: (op: Extract<ChatClientOp, { op: 'approve' | 'reject' }>) => void
+  submitTurn: (
+    sessionId: string,
+    submission: ChatTurnSubmission
+  ) => Promise<'start' | 'steer' | 'queued' | 'failed'>
+  forkThread: (sessionId: string, beforeTurnId?: string) => Promise<string>
+  interruptTurn: (sessionId: string) => Promise<void>
+  steerQueuedTurn: (sessionId: string, clientUserMessageId: string) => Promise<boolean>
+  retryQueuedTurn: (sessionId: string, clientUserMessageId: string) => Promise<boolean>
+  resumeQueuedTurns: (sessionId: string) => Promise<void>
+  reorderQueuedTurns: (sessionId: string, orderedIds: readonly string[]) => Promise<void>
+  restoreQueuedTurn: (
+    sessionId: string,
+    index: number,
+    submission: ChatTurnSubmission
+  ) => Promise<void>
+  removeQueuedTurn: (
+    sessionId: string,
+    clientUserMessageId: string
+  ) => Promise<{ index: number; submission: ChatTurnSubmission } | null>
+  deleteQueuedTurn: (sessionId: string, clientUserMessageId: string) => Promise<void>
+  setQueueingPreference: (sessionId: string, preference: ChatQueueingPreference) => Promise<void>
+  sendToolPermission: (
+    params: Extract<ChatClientRequest, { method: 'vestry/toolPermission/resolve' }>['params']
+  ) => Promise<void>
 }
 
 const ChatStreamContext = createContext<ChatStreamContextValue | null>(null)
 
 export function ChatStreamProvider({ children }: { children: ReactNode }) {
+  const { me } = useUserAuth()
   const clientsRef = useRef<Map<string, ChatWsClient>>(new Map())
+  const windowCoordinatorRef = useRef(new ChatWindowCoordinator())
+  const turnQueueRef = useRef(new QueuedFollowUpsStore())
+  const initialQueueReadyRef = useRef<{
+    promise: Promise<void>
+    resolve: () => void
+    reject: (error: unknown) => void
+  } | null>(null)
+  if (!initialQueueReadyRef.current) {
+    let resolve: () => void = () => undefined
+    let reject: (error: unknown) => void = () => undefined
+    const promise = new Promise<void>((done, fail) => {
+      resolve = done
+      reject = fail
+    })
+    initialQueueReadyRef.current = { promise, resolve, reject }
+  }
+  const queueReadyRef = useRef<Promise<void>>(initialQueueReadyRef.current.promise)
+  const ownerIntentHandlerRef = useRef<
+    (sessionId: string, intent: ChatOwnerIntent) => Promise<unknown>
+  >(async () => {
+    throw new Error('Chat owner intent handler is not ready.')
+  })
+  const startClaimedSubmissionRef = useRef<
+    (sessionId: string, submission: ChatTurnSubmission) => Promise<boolean>
+  >(async () => false)
+  const sendSteerRef = useRef<
+    (
+      sessionId: string,
+      route: Extract<
+        Awaited<ReturnType<QueuedFollowUpsStore['routeForTransport']>>,
+        { kind: 'steer' }
+      >
+    ) => Promise<boolean>
+  >(async () => false)
+  const connectOwnerRef = useRef<(sessionId: string) => void>(() => undefined)
   const activeClientRef = useRef<ChatWsClient | null>(null)
   const storeRef = useRef<ChatTranscriptStore | null>(null)
-  const proposalHandlerRef = useRef<((m: ProposalDecisionMessage) => void) | null>(null)
   const currentSessionIdRef = useRef<string | null>(null)
   const replayingSessionIdsRef = useRef<Set<string>>(new Set())
   const replayAttentionSessionIdsRef = useRef<Set<string>>(new Set())
@@ -159,6 +246,10 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   const runClientTurnIdsRef = useRef<Map<string, string>>(new Map())
   const scheduledPaintRunIdsRef = useRef<Set<string>>(new Set())
   const reportedTelemetryKeysRef = useRef<Set<string>>(new Set())
+  const disposedRef = useRef(false)
+  const ownerReplayGatesRef = useRef<Map<string, { promise: Promise<void>; resolve: () => void }>>(
+    new Map()
+  )
   const [status, setStatus] = useState<ChatWsStatus>('idle')
 
   if (storeRef.current === null) {
@@ -172,132 +263,274 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         clientsRef.current.delete(sessionId)
         replayingSessionIdsRef.current.delete(sessionId)
         replayAttentionSessionIdsRef.current.delete(sessionId)
+        turnQueueRef.current.deleteIdle(sessionId)
+        void windowCoordinatorRef.current.releaseThread(sessionId)
       },
     })
   }
 
   const store = storeRef.current
 
-  const getOrCreateClient = useCallback((sessionId: string): ChatWsClient => {
-    const existing = clientsRef.current.get(sessionId)
-    if (existing) return existing
-
-    const client = new ChatWsClient()
-    const handlers: ChatWsHandlers = {
-      onEnvelope: (envelope) => {
-        const activeStore = storeRef.current
-        if (!activeStore) return
-        const wasHistoryReady = activeStore.getSnapshot(sessionId).historyReady
-        reportRunTelemetry(envelope.event, {
-          historyReady: wasHistoryReady,
-          reportedKeys: reportedTelemetryKeysRef.current,
-        })
-
-        if (envelope.event.event === 'run_started') {
-          const clientTurnId = envelope.event.metadata.client_turn_id
-          const timing =
-            typeof clientTurnId === 'string'
-              ? clientTurnTimingsRef.current.get(clientTurnId)
-              : undefined
-          if (timing?.sessionId === sessionId) {
-            runClientTurnIdsRef.current.set(envelope.event.run_id, clientTurnId)
-          }
-        }
-
-        activeStore.ingestEnvelope(sessionId, envelope)
-        if (isChatSessionAttentionEvent(envelope.event.event)) {
-          if (replayingSessionIdsRef.current.has(sessionId)) {
-            replayAttentionSessionIdsRef.current.add(sessionId)
-          } else {
-            invalidateChatSessionList()
-          }
-        }
-
-        const terminal =
-          envelope.event.event === 'run_completed' || envelope.event.event === 'run_failed'
-        if (terminal && !scheduledPaintRunIdsRef.current.has(envelope.event.run_id)) {
-          const clientTurnId = runClientTurnIdsRef.current.get(envelope.event.run_id)
-          if (clientTurnId) clientTurnTimingsRef.current.delete(clientTurnId)
-          runClientTurnIdsRef.current.delete(envelope.event.run_id)
-        }
-        if (
-          terminal &&
-          currentSessionIdRef.current !== sessionId &&
-          !replayingSessionIdsRef.current.has(sessionId)
-        ) {
-          // The terminal envelope has already been projected and invalidated.
-          // The cursor remains on this client for a later incremental revisit.
-          client.close()
-        }
-      },
-      onTransientEvent: (event) => {
-        storeRef.current?.ingestTransientEvent(sessionId, event)
-        if (
-          event.event !== 'answer_preview_delta' ||
-          scheduledPaintRunIdsRef.current.has(event.run_id)
-        ) {
-          return
-        }
-        const clientTurnId = runClientTurnIdsRef.current.get(event.run_id)
-        const timing = clientTurnId ? clientTurnTimingsRef.current.get(clientTurnId) : undefined
-        if (!clientTurnId || !timing || timing.sessionId !== sessionId) return
-
-        scheduledPaintRunIdsRef.current.add(event.run_id)
-        afterNextBrowserPaint(() => {
-          const elapsedMs = Math.min(30 * 60 * 1000, monotonicNow() - timing.startedAt)
-          client.send({
-            op: 'latency_observation',
-            run_id: event.run_id,
-            client_turn_id: clientTurnId,
-            milestone: 'browser_first_preview_paint',
-            elapsed_ms: Math.max(0, Number(elapsedMs.toFixed(3))),
-          })
-          clientTurnTimingsRef.current.delete(clientTurnId)
-          runClientTurnIdsRef.current.delete(event.run_id)
-          scheduledPaintRunIdsRef.current.delete(event.run_id)
-        })
-      },
-      onReplayComplete: (seq, transcriptSource) => {
-        const activeStore = storeRef.current
-        if (!activeStore) return
-
-        activeStore.completeReplay(sessionId, seq, transcriptSource)
-        replayingSessionIdsRef.current.delete(sessionId)
-        if (replayAttentionSessionIdsRef.current.delete(sessionId)) {
-          // Historical attention is already represented by the server summary;
-          // one refresh after the replay is sufficient regardless of event count.
-          invalidateChatSessionList()
-        }
-        if (
-          currentSessionIdRef.current !== sessionId &&
-          !activeStore.getSnapshot(sessionId).isProcessing
-        ) {
-          client.close()
-        }
-      },
-      onSessionState: (message) => {
-        storeRef.current?.applySessionState(sessionId, message)
-      },
-      onProposalDecision: (message) => proposalHandlerRef.current?.(message),
-      onProtocolViolation: (error, runId) => {
-        storeRef.current?.reportProtocolViolation(sessionId, runId, error.message)
-      },
-      onStatusChange: (nextStatus) => {
-        if (nextStatus === 'connecting') {
-          // Every socket open starts with an after_seq replay, including the
-          // transport's own automatic reconnects.
-          replayingSessionIdsRef.current.add(sessionId)
-        }
-        if (currentSessionIdRef.current === sessionId) setStatus(nextStatus)
-      },
-    }
-    client.setHandlers(handlers)
-    clientsRef.current.set(sessionId, client)
-    return client
+  const requireOwnerReplay = useCallback((sessionId: string): void => {
+    if (ownerReplayGatesRef.current.has(sessionId)) return
+    let resolve: () => void = () => undefined
+    const promise = new Promise<void>((done) => {
+      resolve = done
+    })
+    ownerReplayGatesRef.current.set(sessionId, { promise, resolve })
   }, [])
 
+  const completeOwnerReplay = useCallback((sessionId: string): void => {
+    const gate = ownerReplayGatesRef.current.get(sessionId)
+    if (!gate) return
+    ownerReplayGatesRef.current.delete(sessionId)
+    gate.resolve()
+  }, [])
+
+  const waitForOwnerReplay = useCallback(async (sessionId: string): Promise<void> => {
+    await ownerReplayGatesRef.current.get(sessionId)?.promise
+  }, [])
+
+  windowCoordinatorRef.current.setIntentHandler((sessionId, intent) =>
+    ownerIntentHandlerRef.current(sessionId, intent as ChatOwnerIntent)
+  )
+  windowCoordinatorRef.current.setSnapshotProvider((sessionId) => store.exportReplica(sessionId))
+
   useEffect(() => {
+    for (const gate of ownerReplayGatesRef.current.values()) gate.resolve()
+    ownerReplayGatesRef.current.clear()
+    const binding = Promise.all([
+      turnQueueRef.current.bindActor(me?.id ?? null),
+      windowCoordinatorRef.current.bindActor(me?.id ?? null),
+    ]).then(() => undefined)
+    queueReadyRef.current = binding
+    const initialGate = initialQueueReadyRef.current
+    if (initialGate) binding.then(initialGate.resolve, initialGate.reject)
+  }, [me?.id])
+
+  useEffect(
+    () =>
+      windowCoordinatorRef.current.subscribeFrames((sessionId, rawFrame) => {
+        const frame = rawFrame as ChatThreadFrame
+        if (frame.kind === 'canonical') {
+          store.ingestCanonical(sessionId, frame.message)
+        } else if (frame.kind === 'sidecar') {
+          store.ingestSidecarEnvelope(sessionId, frame.envelope)
+        } else if (frame.kind === 'session-state') {
+          store.applySessionState(sessionId, frame.message)
+        } else if (frame.kind === 'replica') {
+          store.importReplica(sessionId, frame.replica)
+        } else if (frame.kind === 'local-start') {
+          store.startLocalTurn(sessionId, {
+            requestId: frame.submission.clientUserMessageId,
+            query: frame.submission.query,
+            mentions: frame.submission.mentions,
+          })
+        } else if (frame.kind === 'local-steer') {
+          store.stageLocalSteer(
+            sessionId,
+            {
+              requestId: frame.submission.clientUserMessageId,
+              query: frame.submission.query,
+              mentions: frame.submission.mentions,
+            },
+            frame.turnId
+          )
+        } else if (frame.kind === 'local-steer-rejected') {
+          store.rejectLocalSteer(sessionId, frame.clientUserMessageId)
+        } else if (frame.kind === 'local-missing-active-turn') {
+          store.reconcileMissingActiveTurn(sessionId, frame.turnId)
+        }
+      }),
+    [store]
+  )
+
+  const getOrCreateClient = useCallback(
+    (sessionId: string): ChatWsClient => {
+      const existing = clientsRef.current.get(sessionId)
+      if (existing) return existing
+
+      const client = new ChatWsClient()
+      const handlers: ChatWsHandlers = {
+        onSidecarEnvelope: (envelope) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          const activeStore = storeRef.current
+          if (!activeStore) return
+          activeStore.ingestSidecarEnvelope(sessionId, envelope)
+          windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+            kind: 'sidecar',
+            envelope,
+          } satisfies ChatThreadFrame)
+          if (isChatSessionAttentionEvent(envelope.event.event)) {
+            if (replayingSessionIdsRef.current.has(sessionId)) {
+              replayAttentionSessionIdsRef.current.add(sessionId)
+            } else {
+              invalidateChatSessionList()
+            }
+          }
+        },
+        onCanonicalNotification: (message) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          storeRef.current?.ingestCanonical(sessionId, message)
+          windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+            kind: 'canonical',
+            message,
+          } satisfies ChatThreadFrame)
+          if (
+            message.type !== 'item/agentMessage/delta' ||
+            scheduledPaintRunIdsRef.current.has(message.turnId)
+          ) {
+            return
+          }
+          const clientTurnId = runClientTurnIdsRef.current.get(message.turnId)
+          const timing = clientTurnId ? clientTurnTimingsRef.current.get(clientTurnId) : undefined
+          if (!clientTurnId || !timing || timing.sessionId !== sessionId) return
+
+          scheduledPaintRunIdsRef.current.add(message.turnId)
+          afterNextBrowserPaint(() => {
+            const elapsedMs = Math.min(30 * 60 * 1000, monotonicNow() - timing.startedAt)
+            void client.request({
+              id: crypto.randomUUID(),
+              method: 'vestry/latencyObservation',
+              params: {
+                runId: message.turnId,
+                clientTurnId,
+                milestone: 'browser_first_agent_message_paint',
+                elapsedMs: Math.max(0, Number(elapsedMs.toFixed(3))),
+              },
+            })
+            clientTurnTimingsRef.current.delete(clientTurnId)
+            runClientTurnIdsRef.current.delete(message.turnId)
+            scheduledPaintRunIdsRef.current.delete(message.turnId)
+          })
+        },
+        onReplayComplete: (seq) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          const activeStore = storeRef.current
+          if (!activeStore) return
+
+          activeStore.completeReplay(sessionId, seq)
+          windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+            kind: 'replica',
+            replica: activeStore.exportReplica(sessionId),
+          } satisfies ChatThreadFrame)
+          replayingSessionIdsRef.current.delete(sessionId)
+          if (!turnQueueRef.current.snapshot(sessionId).supported) {
+            completeOwnerReplay(sessionId)
+          } else {
+            void turnQueueRef.current
+              .recoverAfterReplayForTransport(sessionId)
+              .then((route) => {
+                if (route?.kind === 'start') {
+                  void startClaimedSubmissionRef.current(sessionId, route.submission)
+                } else if (route?.kind === 'steer') {
+                  void sendSteerRef.current(sessionId, route)
+                }
+              })
+              .catch(() => undefined)
+              .finally(() => completeOwnerReplay(sessionId))
+          }
+          if (replayAttentionSessionIdsRef.current.delete(sessionId)) {
+            // Historical attention is already represented by the server summary;
+            // one refresh after the replay is sufficient regardless of event count.
+            invalidateChatSessionList()
+          }
+          if (
+            currentSessionIdRef.current !== sessionId &&
+            !activeStore.getSnapshot(sessionId).isProcessing
+          ) {
+            client.close()
+          }
+        },
+        onSessionState: (message) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          storeRef.current?.applySessionState(sessionId, message)
+          windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+            kind: 'session-state',
+            message,
+          } satisfies ChatThreadFrame)
+        },
+        onItemStarted: (message) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          if (message.item.type !== 'userMessage') return
+          turnQueueRef.current.observeTurnStarted(sessionId, message.turnId, message.item.clientId)
+          turnQueueRef.current.commitSteer(sessionId, message.item.clientId)
+          const clientTurnId = message.item.clientId
+          const timing = clientTurnId ? clientTurnTimingsRef.current.get(clientTurnId) : undefined
+          if (clientTurnId && timing?.sessionId === sessionId) {
+            runClientTurnIdsRef.current.set(message.turnId, clientTurnId)
+          }
+        },
+        onItemCompleted: () => {
+          // The committed user item is already projected by `item/started`.
+          // Codex emits `item/completed` to close the lifecycle; no second row is created.
+        },
+        onTurnStarted: (message) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          turnQueueRef.current.observeTurnStarted(sessionId, message.turn.id, null)
+          const snapshot = storeRef.current?.getSnapshot(sessionId)
+          if (snapshot?.historyReady) {
+            const key = `${message.turn.id}:started`
+            if (!reportedTelemetryKeysRef.current.has(key)) {
+              reportedTelemetryKeysRef.current.add(key)
+              captureTelemetryEvent('chat_run_started')
+            }
+          }
+        },
+        onTurnCompleted: (message) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          if (message.turn.status === 'inProgress') return
+          reportTurnCompletedTelemetry(sessionId, message, store, reportedTelemetryKeysRef.current)
+          handleTerminalAttention(
+            sessionId,
+            message.turn.status,
+            replayingSessionIdsRef.current,
+            replayAttentionSessionIdsRef.current
+          )
+          clearTurnTiming(
+            message.turn.id,
+            scheduledPaintRunIdsRef.current,
+            runClientTurnIdsRef.current,
+            clientTurnTimingsRef.current
+          )
+          void turnQueueRef.current
+            .settleForTransport(sessionId, message.turn.id, message.turn.status)
+            .then((settlement) => {
+              if (!replayingSessionIdsRef.current.has(sessionId) && settlement?.next) {
+                void startClaimedSubmissionRef.current(sessionId, settlement.next)
+              }
+            })
+          if (
+            currentSessionIdRef.current !== sessionId &&
+            !replayingSessionIdsRef.current.has(sessionId)
+          ) {
+            client.close()
+          }
+        },
+        onProtocolViolation: (error, runId) => {
+          storeRef.current?.reportProtocolViolation(sessionId, runId, error.message)
+        },
+        onStatusChange: (nextStatus) => {
+          if (nextStatus === 'connecting') {
+            // Every socket open starts with an after_seq replay, including the
+            // transport's own automatic reconnects.
+            replayingSessionIdsRef.current.add(sessionId)
+            requireOwnerReplay(sessionId)
+          }
+          if (currentSessionIdRef.current === sessionId) setStatus(nextStatus)
+        },
+      }
+      client.setHandlers(handlers)
+      clientsRef.current.set(sessionId, client)
+      return client
+    },
+    [completeOwnerReplay, requireOwnerReplay, store]
+  )
+
+  useEffect(() => {
+    disposedRef.current = false
     return () => {
+      disposedRef.current = true
       for (const client of clientsRef.current.values()) client.close()
       clientsRef.current.clear()
       activeClientRef.current = null
@@ -307,98 +540,631 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       runClientTurnIdsRef.current.clear()
       scheduledPaintRunIdsRef.current.clear()
       reportedTelemetryKeysRef.current.clear()
+      for (const gate of ownerReplayGatesRef.current.values()) gate.resolve()
+      ownerReplayGatesRef.current.clear()
+      turnQueueRef.current.dispose()
+      windowCoordinatorRef.current.dispose()
     }
   }, [])
 
-  const connect = useCallback(
+  const connectOwner = useCallback(
     (sessionId: string) => {
       const activeStore = storeRef.current
-      if (!activeStore) return
-
-      const previousSessionId = currentSessionIdRef.current
-      if (previousSessionId && previousSessionId !== sessionId) {
-        const previousSnapshot = activeStore.getSnapshot(previousSessionId)
-        if (!previousSnapshot.isProcessing) {
-          clientsRef.current.get(previousSessionId)?.close()
-        }
-      }
-
-      currentSessionIdRef.current = sessionId
-      activeStore.setActiveSession(sessionId)
+      if (!activeStore || !windowCoordinatorRef.current.isOwner(sessionId)) return
       const client = getOrCreateClient(sessionId)
-      activeClientRef.current = client
-
+      if (currentSessionIdRef.current === sessionId) activeClientRef.current = client
       const clientStatus = client.getStatus?.() ?? 'idle'
-      setStatus(clientStatus)
-      if (clientStatus === 'open' || clientStatus === 'connecting') return
+      if (currentSessionIdRef.current === sessionId) setStatus(clientStatus)
+      if (clientStatus === 'open') {
+        completeOwnerReplay(sessionId)
+        return
+      }
+      if (clientStatus === 'connecting') return
 
+      requireOwnerReplay(sessionId)
       const snapshot = activeStore.getSnapshot(sessionId)
-      const warm = snapshot.historyReady && snapshot.hydrationSource !== 'pending'
+      const warm = snapshot.historyReady
       replayingSessionIdsRef.current.add(sessionId)
       replayAttentionSessionIdsRef.current.delete(sessionId)
       if (!warm) {
-        // Cold: forget any cursor and replay the full active chain from scratch.
         client.resetSessionSeq(sessionId)
         activeStore.beginReplay(sessionId)
       }
       void client.connect(sessionId, 0)
     },
+    [completeOwnerReplay, getOrCreateClient, requireOwnerReplay]
+  )
+  connectOwnerRef.current = connectOwner
+
+  useEffect(
+    () =>
+      windowCoordinatorRef.current.subscribeRoles((sessionId, role) => {
+        if (role === 'owner') {
+          requireOwnerReplay(sessionId)
+          connectOwnerRef.current(sessionId)
+        }
+      }),
+    [requireOwnerReplay]
+  )
+
+  const connect = useCallback(
+    (sessionId: string) => {
+      const activeStore = storeRef.current
+      if (!activeStore) return
+      const previousSessionId = currentSessionIdRef.current
+      currentSessionIdRef.current = sessionId
+      activeStore.setActiveSession(sessionId)
+      void queueReadyRef.current.then(async () => {
+        if (disposedRef.current) return
+        if (previousSessionId && previousSessionId !== sessionId) {
+          const previousSnapshot = activeStore.getSnapshot(previousSessionId)
+          if (!previousSnapshot.isProcessing) {
+            clientsRef.current.get(previousSessionId)?.close()
+            void windowCoordinatorRef.current.releaseThread(previousSessionId)
+          }
+        }
+
+        const role = await windowCoordinatorRef.current.ensureThreadRole(sessionId)
+        if (disposedRef.current) return
+        if (role === 'owner') {
+          connectOwner(sessionId)
+          return
+        }
+        clientsRef.current.get(sessionId)?.close()
+        if (currentSessionIdRef.current === sessionId) {
+          activeClientRef.current = null
+          setStatus('open')
+        }
+        const replica =
+          await windowCoordinatorRef.current.requestThreadSnapshot<ChatTranscriptReplica>(sessionId)
+        activeStore.importReplica(sessionId, replica)
+      })
+    },
+    [connectOwner]
+  )
+
+  const projectStart = useCallback(
+    (sessionId: string, submission: ChatTurnSubmission) => {
+      store.startLocalTurn(sessionId, {
+        requestId: submission.clientUserMessageId,
+        query: submission.query,
+        mentions: submission.mentions,
+      })
+    },
+    [store]
+  )
+
+  const userInput = useCallback(
+    (
+      submission: ChatTurnSubmission
+    ): Extract<ChatClientRequest, { method: 'turn/start' }>['params']['input'] => [
+      { type: 'text', text: submission.query },
+      ...submission.mentions.map((mention) => ({
+        type: 'mention' as const,
+        name: mention.label_snapshot,
+        path: `account://${mention.id}`,
+      })),
+    ],
+    []
+  )
+
+  const requestStart = useCallback(
+    (client: ChatWsClient, sessionId: string, submission: ChatTurnSubmission) =>
+      client.request<{ turn: ChatTurnWire }>({
+        id: crypto.randomUUID(),
+        method: 'turn/start',
+        params: {
+          threadId: sessionId,
+          clientUserMessageId: submission.clientUserMessageId,
+          input: userInput(submission),
+          model: submission.model,
+          effort: submission.effort,
+          responsesapiClientMetadata: {
+            ...(submission.currentRoute ? { current_route: submission.currentRoute } : {}),
+            enable_web_search: 'true',
+            client_sent_at_ms: String(Date.now()),
+          },
+        },
+      }),
+    [userInput]
+  )
+
+  const startClaimedSubmission = useCallback(
+    async (
+      sessionId: string,
+      submission: ChatTurnSubmission,
+      queuedFollowUp = true
+    ): Promise<boolean> => {
+      const send = async (): Promise<boolean> => {
+        await queueReadyRef.current
+        const client = getOrCreateClient(sessionId)
+        projectStart(sessionId, submission)
+        windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+          kind: 'local-start',
+          submission,
+        } satisfies ChatThreadFrame)
+        clientTurnTimingsRef.current.set(submission.clientUserMessageId, {
+          sessionId,
+          startedAt: monotonicNow(),
+        })
+        try {
+          const result = await requestStart(client, sessionId, submission)
+          turnQueueRef.current.resolveStart(sessionId, submission, result.turn.id)
+          return true
+        } catch (error) {
+          return handleStartRequestFailure(
+            sessionId,
+            submission,
+            error,
+            turnQueueRef.current,
+            store
+          )
+        }
+      }
+      return queuedFollowUp
+        ? windowCoordinatorRef.current.withMessageSendLock(
+            sessionId,
+            submission.clientUserMessageId,
+            send
+          )
+        : send()
+    },
+    [getOrCreateClient, projectStart, requestStart, store]
+  )
+  startClaimedSubmissionRef.current = startClaimedSubmission
+
+  const sendSteer = useCallback(
+    async (
+      sessionId: string,
+      route: Extract<
+        Awaited<ReturnType<QueuedFollowUpsStore['routeForTransport']>>,
+        { kind: 'steer' }
+      >,
+      queuedFollowUp = true
+    ): Promise<boolean> => {
+      store.stageLocalSteer(
+        sessionId,
+        {
+          requestId: route.submission.clientUserMessageId,
+          query: route.submission.query,
+          mentions: route.submission.mentions,
+        },
+        route.turnId
+      )
+      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+        kind: 'local-steer',
+        submission: route.submission,
+        turnId: route.turnId,
+      } satisfies ChatThreadFrame)
+      const send = async (): Promise<boolean> => {
+        await queueReadyRef.current
+        const client = getOrCreateClient(sessionId)
+        try {
+          await client.request<{ turnId: string }>({
+            id: crypto.randomUUID(),
+            method: 'turn/steer',
+            params: {
+              threadId: sessionId,
+              expectedTurnId: route.turnId,
+              clientUserMessageId: route.submission.clientUserMessageId,
+              input: userInput(route.submission),
+            },
+          })
+          return true
+        } catch (error) {
+          if (error instanceof ChatWsRequestError && error.code === 'TRANSPORT_DISCONNECTED') {
+            return true
+          }
+          turnQueueRef.current.rejectSteer(sessionId, route.submission.clientUserMessageId)
+          store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
+          windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+            kind: 'local-steer-rejected',
+            clientUserMessageId: route.submission.clientUserMessageId,
+          } satisfies ChatThreadFrame)
+          return false
+        }
+      }
+      return queuedFollowUp
+        ? windowCoordinatorRef.current.withMessageSendLock(
+            sessionId,
+            route.submission.clientUserMessageId,
+            send
+          )
+        : send()
+    },
+    [getOrCreateClient, store, userInput]
+  )
+  sendSteerRef.current = sendSteer
+
+  const submitTurnAsOwner = useCallback(
+    async (
+      sessionId: string,
+      submission: ChatTurnSubmission
+    ): Promise<'start' | 'steer' | 'queued' | 'failed'> => {
+      await queueReadyRef.current
+      const active = store.peekActiveRun(sessionId)
+      if (active?.runId && !turnQueueRef.current.snapshot(sessionId).activeTurnId) {
+        turnQueueRef.current.observeTurnStarted(sessionId, active.runId, active.requestId)
+      }
+      const route = await turnQueueRef.current.routeForTransport(sessionId, submission)
+      if (!route) return 'queued'
+      if (route.kind === 'start') {
+        const accepted = await startClaimedSubmission(sessionId, submission, false)
+        return accepted ? 'start' : 'failed'
+      }
+      if (route.kind === 'queued') return 'queued'
+      void sendSteer(sessionId, route, false)
+      return 'steer'
+    },
+    [sendSteer, startClaimedSubmission, store]
+  )
+
+  const forkThreadAsOwner = useCallback(
+    async (sessionId: string, beforeTurnId?: string): Promise<string> => {
+      const client = getOrCreateClient(sessionId)
+      const result = await client.request<{ thread: { id: string } }>({
+        id: crypto.randomUUID(),
+        method: 'thread/fork',
+        params: {
+          threadId: sessionId,
+          ...(beforeTurnId ? { beforeTurnId } : {}),
+          excludeTurns: true,
+        },
+      })
+      return result.thread.id
+    },
     [getOrCreateClient]
   )
 
-  const setProposalDecisionHandler = useCallback(
-    (handler: ((m: ProposalDecisionMessage) => void) | null) => {
-      proposalHandlerRef.current = handler
+  const steerQueuedTurnAsOwner = useCallback(
+    async (sessionId: string, clientUserMessageId: string): Promise<boolean> => {
+      await queueReadyRef.current
+      const route = await turnQueueRef.current.claimQueuedSteerForTransport(
+        sessionId,
+        clientUserMessageId
+      )
+      if (!route) return false
+      return sendSteer(sessionId, route)
+    },
+    [sendSteer]
+  )
+
+  const retryQueuedTurnAsOwner = useCallback(
+    async (sessionId: string, clientUserMessageId: string): Promise<boolean> => {
+      await queueReadyRef.current
+      const route = await turnQueueRef.current.retryForTransport(sessionId, clientUserMessageId)
+      if (!route) return false
+      if (route.kind === 'start') return startClaimedSubmission(sessionId, route.submission)
+      if (route.kind === 'steer') return sendSteer(sessionId, route)
+      return false
+    },
+    [sendSteer, startClaimedSubmission]
+  )
+
+  const resumeQueuedTurnsAsOwner = useCallback(
+    async (sessionId: string): Promise<void> => {
+      await queueReadyRef.current
+      const next = await turnQueueRef.current.resumeInterruptedForTransport(sessionId)
+      if (next) await startClaimedSubmission(sessionId, next)
+    },
+    [startClaimedSubmission]
+  )
+
+  const reorderQueuedTurnsAsOwner = useCallback(
+    async (sessionId: string, orderedIds: readonly string[]): Promise<void> => {
+      await queueReadyRef.current
+      await turnQueueRef.current.reorderForMutation(sessionId, orderedIds)
     },
     []
   )
 
-  const sendUserTurn = useCallback((op: Extract<ChatClientOp, { op: 'user_turn' }>) => {
-    const client = activeClientRef.current
-    const sessionId = currentSessionIdRef.current
-    if (!client || !sessionId) return
-    clientTurnTimingsRef.current.set(op.client_turn_id, {
-      sessionId,
-      startedAt: monotonicNow(),
-    })
-    client.send({ ...op, client_sent_at_ms: Date.now() })
-  }, [])
-
-  const sendInterrupt = useCallback((runId: string) => {
-    activeClientRef.current?.send({ op: 'interrupt', run_id: runId })
-  }, [])
-
-  const sendToolPermission = useCallback((op: Extract<ChatClientOp, { op: 'tool_permission' }>) => {
-    activeClientRef.current?.send(op)
-  }, [])
-
-  const sendProposalDecision = useCallback(
-    (op: Extract<ChatClientOp, { op: 'approve' | 'reject' }>) => {
-      activeClientRef.current?.send(op)
+  const restoreQueuedTurnAsOwner = useCallback(
+    async (sessionId: string, index: number, submission: ChatTurnSubmission): Promise<void> => {
+      await queueReadyRef.current
+      await turnQueueRef.current.restoreQueuedForMutation(sessionId, index, submission)
     },
     []
+  )
+
+  const removeQueuedTurnAsOwner = useCallback(
+    async (sessionId: string, clientUserMessageId: string) => {
+      await queueReadyRef.current
+      return turnQueueRef.current.removeQueuedForMutation(sessionId, clientUserMessageId)
+    },
+    []
+  )
+
+  const deleteQueuedTurnAsOwner = useCallback(
+    async (sessionId: string, clientUserMessageId: string): Promise<void> => {
+      await queueReadyRef.current
+      const next = await turnQueueRef.current.deleteForTransport(sessionId, clientUserMessageId)
+      if (next) await startClaimedSubmission(sessionId, next)
+    },
+    [startClaimedSubmission]
+  )
+
+  const setQueueingPreferenceAsOwner = useCallback(
+    async (sessionId: string, preference: ChatQueueingPreference): Promise<void> => {
+      await queueReadyRef.current
+      await turnQueueRef.current.setQueueingPreferenceForMutation(sessionId, preference)
+    },
+    []
+  )
+
+  const interruptTurnAsOwner = useCallback(
+    async (sessionId: string): Promise<void> => {
+      await queueReadyRef.current
+      const client = getOrCreateClient(sessionId)
+      const active = store.peekActiveRun(sessionId)
+      if (active?.runId && !turnQueueRef.current.snapshot(sessionId).activeTurnId) {
+        turnQueueRef.current.observeTurnStarted(sessionId, active.runId, active.requestId)
+      }
+      const queueSnapshot = turnQueueRef.current.snapshot(sessionId)
+      if (queueSnapshot.interruptPending) return
+      if (!active && !queueSnapshot.activeTurnId && !store.getSnapshot(sessionId).isProcessing) {
+        return
+      }
+      turnQueueRef.current.beginInterrupt(sessionId)
+      const targetTurnId =
+        active?.runId ?? turnQueueRef.current.snapshot(sessionId).activeTurnId ?? ''
+      try {
+        await client.request<Record<string, never>>({
+          id: crypto.randomUUID(),
+          method: 'turn/interrupt',
+          params: {
+            threadId: sessionId,
+            turnId: targetTurnId,
+          },
+        })
+        if (!targetTurnId) {
+          turnQueueRef.current.endInterruptRequest(sessionId)
+        }
+      } catch (error) {
+        turnQueueRef.current.endInterruptRequest(sessionId)
+        if (isMissingActiveTurnInterruptError(error)) {
+          turnQueueRef.current.settle(sessionId, targetTurnId, 'interrupted')
+          store.reconcileMissingActiveTurn(sessionId, targetTurnId)
+          windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+            kind: 'local-missing-active-turn',
+            turnId: targetTurnId,
+          } satisfies ChatThreadFrame)
+          return
+        }
+        throw error
+      }
+    },
+    [getOrCreateClient, store]
+  )
+
+  const sendToolPermissionAsOwner = useCallback(
+    async (
+      sessionId: string,
+      params: Extract<ChatClientRequest, { method: 'vestry/toolPermission/resolve' }>['params']
+    ): Promise<void> => {
+      const client = getOrCreateClient(sessionId)
+      await client.request({
+        id: crypto.randomUUID(),
+        method: 'vestry/toolPermission/resolve',
+        params,
+      })
+    },
+    [getOrCreateClient]
+  )
+
+  ownerIntentHandlerRef.current = async (sessionId, intent) => {
+    const queueSnapshot = turnQueueRef.current.snapshot(sessionId)
+    const activeRun = store.peekActiveRun(sessionId)
+    const canRouteBeforeReplay =
+      activeRun?.runId != null ||
+      queueSnapshot.activeTurnId != null ||
+      queueSnapshot.startPending != null ||
+      store.getSnapshot(sessionId).isProcessing
+    const isCriticalTurnIntent =
+      intent.kind === 'submit' ||
+      intent.kind === 'interrupt' ||
+      intent.kind === 'steer-queued' ||
+      intent.kind === 'retry-queued' ||
+      intent.kind === 'resume-queue'
+    if (!isCriticalTurnIntent || !canRouteBeforeReplay) {
+      await waitForOwnerReplay(sessionId)
+    }
+    switch (intent.kind) {
+      case 'submit':
+        return submitTurnAsOwner(sessionId, intent.payload)
+      case 'fork':
+        return forkThreadAsOwner(sessionId, intent.payload.beforeTurnId)
+      case 'interrupt':
+        return interruptTurnAsOwner(sessionId)
+      case 'steer-queued':
+        return steerQueuedTurnAsOwner(sessionId, intent.payload.clientUserMessageId)
+      case 'retry-queued':
+        return retryQueuedTurnAsOwner(sessionId, intent.payload.clientUserMessageId)
+      case 'resume-queue':
+        return resumeQueuedTurnsAsOwner(sessionId)
+      case 'reorder-queue':
+        return reorderQueuedTurnsAsOwner(sessionId, intent.payload.orderedIds)
+      case 'restore-queued':
+        return restoreQueuedTurnAsOwner(sessionId, intent.payload.index, intent.payload.submission)
+      case 'remove-queued':
+        return removeQueuedTurnAsOwner(sessionId, intent.payload.clientUserMessageId)
+      case 'delete-queued':
+        return deleteQueuedTurnAsOwner(sessionId, intent.payload.clientUserMessageId)
+      case 'set-queueing-preference':
+        return setQueueingPreferenceAsOwner(sessionId, intent.payload.preference)
+      case 'tool-permission':
+        return sendToolPermissionAsOwner(sessionId, intent.payload)
+    }
+  }
+
+  const requestOwnerIntent = useCallback(
+    async <TResult,>(sessionId: string, intent: ChatOwnerIntent): Promise<TResult> => {
+      await queueReadyRef.current
+      return windowCoordinatorRef.current.requestIntent<TResult>(sessionId, intent)
+    },
+    []
+  )
+
+  const submitTurn = useCallback(
+    (sessionId: string, submission: ChatTurnSubmission) =>
+      requestOwnerIntent<'start' | 'steer' | 'queued' | 'failed'>(sessionId, {
+        kind: 'submit',
+        payload: submission,
+      }),
+    [requestOwnerIntent]
+  )
+
+  const forkThread = useCallback(
+    (sessionId: string, beforeTurnId?: string) =>
+      requestOwnerIntent<string>(sessionId, {
+        kind: 'fork',
+        payload: { ...(beforeTurnId ? { beforeTurnId } : {}) },
+      }),
+    [requestOwnerIntent]
+  )
+
+  const interruptTurn = useCallback(
+    async (sessionId: string): Promise<void> => {
+      await queueReadyRef.current
+      const queue = turnQueueRef.current.snapshot(sessionId)
+      if (
+        !store.peekActiveRun(sessionId) &&
+        !queue.activeTurnId &&
+        !queue.startPending &&
+        !queue.interruptPending
+      )
+        return
+      await requestOwnerIntent<void>(sessionId, {
+        kind: 'interrupt',
+        payload: {},
+      })
+    },
+    [requestOwnerIntent, store]
+  )
+
+  const steerQueuedTurn = useCallback(
+    (sessionId: string, clientUserMessageId: string) =>
+      requestOwnerIntent<boolean>(sessionId, {
+        kind: 'steer-queued',
+        payload: { clientUserMessageId },
+      }),
+    [requestOwnerIntent]
+  )
+
+  const retryQueuedTurn = useCallback(
+    (sessionId: string, clientUserMessageId: string) =>
+      requestOwnerIntent<boolean>(sessionId, {
+        kind: 'retry-queued',
+        payload: { clientUserMessageId },
+      }),
+    [requestOwnerIntent]
+  )
+
+  const resumeQueuedTurns = useCallback(
+    (sessionId: string) =>
+      requestOwnerIntent<void>(sessionId, {
+        kind: 'resume-queue',
+        payload: {},
+      }),
+    [requestOwnerIntent]
+  )
+
+  const reorderQueuedTurns = useCallback(
+    (sessionId: string, orderedIds: readonly string[]) =>
+      requestOwnerIntent<void>(sessionId, {
+        kind: 'reorder-queue',
+        payload: { orderedIds },
+      }),
+    [requestOwnerIntent]
+  )
+
+  const restoreQueuedTurn = useCallback(
+    (sessionId: string, index: number, submission: ChatTurnSubmission) =>
+      requestOwnerIntent<void>(sessionId, {
+        kind: 'restore-queued',
+        payload: { index, submission },
+      }),
+    [requestOwnerIntent]
+  )
+
+  const removeQueuedTurn = useCallback(
+    (sessionId: string, clientUserMessageId: string) =>
+      requestOwnerIntent<{
+        index: number
+        submission: ChatTurnSubmission
+      } | null>(sessionId, {
+        kind: 'remove-queued',
+        payload: { clientUserMessageId },
+      }),
+    [requestOwnerIntent]
+  )
+
+  const deleteQueuedTurn = useCallback(
+    (sessionId: string, clientUserMessageId: string) =>
+      requestOwnerIntent<void>(sessionId, {
+        kind: 'delete-queued',
+        payload: { clientUserMessageId },
+      }),
+    [requestOwnerIntent]
+  )
+
+  const setQueueingPreference = useCallback(
+    (sessionId: string, preference: ChatQueueingPreference) =>
+      requestOwnerIntent<void>(sessionId, {
+        kind: 'set-queueing-preference',
+        payload: { preference },
+      }),
+    [requestOwnerIntent]
+  )
+
+  const sendToolPermission = useCallback(
+    async (
+      params: Extract<ChatClientRequest, { method: 'vestry/toolPermission/resolve' }>['params']
+    ): Promise<void> => {
+      const sessionId = currentSessionIdRef.current
+      if (!sessionId) return
+      await requestOwnerIntent<void>(sessionId, {
+        kind: 'tool-permission',
+        payload: params,
+      })
+    },
+    [requestOwnerIntent]
   )
 
   const value = useMemo<ChatStreamContextValue>(
     () => ({
       status,
       store,
+      turnQueue: turnQueueRef.current,
       connect,
-      setProposalDecisionHandler,
-      sendUserTurn,
-      sendInterrupt,
+      submitTurn,
+      forkThread,
+      interruptTurn,
+      steerQueuedTurn,
+      retryQueuedTurn,
+      resumeQueuedTurns,
+      reorderQueuedTurns,
+      restoreQueuedTurn,
+      removeQueuedTurn,
+      deleteQueuedTurn,
+      setQueueingPreference,
       sendToolPermission,
-      sendProposalDecision,
     }),
     [
       status,
       store,
       connect,
-      setProposalDecisionHandler,
-      sendUserTurn,
-      sendInterrupt,
+      submitTurn,
+      forkThread,
+      interruptTurn,
+      steerQueuedTurn,
+      retryQueuedTurn,
+      resumeQueuedTurns,
+      reorderQueuedTurns,
+      restoreQueuedTurn,
+      removeQueuedTurn,
+      deleteQueuedTurn,
+      setQueueingPreference,
       sendToolPermission,
-      sendProposalDecision,
     ]
   )
 

@@ -1,0 +1,327 @@
+import 'fake-indexeddb/auto'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { type ChatTurnSubmission, QueuedFollowUpsStore } from '../chatTurnQueue'
+
+const submission = (id: string, query: string): ChatTurnSubmission => ({
+  clientUserMessageId: id,
+  query,
+  mentions: [],
+  model: 'model',
+  effort: 'high',
+  createdAt: 1,
+})
+
+const boundQueue = async (): Promise<QueuedFollowUpsStore> => {
+  const queue = new QueuedFollowUpsStore()
+  await queue.bindActor(crypto.randomUUID())
+  return queue
+}
+
+class TestBroadcastChannel {
+  private static readonly channels = new Map<string, Set<TestBroadcastChannel>>()
+  onmessage: ((event: MessageEvent) => void) | null = null
+
+  constructor(private readonly name: string) {
+    const channels = TestBroadcastChannel.channels.get(name) ?? new Set()
+    channels.add(this)
+    TestBroadcastChannel.channels.set(name, channels)
+  }
+
+  postMessage(data: unknown): void {
+    for (const channel of TestBroadcastChannel.channels.get(this.name) ?? []) {
+      if (channel !== this) channel.onmessage?.({ data } as MessageEvent)
+    }
+  }
+
+  close(): void {
+    TestBroadcastChannel.channels.get(this.name)?.delete(this)
+  }
+
+  static reset(): void {
+    TestBroadcastChannel.channels.clear()
+  }
+}
+
+beforeEach(() => {
+  TestBroadcastChannel.reset()
+  vi.stubGlobal('BroadcastChannel', TestBroadcastChannel)
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: async <T>(_name: string, callback: () => Promise<T> | T): Promise<T> => callback(),
+    },
+  })
+})
+
+describe('QueuedFollowUpsStore', () => {
+  it('keeps an admitted steer until the matching canonical user item commits', async () => {
+    const queue = await boundQueue()
+    queue.setQueueingPreference('thread', 'steer')
+    const first = submission('first', 'start')
+    queue.route('thread', first)
+    queue.resolveStart('thread', first, 'turn-1')
+
+    expect(queue.route('thread', submission('steer', 'more context'))).toEqual(
+      expect.objectContaining({ kind: 'steer', turnId: 'turn-1' })
+    )
+    expect(queue.snapshot('thread').pendingSteers).toBe(1)
+    expect(queue.commitSteer('thread', 'different')).toBeNull()
+    expect(queue.commitSteer('thread', 'steer')?.query).toBe('more context')
+    expect(queue.snapshot('thread').items).toHaveLength(0)
+  })
+
+  it('pauses every uncommitted input independently after interruption', async () => {
+    const queue = await boundQueue()
+    queue.setQueueingPreference('thread', 'steer')
+    const first = submission('first', 'start')
+    queue.route('thread', first)
+    queue.resolveStart('thread', first, 'turn-1')
+    queue.observeTurnStarted('thread', 'turn-1', 'first')
+    queue.route('thread', submission('pending', 'pending steer'))
+    queue.setQueueingPreference('thread', 'queue')
+    queue.route('thread', submission('queued', 'queued input'))
+
+    expect(queue.settle('thread', 'turn-1', 'interrupted')).toEqual({ next: null })
+    expect(queue.snapshot('thread')).toEqual(
+      expect.objectContaining({
+        activeTurnId: null,
+        pausedReason: 'interrupted',
+        items: [
+          expect.objectContaining({
+            delivery: 'queued',
+            pausedReason: 'interrupted',
+            submission: expect.objectContaining({ clientUserMessageId: 'pending' }),
+          }),
+          expect.objectContaining({
+            delivery: 'queued',
+            pausedReason: 'interrupted',
+            submission: expect.objectContaining({ clientUserMessageId: 'queued' }),
+          }),
+        ],
+      })
+    )
+
+    expect(queue.resumeInterrupted('thread')?.clientUserMessageId).toBe('pending')
+    expect(queue.snapshot('thread').items[0]).toEqual(
+      expect.objectContaining({ delivery: 'pendingStart', pausedReason: null })
+    )
+  })
+
+  it('keeps a startup submission when interruption wins before its user item commits', async () => {
+    const queue = await boundQueue()
+    queue.route('thread', submission('startup', 'do not lose me'))
+
+    queue.settle('thread', '', 'interrupted')
+
+    expect(queue.snapshot('thread')).toEqual(
+      expect.objectContaining({
+        pausedReason: 'interrupted',
+        startPending: false,
+        items: [
+          expect.objectContaining({
+            delivery: 'queued',
+            pausedReason: 'interrupted',
+            submission: expect.objectContaining({ clientUserMessageId: 'startup' }),
+          }),
+        ],
+      })
+    )
+  })
+
+  it('marks only the failed message and retries with its original id', async () => {
+    const queue = await boundQueue()
+    const first = submission('first', 'start')
+    queue.route('thread', first)
+    queue.rejectStart('thread', first.clientUserMessageId)
+
+    expect(queue.snapshot('thread').items[0]).toEqual(
+      expect.objectContaining({
+        pausedReason: 'sendFailed',
+        submission: expect.objectContaining({ clientUserMessageId: 'first' }),
+      })
+    )
+    expect(queue.retry('thread', 'first')).toEqual(
+      expect.objectContaining({
+        kind: 'start',
+        submission: expect.objectContaining({ clientUserMessageId: 'first' }),
+      })
+    )
+  })
+
+  it('exposes Retry on the queue head when the active turn fails before drain', async () => {
+    const queue = await boundQueue()
+    const active = submission('active', 'active turn')
+    queue.route('thread', active)
+    queue.observeTurnStarted('thread', 'turn-1', active.clientUserMessageId)
+    queue.route('thread', submission('next', 'next queued message'))
+
+    queue.settle('thread', 'turn-1', 'failed')
+
+    expect(queue.snapshot('thread')).toEqual(
+      expect.objectContaining({
+        pausedReason: 'sendFailed',
+        items: [
+          expect.objectContaining({
+            pausedReason: 'sendFailed',
+            submission: expect.objectContaining({ clientUserMessageId: 'next' }),
+          }),
+        ],
+      })
+    )
+    expect(queue.retry('thread', 'next')).toEqual(
+      expect.objectContaining({
+        kind: 'start',
+        submission: expect.objectContaining({ clientUserMessageId: 'next' }),
+      })
+    )
+  })
+
+  it('deleting the failed head clears the pause and claims the next exact message', async () => {
+    const queue = await boundQueue()
+    const failed = submission('failed', 'try this first')
+    queue.route('thread', failed)
+    queue.route('thread', submission('next', 'keep this separate'))
+    queue.rejectStart('thread', failed.clientUserMessageId)
+
+    const next = await queue.deleteForTransport('thread', failed.clientUserMessageId)
+
+    expect(next?.clientUserMessageId).toBe('next')
+    expect(queue.snapshot('thread')).toEqual(
+      expect.objectContaining({
+        pausedReason: null,
+        items: [
+          expect.objectContaining({
+            delivery: 'pendingStart',
+            submission: expect.objectContaining({ clientUserMessageId: 'next' }),
+          }),
+        ],
+      })
+    )
+  })
+
+  it('reorders exact messages without altering delivery or ids', async () => {
+    const queue = await boundQueue()
+    const first = submission('first', 'start')
+    queue.route('thread', first)
+    queue.resolveStart('thread', first, 'turn-1')
+    queue.route('thread', submission('second', 'UI details'))
+    queue.route('thread', submission('third', 'Multiple queue support'))
+
+    queue.reorder('thread', ['third', 'second'])
+
+    expect(
+      queue
+        .snapshot('thread')
+        .items.map(({ delivery, submission }) => [submission.clientUserMessageId, delivery])
+    ).toEqual([
+      ['third', 'queued'],
+      ['second', 'queued'],
+    ])
+  })
+
+  it('uses one actor-global queue-versus-steer preference across threads', async () => {
+    const queue = await boundQueue()
+    queue.setQueueingPreference('one', 'steer')
+    const first = submission('first', 'start')
+    queue.route('two', first)
+    queue.resolveStart('two', first, 'turn-2')
+
+    expect(queue.route('two', submission('steer', 'act now'))).toEqual(
+      expect.objectContaining({ kind: 'steer', turnId: 'turn-2' })
+    )
+    expect(queue.snapshot('one').queueingPreference).toBe('steer')
+    expect(queue.snapshot('two').queueingPreference).toBe('steer')
+  })
+
+  it('restores the actor-scoped queue from IndexedDB after refresh', async () => {
+    const actorId = crypto.randomUUID()
+    const firstWindow = new QueuedFollowUpsStore()
+    await firstWindow.bindActor(actorId)
+    firstWindow.observeTurnStarted('thread', 'turn-1')
+    await firstWindow.routeForTransport('thread', submission('persisted', 'survive refresh'))
+    await firstWindow.setQueueingPreferenceForMutation('thread', 'steer')
+
+    const refreshedWindow = new QueuedFollowUpsStore()
+    await refreshedWindow.bindActor(actorId)
+
+    expect(refreshedWindow.snapshot('thread').items).toEqual([
+      expect.objectContaining({
+        submission: expect.objectContaining({ clientUserMessageId: 'persisted' }),
+      }),
+    ])
+    expect(refreshedWindow.snapshot('thread').queueingPreference).toBe('steer')
+    firstWindow.dispose()
+    refreshedWindow.dispose()
+  })
+
+  it('broadcasts a revisioned queue snapshot to another window', async () => {
+    const actorId = crypto.randomUUID()
+    const owner = new QueuedFollowUpsStore()
+    const follower = new QueuedFollowUpsStore()
+    await owner.bindActor(actorId)
+    await follower.bindActor(actorId)
+
+    owner.observeTurnStarted('thread', 'turn-1')
+    await owner.routeForTransport('thread', submission('shared', 'sync between windows'))
+    await owner.setQueueingPreferenceForMutation('thread', 'steer')
+
+    expect(follower.snapshot('thread').items).toEqual([
+      expect.objectContaining({
+        submission: expect.objectContaining({ clientUserMessageId: 'shared' }),
+      }),
+    ])
+    expect(follower.snapshot('thread').queueingPreference).toBe('steer')
+    owner.dispose()
+    follower.dispose()
+  })
+
+  it('allows only one window to claim the next queued turn after terminal', async () => {
+    const actorId = crypto.randomUUID()
+    const firstWindow = new QueuedFollowUpsStore()
+    const secondWindow = new QueuedFollowUpsStore()
+    await firstWindow.bindActor(actorId)
+    await secondWindow.bindActor(actorId)
+    firstWindow.observeTurnStarted('thread', 'active-turn')
+    secondWindow.observeTurnStarted('thread', 'active-turn')
+    await firstWindow.routeForTransport('thread', submission('next', 'send exactly once'))
+
+    const firstClaim = await firstWindow.settleForTransport('thread', 'active-turn', 'completed')
+    const secondClaim = await secondWindow.settleForTransport('thread', 'active-turn', 'completed')
+
+    expect([firstClaim?.next?.clientUserMessageId, secondClaim?.next?.clientUserMessageId]).toEqual(
+      ['next', undefined]
+    )
+    firstWindow.dispose()
+    secondWindow.dispose()
+  })
+
+  it('recovers an uncommitted pending start only after replay', async () => {
+    const queue = await boundQueue()
+    const pending = submission('pending-start', 'recover after owner crash')
+    queue.route('thread', pending)
+
+    expect(queue.recoverAfterReplay('thread')).toEqual({ kind: 'start', submission: pending })
+
+    queue.observeTurnStarted('thread', 'turn-1', pending.clientUserMessageId)
+    expect(queue.recoverAfterReplay('thread')).toBeNull()
+  })
+
+  it('recovers only an uncommitted pending steer against the replayed active turn', async () => {
+    const queue = await boundQueue()
+    const first = submission('first', 'active')
+    queue.route('thread', first)
+    queue.observeTurnStarted('thread', 'turn-1', first.clientUserMessageId)
+    queue.setQueueingPreference('thread', 'steer')
+    const pending = submission('pending-steer', 'recover steer after owner crash')
+    queue.route('thread', pending)
+
+    expect(queue.recoverAfterReplay('thread')).toEqual({
+      kind: 'steer',
+      submission: pending,
+      turnId: 'turn-1',
+    })
+
+    queue.observeTurnStarted('thread', 'turn-1', pending.clientUserMessageId)
+    expect(queue.recoverAfterReplay('thread')).toBeNull()
+  })
+})

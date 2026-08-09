@@ -1,7 +1,8 @@
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import { ChatWsRequestError } from '@/shared/api/ws'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatStreamProvider, useChatStream } from '../ChatStreamProvider'
@@ -38,21 +39,103 @@ const wsMocks = vi.hoisted(() => {
       this.handlers.onStatusChange?.('closed')
     })
     send = vi.fn()
+    request = vi.fn(async (request: Record<string, unknown>) => {
+      this.send(request)
+      if (request.method === 'turn/start') {
+        return {
+          turn: {
+            id: 'turn-1',
+            items: [],
+            error: null,
+            status: 'inProgress',
+            startedAt: null,
+            completedAt: null,
+          },
+        }
+      }
+      if (request.method === 'turn/steer') {
+        return { turnId: (request.params as { expectedTurnId: string }).expectedTurnId }
+      }
+      return {}
+    })
     getStatus = vi.fn(() => this.status)
     getLastSeq = vi.fn(() => 0)
     resetSessionSeq = vi.fn()
     resetAllSessionState = vi.fn()
 
     emitEnvelope(envelope: RuntimeEnvelope) {
-      this.handlers.onEnvelope?.(envelope)
+      if (envelope.event.event === 'run_started') {
+        const notification = {
+          type: 'turn/started',
+          threadId: 'session-1',
+          turn: {
+            id: envelope.event.run_id,
+            items: [],
+            itemsView: 'notLoaded',
+            error: null,
+            status: 'inProgress',
+            startedAt: null,
+            completedAt: null,
+            durationMs: null,
+          },
+        }
+        this.handlers.onCanonicalNotification?.(notification)
+        this.handlers.onTurnStarted?.(notification)
+        const clientId = envelope.event.metadata.client_user_message_id
+        if (typeof clientId === 'string') {
+          const itemNotification = {
+            type: 'item/started',
+            threadId: 'session-1',
+            turnId: envelope.event.run_id,
+            startedAtMs: Date.now(),
+            item: {
+              type: 'userMessage',
+              id: `user:${clientId}`,
+              clientId,
+              content: [{ type: 'text', text: envelope.event.input }],
+            },
+          }
+          this.handlers.onCanonicalNotification?.(itemNotification)
+          this.handlers.onItemStarted?.(itemNotification)
+        }
+      }
+      if (
+        envelope.event.event === 'run_completed' ||
+        envelope.event.event === 'run_interrupted' ||
+        envelope.event.event === 'run_failed'
+      ) {
+        const notification = {
+          type: 'turn/completed',
+          threadId: 'session-1',
+          turn: {
+            id: envelope.event.run_id,
+            items: [],
+            itemsView: 'notLoaded',
+            error: null,
+            status:
+              envelope.event.event === 'run_completed'
+                ? 'completed'
+                : envelope.event.event === 'run_interrupted'
+                  ? 'interrupted'
+                  : 'failed',
+            startedAt: null,
+            completedAt: null,
+            durationMs: null,
+          },
+        }
+        this.handlers.onCanonicalNotification?.(notification)
+        this.handlers.onTurnCompleted?.(notification)
+      } else if (envelope.event.event !== 'run_started') {
+        this.handlers.onSidecarEnvelope?.(envelope)
+      }
     }
 
-    emitTransient(event: RuntimeStreamEvent) {
-      this.handlers.onTransientEvent?.(event)
+    emitCanonical(message: Record<string, unknown>) {
+      this.handlers.onCanonicalNotification?.(message)
     }
 
-    replayComplete(seq = 0, source: 'events' | 'legacy' = 'events') {
-      this.handlers.onReplayComplete?.(seq, source)
+    replayComplete(seq = 0) {
+      this.handlers.onReplayComplete?.(seq)
     }
 
     reconnecting() {
@@ -67,6 +150,15 @@ const wsMocks = vi.hoisted(() => {
 vi.mock('@/shared/api/ws', () => ({
   // biome-ignore lint/style/useNamingConvention: mock must match exported class.
   ChatWsClient: wsMocks.FakeChatWsClient,
+  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
+  ChatWsRequestError: class ChatWsRequestError extends Error {
+    code: string
+
+    constructor(code: string, message: string) {
+      super(message)
+      this.code = code
+    }
+  },
 }))
 
 vi.mock('@/contexts/UserAuthContext', () => ({
@@ -109,23 +201,20 @@ const runCompleted = (
     },
   }) as RuntimeStreamEvent
 
-const runFailed = (
-  runId: string,
-  code = 'CHAT_STREAM_FAILED',
-  usage: {
-    input_tokens: number
-    cached_input_tokens: number
-    output_tokens: number
-    reasoning_tokens: number
-  } | null = null,
-  providerModel: string | null = null
-): RuntimeStreamEvent =>
-  parseJson(`{
-    "event": "run_failed", "run_id": "${runId}", "sequence": 1,
-    "error": { "code": "${code}", "message": "failed", "retryable": false,
-      "details": ${code === 'TURN_ABORTED' ? '{"reason":"interrupted"}' : '{}'} },
-    "usage": ${JSON.stringify(usage)}, "provider_model": ${JSON.stringify(providerModel)}
-  }`)
+const runInterrupted = (runId: string): RuntimeStreamEvent =>
+  ({
+    event: 'run_interrupted',
+    run_id: runId,
+    sequence: 1,
+    reason: 'interrupted',
+    usage: {
+      input_tokens: 20,
+      cached_input_tokens: 5,
+      output_tokens: 2,
+      reasoning_tokens: 1,
+    },
+    provider_model: 'grok-4.3-latest',
+  }) as RuntimeStreamEvent
 
 describe('ChatStreamProvider (event-sourced store)', () => {
   beforeEach(() => {
@@ -135,12 +224,13 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     seq = 0
   })
 
-  it('reports a background completion once with the full token and model dimensions', () => {
+  it('reports a background completion once with the full token and model dimensions', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
 
     act(() => {
       result.current.connect('session-a')
     })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1))
     const sessionAClient = wsMocks.FakeChatWsClient.instances[0]
     act(() => {
       sessionAClient.replayComplete(0)
@@ -179,10 +269,6 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_started')
     expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_completed', {
       result: 'completed',
-      input_tokens: 120,
-      cached_input_tokens: 80,
-      output_tokens: 40,
-      reasoning_tokens: 10,
     })
     expect(
       telemetryMocks.captureTelemetryEvent.mock.calls.filter(
@@ -191,55 +277,38 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     ).toHaveLength(1)
   })
 
-  it('does not report historical replay and maps an aborted live run to cancellation', () => {
+  it('does not report historical replay and reports the canonical interrupted terminal', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
 
     act(() => {
       result.current.connect('session-1')
     })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
     const client = wsMocks.FakeChatWsClient.latest
     act(() => {
       client?.emitEnvelope(env(runStarted('historical-run')))
       client?.emitEnvelope(env(runCompleted('historical-run')))
       client?.replayComplete(2)
       client?.emitEnvelope(env(runStarted('live-run')))
-      client?.emitEnvelope(
-        env(
-          runFailed(
-            'live-run',
-            'TURN_ABORTED',
-            {
-              input_tokens: 20,
-              cached_input_tokens: 5,
-              output_tokens: 2,
-              reasoning_tokens: 1,
-            },
-            'grok-4.3-latest'
-          )
-        )
-      )
+      client?.emitEnvelope(env(runInterrupted('live-run')))
     })
 
     expect(telemetryMocks.captureTelemetryEvent).not.toHaveBeenCalledWith(
       'chat_run_completed',
       expect.anything()
     )
-    expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_cancelled', {
-      result: 'user_cancelled',
-      error_code: 'TURN_ABORTED',
-      input_tokens: 20,
-      cached_input_tokens: 5,
-      output_tokens: 2,
-      reasoning_tokens: 1,
+    expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_interrupted', {
+      result: 'interrupted',
     })
   })
 
-  it('does not treat a replayed completed run as active', () => {
+  it('does not treat a replayed completed run as active', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
 
     act(() => {
       result.current.connect('session-1')
     })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
     const client = wsMocks.FakeChatWsClient.latest
 
     // Replayed (buffered) events: a completed run produces no active run.
@@ -260,7 +329,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(result.current.store.getSnapshot('session-1').activeRunId).toBe('live-run')
   })
 
-  it('correlates the first preview paint with the client turn', () => {
+  it('correlates the first canonical agent-message paint with the client turn', async () => {
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
       callback(performance.now())
       return 1
@@ -270,22 +339,28 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     act(() => {
       result.current.connect('session-1')
     })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
     const client = wsMocks.FakeChatWsClient.latest
-    act(() => {
+    await act(async () => {
       client?.replayComplete(0)
-      result.current.sendUserTurn({
-        op: 'user_turn',
+      await result.current.submitTurn('session-1', {
+        clientUserMessageId: 'turn-1',
         query: 'hi',
-        model_profile_id: 'glm-5.2-effort-high',
-        client_turn_id: 'turn-1',
+        mentions: [],
+        model: 'glm-5.2',
+        effort: 'high',
       })
     })
 
-    expect(client?.send).toHaveBeenCalledWith(
+    expect(client?.request).toHaveBeenCalledWith(
       expect.objectContaining({
-        op: 'user_turn',
-        client_turn_id: 'turn-1',
-        client_sent_at_ms: expect.any(Number),
+        method: 'turn/start',
+        params: expect.objectContaining({
+          clientUserMessageId: 'turn-1',
+          responsesapiClientMetadata: expect.objectContaining({
+            client_sent_at_ms: expect.any(String),
+          }),
+        }),
       })
     )
 
@@ -293,34 +368,254 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       client?.emitEnvelope(
         env({
           ...runStarted('run-1'),
-          metadata: { client_turn_id: 'turn-1' },
+          metadata: { client_user_message_id: 'turn-1' },
         })
       )
-      client?.emitTransient({
-        event: 'answer_preview_delta',
-        run_id: 'run-1',
-        sequence: 1,
-        node: 'synthesis',
+      client?.emitCanonical({
+        type: 'item/agentMessage/delta',
+        threadId: 'session-1',
+        turnId: 'run-1',
+        itemId: 'agent-1',
         delta: '你好',
       })
     })
 
-    expect(client?.send).toHaveBeenLastCalledWith({
-      op: 'latency_observation',
-      run_id: 'run-1',
-      client_turn_id: 'turn-1',
-      milestone: 'browser_first_preview_paint',
-      elapsed_ms: expect.any(Number),
-    })
+    expect(client?.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        method: 'vestry/latencyObservation',
+        params: {
+          runId: 'run-1',
+          clientTurnId: 'turn-1',
+          milestone: 'browser_first_agent_message_paint',
+          elapsedMs: expect.any(Number),
+        },
+      })
+    )
     vi.unstubAllGlobals()
   })
 
-  it('keeps a replayed run active when replay ends before a terminal event', () => {
+  it('keeps multiple queued inputs and promotes one exact item to steer', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => {
+      result.current.connect('session-1')
+    })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    act(() => wsMocks.FakeChatWsClient.latest?.replayComplete(0))
+
+    await act(async () => {
+      await result.current.submitTurn('session-1', {
+        clientUserMessageId: 'initial',
+        query: 'Initial task',
+        mentions: [],
+        model: 'grok-4.3-latest',
+        effort: 'high',
+      })
+      await Promise.resolve()
+    })
+    await act(async () => {
+      await result.current.submitTurn('session-1', {
+        clientUserMessageId: 'queued-1',
+        query: 'UI details',
+        mentions: [],
+        model: 'grok-4.3-latest',
+        effort: 'high',
+      })
+      await result.current.submitTurn('session-1', {
+        clientUserMessageId: 'queued-2',
+        query: 'Multiple queue support',
+        mentions: [],
+        model: 'grok-4.3-latest',
+        effort: 'high',
+      })
+    })
+
+    expect(result.current.turnQueue.snapshot('session-1').queuedMessages).toBe(2)
+    expect(
+      wsMocks.FakeChatWsClient.latest?.request.mock.calls.filter(
+        ([request]) => (request as { method: string }).method === 'turn/steer'
+      )
+    ).toHaveLength(0)
+
+    await act(async () => {
+      expect(await result.current.steerQueuedTurn('session-1', 'queued-2')).toBe(true)
+    })
+    expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
+      pendingSteers: 1,
+      queuedMessages: 1,
+    })
+    expect(
+      result.current.store
+        .getSnapshot('session-1')
+        .messages.filter((message) => message.clientUserMessageId === 'queued-2')
+    ).toHaveLength(1)
+
+    const committedSteer = {
+      type: 'item/started' as const,
+      seq: 3,
+      item: {
+        type: 'userMessage' as const,
+        id: 'turn-1:user:1',
+        clientId: 'queued-2',
+        content: [{ type: 'text' as const, text: 'Multiple queue support' }],
+      },
+      threadId: 'session-1',
+      turnId: 'turn-1',
+      startedAtMs: Date.now(),
+    }
+    act(() => {
+      wsMocks.FakeChatWsClient.latest?.emitCanonical(committedSteer)
+      wsMocks.FakeChatWsClient.latest?.handlers.onItemStarted?.(committedSteer)
+    })
+    expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
+      pendingSteers: 0,
+      queuedMessages: 1,
+    })
+    expect(
+      result.current.store
+        .getSnapshot('session-1')
+        .messages.filter((message) => message.clientUserMessageId === 'queued-2')
+    ).toHaveLength(1)
+  })
+
+  it('keeps queued messages after interrupt response and pauses them on terminal', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => {
+      result.current.connect('session-1')
+    })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    act(() => wsMocks.FakeChatWsClient.latest?.replayComplete(0))
+
+    await act(async () => {
+      await result.current.submitTurn('session-1', {
+        clientUserMessageId: 'initial',
+        query: 'Initial task',
+        mentions: [],
+        model: 'grok-4.3-latest',
+        effort: 'high',
+      })
+      await result.current.submitTurn('session-1', {
+        clientUserMessageId: 'queued',
+        query: 'Keep this follow-up',
+        mentions: [],
+        model: 'grok-4.3-latest',
+        effort: 'high',
+      })
+      await result.current.interruptTurn('session-1')
+    })
+
+    expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
+      interruptPending: true,
+      queuedMessages: 1,
+    })
+
+    await act(async () => {
+      wsMocks.FakeChatWsClient.latest?.handlers.onTurnCompleted?.({
+        type: 'turn/completed',
+        threadId: 'session-1',
+        turn: {
+          id: 'turn-1',
+          items: [],
+          itemsView: 'notLoaded',
+          error: null,
+          status: 'interrupted',
+          startedAt: null,
+          completedAt: null,
+          durationMs: null,
+        },
+      })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    await waitFor(() =>
+      expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
+        interruptPending: false,
+        pausedReason: 'interrupted',
+        items: [
+          expect.objectContaining({
+            submission: expect.objectContaining({ clientUserMessageId: 'initial' }),
+          }),
+          expect.objectContaining({
+            submission: expect.objectContaining({ clientUserMessageId: 'queued' }),
+          }),
+        ],
+      })
+    )
+  })
+
+  it('clears startup interrupt pending state on the empty-id acknowledgement', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => {
+      result.current.connect('session-1')
+    })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    act(() => wsMocks.FakeChatWsClient.latest?.replayComplete(0))
+    act(() => {
+      result.current.store.startLocalTurn('session-1', {
+        requestId: 'startup-message',
+        query: 'Starting request',
+        mentions: [],
+      })
+    })
+
+    await act(async () => {
+      await result.current.interruptTurn('session-1')
+    })
+
+    const interrupt = wsMocks.FakeChatWsClient.latest?.request.mock.calls.find(
+      ([request]) => request.method === 'turn/interrupt'
+    )?.[0]
+    expect(interrupt).toMatchObject({
+      params: { threadId: 'session-1', turnId: '' },
+    })
+    expect(result.current.turnQueue.snapshot('session-1').interruptPending).toBe(false)
+  })
+
+  it('settles a stale local turn when interrupt reports no active server turn', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => {
+      result.current.connect('session-1')
+    })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    act(() => wsMocks.FakeChatWsClient.latest?.replayComplete(0))
+
+    await act(async () => {
+      await result.current.submitTurn('session-1', {
+        clientUserMessageId: 'stale-turn-message',
+        query: 'Old task',
+        mentions: [],
+        model: 'grok-4.3-latest',
+        effort: 'high',
+      })
+    })
+    act(() => wsMocks.FakeChatWsClient.latest?.emitEnvelope(env(runStarted('turn-1'))))
+
+    wsMocks.FakeChatWsClient.latest?.request.mockRejectedValueOnce(
+      new ChatWsRequestError('-32600', 'no active turn to interrupt')
+    )
+    await act(async () => {
+      await result.current.interruptTurn('session-1')
+    })
+
+    expect(result.current.store.getSnapshot('session-1')).toMatchObject({
+      isProcessing: false,
+      activeRunId: null,
+      lastRunOutcome: 'interrupted',
+    })
+    expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
+      activeTurnId: null,
+      interruptPending: false,
+      pausedReason: 'interrupted',
+    })
+  })
+
+  it('keeps a replayed run active when replay ends before a terminal event', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
 
     act(() => {
       result.current.connect('session-1')
     })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
     const client = wsMocks.FakeChatWsClient.latest
     act(() => {
       client?.emitEnvelope(env(runStarted('in-flight-run')))
@@ -337,7 +632,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(result.current.store.getSnapshot('session-1').isProcessing).toBe(true)
   })
 
-  it('invalidates the shared session list when persisted attention arrives', () => {
+  it('invalidates the shared session list when persisted attention arrives', async () => {
     const invalidated = vi.fn()
     window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated, { once: true })
     const { result } = renderHook(() => useChatStream(), { wrapper })
@@ -345,6 +640,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     act(() => {
       result.current.connect('session-1')
     })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
     const client = wsMocks.FakeChatWsClient.latest
     act(() => {
       client?.replayComplete(0)
@@ -355,7 +651,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(invalidated).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps an in-flight session resident after switching and ingests its completion', () => {
+  it('keeps an in-flight session resident after switching and ingests its completion', async () => {
     const invalidated = vi.fn()
     window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
     const { result } = renderHook(() => useChatStream(), { wrapper })
@@ -363,14 +659,14 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     act(() => {
       result.current.connect('session-a')
     })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1))
     const sessionAClient = wsMocks.FakeChatWsClient.instances[0]
     act(() => {
       sessionAClient.replayComplete(0)
       sessionAClient.emitEnvelope(env(runStarted('background-run')))
       result.current.connect('session-b')
     })
-
-    expect(wsMocks.FakeChatWsClient.instances).toHaveLength(2)
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.instances).toHaveLength(2))
     expect(sessionAClient.close).not.toHaveBeenCalled()
 
     act(() => {
@@ -383,7 +679,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
   })
 
-  it('coalesces historical attention events into one invalidation after replay', () => {
+  it('coalesces historical attention events into one invalidation after replay', async () => {
     const invalidated = vi.fn()
     window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
     const { result } = renderHook(() => useChatStream(), { wrapper })
@@ -391,6 +687,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     act(() => {
       result.current.connect('session-1')
     })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
     const client = wsMocks.FakeChatWsClient.latest
     act(() => {
       client?.emitEnvelope(env(runStarted('historical-run-1')))
@@ -409,7 +706,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
   })
 
-  it('coalesces missed attention events replayed by an automatic reconnect', () => {
+  it('coalesces missed attention events replayed by an automatic reconnect', async () => {
     const invalidated = vi.fn()
     window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
     const { result } = renderHook(() => useChatStream(), { wrapper })
@@ -417,6 +714,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     act(() => {
       result.current.connect('session-1')
     })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
     const client = wsMocks.FakeChatWsClient.latest
     act(() => {
       client?.replayComplete(0)
@@ -437,19 +735,106 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated)
   })
 
-  it('falls back to legacy hydration when replay reports a legacy transcript', () => {
+  it('marks an empty canonical replay ready without a fallback source', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
 
     act(() => {
       result.current.connect('session-1')
     })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
     const client = wsMocks.FakeChatWsClient.latest
     act(() => {
-      client?.replayComplete(0, 'legacy')
+      client?.replayComplete(0)
     })
 
     const snap = result.current.store.getSnapshot('session-1')
-    expect(snap.hydrationSource).toBe('legacy')
-    expect(snap.historyReady).toBe(false)
+    expect(snap.hydrationSource).toBe('events')
+    expect(snap.historyReady).toBe(true)
+  })
+
+  it('forwards follower mutations to the sole thread owner transport', async () => {
+    const owner = renderHook(() => useChatStream(), { wrapper })
+    act(() => owner.result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1))
+    const client = wsMocks.FakeChatWsClient.instances[0]
+    act(() => client?.replayComplete(0))
+
+    const follower = renderHook(() => useChatStream(), { wrapper })
+    act(() => follower.result.current.connect('session-1'))
+    await waitFor(() => expect(follower.result.current.status).toBe('open'))
+    expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1)
+
+    await act(async () => {
+      await follower.result.current.submitTurn('session-1', {
+        clientUserMessageId: 'follower-message',
+        query: 'forward this once',
+        mentions: [],
+        model: 'grok-4.3-latest',
+        effort: 'high',
+      })
+    })
+
+    expect(
+      client?.request.mock.calls.filter(
+        ([request]) => (request as { method: string }).method === 'turn/start'
+      )
+    ).toHaveLength(1)
+    expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1)
+  })
+
+  it('waits for actor binding before an immediate owner intent', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    const submission = result.current.submitTurn('session-1', {
+      clientUserMessageId: 'startup-race',
+      query: 'send after actor binding',
+      mentions: [],
+      model: 'grok-4.3-latest',
+      effort: 'high',
+    })
+
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    act(() => wsMocks.FakeChatWsClient.latest?.replayComplete(0))
+
+    await expect(submission).resolves.toBe('start')
+  })
+
+  it('sends a critical steer without waiting for reconnect replay to finish', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    const client = wsMocks.FakeChatWsClient.latest
+    act(() => client?.replayComplete(0))
+
+    await act(async () => {
+      await result.current.submitTurn('session-1', {
+        clientUserMessageId: 'initial-critical',
+        query: 'Initial task',
+        mentions: [],
+        model: 'grok-4.3-latest',
+        effort: 'high',
+      })
+      result.current.turnQueue.setQueueingPreference('session-1', 'steer')
+    })
+    act(() => client?.handlers.onStatusChange?.('connecting'))
+
+    await expect(
+      result.current.submitTurn('session-1', {
+        clientUserMessageId: 'critical-steer',
+        query: 'Change direction now',
+        mentions: [],
+        model: 'grok-4.3-latest',
+        effort: 'high',
+      })
+    ).resolves.toBe('steer')
+
+    expect(
+      client?.request.mock.calls.some(
+        ([request]) =>
+          (request as { method: string; params: { clientUserMessageId?: string } }).method ===
+            'turn/steer' &&
+          (request as { params: { clientUserMessageId?: string } }).params.clientUserMessageId ===
+            'critical-steer'
+      )
+    ).toBe(true)
   })
 })

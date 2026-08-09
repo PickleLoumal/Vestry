@@ -1,21 +1,26 @@
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
+import type { ChatTurnSubmission } from '@/components/chat/chatTurnQueue'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { ApiError, customFetch } from '@/shared/api'
+import { ChatWsRequestError } from '@/shared/api/ws'
 import type { SessionReadStateUpdate } from '@/shared/api/generated/model'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { DEFAULT_CHAT_MODEL_ID, getModelById, isAllowedChatModelId } from './chatModelSelection'
+import {
+  DEFAULT_CHAT_MODEL_ID,
+  chatModelReasoningEffort,
+  getModelById,
+  isAllowedChatModelId,
+} from './chatModelSelection'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   MODEL_STORAGE_KEY,
   SESSION_STORAGE_KEY,
-  type SessionHistoryItem,
-  buildChatHistoryFromHistory,
   getStorageItem,
   normalizeStoredProposalGroups,
   scopedChatStorageKey,
@@ -90,6 +95,51 @@ type EditingMessageDraft = {
   originalContent: string
 }
 
+type QueuedEditDraft = {
+  threadId: string
+  index: number
+  previousId: string | null
+  nextId: string | null
+  submission: ChatTurnSubmission
+}
+
+function editedQueueOrder(currentIds: readonly string[], draft: QueuedEditDraft): string[] {
+  const ids = currentIds.filter((id) => id !== draft.submission.clientUserMessageId)
+  let insertAt = ids.length
+  const nextIndex = draft.nextId ? ids.indexOf(draft.nextId) : -1
+  const previousIndex = draft.previousId ? ids.indexOf(draft.previousId) : -1
+  if (nextIndex >= 0) insertAt = nextIndex
+  else if (previousIndex >= 0) insertAt = previousIndex + 1
+  ids.splice(insertAt, 0, draft.submission.clientUserMessageId)
+  return ids
+}
+
+async function removeProvisionalSideThread(
+  sideThreadId: string,
+  clientUserMessageId: string,
+  removeQueuedTurn: (
+    threadId: string,
+    messageId: string
+  ) => Promise<{ index: number; submission: ChatTurnSubmission } | null>
+): Promise<unknown> {
+  await removeQueuedTurn(sideThreadId, clientUserMessageId)
+  try {
+    await customFetch(`/agents/sessions/${encodeURIComponent(sideThreadId)}`, {
+      method: 'DELETE',
+    })
+    return null
+  } catch (error) {
+    return error
+  }
+}
+
+function sideChatRollbackDescription(error: unknown, cleanupError: unknown): string {
+  if (cleanupError instanceof Error) {
+    return `${cleanupError.message}. The queued message was restored.`
+  }
+  return error instanceof Error ? error.message : 'The queued message was restored.'
+}
+
 export interface UseChatPageControllerOptions {
   /** A server-owned session that guided flows may not replace or expose in history. */
   fixedSessionId?: string | null
@@ -105,7 +155,21 @@ export function useChatPageController({
   const location = useLocation()
   const navigate = useNavigate()
   const { me } = useUserAuth()
-  const { store, connect } = useChatStream()
+  const {
+    store,
+    turnQueue,
+    connect,
+    submitTurn,
+    forkThread,
+    steerQueuedTurn,
+    retryQueuedTurn,
+    resumeQueuedTurns,
+    reorderQueuedTurns,
+    restoreQueuedTurn,
+    removeQueuedTurn,
+    deleteQueuedTurn,
+    setQueueingPreference,
+  } = useChatStream()
   const userId = me?.id ?? null
   const activeSessionStorageKey = useMemo(
     () => scopedChatStorageKey(SESSION_STORAGE_KEY, userId),
@@ -115,6 +179,7 @@ export function useChatPageController({
   const [input, setInput] = useState('')
   const [mentions, setMentions] = useState<ChatMention[]>([])
   const [editingMessageDraft, setEditingMessageDraft] = useState<EditingMessageDraft | null>(null)
+  const [queuedEditDraft, setQueuedEditDraft] = useState<QueuedEditDraft | null>(null)
   const [composerFocusKey, setComposerFocusKey] = useState(0)
   const setComposerMentions = useCallback((nextMentions: ChatMention[]) => {
     setMentions((currentMentions) =>
@@ -134,8 +199,6 @@ export function useChatPageController({
     )
   }, [activeSessionStorageKey, fixedSessionId, location.search])
   const [sessionId, setSessionId] = useState<string>(() => initialSessionId ?? crypto.randomUUID())
-  const activeSessionIdRef = useRef(sessionId)
-  const historyLoadVersionRef = useRef(0)
   const didBindInitialRef = useRef(false)
   const handledSessionLinkRef = useRef<string | null>(null)
   const userIdRef = useRef(userId)
@@ -143,6 +206,11 @@ export function useChatPageController({
   // ── Resident transcript store subscription (single source of truth) ──────
   const getSnapshot = useCallback(() => store.getSnapshot(sessionId), [store, sessionId])
   const snapshot = useSyncExternalStore(store.subscribe, getSnapshot)
+  const getTurnQueueSnapshot = useCallback(
+    () => turnQueue.snapshot(sessionId),
+    [sessionId, turnQueue]
+  )
+  const turnQueueSnapshot = useSyncExternalStore(turnQueue.subscribe, getTurnQueueSnapshot)
   const chatHistory = snapshot.messages
   const isProcessing = snapshot.isProcessing
   const historyReady = snapshot.historyReady
@@ -150,9 +218,97 @@ export function useChatPageController({
   const isSessionHistoryLoading = !historyReady
   const submittedReadCursorsRef = useRef(new Map<string, number>())
 
+  useEffect(() => {
+    void turnQueue.bindActor(userId)
+  }, [turnQueue, userId])
+
+  useEffect(() => {
+    if (!queuedEditDraft || queuedEditDraft.threadId === sessionId) return
+    void restoreQueuedTurn(
+      queuedEditDraft.threadId,
+      queuedEditDraft.index,
+      queuedEditDraft.submission
+    )
+    setQueuedEditDraft(null)
+  }, [queuedEditDraft, restoreQueuedTurn, sessionId])
+
   const dispatchChatHistory = useCallback(
     (action: ChatPageAction) => store.dispatch(sessionId, action),
     [store, sessionId]
+  )
+
+  const handleSteerQueuedTurn = useCallback(
+    (clientUserMessageId: string) => {
+      void steerQueuedTurn(sessionId, clientUserMessageId)
+    },
+    [sessionId, steerQueuedTurn]
+  )
+
+  const handleRetryQueuedTurn = useCallback(
+    (clientUserMessageId: string) => {
+      void retryQueuedTurn(sessionId, clientUserMessageId)
+    },
+    [retryQueuedTurn, sessionId]
+  )
+
+  const handleResumeQueuedTurns = useCallback(() => {
+    void resumeQueuedTurns(sessionId)
+  }, [resumeQueuedTurns, sessionId])
+
+  const handleReorderQueuedTurns = useCallback(
+    (orderedIds: readonly string[]) => {
+      void reorderQueuedTurns(sessionId, orderedIds)
+    },
+    [reorderQueuedTurns, sessionId]
+  )
+
+  const handleDeleteQueuedTurn = useCallback(
+    (clientUserMessageId: string) => {
+      void deleteQueuedTurn(sessionId, clientUserMessageId)
+    },
+    [deleteQueuedTurn, sessionId]
+  )
+
+  const handleEditQueuedTurn = useCallback(
+    async (clientUserMessageId: string) => {
+      if (queuedEditDraft) {
+        await restoreQueuedTurn(
+          queuedEditDraft.threadId,
+          queuedEditDraft.index,
+          queuedEditDraft.submission
+        )
+      }
+      const removed = await removeQueuedTurn(sessionId, clientUserMessageId)
+      if (!removed) return
+      const items = turnQueue.snapshot(sessionId).items
+      const { index, submission } = removed
+      setQueuedEditDraft({
+        threadId: sessionId,
+        index,
+        previousId: items[index - 1]?.submission.clientUserMessageId ?? null,
+        nextId: items[index]?.submission.clientUserMessageId ?? null,
+        submission,
+      })
+      setEditingMessageDraft(null)
+      setInput(submission.query)
+      setComposerMentions(submission.mentions)
+      setComposerFocusKey((key) => key + 1)
+    },
+    [
+      queuedEditDraft,
+      removeQueuedTurn,
+      restoreQueuedTurn,
+      sessionId,
+      setComposerMentions,
+      turnQueue,
+    ]
+  )
+
+  const handleQueueingPreferenceChange = useCallback(
+    (preference: 'queue' | 'steer') => {
+      void setQueueingPreference(sessionId, preference)
+    },
+    [sessionId, setQueueingPreference]
   )
 
   // Handlers passed down to transcript rows must read the transcript here
@@ -162,24 +318,15 @@ export function useChatPageController({
 
   const setActiveSession = useCallback(
     (id: string) => {
-      activeSessionIdRef.current = id
       setSessionId(id)
       if (!fixedSessionId) setStorageItem(activeSessionStorageKey, id)
     },
     [activeSessionStorageKey, fixedSessionId]
   )
 
-  const invalidateHistoryLoads = useCallback(() => {
-    historyLoadVersionRef.current += 1
-  }, [])
-
   useEffect(() => {
     setStorageItem(MODEL_STORAGE_KEY, modelPreference)
   }, [modelPreference])
-
-  useEffect(() => {
-    activeSessionIdRef.current = sessionId
-  }, [sessionId])
 
   useEffect(() => {
     const raw = getStorageItem(draftStorageKey(sessionId, userId))
@@ -207,6 +354,43 @@ export function useChatPageController({
 
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
 
+  const handleThreadForked = useCallback(
+    (threadId: string) => {
+      setActiveSession(threadId)
+      connect(threadId)
+      invalidateChatSessionList()
+    },
+    [connect, setActiveSession]
+  )
+
+  const handleOpenQueuedTurnInSideChat = useCallback(
+    async (clientUserMessageId: string) => {
+      const removed = await removeQueuedTurn(sessionId, clientUserMessageId)
+      if (!removed) return
+      const { index, submission } = removed
+      let sideThreadId: string | null = null
+      try {
+        sideThreadId = await forkThread(sessionId)
+        const outcome = await submitTurn(sideThreadId, submission)
+        if (outcome !== 'start') throw new Error('Failed to start the side chat')
+        handleThreadForked(sideThreadId)
+      } catch (error) {
+        const cleanupError = sideThreadId
+          ? await removeProvisionalSideThread(
+              sideThreadId,
+              submission.clientUserMessageId,
+              removeQueuedTurn
+            )
+          : null
+        await restoreQueuedTurn(sessionId, index, submission)
+        toast.error('Could not open side chat', {
+          description: sideChatRollbackDescription(error, cleanupError),
+        })
+      }
+    },
+    [forkThread, handleThreadForked, removeQueuedTurn, restoreQueuedTurn, sessionId, submitTurn]
+  )
+
   const {
     interruptActiveRun,
     handleSend: runSend,
@@ -222,6 +406,7 @@ export function useChatPageController({
     sessionId,
     currentRoute: location.pathname,
     modelPreference,
+    onThreadForked: handleThreadForked,
   })
 
   const {
@@ -260,20 +445,12 @@ export function useChatPageController({
     userIdRef.current = userId
     const stored = fixedSessionId ?? getStorageItem(activeSessionStorageKey)
     const nextSessionId = stored ?? crypto.randomUUID()
-    invalidateHistoryLoads()
     setInput('')
     setMentions([])
     setEditingMessageDraft(null)
     setActiveSession(nextSessionId)
     bindSession(nextSessionId, { fresh: !stored })
-  }, [
-    activeSessionStorageKey,
-    bindSession,
-    fixedSessionId,
-    invalidateHistoryLoads,
-    setActiveSession,
-    userId,
-  ])
+  }, [activeSessionStorageKey, bindSession, fixedSessionId, setActiveSession, userId])
 
   // Initial bind (once). Restore an existing session (cold replay) or start a
   // fresh one (?new=1 or no stored session).
@@ -308,7 +485,6 @@ export function useChatPageController({
     }
     didBindInitialRef.current = true
     handledSessionLinkRef.current = requestedSessionId
-    invalidateHistoryLoads()
     setInput('')
     setComposerMentions([])
     setEditingMessageDraft(null)
@@ -318,7 +494,6 @@ export function useChatPageController({
   }, [
     location.search,
     bindSession,
-    invalidateHistoryLoads,
     navigate,
     setActiveSession,
     setComposerMentions,
@@ -342,7 +517,6 @@ export function useChatPageController({
     const prefill = chatLocationPrefill(location.search)
     didBindInitialRef.current = true
     const newId = crypto.randomUUID()
-    invalidateHistoryLoads()
     setStorageItem(draftStorageKey(newId, userId), JSON.stringify({ input: prefill, mentions: [] }))
     setActiveSession(newId)
     bindSession(newId, { fresh: true })
@@ -354,48 +528,12 @@ export function useChatPageController({
   }, [
     location.search,
     bindSession,
-    invalidateHistoryLoads,
     navigate,
     setActiveSession,
     setComposerMentions,
     fixedSessionId,
     userId,
   ])
-
-  // Legacy fallback: a pre-event-sourcing session has no `chat_run_events`, so
-  // the store flags `hydrationSource: 'legacy'` and defers to REST `/history`.
-  const loadLegacyHistory = useCallback(
-    async (id: string) => {
-      const requestVersion = historyLoadVersionRef.current + 1
-      historyLoadVersionRef.current = requestVersion
-      const isStale = () =>
-        historyLoadVersionRef.current !== requestVersion || activeSessionIdRef.current !== id
-
-      try {
-        const history = await customFetch<SessionHistoryItem[]>(`/agents/sessions/${id}/history`)
-        if (isStale()) {
-          return
-        }
-        const messages = history.length ? buildChatHistoryFromHistory(history, 1) : []
-        const nextId = messages.length ? Math.max(...messages.map((m) => m.id)) + 1 : 1
-        store.hydrateLegacy(id, messages, nextId)
-        scrollTranscriptToBottom()
-      } catch (error) {
-        if (isStale()) {
-          return
-        }
-        console.error('Failed to fetch session history:', error)
-        store.hydrateLegacy(id, [], 1)
-      }
-    },
-    [store, scrollTranscriptToBottom]
-  )
-
-  useEffect(() => {
-    if (snapshot.hydrationSource === 'legacy' && !snapshot.historyReady) {
-      void loadLegacyHistory(sessionId)
-    }
-  }, [snapshot.hydrationSource, snapshot.historyReady, sessionId, loadLegacyHistory])
 
   // The WS cursor is persisted before delivery. Once Chat has actually
   // rendered an attention event (or replayed it), advance the server cursor
@@ -459,20 +597,13 @@ export function useChatPageController({
     prevProcessingRef.current = { sessionId, isProcessing }
     if (previous.sessionId !== sessionId) return
     if (!previous.isProcessing && isProcessing) {
-      invalidateHistoryLoads()
       requestScrollToActiveMessage()
       setSessionRefreshTrigger((p) => p + 1)
     } else if (previous.isProcessing && !isProcessing) {
       setSessionRefreshTrigger((p) => p + 1)
       onSessionSettled?.()
     }
-  }, [
-    isProcessing,
-    invalidateHistoryLoads,
-    onSessionSettled,
-    requestScrollToActiveMessage,
-    sessionId,
-  ])
+  }, [isProcessing, onSessionSettled, requestScrollToActiveMessage, sessionId])
 
   const handleEditMessage = useCallback(
     (messageId: number) => {
@@ -482,6 +613,14 @@ export function useChatPageController({
       if (!message?.interactionId) {
         return
       }
+      if (queuedEditDraft) {
+        void restoreQueuedTurn(
+          queuedEditDraft.threadId,
+          queuedEditDraft.index,
+          queuedEditDraft.submission
+        )
+        setQueuedEditDraft(null)
+      }
       setInput(message.content)
       setComposerMentions(message.mentions ?? [])
       setEditingMessageDraft({
@@ -490,18 +629,69 @@ export function useChatPageController({
       })
       setComposerFocusKey((prev) => prev + 1)
     },
-    [readMessages, setComposerMentions]
+    [queuedEditDraft, readMessages, restoreQueuedTurn, setComposerMentions]
   )
 
   const handleCancelMessageEdit = useCallback(() => {
+    const queuedDraft = queuedEditDraft
+    if (queuedDraft) {
+      void restoreQueuedTurn(queuedDraft.threadId, queuedDraft.index, queuedDraft.submission)
+      setQueuedEditDraft(null)
+    }
     setEditingMessageDraft(null)
     setInput('')
     setComposerMentions([])
-  }, [setComposerMentions])
+  }, [queuedEditDraft, restoreQueuedTurn, setComposerMentions])
+
+  const submitQueuedEdit = useCallback(
+    async (draft: QueuedEditDraft, query: string, queryMentions: ChatMention[]): Promise<void> => {
+      setQueuedEditDraft(null)
+      setInput('')
+      setComposerMentions([])
+      const selectedModel = getModelById(modelPreference)
+      const selectedEffort = chatModelReasoningEffort(modelPreference)
+      const updated = {
+        ...draft.submission,
+        query,
+        mentions: queryMentions,
+        model: selectedModel.providerModel,
+        effort: selectedEffort === 'off' ? 'none' : selectedEffort,
+      }
+      try {
+        const outcome = await submitTurn(sessionId, updated)
+        if (outcome === 'failed') throw new Error('Failed to update the queued message')
+        const currentIds = turnQueue
+          .snapshot(sessionId)
+          .items.map((item) => item.submission.clientUserMessageId)
+        await reorderQueuedTurns(sessionId, editedQueueOrder(currentIds, draft))
+      } catch (error) {
+        await restoreQueuedTurn(sessionId, draft.index, updated)
+        toast.error('Could not update queued message', {
+          description: error instanceof Error ? error.message : 'The message was restored.',
+        })
+      }
+    },
+    [
+      modelPreference,
+      reorderQueuedTurns,
+      restoreQueuedTurn,
+      sessionId,
+      setComposerMentions,
+      submitTurn,
+      turnQueue,
+    ]
+  )
 
   const handleSend = useCallback(
     async (payload?: { query: string; mentions: ChatMention[] }) => {
       const query = payload?.query ?? input
+      const queryMentions = payload?.mentions ?? mentions
+      const queuedDraft = queuedEditDraft
+      if (queuedDraft) {
+        if (!query.trim()) return
+        await submitQueuedEdit(queuedDraft, query, queryMentions)
+        return
+      }
       if (!editingMessageDraft) {
         await runSend(payload)
         return
@@ -513,11 +703,27 @@ export function useChatPageController({
       setEditingMessageDraft(null)
       await runEditMessage(targetMessageId, query)
     },
-    [editingMessageDraft, input, runEditMessage, runSend]
+    [
+      editingMessageDraft,
+      input,
+      mentions,
+      queuedEditDraft,
+      runEditMessage,
+      runSend,
+      submitQueuedEdit,
+    ]
   )
 
   const handleStopGeneration = useCallback(() => {
-    interruptActiveRun({ restorePromptIfNoThinking: true })
+    void interruptActiveRun().catch((error: unknown) => {
+      // A terminal may win the race between the user's click and the actor's
+      // interrupt admission. Codex treats this as an already-settled request;
+      // the canonical terminal owns the visible state transition.
+      if (error instanceof ChatWsRequestError && error.message === 'no active turn to interrupt') {
+        return
+      }
+      toast.error('Could not stop this run')
+    })
     setComposerFocusKey((prev) => prev + 1)
   }, [interruptActiveRun])
 
@@ -583,21 +789,19 @@ export function useChatPageController({
   )
 
   const handleNewSession = useCallback(() => {
-    invalidateHistoryLoads()
     const newId = crypto.randomUUID()
     setActiveSession(newId)
     bindSession(newId, { fresh: true })
     setInput('')
     setComposerMentions([])
     setEditingMessageDraft(null)
-  }, [bindSession, invalidateHistoryLoads, setActiveSession, setComposerMentions])
+  }, [bindSession, setActiveSession, setComposerMentions])
 
   const handleSessionDeleted = useCallback(
     (deletedId: string) => {
       if (deletedId !== sessionId) {
         return
       }
-      invalidateHistoryLoads()
       const newId = crypto.randomUUID()
       setActiveSession(newId)
       bindSession(newId, { fresh: true })
@@ -606,7 +810,7 @@ export function useChatPageController({
       setEditingMessageDraft(null)
       setSessionRefreshTrigger((prev) => prev + 1)
     },
-    [sessionId, bindSession, invalidateHistoryLoads, setActiveSession, setComposerMentions]
+    [sessionId, bindSession, setActiveSession, setComposerMentions]
   )
 
   const applyProposalGroupFromApi = useCallback(
@@ -960,7 +1164,7 @@ export function useChatPageController({
     setInput,
     mentions,
     setMentions: setComposerMentions,
-    isEditingMessage: editingMessageDraft !== null,
+    isEditingMessage: editingMessageDraft !== null || queuedEditDraft !== null,
     composerFocusKey,
     modelPreference,
     setModelPreference,
@@ -968,9 +1172,18 @@ export function useChatPageController({
     sessionRefreshTrigger,
     chatHistory,
     isProcessing,
+    turnQueueSnapshot,
     isSessionHistoryLoading,
     isEmptySession,
     abortActiveStream: handleStopGeneration,
+    handleSteerQueuedTurn,
+    handleRetryQueuedTurn,
+    handleResumeQueuedTurns,
+    handleReorderQueuedTurns,
+    handleDeleteQueuedTurn,
+    handleEditQueuedTurn,
+    handleOpenQueuedTurnInSideChat,
+    handleQueueingPreferenceChange,
     handleSend,
     handleEditMessage,
     handleCancelMessageEdit,

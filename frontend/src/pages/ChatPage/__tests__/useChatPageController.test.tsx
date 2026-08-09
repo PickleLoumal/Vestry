@@ -8,7 +8,10 @@
  * in-flight server run (`b-no-session-switch-interrupt`).
  */
 
+import 'fake-indexeddb/auto'
+
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
+import type { CanonicalChatNotification } from '@/shared/api/ws'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
@@ -16,8 +19,6 @@ import type { ReactNode } from 'react'
 import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MODEL_STORAGE_KEY, SESSION_STORAGE_KEY, scopedChatStorageKey } from '../chatStreamUtils'
-
-const parseJson = <T,>(value: string): T => JSON.parse(value) as T
 
 const mocks = vi.hoisted(() => ({
   customFetch: vi.fn(),
@@ -33,6 +34,39 @@ const authMocks = vi.hoisted(() => ({
     status: 'authed',
   },
 }))
+
+class TestBroadcastChannel {
+  private static readonly channels = new Map<string, Set<TestBroadcastChannel>>()
+  onmessage: ((event: MessageEvent) => void) | null = null
+
+  constructor(private readonly name: string) {
+    const channels = TestBroadcastChannel.channels.get(name) ?? new Set()
+    channels.add(this)
+    TestBroadcastChannel.channels.set(name, channels)
+  }
+
+  postMessage(data: unknown): void {
+    for (const channel of TestBroadcastChannel.channels.get(this.name) ?? []) {
+      if (channel !== this) channel.onmessage?.({ data } as MessageEvent)
+    }
+  }
+
+  addEventListener(_type: 'message', listener: (event: MessageEvent) => void): void {
+    this.onmessage = listener
+  }
+
+  removeEventListener(_type: 'message', listener: (event: MessageEvent) => void): void {
+    if (this.onmessage === listener) this.onmessage = null
+  }
+
+  close(): void {
+    TestBroadcastChannel.channels.get(this.name)?.delete(this)
+  }
+
+  static reset(): void {
+    TestBroadcastChannel.channels.clear()
+  }
+}
 
 class FakeApiError extends Error {
   status: number
@@ -64,6 +98,12 @@ vi.mock('../chatModelSelection', () => ({
   DEFAULT_CHAT_MODEL_ID: 'glm-5.2-effort-high',
   isAllowedChatModelId: (modelId: string) =>
     modelId.startsWith('glm') || modelId.startsWith('glm-5.'),
+  chatModelReasoningEffort: (modelId: string) =>
+    modelId.includes('max')
+      ? 'max'
+      : modelId.includes('high') || modelId === 'glm-thinking'
+        ? 'high'
+        : 'off',
   getModelById: (modelId: string) => ({
     id:
       modelId === 'glm-thinking'
@@ -102,15 +142,34 @@ const wsMocks = vi.hoisted(() => {
     connect = vi.fn(async () => {})
     close = vi.fn()
     send = vi.fn()
+    request = vi.fn(async (request: Record<string, unknown>) => {
+      this.send(request)
+      if (request.method === 'turn/start') {
+        return {
+          turn: {
+            id: 'server-turn-id',
+            items: [],
+            error: null,
+            status: 'inProgress',
+            startedAt: null,
+            completedAt: null,
+          },
+        }
+      }
+      return {}
+    })
     getLastSeq = vi.fn(() => 0)
     resetSessionSeq = vi.fn()
     resetAllSessionState = vi.fn()
 
-    emitEnvelope(envelope: RuntimeEnvelope) {
-      this.handlers.onEnvelope?.(envelope)
+    emitSidecar(envelope: RuntimeEnvelope) {
+      this.handlers.onSidecarEnvelope?.(envelope)
     }
-    replayComplete(seq = 0, source: 'events' | 'legacy' = 'events') {
-      this.handlers.onReplayComplete?.(seq, source)
+    emitCanonical(message: CanonicalChatNotification) {
+      this.handlers.onCanonicalNotification?.(message)
+    }
+    replayComplete(seq = 0) {
+      this.handlers.onReplayComplete?.(seq)
     }
   }
   return { FakeChatWsClient }
@@ -119,45 +178,105 @@ const wsMocks = vi.hoisted(() => {
 vi.mock('@/shared/api/ws', () => ({
   // biome-ignore lint/style/useNamingConvention: mock must match exported class.
   ChatWsClient: wsMocks.FakeChatWsClient,
+  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
+  ChatWsRequestError: class ChatWsRequestError extends Error {
+    code = 'MOCK'
+  },
 }))
 
 // Imported after the ws mock so the provider picks up the fake client.
 import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
 
-let seq = 0
-const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: ++seq, event })
+const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: 2, event })
 
-const runStarted = (runId: string, input: string): RuntimeStreamEvent =>
-  parseJson(`{
-    "event": "run_started", "run_id": "${runId}", "sequence": 0,
-    "input": "${input}", "thread_id": "s", "metadata": {}
-  }`)
+const turnStarted = (runId: string): CanonicalChatNotification => ({
+  type: 'turn/started',
+  threadId: 's',
+  turn: {
+    id: runId,
+    items: [],
+    itemsView: 'notLoaded',
+    error: null,
+    status: 'inProgress',
+    startedAt: null,
+    completedAt: null,
+    durationMs: null,
+  },
+})
 
-const runCompleted = (
-  runId: string,
-  text: string,
-  usage: {
-    input_tokens: number
-    cached_input_tokens: number
-    output_tokens: number
-    reasoning_tokens: number
-  } | null = null
-): RuntimeStreamEvent => {
+const userItemStarted = (runId: string, input: string): CanonicalChatNotification => ({
+  type: 'item/started',
+  threadId: 's',
+  turnId: runId,
+  startedAtMs: 0,
+  item: {
+    type: 'userMessage',
+    id: `${runId}:user`,
+    clientId: null,
+    content: [{ type: 'text', text: input }],
+  },
+})
+
+const agentItemStarted = (runId: string): CanonicalChatNotification => ({
+  type: 'item/started',
+  threadId: 's',
+  turnId: runId,
+  startedAtMs: 1,
+  item: {
+    type: 'agentMessage',
+    id: `${runId}:assistant`,
+    text: '',
+    phase: 'final_answer',
+  },
+})
+
+const agentItemCompleted = (runId: string, text: string): CanonicalChatNotification => ({
+  type: 'item/completed',
+  threadId: 's',
+  turnId: runId,
+  completedAtMs: 2,
+  item: {
+    type: 'agentMessage',
+    id: `${runId}:assistant`,
+    text,
+    phase: 'final_answer',
+  },
+})
+
+const answerDocument = (runId: string, text: string): RuntimeStreamEvent => {
   const answer = attributedAnswerFixture(text, { runId, sessionId: 's' })
   return {
-    event: 'run_completed',
+    event: 'answer_document',
     run_id: runId,
     sequence: 1,
     node: null,
-    output: {
-      document: answer.document,
-      attribution: answer.attribution,
-      artifacts: [],
-      usage,
-      duration_ms: null,
-      provider_model: null,
-    },
+    document: answer.document,
+    attribution: answer.attribution,
   }
+}
+
+const turnCompleted = (runId: string): CanonicalChatNotification => ({
+  type: 'turn/completed',
+  threadId: 's',
+  turn: {
+    id: runId,
+    items: [],
+    itemsView: 'notLoaded',
+    error: null,
+    status: 'completed',
+    startedAt: null,
+    completedAt: null,
+    durationMs: null,
+  },
+})
+
+const emitCompletedReplay = (runId: string, input: string, text: string) => {
+  client()?.emitCanonical(turnStarted(runId))
+  client()?.emitCanonical(userItemStarted(runId, input))
+  client()?.emitCanonical(agentItemStarted(runId))
+  client()?.emitCanonical(agentItemCompleted(runId, text))
+  client()?.emitSidecar(env(answerDocument(runId, text)))
+  client()?.emitCanonical(turnCompleted(runId))
 }
 
 let storage: Record<string, string> = {}
@@ -176,10 +295,26 @@ const client = () => wsMocks.FakeChatWsClient.latest
 
 describe('useChatPageController (event-sourced subscriber)', () => {
   beforeEach(() => {
+    TestBroadcastChannel.reset()
+    vi.stubGlobal('BroadcastChannel', TestBroadcastChannel)
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: async <T,>(
+          name: string,
+          optionsOrCallback: LockOptions | ((lock: Lock | null) => Promise<T> | T),
+          maybeCallback?: (lock: Lock | null) => Promise<T> | T
+        ): Promise<T> => {
+          const callback =
+            typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback
+          if (!callback) throw new TypeError('Missing lock callback')
+          return callback({ name, mode: 'exclusive' } as Lock)
+        },
+      },
+    })
     storage = {}
     authMocks.state.me = { id: 'user-1', username: 'user-1', displayName: null }
     authMocks.state.status = 'authed'
-    seq = 0
     wsMocks.FakeChatWsClient.latest = null
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -412,9 +547,12 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('ev-session', expect.any(Number))
+    })
+
     act(() => {
-      client()?.emitEnvelope(env(runStarted('run-1', 'stored question')))
-      client()?.emitEnvelope(env(runCompleted('run-1', 'Stored answer')))
+      emitCompletedReplay('run-1', 'stored question', 'Stored answer')
       client()?.replayComplete(2, 'events')
     })
 
@@ -441,9 +579,12 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('read-session', expect.any(Number))
+    })
+
     act(() => {
-      client()?.emitEnvelope(env(runStarted('read-run', 'stored question')))
-      client()?.emitEnvelope(env(runCompleted('read-run', 'Stored answer')))
+      emitCompletedReplay('read-run', 'stored question', 'Stored answer')
       client()?.replayComplete(2, 'events')
     })
 
@@ -456,7 +597,6 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('retries a rendered read cursor after a transient persistence failure', async () => {
-    vi.useFakeTimers()
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'retry-read-session'
     mocks.customFetch
       .mockRejectedValueOnce(new TypeError('Network request failed'))
@@ -465,9 +605,13 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('retry-read-session', expect.any(Number))
+    })
+    vi.useFakeTimers()
+
     act(() => {
-      client()?.emitEnvelope(env(runStarted('retry-read-run', 'stored question')))
-      client()?.emitEnvelope(env(runCompleted('retry-read-run', 'Stored answer')))
+      emitCompletedReplay('retry-read-run', 'stored question', 'Stored answer')
       client()?.replayComplete(2, 'events')
     })
     await act(async () => {})
@@ -480,16 +624,19 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('does not retry a rendered read cursor after a terminal client error', async () => {
-    vi.useFakeTimers()
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'missing-read-session'
     mocks.customFetch.mockRejectedValue(new FakeApiError(404, { detail: 'Session not found' }))
 
     const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('missing-read-session', expect.any(Number))
+    })
+    vi.useFakeTimers()
+
     act(() => {
-      client()?.emitEnvelope(env(runStarted('missing-read-run', 'stored question')))
-      client()?.emitEnvelope(env(runCompleted('missing-read-run', 'Stored answer')))
+      emitCompletedReplay('missing-read-run', 'stored question', 'Stored answer')
       client()?.replayComplete(2, 'events')
     })
     await act(async () => {})
@@ -530,9 +677,17 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('switching sessions never interrupts an in-flight run', async () => {
+    const otherSessionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
     mocks.customFetch.mockResolvedValue([])
     const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
+
+    await waitFor(() => {
+      expect(client()).not.toBeNull()
+    })
+    act(() => {
+      client()?.replayComplete(0, 'events')
+    })
 
     // Kick off a turn on the current session.
     await act(async () => {
@@ -541,13 +696,15 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(result.current.isProcessing).toBe(true)
 
     // Switch to another session.
-    act(() => {
-      void result.current.handleSessionSelect('other-session')
+    await act(async () => {
+      await result.current.handleSessionSelect(otherSessionId)
     })
 
-    expect(result.current.sessionId).toBe('other-session')
+    expect(result.current.sessionId).toBe(otherSessionId)
     expect(sentOps().some((op) => (op as { op?: string }).op === 'interrupt')).toBe(false)
-    expect(client()?.connect).toHaveBeenCalledWith('other-session', expect.any(Number))
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith(otherSessionId, expect.any(Number))
+    })
   })
 
   it('does not restore another user active session from the legacy global key', async () => {

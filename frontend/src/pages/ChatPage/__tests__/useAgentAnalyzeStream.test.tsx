@@ -1,24 +1,29 @@
 /**
  * useAgentAnalyzeStream (VES-168 event-sourcing rewrite).
  *
- * The hook no longer drives an SSE stream itself — it is a thin delegator over
+ * The hook delegates transport ownership to the resident chat stream — it is a thin layer over
  * the resident {@link ChatTranscriptStore} (turn lifecycle) and the
  * {@link ChatWsClient} (op transport) exposed by {@link ChatStreamProvider}.
  * These tests mount the hook inside a real provider with a faked WS client and
  * assert the store mutations + the ops sent on the wire. The deep projection /
- * replay behaviour lives in `chatTranscriptStore.test.ts` and
- * `chatHistoryFromEvents.test.ts`.
+ * canonical replay behaviour lives in `chatTranscriptStore.test.ts`.
  */
 
 import { ChatStreamProvider, useChatStream } from '@/components/chat/ChatStreamProvider'
-import { act, renderHook } from '@testing-library/react'
+import type { CanonicalChatNotification } from '@/shared/api/ws'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { type ReactNode, useEffect } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import 'fake-indexeddb/auto'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { chatPageActions } from '../chatPageReducer'
 import type { ChatMention } from '../mentions/types'
 import type { ChatMessage, ToolPermissionState } from '../types'
 import { useAgentAnalyzeStream } from '../useAgentAnalyzeStream'
 
 vi.mock('../chatModelSelection', () => ({
+  chatModelReasoningEffort: (modelId: string) =>
+    modelId === 'glm' ? 'off' : modelId.includes('max') ? 'max' : 'high',
   getModelById: (modelId: string) => ({
     id:
       modelId === 'glm'
@@ -57,9 +62,41 @@ const wsMocks = vi.hoisted(() => {
     setHandlers(handlers: Record<string, (...args: unknown[]) => void>) {
       this.handlers = handlers
     }
-    connect = vi.fn(async () => {})
+    connect = vi.fn(async (sessionId: string) => {
+      if (sessionId === 'thread-fork') this.handlers.onReplayComplete?.(0)
+    })
     close = vi.fn()
     send = vi.fn()
+    interruptResolve: (() => void) | null = null
+    request = vi.fn(async (request: Record<string, unknown>) => {
+      this.send(request)
+      if (request.method === 'turn/start') {
+        return {
+          turn: {
+            id: 'server-turn-id',
+            items: [],
+            error: null,
+            status: 'inProgress',
+            startedAt: null,
+            completedAt: null,
+          },
+        }
+      }
+      if (request.method === 'turn/interrupt') {
+        await new Promise<void>((resolve) => {
+          this.interruptResolve = resolve
+        })
+      }
+      if (request.method === 'thread/fork') {
+        return { thread: { id: 'thread-fork' } }
+      }
+      return {}
+    })
+    emitCanonical(message: CanonicalChatNotification) {
+      this.handlers.onCanonicalNotification?.(message)
+      if (message.type === 'turn/started') this.handlers.onTurnStarted?.(message)
+      if (message.type === 'turn/completed') this.handlers.onTurnCompleted?.(message)
+    }
     getLastSeq = vi.fn(() => 0)
     resetSessionSeq = vi.fn()
     resetAllSessionState = vi.fn()
@@ -70,6 +107,10 @@ const wsMocks = vi.hoisted(() => {
 vi.mock('@/shared/api/ws', () => ({
   // biome-ignore lint/style/useNamingConvention: mock must match exported class.
   ChatWsClient: wsMocks.FakeChatWsClient,
+  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
+  ChatWsRequestError: class ChatWsRequestError extends Error {
+    code = 'MOCK'
+  },
 }))
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -87,12 +128,24 @@ interface HarnessOptions {
 
 const setInput = vi.fn()
 const setMentions = vi.fn()
+const onThreadForked = vi.fn()
+
+class TestBroadcastChannel {
+  onmessage: ((event: MessageEvent) => void) | null = null
+  postMessage(_data: unknown): void {}
+  close(): void {}
+}
 
 function useHarness(options: HarnessOptions = {}) {
   const stream = useChatStream()
   useEffect(() => {
     stream.connect(SESSION_ID)
   }, [stream.connect])
+  useEffect(() => {
+    if (options.chatHistory) {
+      stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(options.chatHistory))
+    }
+  }, [options.chatHistory, stream.store])
   const analyze = useAgentAnalyzeStream({
     input: options.input ?? '',
     setInput,
@@ -101,13 +154,23 @@ function useHarness(options: HarnessOptions = {}) {
     sessionId: SESSION_ID,
     currentRoute: options.currentRoute,
     modelPreference: options.modelPreference ?? 'reasoning',
-    chatHistory: options.chatHistory ?? [],
+    onThreadForked: (threadId) => {
+      onThreadForked(threadId)
+      stream.connect(threadId)
+    },
   })
   return { stream, analyze }
 }
 
 const sentOps = () => wsMocks.FakeChatWsClient.latest?.send.mock.calls.map((c) => c[0]) ?? []
 const lastOp = () => sentOps().at(-1) as Record<string, unknown> | undefined
+
+const completeInitialReplay = async () => {
+  await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+  act(() => {
+    wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0)
+  })
+}
 
 const userMessage = (
   id: number,
@@ -134,13 +197,35 @@ const strategistMessage = (id: number, interactionId: string): ChatMessage => ({
 
 describe('useAgentAnalyzeStream — send', () => {
   beforeEach(() => {
+    vi.stubGlobal('BroadcastChannel', TestBroadcastChannel)
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: async <T,>(
+          name: string,
+          optionsOrCallback: LockOptions | ((lock: Lock | null) => Promise<T> | T),
+          maybeCallback?: (lock: Lock | null) => Promise<T> | T
+        ): Promise<T> => {
+          const callback =
+            typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback
+          if (!callback) throw new TypeError('Missing lock callback')
+          return callback({ name, mode: 'exclusive' } as Lock)
+        },
+      },
+    })
     wsMocks.FakeChatWsClient.latest = null
     setInput.mockClear()
     setMentions.mockClear()
+    onThreadForked.mockClear()
   })
 
-  it('starts an optimistic local turn and sends a user_turn op', async () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('starts an optimistic local turn and sends canonical turn/start', async () => {
     const { result } = renderHook(() => useHarness({ input: 'hello world' }), { wrapper })
+    await completeInitialReplay()
 
     await act(async () => {
       await result.current.analyze.handleSend()
@@ -152,29 +237,35 @@ describe('useAgentAnalyzeStream — send', () => {
     expect(snap.messages[0].content).toBe('hello world')
 
     expect(lastOp()).toMatchObject({
-      op: 'user_turn',
-      query: 'hello world',
-      mode: 'new',
-      model_profile_id: 'reasoning',
-      enable_web_search: true,
+      method: 'turn/start',
+      params: {
+        threadId: SESSION_ID,
+        input: [{ type: 'text', text: 'hello world' }],
+        model: 'grok-4.3-latest',
+        effort: 'high',
+        responsesapiClientMetadata: { enable_web_search: 'true' },
+      },
     })
     expect(setInput).toHaveBeenCalledWith('')
   })
 
-  it('passes the current route through the user_turn op for path-filtered skills', async () => {
+  it('passes the current route through canonical turn/start', async () => {
     const { result } = renderHook(
       () => useHarness({ input: 'what should I do here?', currentRoute: '/transactions' }),
       { wrapper }
     )
+    await completeInitialReplay()
 
     await act(async () => {
       await result.current.analyze.handleSend()
     })
 
     expect(lastOp()).toMatchObject({
-      op: 'user_turn',
-      query: 'what should I do here?',
-      current_route: '/transactions',
+      method: 'turn/start',
+      params: {
+        input: [{ type: 'text', text: 'what should I do here?' }],
+        responsesapiClientMetadata: { current_route: '/transactions' },
+      },
     })
   })
 
@@ -183,15 +274,19 @@ describe('useAgentAnalyzeStream — send', () => {
       () => useHarness({ input: 'hello glm', modelPreference: 'glm' }),
       { wrapper }
     )
+    await completeInitialReplay()
 
     await act(async () => {
       await result.current.analyze.handleSend()
     })
 
     expect(lastOp()).toMatchObject({
-      op: 'user_turn',
-      query: 'hello glm',
-      model_profile_id: 'glm-5.2-effort-none',
+      method: 'turn/start',
+      params: {
+        input: [{ type: 'text', text: 'hello glm' }],
+        model: 'glm-5.2',
+        effort: 'none',
+      },
     })
   })
 
@@ -200,15 +295,19 @@ describe('useAgentAnalyzeStream — send', () => {
       () => useHarness({ input: 'hello glm thinking', modelPreference: 'glm-thinking' }),
       { wrapper }
     )
+    await completeInitialReplay()
 
     await act(async () => {
       await result.current.analyze.handleSend()
     })
 
     expect(lastOp()).toMatchObject({
-      op: 'user_turn',
-      query: 'hello glm thinking',
-      model_profile_id: 'glm-5.2-effort-high',
+      method: 'turn/start',
+      params: {
+        input: [{ type: 'text', text: 'hello glm thinking' }],
+        model: 'glm-5.2',
+        effort: 'high',
+      },
     })
   })
 
@@ -217,14 +316,15 @@ describe('useAgentAnalyzeStream — send', () => {
       () => useHarness({ input: 'hello glm max', modelPreference: 'glm-thinking-max' }),
       { wrapper }
     )
+    await completeInitialReplay()
 
     await act(async () => {
       await result.current.analyze.handleSend()
     })
 
     expect(lastOp()).toMatchObject({
-      op: 'user_turn',
-      model_profile_id: 'glm-5.2-effort-max',
+      method: 'turn/start',
+      params: { model: 'glm-5.2', effort: 'max' },
     })
   })
 
@@ -244,30 +344,45 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
     setMentions.mockClear()
   })
 
-  it('edit branches from the target user row with mode=edit + expected tip', async () => {
+  it('edit forks before the target turn and starts a regular turn in the fork', async () => {
     const history = [userMessage(1, 'original', 'int-1'), strategistMessage(2, 'int-1')]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
+    await completeInitialReplay()
+    act(() => {
+      result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
+    })
+    const sourceClient = wsMocks.FakeChatWsClient.latest
 
     await act(async () => {
       await result.current.analyze.handleEditMessage(1, 'edited prompt')
     })
+    await waitFor(() => {
+      expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalledWith('thread-fork', 0)
+    })
 
-    const snap = result.current.stream.store.getSnapshot(SESSION_ID)
-    // Branch replaced history with [editedUser, loading].
+    const snap = result.current.stream.store.getSnapshot('thread-fork')
     expect(snap.messages.map((m) => m.role)).toEqual(['user', 'strategist'])
     expect(snap.messages[0].content).toBe('edited prompt')
     expect(snap.isProcessing).toBe(true)
 
+    expect(sourceClient?.send.mock.calls[0]?.[0]).toMatchObject({
+      method: 'thread/fork',
+      params: { threadId: SESSION_ID, beforeTurnId: 'int-1', excludeTurns: true },
+    })
     expect(lastOp()).toMatchObject({
-      op: 'user_turn',
-      mode: 'edit',
-      interaction_id: 'int-1',
-      query: 'edited prompt',
-      expected_active_tip_interaction_id: 'int-1',
+      method: 'turn/start',
+      params: {
+        threadId: 'thread-fork',
+        input: [{ type: 'text', text: 'edited prompt' }],
+      },
+    })
+    expect(onThreadForked).toHaveBeenCalledWith('thread-fork')
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
     })
   })
 
-  it('regenerate reuses the strategist row with mode=regenerate', async () => {
+  it('regenerate forks before the target turn and resubmits its user input', async () => {
     const mentions: ChatMention[] = [
       {
         type: 'account',
@@ -284,17 +399,35 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
       strategistMessage(2, 'int-1'),
     ]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
+    await completeInitialReplay()
+    act(() => {
+      result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
+    })
+    const sourceClient = wsMocks.FakeChatWsClient.latest
 
     await act(async () => {
       await result.current.analyze.handleRegenerate(2)
     })
+    await waitFor(() => {
+      expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalledWith('thread-fork', 0)
+    })
 
+    expect(sourceClient?.send.mock.calls[0]?.[0]).toMatchObject({
+      method: 'thread/fork',
+      params: { threadId: SESSION_ID, beforeTurnId: 'int-1' },
+    })
     expect(lastOp()).toMatchObject({
-      op: 'user_turn',
-      mode: 'regenerate',
-      interaction_id: 'int-1',
-      query: '@Pluse HKD installment',
-      mentions,
+      method: 'turn/start',
+      params: {
+        threadId: 'thread-fork',
+        input: [
+          { type: 'text', text: '@Pluse HKD installment' },
+          { type: 'mention', name: 'Pluse HKD', path: 'account://acc-pluse' },
+        ],
+      },
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
     })
   })
 })
@@ -306,32 +439,72 @@ describe('useAgentAnalyzeStream — interrupt', () => {
     setMentions.mockClear()
   })
 
-  it('Stop sends an interrupt op, cancels the run, and restores the prompt', async () => {
+  it('Stop waits for canonical interrupted completion and preserves the visible turn until then', async () => {
     const { result } = renderHook(() => useHarness({ input: 'draft prompt' }), { wrapper })
+
+    await completeInitialReplay()
 
     await act(async () => {
       await result.current.analyze.handleSend()
     })
     expect(result.current.stream.store.getSnapshot(SESSION_ID).isProcessing).toBe(true)
 
-    act(() => {
-      result.current.analyze.interruptActiveRun({ restorePromptIfNoThinking: true })
-    })
+    const interrupt = result.current.analyze.interruptActiveRun()
 
-    expect(sentOps().find((op) => (op as { op: string }).op === 'interrupt')).toMatchObject({
-      op: 'interrupt',
-      run_id: expect.any(String),
+    await waitFor(() =>
+      expect(
+        sentOps().find((op) => (op as { method: string }).method === 'turn/interrupt')
+      ).toMatchObject({
+        method: 'turn/interrupt',
+        params: { threadId: SESSION_ID, turnId: 'server-turn-id' },
+      })
+    )
+    expect(result.current.stream.store.getSnapshot(SESSION_ID).isProcessing).toBe(true)
+    expect(result.current.stream.store.getSnapshot(SESSION_ID).messages[0]?.content).toBe(
+      'draft prompt'
+    )
+
+    await act(async () => {
+      wsMocks.FakeChatWsClient.latest?.emitCanonical({
+        type: 'turn/started',
+        threadId: SESSION_ID,
+        turn: {
+          id: 'server-turn-id',
+          items: [],
+          itemsView: 'notLoaded',
+          error: null,
+          status: 'inProgress',
+          startedAt: null,
+          completedAt: null,
+          durationMs: null,
+        },
+      })
+      wsMocks.FakeChatWsClient.latest?.emitCanonical({
+        type: 'turn/completed',
+        threadId: SESSION_ID,
+        turn: {
+          id: 'server-turn-id',
+          items: [],
+          itemsView: 'notLoaded',
+          error: null,
+          status: 'interrupted',
+          startedAt: null,
+          completedAt: null,
+          durationMs: null,
+        },
+      })
+      wsMocks.FakeChatWsClient.latest?.interruptResolve?.()
+      await interrupt
     })
     const snap = result.current.stream.store.getSnapshot(SESSION_ID)
     expect(snap.isProcessing).toBe(false)
-    // No thinking had started → the prompt is restored to the composer.
-    expect(setInput).toHaveBeenCalledWith('draft prompt')
+    expect(snap.messages[0]?.content).toBe('draft prompt')
   })
 
-  it('interrupt is a no-op when there is no active run', () => {
+  it('interrupt is a no-op when there is no active run', async () => {
     const { result } = renderHook(() => useHarness(), { wrapper })
-    act(() => {
-      result.current.analyze.interruptActiveRun()
+    await act(async () => {
+      await result.current.analyze.interruptActiveRun()
     })
     expect(sentOps()).toHaveLength(0)
   })
@@ -352,16 +525,20 @@ describe('useAgentAnalyzeStream — tool permission', () => {
   it('resolves a tool permission op and updates the card', async () => {
     const history = [strategistMessage(5, 'int-x')]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    act(() => wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0))
     // Seed the message into the store so the dispatch has a target.
-    act(() => {
-      result.current.stream.store.hydrateLegacy(SESSION_ID, history, 6)
-    })
-
+    act(() =>
+      result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
+    )
     await act(async () => {
       await result.current.analyze.handleToolPermissionDecision(5, permission, true)
     })
 
-    expect(lastOp()).toMatchObject({ op: 'tool_permission', call_id: 'call-1', approved: true })
+    expect(lastOp()).toMatchObject({
+      method: 'vestry/toolPermission/resolve',
+      params: { callId: 'call-1', approved: true },
+    })
     const msg = result.current.stream.store.getSnapshot(SESSION_ID).messages.find((m) => m.id === 5)
     expect(msg?.toolPermissions?.[0]?.status).toBe('allowed')
   })
@@ -369,19 +546,15 @@ describe('useAgentAnalyzeStream — tool permission', () => {
   it('submits ask-user answers with the tool permission op', async () => {
     const history = [strategistMessage(5, 'int-x')]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
-    act(() => {
-      result.current.stream.store.hydrateLegacy(SESSION_ID, history, 6)
-    })
-
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    act(() => wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0))
     await act(async () => {
       await result.current.analyze.handleAskUserQuestionSubmit(5, permission, { q1: 'yes' })
     })
 
     expect(lastOp()).toMatchObject({
-      op: 'tool_permission',
-      call_id: 'call-1',
-      approved: true,
-      answers: { q1: 'yes' },
+      method: 'vestry/toolPermission/resolve',
+      params: { callId: 'call-1', approved: true, answers: { q1: 'yes' } },
     })
   })
 })
