@@ -1,0 +1,680 @@
+"""Canonical Codex v2 chat records and wire projection.
+
+This Module is the only Adapter from Vestry rollout events to the chat
+protocol.  Runtime events remain useful for accounting and product sidecars,
+but the main transcript is persisted and replayed exclusively through
+``ChatProtocolRecord``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any
+
+from vestry.runtime.chat_protocol_error import project_codex_turn_error
+from vestry.runtime.chat_run_events import (
+    ITEM_KIND_ATTRIBUTION_FRONTIER,
+    ITEM_KIND_CONTEXT_CHECKPOINT,
+    ITEM_KIND_EMITTED_EVENT,
+    ITEM_KIND_RESPONSE_ITEM,
+    ITEM_KIND_THREAD_ITEM,
+    ChatRunEventRecord,
+)
+from vestry.runtime.chat_turn_control import (
+    ChatProtocolRecord,
+    ChatProtocolRecordWrite,
+    ChatTurn,
+    ChatTurnControl,
+    ChatTurnControlError,
+    ChatTurnStatus,
+    ProtocolRecordKind,
+)
+
+_SIDECAR_METHODS = {
+    "work_update": "vestry/work/update",
+    "work_activity": "vestry/work/activity",
+    "retrieval": "vestry/retrieval",
+    "tool_permission_request": "vestry/toolPermission/requested",
+    "tool_permission_resolved": "vestry/toolPermission/resolved",
+    "verification": "vestry/verification/updated",
+    "answer_document": "vestry/answer/document",
+    "artifact": "vestry/artifact/created",
+}
+
+def _at_ms(record: ChatRunEventRecord) -> int:
+    created_at = record.created_at or datetime.now(UTC)
+    return int(created_at.timestamp() * 1000)
+
+
+def _record_write(
+    record: ChatRunEventRecord,
+    *,
+    offset: int,
+    record_kind: ProtocolRecordKind,
+    payload: dict[str, Any],
+    context_only: bool = False,
+) -> ChatProtocolRecordWrite:
+    return ChatProtocolRecordWrite(
+        source_key=f"rollout:{record.run_id}:{record.item_kind}:{offset}",
+        source_sequence=record.global_seq,
+        record_kind=record_kind,
+        payload=payload,
+        context_only=context_only,
+        created_at=record.created_at,
+    )
+
+
+def _sidecar_write(
+    record: ChatRunEventRecord,
+    *,
+    offset: int,
+    method: str,
+) -> ChatProtocolRecordWrite:
+    params = {
+        key: value
+        for key, value in record.event.items()
+        if key not in {"event", "final_response_identity"}
+    }
+    return _record_write(
+        record,
+        offset=offset,
+        record_kind="sidecar",
+        payload={"method": method, "params": params},
+    )
+
+
+def _dynamic_tool_item(payload: dict[str, Any]) -> dict[str, Any] | None:
+    call_id = payload.get("call_id")
+    tool_name = payload.get("tool_name")
+    if not isinstance(call_id, str) or not isinstance(tool_name, str):
+        return None
+    return {
+        "type": "dynamicToolCall",
+        "id": payload.get("item_id") or call_id,
+        "namespace": None,
+        "tool": tool_name,
+        "arguments": payload.get("arguments") or {},
+        "status": "inProgress",
+        "contentItems": None,
+        "success": None,
+        "durationMs": None,
+    }
+
+
+def _turn_wire_for_event(turn: ChatTurn, event_name: str) -> dict[str, Any]:
+    if event_name == "run_started":
+        turn = replace(
+            turn,
+            status=ChatTurnStatus.IN_PROGRESS,
+            error=None,
+            completed_at=None,
+            interrupt_requested=False,
+        )
+    return turn.wire(items=(), items_view="notLoaded")
+
+
+class ChatProtocolProjector:
+    """Persist canonical records and render the identical live/replay wire."""
+
+    def __init__(self, turn_control: ChatTurnControl) -> None:
+        self._turn_control = turn_control
+
+    async def project(
+        self,
+        record: ChatRunEventRecord,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> tuple[ChatProtocolRecord, ...]:
+        writes = await self._record_writes(
+            record,
+            user_id=user_id,
+            thread_id=thread_id,
+        )
+        if not writes:
+            return ()
+        return await self._turn_control.append_protocol_records(
+            user_id=user_id,
+            thread_id=thread_id,
+            turn_id=record.run_id,
+            records=writes,
+        )
+
+    async def _record_writes(
+        self,
+        record: ChatRunEventRecord,
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> tuple[ChatProtocolRecordWrite, ...]:
+        at_ms = _at_ms(record)
+        payload = record.event
+
+        if record.item_kind in {
+            ITEM_KIND_RESPONSE_ITEM,
+            ITEM_KIND_CONTEXT_CHECKPOINT,
+            ITEM_KIND_ATTRIBUTION_FRONTIER,
+        }:
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="context_marker",
+                    payload={
+                        "markerKind": record.item_kind,
+                        "item": dict(payload),
+                    },
+                    context_only=True,
+                ),
+            )
+
+        if record.item_kind == ITEM_KIND_THREAD_ITEM:
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="item_started",
+                    payload={"item": dict(payload), "atMs": at_ms},
+                ),
+                _record_write(
+                    record,
+                    offset=1,
+                    record_kind="item_completed",
+                    payload={"item": dict(payload), "atMs": at_ms},
+                ),
+            )
+        if record.item_kind != ITEM_KIND_EMITTED_EVENT:
+            return ()
+
+        event_name = payload.get("event")
+        if event_name == "stream_error":
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="error",
+                    payload={
+                        "error": project_codex_turn_error(
+                            payload.get("error")
+                            if isinstance(payload.get("error"), dict)
+                            else None,
+                            fallback_message=str(
+                                payload.get("message") or "Chat turn failed"
+                            ),
+                        ),
+                        "willRetry": True,
+                    },
+                ),
+            )
+        if event_name in {
+            "run_started",
+            "run_completed",
+            "run_interrupted",
+            "run_failed",
+        }:
+            turn = await self._turn_control.get_turn(
+                user_id=user_id,
+                thread_id=thread_id,
+                turn_id=record.run_id,
+            )
+            if turn is None:
+                raise ChatTurnControlError(
+                    "TURN_NOT_FOUND",
+                    "persisted lifecycle event has no matching turn",
+                    data={"turnId": record.run_id},
+                )
+            terminal = event_name != "run_started"
+            writes: list[ChatProtocolRecordWrite] = []
+            if event_name == "run_failed":
+                writes.append(
+                    _record_write(
+                        record,
+                        offset=0,
+                        record_kind="error",
+                        payload={
+                            "error": project_codex_turn_error(
+                                payload.get("error")
+                                if isinstance(payload.get("error"), dict)
+                                else None,
+                                fallback_message=str(
+                                    payload.get("message") or "Chat turn failed"
+                                ),
+                            ),
+                            "willRetry": False,
+                        },
+                    )
+                )
+            writes.append(
+                _record_write(
+                    record,
+                    offset=1 if event_name == "run_failed" else 0,
+                    record_kind="turn_completed" if terminal else "turn_started",
+                    payload={"turn": _turn_wire_for_event(turn, str(event_name))},
+                )
+            )
+            if event_name == "run_completed":
+                writes.append(
+                    _record_write(
+                        record,
+                        offset=1,
+                        record_kind="context_marker",
+                        payload={
+                            "markerKind": ITEM_KIND_EMITTED_EVENT,
+                            "item": dict(payload),
+                        },
+                        context_only=True,
+                    )
+                )
+            return tuple(writes)
+
+        if event_name == "reasoning_window_started":
+            item_id = payload.get("window_id")
+            if not isinstance(item_id, str):
+                return ()
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="item_started",
+                    payload={
+                        "item": {
+                            "type": "reasoning",
+                            "id": item_id,
+                            "summary": [],
+                            "content": [],
+                        },
+                        "atMs": at_ms,
+                    },
+                ),
+            )
+
+        if event_name == "reasoning_delta":
+            item_id = payload.get("window_id")
+            delta = payload.get("delta")
+            if not isinstance(item_id, str) or not isinstance(delta, str):
+                return ()
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="item_delta",
+                    payload={
+                        "method": "item/reasoning/textDelta",
+                        "itemId": item_id,
+                        "contentIndex": 0,
+                        "delta": delta,
+                    },
+                ),
+            )
+
+        if event_name == "reasoning_window_completed":
+            item_id = payload.get("window_id")
+            # Codex has no cancelled Reasoning item state. An interrupted
+            # partial window keeps its published deltas without a fabricated
+            # completion notification.
+            if not isinstance(item_id, str) or payload.get("status") != "completed":
+                return ()
+            text = await self._item_text(
+                user_id=user_id,
+                thread_id=thread_id,
+                turn_id=record.run_id,
+                item_id=item_id,
+                delta_method="item/reasoning/textDelta",
+            )
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="item_completed",
+                    payload={
+                        "item": {
+                            "type": "reasoning",
+                            "id": item_id,
+                            "summary": [],
+                            "content": [text] if text else [],
+                        },
+                        "atMs": at_ms,
+                    },
+                ),
+            )
+
+        if event_name == "assistant_message_started":
+            item_id = payload.get("item_id")
+            if not isinstance(item_id, str):
+                return ()
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="item_started",
+                    payload={
+                        "item": {
+                            "type": "agentMessage",
+                            "id": item_id,
+                            "text": "",
+                            "phase": payload.get("phase"),
+                            "memoryCitation": None,
+                        },
+                        "atMs": at_ms,
+                    },
+                ),
+            )
+
+        if event_name == "assistant_message_delta":
+            item_id = payload.get("item_id")
+            delta = payload.get("delta")
+            if not isinstance(item_id, str) or not isinstance(delta, str):
+                return ()
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="item_delta",
+                    payload={
+                        "method": "item/agentMessage/delta",
+                        "itemId": item_id,
+                        "delta": delta,
+                    },
+                ),
+            )
+
+        if event_name == "assistant_message":
+            item_id = payload.get("item_id")
+            text = payload.get("text")
+            if not isinstance(item_id, str) or not isinstance(text, str):
+                return ()
+            # The provider's final draft remains visible through its started
+            # item and deltas, but verification owns the single authoritative
+            # completion. If verification fails, the partial item deliberately
+            # remains incomplete when the turn fails.
+            if payload.get("phase") != "commentary":
+                return ()
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="item_completed",
+                    payload={
+                        "item": {
+                            "type": "agentMessage",
+                            "id": item_id,
+                            "text": text,
+                            "phase": payload.get("phase"),
+                            "memoryCitation": None,
+                        },
+                        "atMs": at_ms,
+                    },
+                ),
+            )
+
+        if event_name == "tool_call":
+            item = _dynamic_tool_item(payload)
+            if item is None:
+                return ()
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="item_started",
+                    payload={"item": item, "atMs": at_ms},
+                ),
+            )
+
+        if event_name == "tool_result":
+            call_id = payload.get("call_id")
+            if not isinstance(call_id, str):
+                return ()
+            item = await self._started_item(
+                user_id=user_id,
+                thread_id=thread_id,
+                turn_id=record.run_id,
+                item_id=str(payload.get("item_id") or call_id),
+            ) or _dynamic_tool_item(payload)
+            if item is None:
+                return ()
+            success = payload.get("status") == "success"
+            summary = payload.get("summary")
+            item.update(
+                {
+                    "status": "completed" if success else "failed",
+                    "contentItems": (
+                        [{"type": "inputText", "text": summary}]
+                        if isinstance(summary, str) and summary
+                        else None
+                    ),
+                    "success": success,
+                    "durationMs": payload.get("duration_ms"),
+                }
+            )
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="item_completed",
+                    payload={"item": item, "atMs": at_ms},
+                ),
+            )
+
+        if event_name == "answer_document":
+            document = payload.get("document")
+            text = document.get("plain_text") if isinstance(document, dict) else None
+            if not isinstance(text, str) or not text:
+                return ()
+            identity = payload.get("final_response_identity")
+            identity = identity if isinstance(identity, dict) else {}
+            raw_item_id = identity.get("item_id")
+            item_id = (
+                raw_item_id
+                if isinstance(raw_item_id, str)
+                else f"{record.run_id}:assistant"
+            )
+            started_item = await self._started_item(
+                user_id=user_id,
+                thread_id=thread_id,
+                turn_id=record.run_id,
+                item_id=item_id,
+            )
+            raw_phase = identity.get("phase")
+            phase = (
+                started_item.get("phase")
+                if started_item is not None
+                else raw_phase
+            )
+            if phase not in {None, "final_answer"}:
+                phase = "final_answer"
+            item = {
+                "type": "agentMessage",
+                "id": item_id,
+                "text": text,
+                "phase": phase,
+                "memoryCitation": None,
+            }
+            writes: list[ChatProtocolRecordWrite] = []
+            if started_item is None:
+                started_item = {**item, "text": ""}
+                writes.append(
+                    _record_write(
+                        record,
+                        offset=0,
+                        record_kind="item_started",
+                        payload={"item": started_item, "atMs": at_ms},
+                    )
+                )
+            writes.extend(
+                (
+                    _record_write(
+                        record,
+                        offset=1,
+                        record_kind="item_completed",
+                        payload={"item": item, "atMs": at_ms},
+                    ),
+                    _sidecar_write(
+                        record,
+                        offset=2,
+                        method=_SIDECAR_METHODS["answer_document"],
+                    ),
+                )
+            )
+            return tuple(writes)
+        sidecar_method = _SIDECAR_METHODS.get(str(event_name))
+        if sidecar_method is not None:
+            return (
+                _sidecar_write(record, offset=0, method=sidecar_method),
+            )
+        return ()
+
+    async def _item_text(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+        item_id: str,
+        delta_method: str,
+    ) -> str:
+        records = await self._turn_control.protocol_records(
+            user_id=user_id,
+            thread_id=thread_id,
+            turn_ids=(turn_id,),
+        )
+        return "".join(
+            str(record.payload.get("delta"))
+            for record in records
+            if record.record_kind == "item_delta"
+            and record.payload.get("method") == delta_method
+            and record.payload.get("itemId") == item_id
+            and isinstance(record.payload.get("delta"), str)
+        )
+
+    async def _started_item(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+        item_id: str,
+    ) -> dict[str, Any] | None:
+        records = await self._turn_control.protocol_records(
+            user_id=user_id,
+            thread_id=thread_id,
+            turn_ids=(turn_id,),
+        )
+        for record in reversed(records):
+            item = record.payload.get("item")
+            if (
+                record.record_kind == "item_started"
+                and isinstance(item, dict)
+                and item.get("id") == item_id
+            ):
+                return dict(item)
+        return None
+
+    async def replay(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        after_sequence: int = 0,
+    ) -> tuple[ChatProtocolRecord, ...]:
+        return await self._turn_control.protocol_records(
+            user_id=user_id,
+            thread_id=thread_id,
+            after_sequence=after_sequence,
+        )
+
+
+def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] | None:
+    """Render one thread-neutral record as a Codex v2 notification."""
+
+    if record.context_only or record.record_kind == "context_marker":
+        return None
+    payload = dict(record.payload)
+    method: str
+    if record.record_kind == "turn_started":
+        method = "turn/started"
+        params = {"threadId": record.thread_id, "turn": payload["turn"]}
+    elif record.record_kind == "turn_completed":
+        method = "turn/completed"
+        params = {"threadId": record.thread_id, "turn": payload["turn"]}
+    elif record.record_kind == "item_started":
+        method = "item/started"
+        params = {"item": payload["item"], "startedAtMs": payload["atMs"]}
+    elif record.record_kind == "item_completed":
+        method = "item/completed"
+        params = {"item": payload["item"], "completedAtMs": payload["atMs"]}
+    elif record.record_kind == "item_delta":
+        method = str(payload.pop("method"))
+        params = payload
+    elif record.record_kind == "error":
+        method = "error"
+        params = {
+            "error": payload["error"],
+            "willRetry": bool(payload["willRetry"]),
+        }
+    elif record.record_kind == "sidecar":
+        method = str(payload["method"])
+        params = dict(payload["params"])
+        params["seq"] = record.sequence
+        return {"method": method, "params": params}
+    else:
+        return None
+    if record.record_kind not in {"turn_started", "turn_completed"}:
+        params.update({"threadId": record.thread_id, "turnId": record.turn_id})
+    return {"method": method, "params": params}
+
+
+def fold_protocol_items(
+    records: tuple[ChatProtocolRecord, ...],
+) -> tuple[dict[str, Any], ...]:
+    """Fold canonical item lifecycles without inventing terminal state."""
+
+    order: list[str] = []
+    items: dict[str, dict[str, Any]] = {}
+    for record in records:
+        payload = record.payload
+        if record.record_kind in {"item_started", "item_completed"}:
+            item = payload.get("item")
+            item_id = item.get("id") if isinstance(item, dict) else None
+            if not isinstance(item_id, str):
+                continue
+            if item_id not in items:
+                order.append(item_id)
+            items[item_id] = dict(item)
+            continue
+        if record.record_kind != "item_delta":
+            continue
+        item_id = payload.get("itemId")
+        if not isinstance(item_id, str):
+            continue
+        item = items.get(item_id)
+        if item is None:
+            continue
+        delta = payload.get("delta")
+        if not isinstance(delta, str):
+            continue
+        method = payload.get("method")
+        if method == "item/agentMessage/delta":
+            item["text"] = str(item.get("text") or "") + delta
+        elif method == "item/reasoning/textDelta":
+            content = list(item.get("content") or [])
+            content_index = int(payload.get("contentIndex") or 0)
+            while len(content) <= content_index:
+                content.append("")
+            content[content_index] += delta
+            item["content"] = content
+        elif method == "item/reasoning/summaryTextDelta":
+            summary = list(item.get("summary") or [])
+            summary_index = int(payload.get("summaryIndex") or 0)
+            while len(summary) <= summary_index:
+                summary.append("")
+            summary[summary_index] += delta
+            item["summary"] = summary
+    return tuple(items[item_id] for item_id in order)
+
+
+__all__ = [
+    "ChatProtocolProjector",
+    "fold_protocol_items",
+    "protocol_record_notification",
+]

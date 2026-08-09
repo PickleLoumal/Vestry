@@ -39,7 +39,7 @@ RUNTIME_MODEL_CONFIG = ConfigDict(
     str_strip_whitespace=True,
 )
 
-AssistantMessagePhase = Literal["commentary"]
+AssistantMessagePhase = Literal["commentary", "final_answer"] | None
 ArtifactKind = Literal[
     "table",
     "chart",
@@ -582,7 +582,7 @@ class ReasoningWindowCompletedEvent(RuntimeEventBase):
 
 
 class AssistantMessageStartedEvent(RuntimeEventBase):
-    """Lifecycle start for one user-visible commentary item."""
+    """Lifecycle start for one Codex-compatible assistant-message item."""
 
     event: Literal["assistant_message_started"] = "assistant_message_started"
     item_id: str = Field(min_length=1)
@@ -591,7 +591,7 @@ class AssistantMessageStartedEvent(RuntimeEventBase):
 
 
 class AssistantMessageDeltaEvent(RuntimeEventBase):
-    """Incremental visible text for one identified commentary item."""
+    """Incremental visible text for one identified assistant-message item."""
 
     event: Literal["assistant_message_delta"] = "assistant_message_delta"
     item_id: str = Field(min_length=1)
@@ -601,13 +601,7 @@ class AssistantMessageDeltaEvent(RuntimeEventBase):
 
 
 class AssistantMessageEvent(RuntimeEventBase):
-    """Completed user-visible assistant message item within an active run.
-
-    Commentary is intentionally distinct from provider reasoning. It is safe to
-    render in the conversation between tool lifecycle items and is persisted as
-    an ordinary runtime event for replay. Final answers publish atomically as an
-    ``AnswerDocumentEvent`` after attribution validation.
-    """
+    """Completed Codex-compatible assistant-message item within an active run."""
 
     event: Literal["assistant_message"] = "assistant_message"
     item_id: str = Field(min_length=1)
@@ -625,37 +619,20 @@ class AssistantMessageEvent(RuntimeEventBase):
         return self
 
 
-class AnswerPreviewDeltaEvent(RuntimeEventBase):
-    """Ephemeral, user-visible text produced before answer validation.
-
-    Preview deltas are a live transport concern only. They must never be
-    persisted or replayed; :class:`AnswerDocumentEvent` remains the sole
-    canonical answer contract.
-    """
-
-    event: Literal["answer_preview_delta"] = "answer_preview_delta"
-    delta: PreservedText = Field(min_length=1)
-
-
-class AnswerPreviewRetractEvent(RuntimeEventBase):
-    """Remove a suffix from the live-only answer preview."""
-
-    event: Literal["answer_preview_retract"] = "answer_preview_retract"
-    chars: int = Field(ge=1)
-
-
-class AnswerPreviewResetEvent(RuntimeEventBase):
-    """Clear a superseded live-only answer preview."""
-
-    event: Literal["answer_preview_reset"] = "answer_preview_reset"
-
-
 class AnswerDocumentEvent(RuntimeEventBase):
     """Atomic publication of a validated answer document and attribution graph."""
 
     event: Literal["answer_document"] = "answer_document"
     document: AnswerDocument
     attribution: AttributionGraphSnapshot
+    final_response_identity: SkipJsonSchema[dict[str, JsonValue] | None] = Field(
+        default=None,
+        repr=False,
+        description=(
+            "Stable provider assistant item identity completed by this "
+            "authoritative document."
+        ),
+    )
 
     @model_validator(mode="after")
     def validate_attribution_contract(self) -> AnswerDocumentEvent:
@@ -713,6 +690,44 @@ class RunFailedEvent(RuntimeEventBase):
     )
 
 
+class StreamErrorEvent(RuntimeEventBase):
+    """Retryable provider stream failure; the current turn remains active."""
+
+    event: Literal["stream_error"] = "stream_error"
+    error: RunError
+    attempt: int = Field(ge=1)
+    retry_after_ms: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def validate_retryable(self) -> StreamErrorEvent:
+        if not self.error.retryable:
+            raise ValueError("StreamErrorEvent.error must be retryable")
+        return self
+
+
+class RunInterruptedEvent(RuntimeEventBase):
+    """Interrupted terminal envelope.
+
+    Mirrors Codex ``TurnAborted`` projection: interruption is terminal with no
+    error. Usage already acknowledged by the provider remains attributable.
+    """
+
+    event: Literal["run_interrupted"] = "run_interrupted"
+    reason: Literal["interrupted", "server_restart"] = "interrupted"
+    usage: TokenUsage | None = Field(
+        default=None,
+        description="Token usage accumulated before the run was interrupted.",
+    )
+    provider_model: str | None = Field(
+        default=None,
+        description="Primary synthesis model id for run-level cost attribution.",
+    )
+    provider_attempts: ProviderAttemptSummary = Field(
+        default_factory=ProviderAttemptSummary,
+        description="Provider attempts observed before interruption.",
+    )
+
+
 RuntimeStreamEvent = Annotated[
     RunStartedEvent
     | WorkUpdateEvent
@@ -729,12 +744,11 @@ RuntimeStreamEvent = Annotated[
     | AssistantMessageStartedEvent
     | AssistantMessageDeltaEvent
     | AssistantMessageEvent
-    | AnswerPreviewDeltaEvent
-    | AnswerPreviewRetractEvent
-    | AnswerPreviewResetEvent
     | AnswerDocumentEvent
     | ArtifactEvent
+    | StreamErrorEvent
     | RunCompletedEvent
+    | RunInterruptedEvent
     | RunFailedEvent,
     Field(discriminator="event"),
 ]
@@ -742,9 +756,6 @@ RuntimeStreamEvent = Annotated[
 
 __all__ = [
     "AnswerDocumentEvent",
-    "AnswerPreviewDeltaEvent",
-    "AnswerPreviewResetEvent",
-    "AnswerPreviewRetractEvent",
     "ArtifactEvent",
     "ArtifactPayload",
     "AssistantMessageDeltaEvent",
@@ -763,9 +774,11 @@ __all__ = [
     "RunCompletedEvent",
     "RunError",
     "RunFailedEvent",
+    "RunInterruptedEvent",
     "RunOutput",
     "RunStartedEvent",
     "RuntimeStreamEvent",
+    "StreamErrorEvent",
     "TokenUsage",
     "ToolCallEvent",
     "ToolExecutionGroup",

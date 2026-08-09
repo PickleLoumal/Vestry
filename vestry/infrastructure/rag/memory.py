@@ -253,6 +253,14 @@ class MemoryService:
         """
         async with self._connection():
             pass
+        if self._schema_bootstrap_enabled:
+            from vestry.infrastructure.rag.chat_hardcut_migration import (
+                migrate_legacy_chat_hardcut,
+            )
+
+            migrated = await migrate_legacy_chat_hardcut(self)
+            if migrated:
+                logger.info("canonical_chat_hardcut_completed")
         logger.info("memory_service_initialized", dsn=self._dsn.split("@")[-1])
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:
@@ -268,9 +276,6 @@ class MemoryService:
                 id TEXT PRIMARY KEY,
                 user_id TEXT,
                 session_id TEXT NOT NULL,
-                parent_interaction_id TEXT,
-                branch_id TEXT,
-                branch_origin_id TEXT,
                 query TEXT NOT NULL,
                 response_summary TEXT NOT NULL,
                 tools_used TEXT[] DEFAULT '{{}}',
@@ -335,19 +340,6 @@ class MemoryService:
             ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS reasoning_text TEXT
         """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS parent_interaction_id TEXT
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS branch_id TEXT
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_conversations
-            ADD COLUMN IF NOT EXISTS branch_origin_id TEXT
-        """)
-
         await conn.execute("""
             ALTER TABLE rag_conversations
                 DROP CONSTRAINT IF EXISTS rag_conversations_attribution_pair,
@@ -550,22 +542,12 @@ class MemoryService:
                 session_id TEXT PRIMARY KEY,
                 user_id TEXT,
                 title TEXT NOT NULL,
-                active_branch_id TEXT,
-                active_tip_interaction_id TEXT,
                 updated_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
         await conn.execute("""
             ALTER TABLE rag_session_meta
             ADD COLUMN IF NOT EXISTS user_id TEXT
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_session_meta
-            ADD COLUMN IF NOT EXISTS active_branch_id TEXT
-        """)
-        await conn.execute("""
-            ALTER TABLE rag_session_meta
-            ADD COLUMN IF NOT EXISTS active_tip_interaction_id TEXT
         """)
         await conn.execute("""
             ALTER TABLE rag_session_meta
@@ -1191,6 +1173,209 @@ class MemoryService:
             ALTER TABLE chat_run_events
             ADD COLUMN IF NOT EXISTS user_id TEXT
         """)
+        legacy_fork_schema = bool(
+            await conn.fetchval(
+                """
+                SELECT to_regclass('chat_thread_turn_refs') IS NOT NULL
+                    OR EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = current_schema()
+                          AND table_name = 'chat_thread_forks'
+                          AND column_name = 'session_id'
+                    )
+                """
+            )
+        )
+        if legacy_fork_schema:
+            # These tables are derived from the durable rollout. Recreate the
+            # final cursor shape before the one-time hard cut projects it.
+            await conn.execute("DROP TABLE IF EXISTS chat_protocol_thread_state")
+            await conn.execute("DROP TABLE IF EXISTS chat_protocol_records")
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_turns (
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                turn_id TEXT NOT NULL,
+                ordinal BIGINT NOT NULL CHECK (ordinal >= 0),
+                kind TEXT NOT NULL CHECK (
+                    kind IN ('regular', 'automation')
+                ),
+                status TEXT NOT NULL CHECK (
+                    status IN ('inProgress', 'completed', 'interrupted', 'failed')
+                ),
+                client_user_message_id TEXT,
+                error JSONB,
+                interrupt_requested_at TIMESTAMPTZ,
+                started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                completed_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, session_id, turn_id),
+                CHECK ((status = 'failed') = (error IS NOT NULL)),
+                CHECK ((status = 'inProgress') = (completed_at IS NULL))
+            )
+        """)
+        await conn.execute("""
+            ALTER TABLE chat_turns
+            ADD COLUMN IF NOT EXISTS ordinal BIGINT
+        """)
+        await conn.execute("""
+            WITH ranked AS (
+                SELECT user_id, session_id, turn_id,
+                       row_number() OVER (
+                           PARTITION BY user_id, session_id
+                           ORDER BY started_at, turn_id
+                       ) - 1 AS ordinal
+                FROM chat_turns
+            )
+            UPDATE chat_turns AS turn
+            SET ordinal = ranked.ordinal
+            FROM ranked
+            WHERE turn.user_id = ranked.user_id
+              AND turn.session_id = ranked.session_id
+              AND turn.turn_id = ranked.turn_id
+              AND turn.ordinal IS NULL
+        """)
+        await conn.execute("""
+            ALTER TABLE chat_turns
+            ALTER COLUMN ordinal SET NOT NULL
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_turn_inputs (
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                turn_id TEXT NOT NULL,
+                ordinal BIGINT NOT NULL CHECK (ordinal >= 0),
+                client_user_message_id TEXT,
+                input JSONB NOT NULL CHECK (jsonb_typeof(input) = 'array'),
+                state TEXT NOT NULL CHECK (
+                    state IN ('pending', 'committed', 'cancelled')
+                ),
+                accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                committed_at TIMESTAMPTZ,
+                PRIMARY KEY (user_id, session_id, turn_id, ordinal),
+                FOREIGN KEY (user_id, session_id, turn_id)
+                    REFERENCES chat_turns (user_id, session_id, turn_id)
+                    ON DELETE CASCADE,
+                CHECK ((state = 'committed') = (committed_at IS NOT NULL))
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_session_turn_state (
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                active_turn_id TEXT,
+                interrupt_requested_at TIMESTAMPTZ,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, session_id),
+                FOREIGN KEY (user_id, session_id, active_turn_id)
+                    REFERENCES chat_turns (user_id, session_id, turn_id)
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_thread_forks (
+                user_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                forked_from_id TEXT NOT NULL,
+                last_turn_id TEXT,
+                before_turn_id TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, thread_id),
+                CHECK (last_turn_id IS NULL OR before_turn_id IS NULL)
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_thread_metadata (
+                user_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                metadata JSONB NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, thread_id)
+            )
+        """)
+        if legacy_fork_schema:
+            await conn.execute("""
+                DO $$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = current_schema()
+                          AND table_name = 'chat_thread_forks'
+                          AND column_name = 'metadata'
+                    ) THEN
+                        EXECUTE $copy$
+                            INSERT INTO chat_thread_metadata (
+                                user_id, thread_id, metadata
+                            )
+                            SELECT user_id, thread_id, metadata
+                            FROM chat_thread_forks
+                            WHERE metadata IS NOT NULL
+                            ON CONFLICT (user_id, thread_id) DO UPDATE
+                            SET metadata = EXCLUDED.metadata,
+                                updated_at = NOW()
+                        $copy$;
+                    END IF;
+                END
+                $$
+            """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_protocol_records (
+                user_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                turn_id TEXT NOT NULL,
+                sequence BIGINT NOT NULL CHECK (sequence >= 1),
+                source_key TEXT NOT NULL CHECK (source_key <> ''),
+                source_sequence BIGINT NOT NULL CHECK (source_sequence >= 0),
+                record_kind TEXT NOT NULL CHECK (record_kind IN (
+                    'turn_started', 'turn_completed',
+                    'item_started', 'item_delta', 'item_completed',
+                    'error', 'sidecar', 'context_marker'
+                )),
+                payload JSONB NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
+                context_only BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, thread_id, sequence),
+                UNIQUE (user_id, thread_id, source_key, source_sequence),
+                FOREIGN KEY (user_id, thread_id, turn_id)
+                    REFERENCES chat_turns (user_id, session_id, turn_id)
+                    ON DELETE CASCADE,
+                CHECK ((record_kind = 'context_marker') = context_only)
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_protocol_thread_state (
+                user_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                next_sequence BIGINT NOT NULL CHECK (next_sequence >= 1),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, thread_id)
+            )
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_turns_one_active_thread
+            ON chat_turns (user_id, session_id)
+            WHERE status = 'inProgress'
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_chat_turns_thread_started
+            ON chat_turns (user_id, session_id, ordinal)
+        """)
+        await conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_turns_thread_ordinal
+            ON chat_turns (user_id, session_id, ordinal)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_chat_turn_inputs_pending
+            ON chat_turn_inputs (user_id, session_id, turn_id, ordinal)
+            WHERE state = 'pending'
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_chat_protocol_records_turn_sequence
+            ON chat_protocol_records (user_id, thread_id, turn_id, sequence)
+        """)
         await conn.execute("""
             ALTER TABLE chat_run_events
             DROP CONSTRAINT IF EXISTS chat_run_events_run_id_seq_key
@@ -1199,81 +1384,11 @@ class MemoryService:
             CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_run_kind_seq
             ON chat_run_events (run_id, item_kind, seq)
         """)
-        # Older session actors could append a synthetic TURN_ABORTED after the
-        # loop had already committed its canonical terminal.  This is the only
-        # duplicate shape that can be repaired without guessing: the earlier
-        # terminal remains canonical and the later synthetic abort is redundant.
-        await conn.execute("""
-            DELETE FROM chat_run_events AS redundant
-            USING chat_run_events AS canonical
-            WHERE redundant.run_id = canonical.run_id
-              AND redundant.item_kind = 'emitted_event'
-              AND canonical.item_kind = 'emitted_event'
-              AND redundant.global_seq > canonical.global_seq
-              AND redundant.event->>'event' = 'run_failed'
-              AND redundant.event->'error'->>'code' = 'TURN_ABORTED'
-              AND canonical.event->>'event' IN ('run_completed', 'run_failed')
-        """)
-        # The legacy permission-resume path re-entered the loop after persisting
-        # its tool result and emitted another RunStartedEvent for the same run.
-        # A later start immediately following that run's tool_result is therefore
-        # a continuation marker, not a second lifecycle start.  Keep the original
-        # start; leave every other duplicate shape for the hard invariant below.
-        await conn.execute("""
-            DELETE FROM chat_run_events AS redundant
-            USING chat_run_events AS canonical,
-                  chat_run_events AS permission_result
-            WHERE redundant.run_id = canonical.run_id
-              AND permission_result.run_id = redundant.run_id
-              AND redundant.item_kind = 'emitted_event'
-              AND canonical.item_kind = 'emitted_event'
-              AND permission_result.item_kind = 'emitted_event'
-              AND redundant.global_seq > canonical.global_seq
-              AND redundant.event->>'event' = 'run_started'
-              AND canonical.event->>'event' = 'run_started'
-              AND permission_result.seq = redundant.seq - 1
-              AND permission_result.event->>'event' = 'tool_result'
-        """)
-        await conn.execute("""
-            DO $$
-            BEGIN
-                IF EXISTS (
-                    SELECT 1
-                    FROM chat_run_events
-                    WHERE item_kind = 'emitted_event'
-                      AND event->>'event' IN ('run_completed', 'run_failed')
-                    GROUP BY run_id
-                    HAVING COUNT(*) > 1
-                ) THEN
-                    RAISE EXCEPTION
-                        'chat_run_events contains multiple terminals for one run';
-                END IF;
-                IF EXISTS (
-                    SELECT 1
-                    FROM chat_run_events
-                    WHERE item_kind = 'emitted_event'
-                      AND event->>'event' = 'run_started'
-                    GROUP BY run_id
-                    HAVING COUNT(*) > 1
-                ) THEN
-                    RAISE EXCEPTION
-                        'chat_run_events contains multiple starts for one run';
-                END IF;
-            END
-            $$
-        """)
-        await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_one_terminal
-            ON chat_run_events (run_id)
-            WHERE item_kind = 'emitted_event'
-              AND event->>'event' IN ('run_completed', 'run_failed')
-        """)
-        await conn.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_one_start
-            ON chat_run_events (run_id)
-            WHERE item_kind = 'emitted_event'
-              AND event->>'event' = 'run_started'
-        """)
+        from vestry.infrastructure.rag.chat_hardcut_migration import (
+            legacy_event_normalization_sql,
+        )
+
+        await conn.execute(legacy_event_normalization_sql())
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_session_seq
             ON chat_run_events (session_id, global_seq)
@@ -1739,46 +1854,6 @@ class MemoryService:
             ),
         )
 
-    async def _ensure_legacy_branch_links(
-        self,
-        conn: asyncpg.Connection,
-        *,
-        session_id: str,
-    ) -> str | None:
-        """Seed branch links for pre-branching rows in a session."""
-        legacy_branch_id = f"branch-legacy-{session_id}"
-        await conn.execute(
-            """
-            WITH ordered AS (
-                SELECT
-                    id,
-                    LAG(id) OVER (ORDER BY created_at ASC, id ASC) AS parent_id
-                FROM rag_conversations
-                WHERE session_id = $1
-            )
-            UPDATE rag_conversations AS c
-            SET
-                parent_interaction_id = COALESCE(c.parent_interaction_id, ordered.parent_id),
-                branch_id = COALESCE(c.branch_id, $2)
-            FROM ordered
-            WHERE c.session_id = $1
-              AND c.id = ordered.id
-              AND (c.branch_id IS NULL OR c.parent_interaction_id IS NULL)
-            """,
-            session_id,
-            legacy_branch_id,
-        )
-        return await conn.fetchval(
-            """
-            SELECT id
-            FROM rag_conversations
-            WHERE session_id = $1
-            ORDER BY created_at DESC, id DESC
-            LIMIT 1
-            """,
-            session_id,
-        )
-
     def _interaction_from_rag_conversation_row(
         self,
         row: Any,
@@ -1796,9 +1871,6 @@ class MemoryService:
         return Interaction(
             interaction_id=row["id"],
             session_id=row["session_id"],
-            parent_interaction_id=row.get("parent_interaction_id"),
-            branch_id=row.get("branch_id"),
-            branch_origin_id=row.get("branch_origin_id"),
             query=row["query"],
             response_summary=row["response_summary"],
             tools_used=row["tools_used"] or [],
@@ -2768,7 +2840,6 @@ class MemoryService:
         interaction: Interaction,
         *,
         user_id: str | None = None,
-        advance_active_tip: bool = True,
     ) -> None:
         """Store one interaction in the canonical conversation table."""
         import json as json_lib
@@ -2811,76 +2882,20 @@ class MemoryService:
 
         async with self._connection() as conn:
             async with conn.transaction():
-                active_branch_id = None
-                active_tip_interaction_id = None
-                if advance_active_tip:
-                    meta = await conn.fetchrow(
-                        """
-                        SELECT active_branch_id, active_tip_interaction_id
-                        FROM rag_session_meta
-                        WHERE session_id = $1 AND user_id = $2
-                        """,
-                        interaction.session_id,
-                        owner,
-                    )
-                    active_branch_id = meta["active_branch_id"] if meta else None
-                    active_tip_interaction_id = (
-                        meta["active_tip_interaction_id"] if meta else None
-                    )
-                    if active_tip_interaction_id is None:
-                        active_tip_interaction_id = await self._ensure_legacy_branch_links(
-                            conn,
-                            session_id=interaction.session_id,
-                        )
-                        active_branch_id = await conn.fetchval(
-                            """
-                            SELECT branch_id
-                            FROM rag_conversations
-                            WHERE session_id = $1 AND id = $2
-                            """,
-                            interaction.session_id,
-                            active_tip_interaction_id,
-                        )
-                has_explicit_branch = interaction.branch_id is not None
-                branch_id = interaction.branch_id or active_branch_id or f"branch-{uuid.uuid4()}"
-                parent_interaction_id = (
-                    interaction.parent_interaction_id
-                    if interaction.parent_interaction_id is not None or has_explicit_branch
-                    else active_tip_interaction_id
-                )
-                if parent_interaction_id == interaction.interaction_id:
-                    parent_interaction_id = await conn.fetchval(
-                        """
-                        SELECT parent_interaction_id
-                        FROM rag_conversations
-                        WHERE session_id = $1 AND id = $2
-                        """,
-                        interaction.session_id,
-                        interaction.interaction_id,
-                    )
-                interaction = interaction.model_copy(
-                    update={
-                        "parent_interaction_id": parent_interaction_id,
-                        "branch_id": branch_id,
-                    }
-                )
                 await conn.execute(
                     """
                     INSERT INTO rag_conversations
-                    (id, session_id, parent_interaction_id, branch_id, branch_origin_id,
-                     user_id, query, response_summary, tools_used, output_schema,
+                    (id, session_id, user_id, query, response_summary,
+                     tools_used, output_schema,
                      answer_plain_text, thinking_steps, thinking_start_ms,
                      reasoning_text, interaction_kind, interaction_metadata,
                      tool_permissions, document, attribution,
                      embedding, success, created_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-                            $12::jsonb, $13, $14, $15, $16::jsonb, $17::jsonb,
-                            $18::jsonb, $19::jsonb, $20::vector, $21, $22)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+                            $9::jsonb, $10, $11, $12, $13::jsonb, $14::jsonb,
+                            $15::jsonb, $16::jsonb, $17::vector, $18, $19)
                     ON CONFLICT (id) DO UPDATE SET
                         user_id = EXCLUDED.user_id,
-                        parent_interaction_id = EXCLUDED.parent_interaction_id,
-                        branch_id = EXCLUDED.branch_id,
-                        branch_origin_id = EXCLUDED.branch_origin_id,
                         response_summary = EXCLUDED.response_summary,
                         tools_used = EXCLUDED.tools_used,
                         output_schema = EXCLUDED.output_schema,
@@ -2897,9 +2912,6 @@ class MemoryService:
                     """,
                     interaction.interaction_id,
                     interaction.session_id,
-                    interaction.parent_interaction_id,
-                    interaction.branch_id,
-                    interaction.branch_origin_id,
                     owner,
                     interaction.query,
                     answer_plain_text,
@@ -2918,26 +2930,18 @@ class MemoryService:
                     interaction.success,
                     interaction.created_at,
                 )
-                if advance_active_tip:
-                    await conn.execute(
-                        """
-                        INSERT INTO rag_session_meta (
-                            session_id, user_id, title, active_branch_id,
-                            active_tip_interaction_id, updated_at
-                        )
-                        VALUES ($1, $2, '', $3, $4, NOW())
-                        ON CONFLICT (session_id) DO UPDATE SET
-                            user_id = EXCLUDED.user_id,
-                            active_branch_id = EXCLUDED.active_branch_id,
-                            active_tip_interaction_id = EXCLUDED.active_tip_interaction_id,
-                            updated_at = NOW()
-                        WHERE rag_session_meta.user_id = EXCLUDED.user_id
-                        """,
-                        interaction.session_id,
-                        owner,
-                        interaction.branch_id,
-                        interaction.interaction_id,
-                    )
+                await conn.execute(
+                    """
+                    INSERT INTO rag_session_meta (session_id, user_id, title, updated_at)
+                    VALUES ($1, $2, '', NOW())
+                    ON CONFLICT (session_id) DO UPDATE SET
+                        user_id = EXCLUDED.user_id,
+                        updated_at = NOW()
+                    WHERE rag_session_meta.user_id = EXCLUDED.user_id
+                    """,
+                    interaction.session_id,
+                    owner,
+                )
 
         logger.info(
             "interaction_stored",
@@ -2945,7 +2949,6 @@ class MemoryService:
             session_id=interaction.session_id,
             tools_used=interaction.tools_used,
             answer_text_len=len(answer_plain_text),
-            active_tip_advanced=advance_active_tip,
         )
 
     # ------------------------------------------------------------------
@@ -3290,211 +3293,33 @@ class MemoryService:
 
         return interactions
 
-    async def get_active_session_history(
+    async def retrieve_interactions(
         self,
-        session_id: str,
-        limit: int = 10,
+        interaction_ids: list[str],
         *,
         user_id: str | None = None,
     ) -> list[Interaction]:
-        """Return interactions on the active branch chain, newest first."""
-        async with self._connection() as conn:
-            owner = user_id or self._default_user_id
-            meta = await conn.fetchrow(
-                """
-                SELECT active_branch_id, active_tip_interaction_id
-                FROM rag_session_meta
-                WHERE session_id = $1 AND user_id = $2
-                """,
-                session_id,
-                owner,
-            )
-            active_branch_id = meta["active_branch_id"] if meta else None
-            active_tip = meta["active_tip_interaction_id"] if meta else None
-            if not active_tip:
-                return await self.retrieve_session_history(
-                    session_id=session_id,
-                    limit=limit,
-                    user_id=owner,
-                )
+        """Return an exact ordered Turn sidecar snapshot across thread forks."""
 
+        if not interaction_ids:
+            return []
+        if len(set(interaction_ids)) != len(interaction_ids):
+            raise ValueError("interaction_ids must be unique")
+        owner = user_id or self._default_user_id
+        async with self._connection() as conn:
             rows = await conn.fetch(
                 """
-                WITH RECURSIVE active_chain AS (
-                    SELECT c.*, 0 AS depth, ARRAY[c.id] AS path
-                    FROM rag_conversations AS c
-                    WHERE c.session_id = $1 AND c.id = $2 AND c.user_id = $4
-                    UNION ALL
-                    SELECT parent.*, active_chain.depth + 1 AS depth, active_chain.path || parent.id
-                    FROM rag_conversations AS parent
-                    JOIN active_chain
-                        ON parent.id = active_chain.parent_interaction_id
-                       AND parent.session_id = $1
-                       AND parent.user_id = $4
-                    WHERE NOT parent.id = ANY(active_chain.path)
-                )
                 SELECT c.*, f.vote AS feedback_vote
-                FROM active_chain AS c
+                FROM rag_conversations AS c
                 LEFT JOIN rag_interaction_feedback AS f
                     ON f.interaction_id = c.id
-                ORDER BY c.depth ASC
-                LIMIT $3
+                WHERE c.id = ANY($1::text[]) AND c.user_id = $2
+                ORDER BY array_position($1::text[], c.id)
                 """,
-                session_id,
-                active_tip,
-                limit,
+                interaction_ids,
                 owner,
             )
-
-            # Historical bug guard: a retry/upsert could set an interaction's
-            # parent to itself, truncating the recursive active-chain read.
-            # Rows on the active branch are still the visible transcript, so
-            # merge them back in read-time while preserving recursive ancestry
-            # from pre-branch parents.
-            if active_branch_id:
-                branch_rows = await conn.fetch(
-                    """
-                    SELECT c.*, f.vote AS feedback_vote
-                    FROM rag_conversations AS c
-                    LEFT JOIN rag_interaction_feedback AS f
-                        ON f.interaction_id = c.id
-                    WHERE c.session_id = $1
-                      AND c.branch_id = $2
-                      AND c.user_id = $4
-                      AND c.created_at <= (
-                        SELECT created_at
-                        FROM rag_conversations
-                        WHERE session_id = $1 AND id = $3
-                      )
-                    ORDER BY c.created_at DESC, c.id DESC
-                    LIMIT $5
-                    """,
-                    session_id,
-                    active_branch_id,
-                    active_tip,
-                    owner,
-                    limit,
-                )
-                seen_ids = {row["id"] for row in branch_rows}
-                rows = [
-                    *branch_rows,
-                    *(row for row in rows if row["id"] not in seen_ids),
-                ][:limit]
-
-            if not rows:
-                return await self.retrieve_session_history(
-                    session_id=session_id,
-                    limit=limit,
-                    user_id=owner,
-                )
-
-            interactions = [
-                self._interaction_from_rag_conversation_row(row) for row in rows
-            ]
-
-        logger.debug(
-            "active_session_history_retrieved",
-            session_id=session_id,
-            count=len(interactions),
-        )
-        return interactions
-
-    async def get_active_chain_interaction_ids(
-        self,
-        session_id: str,
-        *,
-        user_id: str | None = None,
-    ) -> set[str] | None:
-        """Return interaction ids on the active branch chain (VES-168 filter).
-
-        Reuses the same recursive active-chain + branch-merge logic as
-        :meth:`get_active_session_history` but selects only ids and applies no
-        limit — the WS replay path needs the full active chain so it can keep
-        only those runs (``run_id == interaction_id`` on the main path).
-
-        Returns ``None`` when there is no ``active_tip_interaction_id`` (the
-        caller must then replay unfiltered, matching the
-        ``retrieve_session_history`` fallback). An empty set means an active
-        tip exists but resolves to no rows.
-        """
-        async with self._connection() as conn:
-            owner = user_id or self._default_user_id
-            meta = await conn.fetchrow(
-                """
-                SELECT active_branch_id, active_tip_interaction_id
-                FROM rag_session_meta
-                WHERE session_id = $1 AND user_id = $2
-                """,
-                session_id,
-                owner,
-            )
-            active_branch_id = meta["active_branch_id"] if meta else None
-            active_tip = meta["active_tip_interaction_id"] if meta else None
-            if not active_tip:
-                return None
-
-            rows = await conn.fetch(
-                """
-                WITH RECURSIVE active_chain AS (
-                    SELECT c.id, c.parent_interaction_id, ARRAY[c.id] AS path
-                    FROM rag_conversations AS c
-                    WHERE c.session_id = $1 AND c.id = $2 AND c.user_id = $3
-                    UNION ALL
-                    SELECT parent.id, parent.parent_interaction_id,
-                           active_chain.path || parent.id
-                    FROM rag_conversations AS parent
-                    JOIN active_chain
-                        ON parent.id = active_chain.parent_interaction_id
-                       AND parent.session_id = $1
-                       AND parent.user_id = $3
-                    WHERE NOT parent.id = ANY(active_chain.path)
-                )
-                SELECT id FROM active_chain
-                """,
-                session_id,
-                active_tip,
-                owner,
-            )
-            ids = {str(row["id"]) for row in rows}
-
-            # Mirror the read-time branch-merge guard in
-            # ``get_active_session_history``: a self-parenting retry/upsert can
-            # truncate the recursive walk, so include all rows on the active
-            # branch up to the tip's created_at.
-            if active_branch_id:
-                branch_rows = await conn.fetch(
-                    """
-                    SELECT c.id
-                    FROM rag_conversations AS c
-                    WHERE c.session_id = $1
-                      AND c.branch_id = $2
-                      AND c.user_id = $3
-                      AND c.created_at <= (
-                        SELECT created_at
-                        FROM rag_conversations
-                        WHERE session_id = $1 AND id = $4
-                      )
-                    """,
-                    session_id,
-                    active_branch_id,
-                    owner,
-                    active_tip,
-                )
-                ids.update(str(row["id"]) for row in branch_rows)
-            if not ids:
-                rows = await conn.fetch(
-                    """
-                    SELECT id
-                    FROM rag_conversations
-                    WHERE session_id = $1
-                      AND user_id = $2
-                    ORDER BY created_at DESC, id DESC
-                    """,
-                    session_id,
-                    owner,
-                )
-                return {str(row["id"]) for row in rows}
-            return ids
+        return [self._interaction_from_rag_conversation_row(row) for row in rows]
 
     async def get_interaction(
         self,
@@ -3617,85 +3442,23 @@ class MemoryService:
             event.delta for event in events if isinstance(event, ReasoningDeltaEvent)
         ).strip()
         created_at = records[0].created_at if records else None
-        started_metadata = dict(started.metadata) if started is not None else {}
-        mode = str(started_metadata.get("intent_mode") or "new")
-        target_interaction_id = started_metadata.get("intent_interaction_id")
-        expected_tip_id = started_metadata.get(
-            "intent_expected_active_tip_interaction_id"
-        )
-        predecessor = None
-        branch_origin_id = None
-        used_intent_lineage = False
         async with self._connection() as conn:
-            if (
-                mode in {"edit", "regenerate"}
-                and isinstance(target_interaction_id, str)
-                and target_interaction_id
-            ):
-                target = await conn.fetchrow(
-                    """
-                    SELECT id, parent_interaction_id, branch_id
-                    FROM rag_conversations
-                    WHERE session_id = $1 AND user_id = $2 AND id = $3
-                    """,
-                    session_id,
-                    owner,
-                    target_interaction_id,
+            exists = await conn.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM chat_turns
+                    WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
                 )
-                if target is not None:
-                    predecessor = {
-                        "id": target["parent_interaction_id"],
-                        "branch_id": None,
-                    }
-                    branch_origin_id = str(target["id"])
-                    used_intent_lineage = True
-            if (
-                predecessor is None
-                and isinstance(expected_tip_id, str)
-                and expected_tip_id
-            ):
-                predecessor = await conn.fetchrow(
-                    """
-                    SELECT id, branch_id
-                    FROM rag_conversations
-                    WHERE session_id = $1 AND user_id = $2 AND id = $3
-                    """,
-                    session_id,
-                    owner,
-                    expected_tip_id,
-                )
-                used_intent_lineage = predecessor is not None
-            if predecessor is None and created_at is not None:
-                predecessor = await conn.fetchrow(
-                    """
-                    SELECT id, branch_id
-                    FROM rag_conversations
-                    WHERE session_id = $1
-                      AND user_id = $2
-                      AND id <> $3
-                      AND created_at < $4
-                    ORDER BY created_at DESC, id DESC
-                    LIMIT 1
-                    """,
-                    session_id,
-                    owner,
-                    interaction_id,
-                    created_at,
-                )
-        parent_interaction_id = None
-        if predecessor is not None and predecessor["id"]:
-            parent_interaction_id = str(predecessor["id"])
-        branch_id = (
-            str(predecessor["branch_id"])
-            if predecessor is not None and predecessor["branch_id"]
-            else f"branch-recovered-{interaction_id}"
-        )
+                """,
+                owner,
+                session_id,
+                interaction_id,
+            )
+        if not exists:
+            raise KeyError(interaction_id)
         interaction = Interaction(
             interaction_id=interaction_id,
             session_id=session_id,
-            parent_interaction_id=parent_interaction_id,
-            branch_id=branch_id,
-            branch_origin_id=branch_origin_id,
             query=query,
             response_summary=response_text[:1000],
             tools_used=tools_used,
@@ -3708,11 +3471,7 @@ class MemoryService:
             interaction_metadata={
                 "user_id": owner,
                 "recovered_from_terminal_events": True,
-                "recovery_lineage": (
-                    "intent_metadata"
-                    if used_intent_lineage
-                    else "predecessor_before_run_start"
-                ),
+                "recovery_lineage": "chat_turns",
             },
             success=True,
             **({"created_at": created_at} if created_at is not None else {}),
@@ -3720,29 +3479,12 @@ class MemoryService:
         await self._store_to_conversations(
             interaction,
             user_id=owner,
-            advance_active_tip=False,
         )
         return await self.get_interaction(
             session_id=session_id,
             interaction_id=interaction_id,
             user_id=owner,
         )
-
-    async def get_active_tip_interaction_id(
-        self, session_id: str, *, user_id: str | None = None
-    ) -> str | None:
-        """Return the current active tip for optimistic branch validation."""
-        async with self._connection() as conn:
-            owner = user_id or self._default_user_id
-            return await conn.fetchval(
-                """
-                SELECT active_tip_interaction_id
-                FROM rag_session_meta
-                WHERE session_id = $1 AND user_id = $2
-                """,
-                session_id,
-                owner,
-            )
 
     async def retrieve_similar(
         self,
@@ -3911,8 +3653,8 @@ class MemoryService:
         *,
         user_id: str | None = None,
     ) -> MemoryContext:
-        """Retrieve current-session context from the active branch chain."""
-        session_history = await self.get_active_session_history(
+        """Retrieve current-session context from canonical conversation rows."""
+        session_history = await self.retrieve_session_history(
             session_id,
             limit=session_limit,
             user_id=user_id,
@@ -4336,25 +4078,18 @@ class MemoryService:
         3. Entity: relevant financial entities from rag_memory_entity
         4. Similar: legacy cross-session similarity (rag_conversations fallback)
         """
-        # 1. Current session from the active branch chain. The short-term table
-        # does not own branch visibility, so it must not feed hidden paths back
-        # into the model after edit/regenerate.
+        # 1. Current thread rows are retrieval sidecars only. Chat visibility is
+        # owned by thread-local chat_turns/chat_protocol_records and projected
+        # by the actor.
         owner = user_id or self._default_user_id
-        session_history = await self.get_active_session_history(
+        session_history = await self.retrieve_session_history(
             session_id,
             limit=session_limit,
             user_id=owner,
         )
         session_history = _filter_session_context_interactions(session_history)
-        # Fallback to flat conversations only when no active chain exists.
-        if not session_history:
-            session_history = await self.retrieve_session_history(
-                session_id, limit=session_limit, user_id=owner
-            )
-            session_history = _filter_session_context_interactions(session_history)
-
-        # The remaining tiers are independent once branch-aware session
-        # history has been resolved. Run their database/embedding round-trips
+        # The remaining tiers are independent once session history has been
+        # resolved. Run their database/embedding round-trips
         # together so chat admission pays the slowest tier rather than their
         # sum.
         async def _similar_interactions() -> list[Interaction]:
@@ -4521,6 +4256,49 @@ class MemoryService:
         """
         async with self._connection() as conn, conn.transaction():
             owner = user_id or self._default_user_id
+            # Canonical chat state is thread-owned. Remove its mutable cursor
+            # roots before the turn rows; inputs and protocol records then
+            # cascade from the owned turns in the same transaction.
+            await conn.execute(
+                """
+                DELETE FROM chat_session_turn_state
+                WHERE session_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            await conn.execute(
+                """
+                DELETE FROM chat_protocol_thread_state
+                WHERE thread_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            await conn.execute(
+                """
+                DELETE FROM chat_turns
+                WHERE session_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            await conn.execute(
+                """
+                DELETE FROM chat_thread_forks
+                WHERE thread_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
+            await conn.execute(
+                """
+                DELETE FROM chat_thread_metadata
+                WHERE thread_id = $1 AND user_id = $2
+                """,
+                session_id,
+                owner,
+            )
             if self._use_tiered:
                 await conn.execute(
                     """

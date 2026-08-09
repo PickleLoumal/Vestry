@@ -6,9 +6,6 @@ from .chat_run_events import (
 )
 from .contracts import (
     AnswerDocumentEvent,
-    AnswerPreviewDeltaEvent,
-    AnswerPreviewResetEvent,
-    AnswerPreviewRetractEvent,
     ArtifactEvent,
     ArtifactPayload,
     AssistantMessageDeltaEvent,
@@ -27,9 +24,11 @@ from .contracts import (
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
+    RunInterruptedEvent,
     RunOutput,
     RunStartedEvent,
     RuntimeStreamEvent,
+    StreamErrorEvent,
     TokenUsage,
     ToolCallEvent,
     ToolDisplayPayload,
@@ -45,9 +44,6 @@ from .contracts import (
 
 __all__ = [
     "AnswerDocumentEvent",
-    "AnswerPreviewDeltaEvent",
-    "AnswerPreviewResetEvent",
-    "AnswerPreviewRetractEvent",
     "ArtifactEvent",
     "ArtifactPayload",
     "AssistantMessageDeltaEvent",
@@ -68,9 +64,11 @@ __all__ = [
     "RunCompletedEvent",
     "RunError",
     "RunFailedEvent",
+    "RunInterruptedEvent",
     "RunOutput",
     "RunStartedEvent",
     "RuntimeStreamEvent",
+    "StreamErrorEvent",
     "TokenUsage",
     "ToolCallEvent",
     "ToolDisplayPayload",
