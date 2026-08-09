@@ -198,6 +198,193 @@ def test_credit_card_payment_proposal_contract_requires_authoritative_ids() -> N
     assert "ledger_credit_card_payment_options_read" in tool["description"]
 
 
+def test_account_reconciliation_proposal_contract_uses_server_owned_snapshot() -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+
+    tool = next(
+        tool
+        for tool in tools
+        if tool["name"] == "propose_account_reconciliation"
+    )
+    parameters = tool["parameters"]
+
+    assert set(parameters["required"]) == {"account_id", "target_balance", "date"}
+    assert parameters["properties"]["target_balance"]["type"] == "string"
+    assert "currency" not in parameters["properties"]
+    assert "expected_current_balance" not in parameters["properties"]
+    assert "idempotency_key" not in parameters["properties"]
+    assert "ledger_accounts_read" in tool["description"]
+    assert "propose_account_reconciliation" in handlers
+
+
+@pytest.mark.asyncio
+async def test_account_reconciliation_proposal_freezes_exact_server_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.application.services.reconciliation import TargetBalanceSnapshot
+
+    owners: list[str | None] = []
+
+    class _Reconciliations:
+        def __init__(self, *, owner_user_id: str | None = None) -> None:
+            owners.append(owner_user_id)
+
+        async def get_target_balance_snapshot(self, *, account_id: str):
+            assert account_id == "account-1"
+            return TargetBalanceSnapshot(
+                ledger_id="ledger-1",
+                account_id="account-1",
+                account_name="Daily account",
+                account_type="asset",
+                currency="KWD",
+                current_balance="90.123",
+                source_revision="a" * 64,
+            )
+
+        async def apply_target_balance(self, **_kwargs):
+            raise AssertionError("proposal construction must not write")
+
+    monkeypatch.setattr(ledger_tools, "AccountReconciliationService", _Reconciliations)
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        ProposalService(store=InMemoryProposalStore(), executors={})
+    )
+
+    result = await handlers["propose_account_reconciliation"](
+        {
+            "account_id": "account-1",
+            "target_balance": "100.123",
+            "date": "2026-08-09",
+            "notes": "Bank statement balance",
+        },
+        session_id="session-1",
+        actor="actor-1",
+    )
+
+    group = result["proposal_group"]
+    item = group["items"][0]
+    payload = item["current_revision"]["payload"]
+    assert owners == ["actor-1"]
+    assert group["kind"] == "account_reconciliation"
+    assert item["action_type"] == "reconcile_account_balance"
+    assert payload == {
+        "account_id": "account-1",
+        "target_balance": "100.123",
+        "currency": "KWD",
+        "expected_current_balance": "90.123",
+        "expected_source_revision": "a" * 64,
+        "ledger_id": "ledger-1",
+        "idempotency_key": payload["idempotency_key"],
+        "transaction_date": "2026-08-09",
+        "notes": "Bank statement balance",
+        "trigger_source": "chat_account_reconciliation",
+    }
+    assert payload["idempotency_key"].startswith(
+        "proposal:account-reconciliation:"
+    )
+    assert result["answer_part"] == {
+        "type": "proposal_ref",
+        "group_id": group["group_id"],
+    }
+    assert result["answer_token"]
+
+
+@pytest.mark.asyncio
+async def test_account_reconciliation_approval_reuses_proposal_uow_and_actor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import asynccontextmanager
+
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    ledger_session = object()
+
+    class _TransactionalStore(InMemoryProposalStore):
+        @asynccontextmanager
+        async def approval_unit_of_work(self, group_id: str, *, actor: str):
+            async with super().approval_unit_of_work(
+                group_id,
+                actor=actor,
+            ) as unit_of_work:
+                unit_of_work.session = ledger_session
+                yield unit_of_work
+
+    store = _TransactionalStore()
+    calls: list[dict[str, object]] = []
+    owners: list[str | None] = []
+
+    class _Reconciliations:
+        def __init__(self, *, owner_user_id: str | None = None) -> None:
+            owners.append(owner_user_id)
+
+        async def apply_target_balance(self, **kwargs):
+            calls.append(dict(kwargs))
+            return {
+                "reconciliation": {"id": "reconciliation-1"},
+                "idempotent_retry": False,
+            }
+
+    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
+    monkeypatch.setattr(ledger_tools, "InMemoryProposalStore", lambda: store)
+    monkeypatch.setattr(ledger_tools, "AccountReconciliationService", _Reconciliations)
+    service = ledger_tools.create_default_proposal_service()
+    payload = {
+        "account_id": "account-1",
+        "target_balance": "100.123",
+        "currency": "KWD",
+        "expected_current_balance": "90.123",
+        "expected_source_revision": "a" * 64,
+        "ledger_id": "ledger-1",
+        "idempotency_key": "proposal:account-reconciliation:stable-key",
+        "transaction_date": "2026-08-09",
+        "notes": "Bank statement balance",
+        "trigger_source": "chat_account_reconciliation",
+    }
+    document = await service.create_single_item_group(
+        session_id="session-1",
+        actor="actor-1",
+        action_type="reconcile_account_balance",
+        kind="account_reconciliation",
+        title="Account reconciliation ready",
+        summary="",
+        item_summary="Reconcile Daily account",
+        payload=payload,
+    )
+
+    approved = await service.approve_all(
+        document.group_id,
+        actor="actor-1",
+        expected_version=document.version,
+    )
+
+    assert approved.status == "approved"
+    assert owners == ["actor-1"]
+    assert calls == [
+        {
+            "account_id": "account-1",
+            "target_balance": "100.123",
+            "currency": "KWD",
+            "expected_current_balance": "90.123",
+            "expected_source_revision": "a" * 64,
+            "expected_ledger_id": "ledger-1",
+            "idempotency_key": "proposal:account-reconciliation:stable-key",
+            "transaction_date": date(2026, 8, 9),
+            "notes": "Bank statement balance",
+            "trigger_source": "chat_account_reconciliation",
+            "session": ledger_session,
+        }
+    ]
+
+
 @pytest.mark.asyncio
 async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
     monkeypatch,

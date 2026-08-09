@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from vestry.application.services.transaction_write import LedgerTransactionModule
+from vestry.attribution.scope import scope_fingerprint
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     normalize_currency_code,
@@ -56,6 +57,19 @@ class _CanonicalReconciliationRequest:
     transaction_date: date
     notes: str | None
     trigger_source: str
+    expected_ledger_id: UUID | None
+    expected_source_revision: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class TargetBalanceSnapshot:
+    ledger_id: str
+    account_id: str
+    account_name: str
+    account_type: str
+    currency: str
+    current_balance: str
+    source_revision: str
 
 
 def _normalize_optional_text(value: str | None) -> str | None:
@@ -172,6 +186,96 @@ class AccountReconciliationService(LedgerRepositoryBase):
             stmt = stmt.with_for_update()
         return await session.scalar(stmt)
 
+    async def get_target_balance_snapshot(
+        self,
+        *,
+        account_id: str,
+        session=None,
+    ) -> TargetBalanceSnapshot:
+        if session is not None:
+            return await self._get_target_balance_snapshot_in_session(
+                session=session,
+                account_id=account_id,
+            )
+        async with session_scope() as owned_session:
+            return await self._get_target_balance_snapshot_in_session(
+                session=owned_session,
+                account_id=account_id,
+            )
+
+    async def _get_target_balance_snapshot_in_session(
+        self,
+        *,
+        session,
+        account_id: str,
+    ) -> TargetBalanceSnapshot:
+        account = await self._load_user_account(session, account_id)
+        if account is None:
+            raise ReconciliationError("Account not found")
+        current_balance = await self._effective_current_balance(
+            session=session,
+            account=account,
+        )
+        currency = normalize_currency_code(str(account.currency))
+        current_balance_text = format(current_balance, "f")
+        source_revision = self._target_balance_source_revision(
+            account=account,
+            current_balance=current_balance_text,
+        )
+        return TargetBalanceSnapshot(
+            ledger_id=str(account.ledger_id),
+            account_id=str(account.id),
+            account_name=str(account.name),
+            account_type=str(account.type),
+            currency=currency,
+            current_balance=current_balance_text,
+            source_revision=source_revision,
+        )
+
+    @staticmethod
+    def _target_balance_source_revision(
+        *,
+        account: AccountModel,
+        current_balance: str,
+    ) -> str:
+        source_payload = {
+            "ledger_id": str(account.ledger_id),
+            "entity_scope": f"account:{account.id}",
+            "account_id": str(account.id),
+            "account_name": str(account.name),
+            "account_type": str(account.type),
+            "currency": normalize_currency_code(str(account.currency)),
+            "current_balance": current_balance,
+        }
+        return scope_fingerprint(source_payload)
+
+    async def _effective_current_balance(
+        self,
+        *,
+        session,
+        account: AccountModel,
+    ) -> Decimal:
+        current = await compute_single_account_balance(
+            session=session,
+            ledger_id=account.ledger_id,
+            account=account,
+        )
+        if account.type == "credit_card":
+            exposures = await load_active_installment_exposures(
+                session=session,
+                ledger_id=account.ledger_id,
+                account_ids={account.id},
+            )
+            installment_outstanding = sum(
+                exposure.contractual_remaining_amount for exposure in exposures
+            )
+            current = compute_credit_card_current_balance(
+                ledger_balance=current,
+                installment_outstanding_amount=installment_outstanding,
+                currency=account.currency,
+            )
+        return quantize_currency_amount(current, str(account.currency))
+
     async def apply_target_balance(
         self,
         *,
@@ -180,6 +284,8 @@ class AccountReconciliationService(LedgerRepositoryBase):
         currency: str,
         expected_current_balance: str,
         idempotency_key: str,
+        expected_ledger_id: str | None = None,
+        expected_source_revision: str | None = None,
         transaction_date: date | str | None = None,
         notes: str | None = None,
         trigger_source: str = "account_detail_inline_edit",
@@ -191,6 +297,8 @@ class AccountReconciliationService(LedgerRepositoryBase):
             "currency": currency,
             "expected_current_balance": expected_current_balance,
             "idempotency_key": idempotency_key,
+            "expected_ledger_id": expected_ledger_id,
+            "expected_source_revision": expected_source_revision,
             "transaction_date": transaction_date,
             "notes": notes,
             "trigger_source": trigger_source,
@@ -217,6 +325,8 @@ class AccountReconciliationService(LedgerRepositoryBase):
         idempotency_key: str,
         notes: str | None,
         trigger_source: str,
+        expected_ledger_id: str | None = None,
+        expected_source_revision: str | None = None,
         transaction_date: date | str | None = None,
     ) -> dict[str, Any]:
         account = await self._load_user_account(
@@ -233,6 +343,8 @@ class AccountReconciliationService(LedgerRepositoryBase):
             currency=currency,
             expected_current_balance=expected_current_balance,
             idempotency_key=idempotency_key,
+            expected_ledger_id=expected_ledger_id,
+            expected_source_revision=expected_source_revision,
             transaction_date=transaction_date,
             notes=notes,
             trigger_source=trigger_source,
@@ -286,6 +398,8 @@ class AccountReconciliationService(LedgerRepositoryBase):
         idempotency_key: str,
         notes: str | None,
         trigger_source: str,
+        expected_ledger_id: str | None = None,
+        expected_source_revision: str | None = None,
         transaction_date: date | str | None = None,
     ) -> _CanonicalReconciliationRequest:
         try:
@@ -308,6 +422,20 @@ class AccountReconciliationService(LedgerRepositoryBase):
         if len(normalized_trigger_source) > 64:
             raise ReconciliationError("trigger_source must not exceed 64 characters")
 
+        ledger_id = None
+        if expected_ledger_id is not None:
+            ledger_id = self._coerce_uuid(expected_ledger_id)
+            if ledger_id is None or ledger_id != account.ledger_id:
+                raise ReconciliationError("Account reconciliation snapshot changed")
+        source_revision = _normalize_optional_text(expected_source_revision)
+        if source_revision is not None and (
+            len(source_revision) != 64
+            or any(char not in "0123456789abcdef" for char in source_revision.lower())
+        ):
+            raise ReconciliationError(
+                "expected_source_revision must be a SHA-256 hex digest"
+            )
+
         return _CanonicalReconciliationRequest(
             account_id=account.id,
             target_balance=self._parse_currency_amount(
@@ -325,6 +453,10 @@ class AccountReconciliationService(LedgerRepositoryBase):
             transaction_date=self._parse_transaction_date(transaction_date),
             notes=normalized_notes,
             trigger_source=normalized_trigger_source,
+            expected_ledger_id=ledger_id,
+            expected_source_revision=(
+                source_revision.lower() if source_revision is not None else None
+            ),
         )
 
     @staticmethod
@@ -411,27 +543,17 @@ class AccountReconciliationService(LedgerRepositoryBase):
         cur = canonical.currency
         key = canonical.idempotency_key
 
-        current = await compute_single_account_balance(
+        current_effective = await self._effective_current_balance(
             session=session,
-            ledger_id=account.ledger_id,
             account=account,
         )
-        current_effective = current
-        if account.type == "credit_card":
-            exposures = await load_active_installment_exposures(
-                session=session,
-                ledger_id=account.ledger_id,
-                account_ids={account.id},
+        if canonical.expected_source_revision is not None:
+            current_source_revision = self._target_balance_source_revision(
+                account=account,
+                current_balance=format(current_effective, "f"),
             )
-            installment_outstanding = sum(
-                exposure.contractual_remaining_amount for exposure in exposures
-            )
-            current_effective = compute_credit_card_current_balance(
-                ledger_balance=current,
-                installment_outstanding_amount=installment_outstanding,
-                currency=account.currency,
-            )
-        current_effective = quantize_currency_amount(current_effective, cur)
+            if current_source_revision != canonical.expected_source_revision:
+                raise ReconciliationError("Account reconciliation snapshot changed")
         if current_effective != canonical.expected_current_balance:
             raise ReconciliationStaleBalanceError(current_balance=current_effective)
 
@@ -500,27 +622,10 @@ class AccountReconciliationService(LedgerRepositoryBase):
             )
 
         tx_uuid = self._coerce_uuid(result["transaction"]["id"])
-        after = await compute_single_account_balance(
+        after_effective = await self._effective_current_balance(
             session=session,
-            ledger_id=account.ledger_id,
             account=account,
         )
-        after_effective = after
-        if account.type == "credit_card":
-            exposures = await load_active_installment_exposures(
-                session=session,
-                ledger_id=account.ledger_id,
-                account_ids={account.id},
-            )
-            installment_outstanding = sum(
-                exposure.contractual_remaining_amount for exposure in exposures
-            )
-            after_effective = compute_credit_card_current_balance(
-                ledger_balance=after,
-                installment_outstanding_amount=installment_outstanding,
-                currency=account.currency,
-            )
-        after_effective = quantize_currency_amount(after_effective, cur)
         if after_effective != target_dec:
             raise ReconciliationError(
                 "Reconciliation correction did not reach the target balance"

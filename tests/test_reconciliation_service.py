@@ -108,6 +108,68 @@ async def test_reconciliation_loads_account_with_row_lock() -> None:
 
 
 @pytest.mark.asyncio
+async def test_target_balance_snapshot_uses_canonical_effective_balance(
+    monkeypatch,
+) -> None:
+    account = _account(currency="KWD")
+    account.name = "Daily account"
+    account.type = "asset"
+    service = AccountReconciliationService(owner_user_id="actor-1")
+    monkeypatch.setattr(service, "_load_user_account", AsyncMock(return_value=account))
+    monkeypatch.setattr(
+        "vestry.application.services.reconciliation.compute_single_account_balance",
+        AsyncMock(return_value=Decimal("90.123")),
+    )
+
+    snapshot = await service.get_target_balance_snapshot(
+        account_id=str(account.id),
+        session=object(),
+    )
+
+    assert snapshot.ledger_id == str(account.ledger_id)
+    assert snapshot.account_id == str(account.id)
+    assert snapshot.account_name == "Daily account"
+    assert snapshot.account_type == "asset"
+    assert snapshot.currency == "KWD"
+    assert snapshot.current_balance == "90.123"
+    assert len(snapshot.source_revision) == 64
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_rejects_changed_source_snapshot_before_write(
+    monkeypatch,
+) -> None:
+    account = _account(currency="HKD")
+    account.name = "Daily account"
+    account.type = "asset"
+    service = AccountReconciliationService(owner_user_id="actor-1")
+    monkeypatch.setattr(service, "_load_user_account", AsyncMock(return_value=account))
+    monkeypatch.setattr(
+        service,
+        "_load_idempotent_reconciliation",
+        AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.reconciliation.compute_single_account_balance",
+        AsyncMock(return_value=Decimal("90.00")),
+    )
+
+    with pytest.raises(ReconciliationError, match="snapshot changed"):
+        await service.apply_target_balance(
+            account_id=str(account.id),
+            target_balance="100.00",
+            currency="HKD",
+            expected_current_balance="90.00",
+            expected_source_revision="0" * 64,
+            expected_ledger_id=str(account.ledger_id),
+            idempotency_key="reconcile-0001",
+            transaction_date=date(2026, 8, 9),
+            trigger_source="chat_account_reconciliation",
+            session=_SessionWithSavepoint(),
+        )
+
+
+@pytest.mark.asyncio
 async def test_reconciliation_replays_only_a_canonical_matching_request(
     monkeypatch,
 ) -> None:

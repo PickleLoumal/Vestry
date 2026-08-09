@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -55,6 +55,7 @@ from vestry.application.services.proposals import (
     require_proposal_execution_context,
 )
 from vestry.application.services.proposals_store import InMemoryProposalStore
+from vestry.application.services.reconciliation import AccountReconciliationService
 from vestry.application.services.subscription_icons import resolve_subscription_icon
 from vestry.application.services.subscription_schedule_contract import (
     subscription_schedule_tool_schema,
@@ -62,6 +63,7 @@ from vestry.application.services.subscription_schedule_contract import (
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.config import settings
 from vestry.ledger.currencies import (
+    quantize_currency_amount,
     validate_currency_amount_precision,
 )
 from vestry.ledger.db import session_scope
@@ -2294,6 +2296,34 @@ def create_default_proposal_service() -> ProposalService:
             ],
         )
 
+    async def _reconcile_account_balance(
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        execution = require_proposal_execution_context()
+        if execution.session is None:
+            raise RuntimeError(
+                "Account reconciliation approval requires a PostgreSQL unit of work"
+            )
+        return await AccountReconciliationService(
+            owner_user_id=execution.actor
+        ).apply_target_balance(
+            account_id=str(payload["account_id"]),
+            target_balance=str(payload["target_balance"]),
+            currency=str(payload["currency"]),
+            expected_current_balance=str(payload["expected_current_balance"]),
+            expected_source_revision=str(payload["expected_source_revision"]),
+            expected_ledger_id=str(payload["ledger_id"]),
+            idempotency_key=str(payload["idempotency_key"]),
+            transaction_date=date.fromisoformat(str(payload["transaction_date"])),
+            notes=(
+                str(payload["notes"])
+                if payload.get("notes") is not None
+                else None
+            ),
+            trigger_source=str(payload["trigger_source"]),
+            session=execution.session,
+        )
+
     async def _create_subscription(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerSubscriptionRepository()
         source_url = (
@@ -2578,6 +2608,7 @@ def create_default_proposal_service() -> ProposalService:
         store=store,
         executors={
             "create_transaction": _create_transaction,
+            "reconcile_account_balance": _reconcile_account_balance,
             "save_budget_plan": _save_budget_plan,
             "create_subscription": _create_subscription,
             "update_subscription": _update_subscription,
@@ -2777,6 +2808,49 @@ def create_ledger_proposal_tools(
                     "funding_account_id",
                     "payment_date",
                 ],
+                "additionalProperties": False,
+            },
+        ),
+        _function_tool(
+            name="propose_account_reconciliation",
+            description=(
+                "Prepare an account target-balance reconciliation for explicit approval. "
+                "Call ledger_accounts_read first and pass the exact account_id selected by "
+                "the user. Pass the target balance as a decimal string and an explicit ledger "
+                "date. Currency, current balance, ledger scope, snapshot revision, and "
+                "idempotency identity are resolved and frozen by the server. The proposal "
+                "creates no reconciliation entry until approved, and approval fails if the "
+                "account balance changed. Put the returned answer_token exactly once at the "
+                "semantic position where the approval card belongs, on its own line as a "
+                "standalone paragraph."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "account_id": {
+                        "type": "string",
+                        "description": (
+                            "Exact canonical account id returned by ledger_accounts_read."
+                        ),
+                    },
+                    "target_balance": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": (
+                            "Exact target balance as a decimal string in the account currency."
+                        ),
+                    },
+                    "date": {
+                        "type": "string",
+                        "description": "Explicit ledger date in YYYY-MM-DD.",
+                    },
+                    "notes": {"type": "string", "maxLength": 2048},
+                    "memo": {
+                        "type": "string",
+                        "description": "Optional short memo shown on the approval card.",
+                    },
+                },
+                "required": ["account_id", "target_balance", "date"],
                 "additionalProperties": False,
             },
         ),
@@ -3713,6 +3787,79 @@ def create_ledger_proposal_tools(
             summary=summary,
         )
 
+    async def propose_account_reconciliation(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        account_id = str(arguments.get("account_id") or "").strip()
+        if not account_id:
+            raise ValueError("account_id is required")
+        transaction_date = date.fromisoformat(str(arguments.get("date") or ""))
+        snapshot = await AccountReconciliationService(
+            owner_user_id=context.actor
+        ).get_target_balance_snapshot(account_id=account_id)
+        currency = snapshot.currency
+        try:
+            target_balance = Decimal(str(arguments.get("target_balance") or "").strip())
+            validate_currency_amount_precision(target_balance, currency)
+            target_balance = quantize_currency_amount(target_balance, currency)
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(f"target_balance: {exc}") from exc
+        notes = str(arguments.get("notes") or "").strip() or None
+        payload = {
+            "account_id": snapshot.account_id,
+            "target_balance": format(target_balance, "f"),
+            "currency": currency,
+            "expected_current_balance": snapshot.current_balance,
+            "expected_source_revision": snapshot.source_revision,
+            "ledger_id": snapshot.ledger_id,
+            "idempotency_key": f"proposal:account-reconciliation:{uuid.uuid4().hex}",
+            "transaction_date": transaction_date.isoformat(),
+            "notes": notes,
+            "trigger_source": "chat_account_reconciliation",
+        }
+        details = {
+            "account_id": snapshot.account_id,
+            "account_name": snapshot.account_name,
+            "account_type": snapshot.account_type,
+            "currency": currency,
+            "balance_before": snapshot.current_balance,
+            "target_balance": format(target_balance, "f"),
+            "difference_amount": format(
+                quantize_currency_amount(
+                    target_balance - Decimal(snapshot.current_balance),
+                    currency,
+                ),
+                "f",
+            ),
+            "transaction_date": transaction_date.isoformat(),
+            "notes": notes,
+        }
+        return await _grouped_single_item_result(
+            context=context,
+            action_type="reconcile_account_balance",
+            kind="account_reconciliation",
+            title="Account reconciliation ready",
+            group_summary=_proposal_group_memo_from_arguments(arguments),
+            item_summary=f"Reconcile {snapshot.account_name}",
+            tool_summary="Prepared account reconciliation proposal",
+            payload=payload,
+            details=details,
+            impact_snapshot={
+                "balance_before": snapshot.current_balance,
+                "target_balance": format(target_balance, "f"),
+                "difference_amount": details["difference_amount"],
+                "currency": currency,
+                "source_revision": snapshot.source_revision,
+            },
+        )
+
     async def propose_transaction(
         arguments: dict[str, Any],
         *,
@@ -4640,6 +4787,7 @@ def create_ledger_proposal_tools(
     return tools, {
         "bookkeeping_suggest_defaults": bookkeeping_suggest_defaults,
         "propose_credit_card_payment": propose_credit_card_payment,
+        "propose_account_reconciliation": propose_account_reconciliation,
         "propose_transactions": propose_transactions,
         "propose_transaction": propose_transaction,
         "propose_budget_plan": propose_budget_plan,
