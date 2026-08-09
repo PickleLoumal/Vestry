@@ -4298,6 +4298,14 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
           'Unknown local listeners are never killed',
           'Desktop recovery identifies a stale Vestry sidecar before termination and preserves every listener whose ownership cannot be proven.'
         ),
+        item(
+          'YAML processing avoids quadratic ordered-map work',
+          'The packaged desktop dependency graph now uses the patched js-yaml resolver, preventing a crafted ordered-map document from forcing quadratic synchronous CPU work in an affected parser.'
+        ),
+        item(
+          'ID generation rejects the affected negative-size loop',
+          'Frontend runtime and PostCSS tooling now resolve to patched Nano ID releases, removing the non-secure generator path that could loop indefinitely when given a negative size.'
+        ),
       ]),
     ]
   ),
