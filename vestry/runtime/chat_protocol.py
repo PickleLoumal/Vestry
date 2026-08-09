@@ -37,6 +37,7 @@ _SIDECAR_METHODS = {
     "retrieval": "vestry/retrieval",
     "tool_permission_request": "vestry/toolPermission/requested",
     "tool_permission_resolved": "vestry/toolPermission/resolved",
+    "tool_result": "vestry/tool/result",
     "verification": "vestry/verification/updated",
     "answer_document": "vestry/answer/document",
     "artifact": "vestry/artifact/created",
@@ -447,20 +448,48 @@ class ChatProtocolProjector:
                     "durationMs": payload.get("duration_ms"),
                 }
             )
-            return (
+            writes = [
                 _record_write(
                     record,
                     offset=0,
                     record_kind="item_completed",
                     payload={"item": item, "atMs": at_ms},
-                ),
+                )
+            ]
+            display = payload.get("display")
+            output = payload.get("output")
+            proposal_group = (
+                output.get("proposal_group") if isinstance(output, dict) else None
             )
+            if (
+                success
+                and isinstance(display, dict)
+                and display.get("interaction_kind") == "proposal"
+                and isinstance(proposal_group, dict)
+                and isinstance(proposal_group.get("group_id"), str)
+            ):
+                writes.append(
+                    _sidecar_write(
+                        record,
+                        offset=1,
+                        method=_SIDECAR_METHODS["tool_result"],
+                    )
+                )
+            return tuple(writes)
 
         if event_name == "answer_document":
             document = payload.get("document")
             text = document.get("plain_text") if isinstance(document, dict) else None
-            if not isinstance(text, str) or not text:
+            if not isinstance(text, str):
                 return ()
+            if not text:
+                return (
+                    _sidecar_write(
+                        record,
+                        offset=0,
+                        method=_SIDECAR_METHODS["answer_document"],
+                    ),
+                )
             identity = payload.get("final_response_identity")
             identity = identity if isinstance(identity, dict) else {}
             raw_item_id = identity.get("item_id")

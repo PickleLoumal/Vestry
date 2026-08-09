@@ -31,6 +31,7 @@ from vestry.runtime.contracts import (
     StreamErrorEvent,
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
+    ToolResultEvent,
 )
 from vestry.runtime.durable_intent import (
     DurableIntentClaim,
@@ -385,6 +386,45 @@ class _FakeCoordinator:
         )
 
 
+class _FinalizingTailCoordinator:
+    def __init__(self) -> None:
+        self.calls = 0
+        self.tail_entered = asyncio.Event()
+        self.release_tail = asyncio.Event()
+
+    async def stream(self, **kwargs: Any):
+        self.calls += 1
+        call_number = self.calls
+        run_id = str(kwargs["_run_id"])
+        sequence = int(kwargs["_sequence_start"])
+        session_id = str(kwargs["session_id"])
+        yield RunStartedEvent(
+            run_id=run_id,
+            sequence=sequence,
+            input=str(kwargs["query"]),
+            thread_id=session_id,
+        )
+        output = _run_output(
+            f"completed-{call_number}",
+            run_id=run_id,
+            session_id=session_id,
+        )
+        yield AnswerDocumentEvent(
+            run_id=run_id,
+            sequence=sequence + 1,
+            document=output.document,
+            attribution=output.attribution,
+        )
+        yield RunCompletedEvent(
+            run_id=run_id,
+            sequence=sequence + 2,
+            output=output,
+        )
+        if call_number == 1:
+            self.tail_entered.set()
+            await self.release_tail.wait()
+
+
 class _FakeContinuationCoordinator:
     def __init__(
         self,
@@ -711,7 +751,7 @@ async def test_overlapping_turn_start_atomically_steers_the_active_turn() -> Non
     )
 
     assert first.result is not None and second.result is not None
-    assert second.result["turn"]["id"] != first.result["turn"]["id"]
+    assert second.result["turn"]["id"] == first.result["turn"]["id"]
     assert second.result["turn"]["status"] == "inProgress"
     assert second.result["turn"]["items"] == []
     assert second.result["turn"]["itemsView"] == "notLoaded"
@@ -721,6 +761,68 @@ async def test_overlapping_turn_start_atomically_steers_the_active_turn() -> Non
         turn_id=first.result["turn"]["id"],
     )
     assert [item.client_user_message_id for item in pending.inputs] == ["message-2"]
+
+    await actor.close()
+
+
+@pytest.mark.asyncio
+async def test_turn_start_waits_for_terminal_tail_then_starts_a_real_turn() -> None:
+    from vestry.presentation.routers.agents import _execute_ws_request
+    from vestry.presentation.schemas.ws import TurnStartRequestModel
+
+    store = _FakeStore()
+    coordinator = _FinalizingTailCoordinator()
+    thread_id = "00000000-0000-4000-8000-000000000002"
+    actor = SessionActor(
+        thread_id,
+        owner_user_id="dev-token",
+        coordinator=coordinator,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    await actor.ensure_started()
+
+    def request(request_id: str, message_id: str, text: str) -> TurnStartRequestModel:
+        return TurnStartRequestModel.model_validate(
+            {
+                "id": request_id,
+                "method": "turn/start",
+                "params": {
+                    "threadId": thread_id,
+                    "clientUserMessageId": message_id,
+                    "input": [{"type": "text", "text": text}],
+                    "model": "glm-5.2",
+                    "effort": "high",
+                },
+            }
+        )
+
+    first = await _execute_ws_request(
+        actor,
+        request("request-1", "message-1", "hi"),
+        actor="dev-token",
+        thread_id=thread_id,
+    )
+    await asyncio.wait_for(coordinator.tail_entered.wait(), timeout=1)
+    second_task = asyncio.create_task(
+        _execute_ws_request(
+            actor,
+            request("request-2", "message-2", "create a goal"),
+            actor="dev-token",
+            thread_id=thread_id,
+        )
+    )
+    await asyncio.sleep(0)
+
+    assert not second_task.done()
+    coordinator.release_tail.set()
+    second = await asyncio.wait_for(second_task, timeout=1)
+
+    assert first.result is not None and second.result is not None
+    assert second.result["turn"]["id"] != first.result["turn"]["id"]
+    assert await actor._turn_control.thread_turn_ids(
+        user_id="dev-token",
+        thread_id=thread_id,
+    ) == (first.result["turn"]["id"], second.result["turn"]["id"])
 
     await actor.close()
 
@@ -1110,15 +1212,52 @@ async def test_session_actor_persists_structured_only_turn_for_model_replay() ->
                 metrics=(),
             )
             output = RunOutput(document=document, attribution=attribution)
-            yield AnswerDocumentEvent(
+            yield ToolResultEvent(
                 run_id=run_id,
                 sequence=sequence + 1,
+                call_id="call-bookkeeping",
+                tool_name="propose_transaction",
+                status="success",
+                summary="Prepared transaction proposal",
+                output={
+                    "summary": "Prepared transaction proposal",
+                    "proposal_group": {
+                        "group_id": "grp-bookkeeping",
+                        "kind": "transaction_batch",
+                        "status": "pending",
+                        "title": "1 transaction ready",
+                        "summary": "",
+                        "version": 1,
+                        "items": [],
+                    },
+                    "answer_part": {
+                        "type": "proposal_ref",
+                        "group_id": "grp-bookkeeping",
+                    },
+                    "answer_token": "[proposal:grp-bookkeeping]",
+                    "render_contract": "proposal_anchor_v1",
+                },
+                display={
+                    "schema_version": 2,
+                    "user_facing_name": "Propose transaction",
+                    "group": "proposal",
+                    "capability_kind": "action",
+                    "interaction_kind": "proposal",
+                    "activity_surface": "work",
+                    "result_surface": "answer_body",
+                    "result_kind": "approval",
+                    "state": "success",
+                },
+            )
+            yield AnswerDocumentEvent(
+                run_id=run_id,
+                sequence=sequence + 2,
                 document=document,
                 attribution=attribution,
             )
             yield RunCompletedEvent(
                 run_id=run_id,
-                sequence=sequence + 2,
+                sequence=sequence + 3,
                 output=output,
             )
 
@@ -1129,6 +1268,7 @@ async def test_session_actor_persists_structured_only_turn_for_model_replay() ->
         coordinator=_ProposalOnlyCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
+    subscriber = actor.attach(actor="dev-token")
 
     await _run_admitted_turn(
         actor,
@@ -1150,6 +1290,15 @@ async def test_session_actor_persists_structured_only_turn_for_model_replay() ->
     assert store.response_items[1]["phase"] == "final_answer"
     assert "proposal_ref" in store.response_items[1]["content"]
     assert "grp-bookkeeping" in store.response_items[1]["content"]
+    delivered_methods: list[str] = []
+    while not subscriber.queue.empty():
+        message = subscriber.queue.get_nowait()
+        if message.get("type") == "protocol_record":
+            delivered_methods.append(str(message["data"]["method"]))
+    assert "vestry/tool/result" in delivered_methods
+    assert delivered_methods.index("vestry/tool/result") < delivered_methods.index(
+        "vestry/answer/document"
+    )
 
 
 @pytest.mark.asyncio

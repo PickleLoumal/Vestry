@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+ATTENTION_TURN_STATUSES = ("completed", "failed", "interrupted")
+ATTENTION_SIDECAR_METHODS = ("vestry/toolPermission/requested",)
+
 
 @dataclass(frozen=True, slots=True)
 class SessionReadState:

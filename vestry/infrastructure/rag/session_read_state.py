@@ -5,15 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from vestry.application.services.session_read_state import (
+    ATTENTION_SIDECAR_METHODS,
+    ATTENTION_TURN_STATUSES,
     SessionReadState,
 )
-from vestry.runtime.chat_run_events import ATTENTION_RUNTIME_EVENTS
 
 if TYPE_CHECKING:
     from vestry.infrastructure.rag.memory import MemoryService
-
-
-_ATTENTION_EVENTS = sorted(ATTENTION_RUNTIME_EVENTS)
 
 
 def _state_from_row(row: Any) -> SessionReadState:
@@ -45,14 +43,23 @@ class PostgresSessionReadStateRepository:
                     SELECT UNNEST($1::text[]) AS session_id
                 ),
                 latest_attention AS (
-                    SELECT e.session_id, MAX(e.global_seq) AS global_seq
-                    FROM chat_run_events AS e
+                    SELECT record.thread_id AS session_id,
+                           MAX(record.sequence) AS global_seq
+                    FROM chat_protocol_records AS record
                     JOIN requested AS requested_session
-                      ON requested_session.session_id = e.session_id
-                    WHERE e.user_id = $2
-                      AND e.item_kind = 'emitted_event'
-                      AND e.event->>'event' = ANY($3::text[])
-                    GROUP BY e.session_id
+                      ON requested_session.session_id = record.thread_id
+                    WHERE record.user_id = $2
+                      AND (
+                        (
+                          record.record_kind = 'turn_completed'
+                          AND record.payload #>> '{turn,status}' = ANY($3::text[])
+                        )
+                        OR (
+                          record.record_kind = 'sidecar'
+                          AND record.payload->>'method' = ANY($4::text[])
+                        )
+                      )
+                    GROUP BY record.thread_id
                 )
                 SELECT
                     requested_session.session_id,
@@ -64,7 +71,7 @@ class PostgresSessionReadStateRepository:
                 JOIN rag_session_meta AS meta
                   ON meta.session_id = requested_session.session_id
                  AND meta.user_id = $2
-                LEFT JOIN chat_session_read_cursors AS cursor
+                LEFT JOIN chat_session_read_state AS cursor
                   ON cursor.session_id = requested_session.session_id
                  AND cursor.user_id = $2
                 LEFT JOIN latest_attention AS latest
@@ -72,7 +79,8 @@ class PostgresSessionReadStateRepository:
                 """,
                 session_ids,
                 user_id,
-                _ATTENTION_EVENTS,
+                list(ATTENTION_TURN_STATUSES),
+                list(ATTENTION_SIDECAR_METHODS),
             )
         return {
             state.session_id: state for state in (_state_from_row(row) for row in rows)
@@ -97,12 +105,20 @@ class PostgresSessionReadStateRepository:
                     WHERE session_id = $1 AND user_id = $2
                 ),
                 latest_attention AS (
-                    SELECT COALESCE(MAX(global_seq), 0) AS global_seq
-                    FROM chat_run_events
-                    WHERE session_id = $1
-                      AND user_id = $2
-                      AND item_kind = 'emitted_event'
-                      AND event->>'event' = ANY($4::text[])
+                    SELECT COALESCE(MAX(record.sequence), 0) AS global_seq
+                    FROM chat_protocol_records AS record
+                    WHERE record.thread_id = $1
+                      AND record.user_id = $2
+                      AND (
+                        (
+                          record.record_kind = 'turn_completed'
+                          AND record.payload #>> '{turn,status}' = ANY($4::text[])
+                        )
+                        OR (
+                          record.record_kind = 'sidecar'
+                          AND record.payload->>'method' = ANY($5::text[])
+                        )
+                      )
                 ),
                 target AS (
                     SELECT LEAST(
@@ -113,14 +129,14 @@ class PostgresSessionReadStateRepository:
                     CROSS JOIN latest_attention AS latest
                 ),
                 upserted AS (
-                    INSERT INTO chat_session_read_cursors (
+                    INSERT INTO chat_session_read_state (
                         user_id, session_id, last_read_global_seq, updated_at
                     )
                     SELECT $2, $1, target.global_seq, NOW()
                     FROM target
                     ON CONFLICT (user_id, session_id) DO UPDATE SET
                         last_read_global_seq = GREATEST(
-                            chat_session_read_cursors.last_read_global_seq,
+                            chat_session_read_state.last_read_global_seq,
                             EXCLUDED.last_read_global_seq
                         ),
                         updated_at = NOW()
@@ -136,7 +152,8 @@ class PostgresSessionReadStateRepository:
                 session_id,
                 user_id,
                 requested_seq,
-                _ATTENTION_EVENTS,
+                list(ATTENTION_TURN_STATUSES),
+                list(ATTENTION_SIDECAR_METHODS),
             )
         return _state_from_row(row) if row is not None else None
 
@@ -145,21 +162,30 @@ class PostgresSessionReadStateRepository:
             count = await conn.fetchval(
                 """
                 WITH latest_attention AS (
-                    SELECT e.session_id, MAX(e.global_seq) AS global_seq
-                    FROM chat_run_events AS e
+                    SELECT record.thread_id AS session_id,
+                           MAX(record.sequence) AS global_seq
+                    FROM chat_protocol_records AS record
                     JOIN rag_session_meta AS meta
-                     ON meta.session_id = e.session_id
+                     ON meta.session_id = record.thread_id
                      AND meta.user_id = $1
                      AND meta.source_kind = 'automation'
                      AND meta.archived_at IS NULL
-                    WHERE e.user_id = $1
-                      AND e.item_kind = 'emitted_event'
-                      AND e.event->>'event' = ANY($2::text[])
-                    GROUP BY e.session_id
+                    WHERE record.user_id = $1
+                      AND (
+                        (
+                          record.record_kind = 'turn_completed'
+                          AND record.payload #>> '{turn,status}' = ANY($2::text[])
+                        )
+                        OR (
+                          record.record_kind = 'sidecar'
+                          AND record.payload->>'method' = ANY($3::text[])
+                        )
+                      )
+                    GROUP BY record.thread_id
                 )
                 SELECT COUNT(*)
                 FROM latest_attention AS latest
-                LEFT JOIN chat_session_read_cursors AS cursor
+                LEFT JOIN chat_session_read_state AS cursor
                   ON cursor.session_id = latest.session_id
                  AND cursor.user_id = $1
                 WHERE latest.global_seq > COALESCE(
@@ -168,6 +194,7 @@ class PostgresSessionReadStateRepository:
                 )
                 """,
                 user_id,
-                _ATTENTION_EVENTS,
+                list(ATTENTION_TURN_STATUSES),
+                list(ATTENTION_SIDECAR_METHODS),
             )
         return int(count or 0)

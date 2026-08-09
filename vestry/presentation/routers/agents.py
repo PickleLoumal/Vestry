@@ -751,7 +751,7 @@ def _enqueue_ws_request_error(subscriber, request, exc: Exception) -> None:
         message = str(exc)
     elif isinstance(exc, ChatTurnControlError):
         code = -32600
-        data = None
+        data = {"code": exc.code, **(exc.data or {})}
         message = str(exc)
     else:
         logger.warning(

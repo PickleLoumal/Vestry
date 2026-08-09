@@ -17,6 +17,10 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import asyncpg
 
+from vestry.application.services.session_read_state import (
+    ATTENTION_SIDECAR_METHODS,
+    ATTENTION_TURN_STATUSES,
+)
 from vestry.attribution.contracts import (
     AnswerDocument,
     AttributedAnswer,
@@ -33,7 +37,6 @@ from vestry.infrastructure.rag.models import (
 )
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
-from vestry.runtime.chat_run_events import ATTENTION_RUNTIME_EVENTS
 
 if TYPE_CHECKING:
     from vestry.attribution.evaluation import ShadowEvaluationResult
@@ -1416,38 +1419,96 @@ class MemoryService:
         await ensure_accounting_barrier_schema(conn)
         self._accounting_barrier_schema_ensured = True
 
-        # A read state is a per-user consumer cursor over the durable session
-        # event log. Keep it separate from rag_session_meta so lifecycle/title
+        # A read state is a per-user consumer cursor over the canonical chat
+        # protocol. Keep it separate from rag_session_meta so lifecycle/title
         # writes cannot accidentally advance what the user has actually seen.
         await conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_session_meta_owner_session_unique
             ON rag_session_meta (user_id, session_id)
         """)
         await conn.execute("""
-            CREATE TABLE IF NOT EXISTS chat_session_read_cursors (
+            CREATE TABLE IF NOT EXISTS chat_session_read_state (
                 user_id TEXT NOT NULL,
                 session_id TEXT NOT NULL,
                 last_read_global_seq BIGINT NOT NULL DEFAULT 0
                     CHECK (last_read_global_seq >= 0),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id),
-                CONSTRAINT chat_session_read_cursors_owner_session_fkey
+                CONSTRAINT chat_session_read_state_owner_session_fkey
                     FOREIGN KEY (user_id, session_id)
                     REFERENCES rag_session_meta (user_id, session_id)
                     ON DELETE CASCADE
             )
         """)
+        legacy_read_state_exists = await conn.fetchval(
+            "SELECT to_regclass('chat_session_read_cursors') IS NOT NULL"
+        )
+        if legacy_read_state_exists:
+            # Preserve the prior read/unread truth while translating the cursor
+            # from the retired runtime-event domain into canonical sequence.
+            await conn.execute(
+                """
+                WITH legacy_attention AS (
+                    SELECT event.session_id, event.user_id,
+                           MAX(event.global_seq) AS sequence
+                    FROM chat_run_events AS event
+                    WHERE event.item_kind = 'emitted_event'
+                      AND event.event->>'event' = ANY($1::text[])
+                    GROUP BY event.session_id, event.user_id
+                ),
+                canonical_attention AS (
+                    SELECT record.thread_id AS session_id, record.user_id,
+                           MAX(record.sequence) AS sequence
+                    FROM chat_protocol_records AS record
+                    WHERE (
+                        record.record_kind = 'turn_completed'
+                        AND record.payload #>> '{turn,status}' = ANY($2::text[])
+                      ) OR (
+                        record.record_kind = 'sidecar'
+                        AND record.payload->>'method' = ANY($3::text[])
+                      )
+                    GROUP BY record.thread_id, record.user_id
+                )
+                INSERT INTO chat_session_read_state (
+                    user_id, session_id, last_read_global_seq, updated_at
+                )
+                SELECT legacy.user_id, legacy.session_id,
+                       CASE
+                         WHEN legacy.last_read_global_seq >= COALESCE(old.sequence, 0)
+                         THEN COALESCE(canonical.sequence, 0)
+                         ELSE 0
+                       END,
+                       legacy.updated_at
+                FROM chat_session_read_cursors AS legacy
+                LEFT JOIN legacy_attention AS old
+                  ON old.session_id = legacy.session_id
+                 AND old.user_id = legacy.user_id
+                LEFT JOIN canonical_attention AS canonical
+                  ON canonical.session_id = legacy.session_id
+                 AND canonical.user_id = legacy.user_id
+                ON CONFLICT (user_id, session_id) DO NOTHING
+                """,
+                [
+                    "run_completed",
+                    "run_failed",
+                    "run_interrupted",
+                    "tool_permission_request",
+                ],
+                list(ATTENTION_TURN_STATUSES),
+                list(ATTENTION_SIDECAR_METHODS),
+            )
+            await conn.execute("DROP TABLE chat_session_read_cursors")
         await conn.execute("""
             DO $$
             BEGIN
                 IF NOT EXISTS (
                     SELECT 1
                     FROM pg_constraint
-                    WHERE conname = 'chat_session_read_cursors_owner_session_fkey'
-                      AND conrelid = 'chat_session_read_cursors'::regclass
+                    WHERE conname = 'chat_session_read_state_owner_session_fkey'
+                      AND conrelid = 'chat_session_read_state'::regclass
                 ) THEN
-                    ALTER TABLE chat_session_read_cursors
-                    ADD CONSTRAINT chat_session_read_cursors_owner_session_fkey
+                    ALTER TABLE chat_session_read_state
+                    ADD CONSTRAINT chat_session_read_state_owner_session_fkey
                     FOREIGN KEY (user_id, session_id)
                     REFERENCES rag_session_meta (user_id, session_id)
                     ON DELETE CASCADE;
@@ -1455,34 +1516,36 @@ class MemoryService:
             END
             $$
         """)
-        # Existing sessions predate read cursors. Seed them at their current
-        # attention cursor once so enabling this capability does not turn the
-        # entire historical session list unread. register_session creates a
-        # zero cursor for every new session, so this backfill cannot advance
-        # unread work after a service restart.
+        # Existing sessions without read state begin at their current canonical
+        # attention cursor. register_session creates a zero cursor for new work.
         await conn.execute("""
-            INSERT INTO chat_session_read_cursors (
+            INSERT INTO chat_session_read_state (
                 user_id, session_id, last_read_global_seq, updated_at
             )
             SELECT
                 meta.user_id,
                 meta.session_id,
                 COALESCE(
-                    MAX(events.global_seq) FILTER (
-                        WHERE events.item_kind = 'emitted_event'
-                          AND events.event->>'event' = ANY($1::text[])
+                    MAX(record.sequence) FILTER (
+                        WHERE (
+                            record.record_kind = 'turn_completed'
+                            AND record.payload #>> '{turn,status}' = ANY($1::text[])
+                          ) OR (
+                            record.record_kind = 'sidecar'
+                            AND record.payload->>'method' = ANY($2::text[])
+                          )
                     ),
                     0
                 ),
                 NOW()
             FROM rag_session_meta AS meta
-            LEFT JOIN chat_run_events AS events
-              ON events.session_id = meta.session_id
-             AND events.user_id = meta.user_id
+            LEFT JOIN chat_protocol_records AS record
+              ON record.thread_id = meta.session_id
+             AND record.user_id = meta.user_id
             WHERE meta.user_id IS NOT NULL
             GROUP BY meta.user_id, meta.session_id
             ON CONFLICT (user_id, session_id) DO NOTHING
-        """, sorted(ATTENTION_RUNTIME_EVENTS))
+        """, list(ATTENTION_TURN_STATUSES), list(ATTENTION_SIDECAR_METHODS))
 
         # Local/desktop MemoryService startup owns the dynamic memory schema.
         # Cloud/Supabase deployments disable this path and use the checked-in
@@ -2397,13 +2460,46 @@ class MemoryService:
 
     async def store_interaction(self, interaction: Interaction) -> None:
         """
-        Store an interaction in canonical history and, when enabled, the
-        expiring short-term retrieval tier.
+        Store canonical history, then build its retrieval projections.
+
+        Turn execution uses the two explicit methods below so the canonical
+        row is committed before the terminal tail dispatches embedding work.
+        This combined method remains the compatibility contract for callers
+        that require both phases before returning.
         """
+        await self.store_interaction_history(interaction)
+        await self.index_interaction(interaction)
+
+    async def store_interaction_history(self, interaction: Interaction) -> None:
+        """Commit the exact session-history row without external model I/O."""
+
         user_id = self._memory_owner_user_id(interaction)
+        await self._store_to_conversations(
+            interaction,
+            user_id=user_id,
+            embedding=None,
+        )
+
+    async def index_interaction(self, interaction: Interaction) -> None:
+        """Idempotently build vector-backed projections from committed history."""
+
+        user_id = self._memory_owner_user_id(interaction)
+        embedding = await self._generate_embedding(
+            interaction.query,
+            input_type="document",
+            user_id=user_id,
+        )
+        await self._store_to_conversations(
+            interaction,
+            user_id=user_id,
+            embedding=embedding,
+        )
         if self._use_tiered:
-            await self.store_interaction_tiered(interaction, user_id=user_id)
-        await self._store_to_conversations(interaction, user_id=user_id)
+            await self.store_interaction_tiered(
+                interaction,
+                user_id=user_id,
+                embedding=embedding,
+            )
 
     async def persist_tool_continuation(
         self,
@@ -2840,16 +2936,12 @@ class MemoryService:
         interaction: Interaction,
         *,
         user_id: str | None = None,
+        embedding: str | None = None,
     ) -> None:
         """Store one interaction in the canonical conversation table."""
         import json as json_lib
 
         owner = user_id or self._interaction_user_id(interaction)
-        emb_str = await self._generate_embedding(
-            interaction.query,
-            input_type="document",
-            user_id=owner,
-        )
         answer_plain_text = (
             interaction.document.plain_text if interaction.document is not None else ""
         )
@@ -2908,6 +3000,10 @@ class MemoryService:
                         tool_permissions = EXCLUDED.tool_permissions,
                         document = EXCLUDED.document,
                         attribution = EXCLUDED.attribution,
+                        embedding = COALESCE(
+                            EXCLUDED.embedding,
+                            rag_conversations.embedding
+                        ),
                         success = EXCLUDED.success
                     """,
                     interaction.interaction_id,
@@ -2926,7 +3022,7 @@ class MemoryService:
                     tool_permissions_json,
                     document_json,
                     attribution_json,
-                    emb_str,
+                    embedding,
                     interaction.success,
                     interaction.created_at,
                 )
@@ -2960,12 +3056,13 @@ class MemoryService:
         interaction: Interaction,
         *,
         user_id: str | None = None,
+        embedding: str | None = None,
     ) -> None:
         """Write an interaction to rag_memory_short with importance_weight and TTL."""
         import json as json_lib
 
         owner = user_id or self._memory_owner_user_id(interaction)
-        emb_str = await self._generate_embedding(
+        emb_str = embedding or await self._generate_embedding(
             interaction.query,
             input_type="document",
             user_id=owner,
@@ -3479,6 +3576,7 @@ class MemoryService:
         await self._store_to_conversations(
             interaction,
             user_id=owner,
+            embedding=None,
         )
         return await self.get_interaction(
             session_id=session_id,
@@ -5212,7 +5310,7 @@ class MemoryService:
             )
             await conn.execute(
                 """
-                INSERT INTO chat_session_read_cursors (
+                INSERT INTO chat_session_read_state (
                     user_id, session_id, last_read_global_seq, updated_at
                 )
                 SELECT user_id, session_id, 0, NOW()

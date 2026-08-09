@@ -164,6 +164,12 @@ class _PostTerminalJobPlan:
     operation: Callable[[], Awaitable[None]]
 
 
+@dataclass(frozen=True, slots=True)
+class _InteractionPersistenceResult:
+    persisted: bool
+    interaction: Interaction | None = None
+
+
 def _automation_session_registration(
     metadata: Mapping[str, Any] | None,
 ) -> dict[str, str] | None:
@@ -977,7 +983,7 @@ class TurnCoordinator:
                 raise RuntimeError("Turn producer ended without canonical context")
             stream_events = _public_runtime_events(public_events)
             admission_route = _admission_route_from_events(stream_events)
-            interaction_persisted = await self._persist_interaction(
+            interaction_persistence = await self._persist_interaction(
                 request,
                 final_result,
                 events=stream_events,
@@ -995,7 +1001,15 @@ class TurnCoordinator:
                     actor=actor,
                 )
             post_terminal_jobs: list[_PostTerminalJobPlan] = []
-            if final_result.status is TurnStatus.COMPLETED and interaction_persisted:
+            interaction_index_plan = self._interaction_index_job_plan(
+                interaction_persistence.interaction
+            )
+            if interaction_index_plan is not None:
+                post_terminal_jobs.append(interaction_index_plan)
+            if (
+                final_result.status is TurnStatus.COMPLETED
+                and interaction_persistence.persisted
+            ):
                 if admission_route is TurnRoute.AGENTIC and not is_onboarding_route(
                     turn_context.current_route
                 ):
@@ -1510,7 +1524,7 @@ class TurnCoordinator:
                     call_id=pending.call_id,
                     actor=actor,
                 )
-            interaction_persisted = await self._persist_interaction(
+            interaction_persistence = await self._persist_interaction(
                 request,
                 final_result,
                 events=stream_events,
@@ -1522,7 +1536,15 @@ class TurnCoordinator:
                 user_id=data_user_id,
             )
             post_terminal_jobs: list[_PostTerminalJobPlan] = []
-            if final_result.status is TurnStatus.COMPLETED and interaction_persisted:
+            interaction_index_plan = self._interaction_index_job_plan(
+                interaction_persistence.interaction
+            )
+            if interaction_index_plan is not None:
+                post_terminal_jobs.append(interaction_index_plan)
+            if (
+                final_result.status is TurnStatus.COMPLETED
+                and interaction_persistence.persisted
+            ):
                 if _admission_route_from_events(
                     stream_events
                 ) is TurnRoute.AGENTIC and not is_onboarding_route(
@@ -1924,6 +1946,21 @@ class TurnCoordinator:
     # Post-terminal job planning and execution
     # ------------------------------------------------------------------
 
+    def _interaction_index_job_plan(
+        self,
+        interaction: Interaction | None,
+    ) -> _PostTerminalJobPlan | None:
+        memory = self._memory_service
+        if interaction is None or memory is None:
+            return None
+        if not callable(getattr(type(memory), "index_interaction", None)):
+            return None
+        return _PostTerminalJobPlan(
+            job_kind="interaction_index",
+            task_name=f"interaction-index-{interaction.interaction_id}",
+            operation=lambda: memory.index_interaction(interaction),
+        )
+
     def _memory_extraction_job_plan(
         self,
         *,
@@ -2186,9 +2223,9 @@ class TurnCoordinator:
         result: TurnOutcome,
         *,
         events: tuple[RuntimeStreamEvent, ...],
-    ) -> bool:
+    ) -> _InteractionPersistenceResult:
         if self._memory_service is None:
-            return True
+            return _InteractionPersistenceResult(persisted=True)
 
         events = _public_runtime_events(events)
         success = result.status is TurnStatus.COMPLETED
@@ -2245,11 +2282,22 @@ class TurnCoordinator:
         )
 
         try:
-            await self._memory_service.store_interaction(interaction)
+            store_history = getattr(
+                type(self._memory_service),
+                "store_interaction_history",
+                None,
+            )
+            if callable(store_history):
+                await self._memory_service.store_interaction_history(interaction)
+            else:
+                await self._memory_service.store_interaction(interaction)
         except Exception as exc:
             logger.warning("turn_interaction_persist_failed", error=str(exc))
-            return False
-        return True
+            return _InteractionPersistenceResult(persisted=False)
+        return _InteractionPersistenceResult(
+            persisted=True,
+            interaction=interaction,
+        )
 
     async def ensure_completed_interaction_persisted(
         self,

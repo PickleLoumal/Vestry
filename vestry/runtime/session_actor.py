@@ -290,6 +290,12 @@ class _SessionSubmission:
     completion: asyncio.Future[SessionSubmissionResult]
 
 
+@dataclass(frozen=True, slots=True)
+class _DeferredTurnStart:
+    op: TurnStartOp
+    completion: asyncio.Future[SessionSubmissionResult] | None = None
+
+
 # ---------------------------------------------------------------------------
 # Subscribers
 # ---------------------------------------------------------------------------
@@ -371,12 +377,14 @@ class SessionActor:
         self._op_queue: asyncio.Queue[_SessionSubmission] = asyncio.Queue(
             maxsize=_OP_QUEUE_MAXSIZE
         )
+        self._turn_admission_lock = asyncio.Lock()
         self._subscribers: set[SessionSubscriber] = set()
         self._loop_task: asyncio.Task[None] | None = None
         self._reconciliation_task: asyncio.Task[None] | None = None
         self._active_turn: asyncio.Task[None] | None = None
         self._active_run_id: str | None = None
-        self._deferred_turns: deque[TurnStartOp] = deque()
+        self._active_turn_finalizing = False
+        self._deferred_turns: deque[_DeferredTurnStart] = deque()
         self._deferred_permission_continuations: deque[ToolPermissionOp] = deque()
         self._active_permission_call_id: str | None = None
         self._continuation_recovery_task: asyncio.Task[None] | None = None
@@ -528,7 +536,16 @@ class SessionActor:
             except Exception as exc:
                 flush_error = exc
 
-        self._deferred_turns.clear()
+        closed_error = ChatTurnControlError(
+            "SESSION_CLOSED",
+            "thread session closed before the op was processed",
+        )
+        while self._deferred_turns:
+            deferred = self._deferred_turns.popleft()
+            if deferred.completion is not None and not deferred.completion.done():
+                deferred.completion.set_result(
+                    SessionSubmissionResult(error=closed_error)
+                )
         self._deferred_permission_continuations.clear()
         while True:
             try:
@@ -539,8 +556,8 @@ class SessionActor:
                 submission.completion.set_result(
                     SessionSubmissionResult(
                         error=ChatTurnControlError(
-                            "SESSION_CLOSED",
-                            "thread session closed before the op was processed",
+                            closed_error.code,
+                            str(closed_error),
                         )
                     )
                 )
@@ -785,7 +802,14 @@ class SessionActor:
                 break
             op = submission.op
             try:
-                result = await self._dispatch(op)
+                if isinstance(op, TurnStartOp):
+                    turn_id = await self._admit_turn_start(op)
+                    if turn_id is None:
+                        self._defer_start_submission(submission)
+                        continue
+                    result = {"turn": _codex_turn_start_response(turn_id)}
+                else:
+                    result = await self._dispatch(op)
             except asyncio.CancelledError:
                 if not submission.completion.done():
                     submission.completion.set_result(
@@ -833,12 +857,7 @@ class SessionActor:
         if self._closed:
             raise ChatTurnControlError("SESSION_CLOSED", "thread session is closed")
         if isinstance(op, TurnStartOp):
-            turn_id = await self._start_turn(op)
-            return (
-                {"turn": _codex_turn_start_response(turn_id)}
-                if turn_id is not None
-                else {"queued": True}
-            )
+            raise AssertionError("turn/start requires correlated admission")
         if isinstance(op, TurnSteerOp):
             turn_id = await self._steer_turn(op)
             return {"turnId": turn_id}
@@ -865,42 +884,84 @@ class SessionActor:
     # -- turn execution -------------------------------------------------
 
     async def _start_turn(self, op: TurnStartOp) -> str | None:
+        """Start an internal turn, retaining it when the executor is occupied."""
+
+        turn_id = await self._admit_turn_start(op)
+        if turn_id is None and not any(
+            pending.op.run_id == op.run_id for pending in self._deferred_turns
+        ):
+            self._deferred_turns.append(_DeferredTurnStart(op=op))
+            logger.info(
+                "session_actor_turn_deferred",
+                session_id=self.session_id,
+                run_id=op.run_id,
+            )
+        return turn_id
+
+    def _defer_start_submission(self, submission: _SessionSubmission) -> None:
+        op = submission.op
+        if not isinstance(op, TurnStartOp):
+            raise AssertionError("only turn/start submissions may be deferred")
+        if any(
+            pending.completion is submission.completion
+            for pending in self._deferred_turns
+        ):
+            return
+        self._deferred_turns.append(
+            _DeferredTurnStart(op=op, completion=submission.completion)
+        )
+        logger.info(
+            "session_actor_turn_submission_deferred",
+            session_id=self.session_id,
+            run_id=op.run_id,
+        )
+
+    async def _admit_turn_start(self, op: TurnStartOp) -> str | None:
+        async with self._turn_admission_lock:
+            return await self._admit_turn_start_locked(op)
+
+    async def _admit_turn_start_locked(self, op: TurnStartOp) -> str | None:
         if self._closed:
             raise ChatTurnControlError("SESSION_CLOSED", "thread session is closed")
         if op.run_id is None:
             op = replace(op, run_id=new_turn_id())
         input_items = op.input_items or ({"type": "text", "text": op.query},)
         await self._persist_thread_runtime_config(op)
-        if self.has_active_turn:
-            if op.queue_if_busy and not any(
-                pending.run_id == op.run_id for pending in self._deferred_turns
-            ):
-                self._deferred_turns.append(op)
-                logger.info(
-                    "session_actor_turn_deferred",
-                    session_id=self.session_id,
-                    run_id=op.run_id,
+        executor_occupied = self.has_active_turn
+        if executor_occupied and self._active_turn_finalizing:
+            return None
+        active = await self._turn_control.active_turn(
+            user_id=op.user_id or self.owner_user_id,
+            thread_id=self.session_id,
+        )
+        resuming_canonical_turn = (
+            active is not None
+            and not executor_occupied
+            and op.intent_resume is not None
+            and active.id == op.run_id
+        )
+        if active is not None and not resuming_canonical_turn:
+            if op.queue_if_busy:
+                return None
+            try:
+                turn_id = await self._turn_control.steer(
+                    user_id=op.user_id or self.owner_user_id,
+                    thread_id=self.session_id,
+                    expected_turn_id=active.id,
+                    client_user_message_id=op.client_user_message_id,
+                    input_items=input_items,
                 )
-                return
-            active = await self._turn_control.active_turn(
-                user_id=op.user_id or self.owner_user_id,
-                thread_id=self.session_id,
-            )
-            if active is None:
-                raise ChatTurnControlError(
-                    "NO_ACTIVE_TURN",
-                    "active turn changed before input admission",
-                )
-            turn_id = await self._turn_control.steer(
-                user_id=op.user_id or self.owner_user_id,
-                thread_id=self.session_id,
-                expected_turn_id=active.id,
-                client_user_message_id=op.client_user_message_id,
-                input_items=input_items,
-            )
+            except ChatTurnControlError as exc:
+                if exc.code == "NO_ACTIVE_TURN" and self.has_active_turn:
+                    self._active_turn_finalizing = True
+                    return None
+                raise
             if turn_id != active.id:
                 raise AssertionError("steered turn identity changed during admission")
-            return op.run_id
+            return turn_id
+        if executor_occupied:
+            self._active_turn_finalizing = True
+            return None
         runtime_metadata = dict(op.runtime_metadata or {})
         resume_lease = (
             op.intent_resume.get("lease_id")
@@ -973,6 +1034,8 @@ class SessionActor:
                     "durable intent has no matching active turn",
                     data={"turnId": op.run_id},
                 )
+        self._active_run_id = turn.id
+        self._active_turn_finalizing = False
         self._active_turn = asyncio.create_task(
             self._run_turn(op),
             name=f"session-turn-{self.session_id}",
@@ -1295,15 +1358,74 @@ class SessionActor:
                     reason="turn_cleanup_without_terminal",
                 )
                 run_usage_registry.discard(run_id)
+            await self._finish_active_executor()
+
+    async def _finish_active_executor(
+        self,
+        *,
+        permission_continuation: bool = False,
+    ) -> None:
+        """Release this executor and drain every immediately admissible successor."""
+
+        current = asyncio.current_task()
+        async with self._turn_admission_lock:
+            if self._active_turn is not current:
+                return
             self._active_turn = None
             self._active_run_id = None
+            self._active_turn_finalizing = False
+            if permission_continuation:
+                self._active_permission_call_id = None
             self.last_active_at = time.monotonic()
-            if self._deferred_permission_continuations and not self._closed:
+            if self._closed:
+                return
+            if self._deferred_permission_continuations:
                 self._start_tool_permission_continuation(
                     self._deferred_permission_continuations.popleft()
                 )
-            elif self._deferred_turns and not self._closed:
-                await self._start_turn(self._deferred_turns.popleft())
+                return
+            await self._admit_next_deferred_turn_locked()
+
+    async def _admit_next_deferred_turn_locked(self) -> None:
+        while self._deferred_turns and not self._closed:
+            deferred = self._deferred_turns.popleft()
+            try:
+                turn_id = await self._admit_turn_start_locked(deferred.op)
+            except ChatTurnControlError as exc:
+                if deferred.completion is not None and not deferred.completion.done():
+                    deferred.completion.set_result(
+                        SessionSubmissionResult(error=exc)
+                    )
+                continue
+            except Exception as exc:
+                logger.warning(
+                    "session_actor_deferred_turn_failed",
+                    session_id=self.session_id,
+                    run_id=deferred.op.run_id,
+                    error=str(exc),
+                )
+                if deferred.completion is not None and not deferred.completion.done():
+                    deferred.completion.set_result(
+                        SessionSubmissionResult(
+                            error=ChatTurnControlError(
+                                "INTERNAL_ERROR",
+                                "deferred turn admission failed",
+                            )
+                        )
+                    )
+                continue
+            if turn_id is None:
+                self._deferred_turns.appendleft(deferred)
+                return
+            if deferred.completion is not None and not deferred.completion.done():
+                deferred.completion.set_result(
+                    SessionSubmissionResult(
+                        result={"turn": _codex_turn_start_response(turn_id)}
+                    )
+                )
+                if self.has_active_turn:
+                    continue
+            return
 
     def _open_turn_stream(
         self,
@@ -1478,6 +1600,8 @@ class SessionActor:
             items=items,
             terminal=terminal,
         )
+        if self._active_run_id == run_id:
+            self._active_turn_finalizing = True
         try:
             await self._deliver_records(records)
         except BaseException:
@@ -1979,16 +2103,7 @@ class SessionActor:
                     reason="continuation_cleanup_without_terminal",
                 )
                 run_usage_registry.discard(run_id)
-            self._active_turn = None
-            self._active_run_id = None
-            self._active_permission_call_id = None
-            self.last_active_at = time.monotonic()
-            if self._deferred_permission_continuations and not self._closed:
-                self._start_tool_permission_continuation(
-                    self._deferred_permission_continuations.popleft()
-                )
-            elif self._deferred_turns and not self._closed:
-                await self._start_turn(self._deferred_turns.popleft())
+            await self._finish_active_executor(permission_continuation=True)
 
     async def _release_tool_permission_continuation_claim(
         self,

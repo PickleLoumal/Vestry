@@ -626,6 +626,19 @@ create table if not exists chat_protocol_thread_state (
 create unique index if not exists idx_session_meta_owner_session_unique
 on rag_session_meta (user_id, session_id);
 
+create table if not exists chat_session_read_state (
+    user_id text not null,
+    session_id text not null,
+    last_read_global_seq bigint not null default 0
+        check (last_read_global_seq >= 0),
+    updated_at timestamptz not null default now(),
+    primary key (user_id, session_id),
+    constraint chat_session_read_state_owner_session_fkey
+        foreign key (user_id, session_id)
+        references rag_session_meta (user_id, session_id)
+        on delete cascade
+);
+
 -- Post-terminal accounting freezes the complete background-work manifest
 -- before clients poll for quiescence. Projections are monotonic and the event
 -- log is append-only/payload-free.
@@ -1110,6 +1123,7 @@ begin
         'chat_thread_metadata',
         'chat_protocol_records',
         'chat_protocol_thread_state',
+        'chat_session_read_state',
         'rag_run_accounting_barriers',
         'rag_run_accounting_jobs',
         'rag_run_accounting_events',
@@ -1286,6 +1300,10 @@ for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 
 create policy chat_protocol_thread_state_owner_all on chat_protocol_thread_state
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy chat_session_read_state_owner_all on chat_session_read_state
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 

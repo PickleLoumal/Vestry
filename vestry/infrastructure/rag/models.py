@@ -49,18 +49,6 @@ class Interaction(BaseModel):
 
     interaction_id: str = Field(description="Unique identifier for this interaction")
     session_id: str = Field(description="Session identifier for grouping conversations")
-    parent_interaction_id: str | None = Field(
-        default=None,
-        description="Previous visible interaction on the active branch path.",
-    )
-    branch_id: str | None = Field(
-        default=None,
-        description="Hidden branch identifier that owns this interaction.",
-    )
-    branch_origin_id: str | None = Field(
-        default=None,
-        description="Interaction where this branch diverged, if any.",
-    )
     query: str = Field(description="The user's original query")
     response_summary: str = Field(description="Summarized response for context")
     tools_used: list[str] = Field(
