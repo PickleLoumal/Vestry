@@ -250,6 +250,30 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - History bars are keyboard-selectable and expose accessible tooltips. Month
   menus must scroll, and hidden-currency labels must remain readable.
 
+### Goals workspace
+
+- A non-empty Goals page has exactly two primary regions: one full-width
+  all-Goal baseline chart, then a structural divider, then one full-width
+  selectable Goal list. Do not restore a KPI strip, narrow Goal rail, selected
+  Goal detail column, factor matrix, or funding-detail panel to the default
+  page.
+- Use one full-width indexed multi-series time-series chart. Each enabled Goal
+  factor is a series whose visible name is the factor label (`Savings rate`,
+  `Liquidity coverage`, and so on); Goal title is secondary ownership metadata,
+  not the series name or a chart title. Funding progress is its own series when
+  a funding target exists.
+- Normalize every series against its own direction-aware Critical→Healthy
+  interval so heterogeneous percentages, months, and currency share one honest
+  attainment index: Critical = `0`, Healthy = `100`. Render those two values as
+  shared threshold/reference lines. Raw values and units remain available in
+  the tooltip; never put raw heterogeneous values on one Y axis or split the
+  default chart into fixed half-width facets.
+- Keep all Goal series visible. List selection may emphasize the matching
+  series but must not filter other Goal series out.
+- Round every displayed Goal number to two decimal places. Monetary values must
+  render through the shared `MoneyParts` component, including chart tooltips and
+  list values; do not hand-build currency typography.
+
 ## Surfaces and Visual Hierarchy
 
 - Use one surface per hierarchy level. Do not nest a card inside another card merely to present a label/value pair.

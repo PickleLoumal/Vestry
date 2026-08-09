@@ -63,10 +63,12 @@ Use this skill to keep Vestry work reviewable and recoverable. It complements im
 - **Session precedence**: When two remembered decisions appear to conflict,
   read [session-precedence.md](session-precedence.md). It records the normalized
   July 21-22, 2026 decision order and explicitly marks superseded conclusions.
-- **Git, Linear, and PR handoff**: Before staging, committing, pushing, opening
-  or editing a PR, merging, or checking release attribution, read
-  [release-handoff.md](release-handoff.md). It owns commit shape, Linear issue
-  mapping, release-PR writing, and post-merge sync.
+- **Git, Linear, PR, and status-update handoff**: Before estimating or mutating
+  Linear issues, staging, committing, pushing, opening or editing a PR, writing
+  a Project/Initiative status update, merging, or checking release attribution,
+  read [release-handoff.md](release-handoff.md). It owns commit shape, Linear
+  issue mapping and estimates, release-PR/status-update writing, and post-merge
+  sync.
 - **Desktop shipment**: For packaging, signing, notarization, publication,
   rollout, recovery, or release verification, load the separate
   [vestry-desktop-release skill](../vestry-desktop-release/SKILL.md) after this
@@ -430,6 +432,11 @@ unless the user explicitly requests that action. When authorized, read
 [release-handoff.md](release-handoff.md) before acting. It contains the complete
 dirty-diff mapping, commit-message, issue-attribution, PR-writing, and merge-sync
 contract.
+
+Treat Linear issues, commits, PRs, releases, and Project/Initiative status
+updates as separate mutation surfaces. Authorization to slice and commit a diff
+does not authorize a status update; an explicit `no update` instruction is a
+hard prohibition on creating or editing Project/Initiative updates.
 
 Desktop packaging, signing, notarization, updater publication, rollout, and
 recovery additionally require the separate
