@@ -22,32 +22,6 @@ import type {
 
 export type ChatHistoryState = ChatMessage[]
 
-export type AnswerPreviewOperation =
-  | { kind: 'append'; text: string }
-  | { kind: 'retract'; chars: number }
-  | { kind: 'reset' }
-
-const applyAnswerPreviewOperations = (
-  initial: string,
-  operations: AnswerPreviewOperation[]
-): string | undefined => {
-  let preview = initial
-  for (const operation of operations) {
-    switch (operation.kind) {
-      case 'append':
-        preview += operation.text
-        break
-      case 'retract':
-        preview = preview.slice(0, -Math.max(0, operation.chars))
-        break
-      case 'reset':
-        preview = ''
-        break
-    }
-  }
-  return preview || undefined
-}
-
 export interface CommitAssistantDonePayload {
   messageId: number
   interactionId: string
@@ -74,19 +48,19 @@ export type ChatPageAction =
       type: 'set_message_streaming_state'
       messageId: number
       isLoading: boolean
-      sseComplete: boolean
+      streamComplete: boolean
+    }
+  | {
+      type: 'set_message_turn_timing'
+      messageId: number
+      thinkingStartTime: number | null
+      durationMs: number | null
     }
   | { type: 'append_thinking_chunks'; messageId: number; chunks: ThinkingTimelineEvent[] }
   | { type: 'upsert_run_timeline_items'; messageId: number; items: RunTimelineItem[] }
   | { type: 'append_reasoning_text'; messageId: number; text: string }
-  | { type: 'append_answer_preview'; messageId: number; delta: string }
-  | { type: 'retract_answer_preview'; messageId: number; chars: number }
-  | { type: 'reset_answer_preview'; messageId: number }
-  | {
-      type: 'apply_answer_preview_operations'
-      messageId: number
-      operations: AnswerPreviewOperation[]
-    }
+  | { type: 'set_reasoning_text'; messageId: number; text: string }
+  | { type: 'set_canonical_assistant_text'; messageId: number; text: string }
   | { type: 'upsert_artifact'; messageId: number; artifact: ArtifactPayload }
   | { type: 'upsert_proposal_group'; messageId: number; group: ProposalGroupView }
   | { type: 'upsert_tool_permission'; messageId: number; permission: ToolPermissionState }
@@ -105,7 +79,7 @@ export type ChatPageAction =
   | { type: 'commit_assistant_done'; payload: CommitAssistantDonePayload }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
   | { type: 'settle_run_timeline_tools'; messageId: number; summary: string }
-  | { type: 'mark_sse_complete'; messageId: number }
+  | { type: 'mark_stream_complete'; messageId: number }
   | {
       /**
        * Merge the `session_state` sidecar frame (VES-168 a-session-state) into
@@ -170,7 +144,6 @@ const commitAssistantDone = (
     isLoading: false,
     content: answer.document.plain_text,
     document: answer.document,
-    answerPreview: undefined,
     attribution: answer.attribution,
     artifacts: mergeArtifacts(message.artifacts, payload.artifacts),
     proposalGroups: (payload.proposalGroups ?? []).reduce(
@@ -219,12 +192,21 @@ export const chatPageActions = {
   setMessageStreamingState: (
     messageId: number,
     isLoading: boolean,
-    sseComplete: boolean
+    streamComplete: boolean
   ): ChatPageAction => ({
     type: 'set_message_streaming_state',
     messageId,
     isLoading,
-    sseComplete,
+    streamComplete,
+  }),
+  setMessageTurnTiming: (
+    messageId: number,
+    timing: { thinkingStartTime: number | null; durationMs: number | null }
+  ): ChatPageAction => ({
+    type: 'set_message_turn_timing',
+    messageId,
+    thinkingStartTime: timing.thinkingStartTime,
+    durationMs: timing.durationMs,
   }),
   appendThinkingChunks: (messageId: number, chunks: ThinkingTimelineEvent[]): ChatPageAction => ({
     type: 'append_thinking_chunks',
@@ -246,27 +228,15 @@ export const chatPageActions = {
     messageId,
     text,
   }),
-  appendAnswerPreview: (messageId: number, delta: string): ChatPageAction => ({
-    type: 'append_answer_preview',
+  setReasoningText: (messageId: number, text: string): ChatPageAction => ({
+    type: 'set_reasoning_text',
     messageId,
-    delta,
+    text,
   }),
-  retractAnswerPreview: (messageId: number, chars: number): ChatPageAction => ({
-    type: 'retract_answer_preview',
+  setCanonicalAssistantText: (messageId: number, text: string): ChatPageAction => ({
+    type: 'set_canonical_assistant_text',
     messageId,
-    chars,
-  }),
-  resetAnswerPreview: (messageId: number): ChatPageAction => ({
-    type: 'reset_answer_preview',
-    messageId,
-  }),
-  applyAnswerPreviewOperations: (
-    messageId: number,
-    operations: AnswerPreviewOperation[]
-  ): ChatPageAction => ({
-    type: 'apply_answer_preview_operations',
-    messageId,
-    operations,
+    text,
   }),
   upsertArtifact: (messageId: number, artifact: ArtifactPayload): ChatPageAction => ({
     type: 'upsert_artifact',
@@ -317,8 +287,8 @@ export const chatPageActions = {
     messageId,
     summary,
   }),
-  markSseComplete: (messageId: number): ChatPageAction => ({
-    type: 'mark_sse_complete',
+  markStreamComplete: (messageId: number): ChatPageAction => ({
+    type: 'mark_stream_complete',
     messageId,
   }),
   mergeSessionState: (input: {
@@ -364,7 +334,16 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         isLoading: action.isLoading,
-        sseComplete: action.sseComplete,
+        streamComplete: action.streamComplete,
+      }))
+
+    case 'set_message_turn_timing':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        ...(action.thinkingStartTime !== null
+          ? { thinkingStartTime: action.thinkingStartTime }
+          : {}),
+        durationMs: action.durationMs,
       }))
 
     case 'append_thinking_chunks':
@@ -386,28 +365,17 @@ export const chatPageReducer = (
         reasoningText: (message.reasoningText ?? '') + action.text,
       }))
 
-    case 'append_answer_preview':
+    case 'set_reasoning_text':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
-        answerPreview: `${message.answerPreview ?? ''}${action.delta}`,
+        reasoningText: action.text || undefined,
       }))
 
-    case 'retract_answer_preview':
+    case 'set_canonical_assistant_text':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
-        answerPreview: (message.answerPreview ?? '').slice(0, -Math.max(0, action.chars)),
-      }))
-
-    case 'reset_answer_preview':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        answerPreview: undefined,
-      }))
-
-    case 'apply_answer_preview_operations':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        answerPreview: applyAnswerPreviewOperations(message.answerPreview ?? '', action.operations),
+        role: 'strategist',
+        content: action.text,
       }))
 
     case 'upsert_artifact':
@@ -453,7 +421,6 @@ export const chatPageReducer = (
           content: answer.document.plain_text,
           document: answer.document,
           attribution: answer.attribution,
-          answerPreview: undefined,
         }
       })
 
@@ -470,7 +437,6 @@ export const chatPageReducer = (
         content: `Error: ${action.errorMessage}`,
         document: null,
         attribution: null,
-        answerPreview: undefined,
         artifacts: [],
         proposalGroups: [],
         usage: null,
@@ -484,10 +450,10 @@ export const chatPageReducer = (
         runTimeline: settleRunningRunTimelineTools(message.runTimeline, action.summary),
       }))
 
-    case 'mark_sse_complete':
+    case 'mark_stream_complete':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
-        sseComplete: true,
+        streamComplete: true,
         isLoading: false,
       }))
 

@@ -24,7 +24,7 @@ const buildStrategistMessage = (overrides: Partial<ChatMessage> = {}): ChatMessa
   content: '',
   timestamp: '10:00:01',
   isLoading: true,
-  sseComplete: false,
+  streamComplete: false,
   thinkingSteps: [],
   thinkingStartTime: 123,
   runTimeline: [],
@@ -69,7 +69,6 @@ const buildProposalGroup = (overrides: Partial<ProposalGroupView> = {}): Proposa
       action_type: 'create_transaction',
       status: 'proposed',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'rev-1',
         supersedes_revision_id: null,
@@ -102,6 +101,7 @@ describe('chatPageReducer', () => {
       itemId: 'message-1',
       phase: 'commentary',
       text: 'Checking the ledger.',
+      completedAtMs: null,
     }
     const running: RunTimelineItem = {
       kind: 'tool',
@@ -292,8 +292,8 @@ describe('chatPageReducer', () => {
       ],
     })
 
-    state = chatPageReducer(state, chatPageActions.markSseComplete(2))
-    expect(state[0]).toMatchObject({ isLoading: false, sseComplete: true })
+    state = chatPageReducer(state, chatPageActions.markStreamComplete(2))
+    expect(state[0]).toMatchObject({ isLoading: false, streamComplete: true })
   })
 
   it('appends thinking and reasoning through their public actions', () => {

@@ -60,7 +60,8 @@ export type RunTimelineItem =
       itemId: string
       phase: 'commentary'
       text: string
-      status?: 'streaming' | 'completed'
+      /** Canonical item completion; null remains valid after a turn interruption. */
+      completedAtMs: number | null
     }
   | {
       kind: 'activity'
@@ -72,7 +73,8 @@ export type RunTimelineItem =
       kind: 'thinking'
       itemId: string
       text: string
-      status: 'streaming' | 'completed' | 'truncated' | 'error' | 'cancelled'
+      /** Canonical item lifecycle timestamp; activity is derived with the owning turn. */
+      completedAtMs: number | null
       /** Request-to-window-completion duration supplied by the server. */
       durationMs?: number | null
       finishReason?: string | null
@@ -149,14 +151,16 @@ export interface ChatMessage {
   id: number
   role: 'user' | 'strategist' | 'system'
   content: string
+  /** Stable Codex client identity used to reconcile optimistic user items. */
+  clientUserMessageId?: string
   mentions?: ChatMention[]
   timestamp: string
   interactionId?: string
   ref?: string
   response?: ChatResponse
   isLoading?: boolean
-  /** False until the analyze SSE HTTP stream closes; omit/undefined = already complete (history). */
-  sseComplete?: boolean
+  /** False while the canonical Turn stream is open; omitted means persisted history. */
+  streamComplete?: boolean
   progress?: number // Progress percentage (0.0 - 1.0) for loading messages
   /** Ordered runtime thinking timeline. */
   thinkingSteps?: ThinkingTimelineEvent[]
@@ -169,7 +173,6 @@ export interface ChatMessage {
   /** Canonical final-answer document. This is the sole answer rendering contract. */
   document?: AnswerDocument | null
   /** Live-only answer text shown in the same region until the canonical document arrives. */
-  answerPreview?: string
   /** Claim-to-evidence graph bound to {@link document}. */
   attribution?: AttributionGraphSnapshot | null
   /** Persisted verification hydrated with session history; null means none exists. */

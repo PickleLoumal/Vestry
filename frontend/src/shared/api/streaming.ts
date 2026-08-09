@@ -102,21 +102,17 @@ export type {
   AssistantMessageEvent,
   AssistantMessageStartedEvent,
   AnswerDocumentEvent,
-  AnswerPreviewDeltaEvent,
-  AnswerPreviewEvent,
-  AnswerPreviewResetEvent,
-  AnswerPreviewRetractEvent,
   ArtifactEvent,
   ArtifactPayload,
   ProvenanceLocator,
   ProvenanceRecord,
-  RealtimeRuntimeEvent,
   ReasoningDeltaEvent,
   ReasoningWindowCompletedEvent,
   ReasoningWindowStartedEvent,
   RetrievalEvent,
   RetrievalItem,
   RunCompletedEvent,
+  RunInterruptedEvent,
   RunError,
   RunFailedEvent,
   RunOutput,
@@ -137,14 +133,16 @@ export type {
   VerificationEvent,
   WorkUpdateEvent,
   WorkActivityEvent,
-} from './sse'
+  RuntimeEventHandlers,
+} from './runtimeEvents'
 
 // Runtime consumers need these schemas/functions as ESM values, not only their
 // inferred TypeScript types.
 export {
   normalizeToolDisplay,
   parseRuntimeStreamEvent,
+  RuntimeStreamEventSchema,
   safeParseRuntimeStreamEvent,
   ToolDisplayPayloadSchema,
   ToolExecutionGroupSchema,
-} from './sse'
+} from './runtimeEvents'

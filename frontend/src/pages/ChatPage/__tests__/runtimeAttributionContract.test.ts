@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { EVIDENCE_WIRE_KEYS_BY_SCHEMA } from '@/shared/api/attribution'
 import openApiContract from '@/shared/api/openapi.json'
-import { RuntimeStreamEventSchema, safeParseRuntimeStreamEvent } from '@/shared/api/sse'
+import { RuntimeStreamEventSchema, safeParseRuntimeStreamEvent } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
-import { createRuntimeEventProjectionState, projectRuntimeEvent } from '../runtimeEventProjector'
 
 describe('typed answer runtime contract', () => {
   it('keeps strict frontend evidence value parsers aligned with OpenAPI', () => {
@@ -184,46 +183,6 @@ describe('typed answer runtime contract', () => {
     )
     expect(safeParseRuntimeStreamEvent(runCompletedEvent)).toEqual(
       expect.objectContaining({ success: true })
-    )
-  })
-
-  it('projects answer_document and commits the identical graph from run_completed', () => {
-    const answer = attributedAnswerFixture('Cash runway is stable.')
-    const answerEvent = RuntimeStreamEventSchema.parse({
-      event: 'answer_document',
-      run_id: 'run-typed',
-      sequence: 10,
-      node: 'finalize',
-      ...answer,
-    })
-    const projected = projectRuntimeEvent(answerEvent, createRuntimeEventProjectionState())
-
-    expect(projected.effects).toContainEqual({ type: 'answer_document', ...answer })
-    expect(projected.state.pendingDocument?.plain_text).toBe('Cash runway is stable.')
-
-    const completedEvent = RuntimeStreamEventSchema.parse({
-      event: 'run_completed',
-      run_id: 'run-typed',
-      sequence: 11,
-      node: 'finalize',
-      output: {
-        ...answer,
-        artifacts: [],
-        usage: null,
-        duration_ms: 42,
-        provider_model: 'model',
-      },
-    })
-    const completed = projectRuntimeEvent(completedEvent, projected.state)
-    expect(completed.terminal).toBe('completed')
-    expect(completed.state.hasCommittedAnswer).toBe(true)
-    expect(completed.effects).toContainEqual(
-      expect.objectContaining({
-        type: 'assistant_done',
-        interactionId: 'run-typed',
-        document: answer.document,
-        attribution: answer.attribution,
-      })
     )
   })
 

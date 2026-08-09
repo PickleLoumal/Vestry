@@ -407,40 +407,26 @@ export const ReasoningWindowCompletedEventSchema = RuntimeEventBaseSchema.extend
 export const AssistantMessageStartedEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('assistant_message_started'),
   item_id: z.string().min(1),
-  phase: z.literal('commentary'),
+  phase: z.enum(['commentary', 'final_answer']).nullable(),
   output_index: z.number().int().min(0),
 })
 
-/** Incremental, whitespace-preserving text for one commentary item. */
+/** Incremental, whitespace-preserving text for one assistant-message item. */
 export const AssistantMessageDeltaEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('assistant_message_delta'),
   item_id: z.string().min(1),
-  phase: z.literal('commentary'),
+  phase: z.enum(['commentary', 'final_answer']).nullable(),
   output_index: z.number().int().min(0),
   delta: z.string(),
 })
 
-/** A completed, user-visible assistant item emitted between tool batches. */
+/** A completed Codex-compatible assistant-message item. */
 export const AssistantMessageEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('assistant_message'),
   item_id: z.string().min(1),
-  phase: z.literal('commentary'),
+  phase: z.enum(['commentary', 'final_answer']).nullable(),
   output_index: z.number().int().min(0).default(0),
   text: NonBlankStringSchema,
-})
-
-export const AnswerPreviewDeltaEventSchema = RuntimeEventBaseSchema.extend({
-  event: z.literal('answer_preview_delta'),
-  delta: z.string().min(1),
-})
-
-export const AnswerPreviewRetractEventSchema = RuntimeEventBaseSchema.extend({
-  event: z.literal('answer_preview_retract'),
-  chars: z.number().int().positive(),
-})
-
-export const AnswerPreviewResetEventSchema = RuntimeEventBaseSchema.extend({
-  event: z.literal('answer_preview_reset'),
 })
 
 export const AnswerDocumentEventSchema = RuntimeEventBaseSchema.extend({
@@ -457,6 +443,14 @@ export const ArtifactEventSchema = RuntimeEventBaseSchema.extend({
 export const RunCompletedEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('run_completed'),
   output: RunOutputSchema,
+})
+
+export const RunInterruptedEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('run_interrupted'),
+  reason: z.enum(['interrupted', 'server_restart']),
+  usage: TokenUsageSchema.nullable().optional().default(null),
+  provider_model: z.string().nullable().optional().default(null),
+  provider_attempts: ProviderAttemptSummarySchema,
 })
 
 export const RunFailedEventSchema = RuntimeEventBaseSchema.extend({
@@ -483,12 +477,10 @@ export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   AssistantMessageStartedEventSchema,
   AssistantMessageDeltaEventSchema,
   AssistantMessageEventSchema,
-  AnswerPreviewDeltaEventSchema,
-  AnswerPreviewRetractEventSchema,
-  AnswerPreviewResetEventSchema,
   AnswerDocumentEventSchema,
   ArtifactEventSchema,
   RunCompletedEventSchema,
+  RunInterruptedEventSchema,
   RunFailedEventSchema,
 ])
 
@@ -566,24 +558,12 @@ export type ReasoningWindowCompletedEvent = z.infer<typeof ReasoningWindowComple
 export type AssistantMessageStartedEvent = z.infer<typeof AssistantMessageStartedEventSchema>
 export type AssistantMessageDeltaEvent = z.infer<typeof AssistantMessageDeltaEventSchema>
 export type AssistantMessageEvent = z.infer<typeof AssistantMessageEventSchema>
-export type AnswerPreviewDeltaEvent = z.infer<typeof AnswerPreviewDeltaEventSchema>
-export type AnswerPreviewRetractEvent = z.infer<typeof AnswerPreviewRetractEventSchema>
-export type AnswerPreviewResetEvent = z.infer<typeof AnswerPreviewResetEventSchema>
-export type AnswerPreviewEvent =
-  | AnswerPreviewDeltaEvent
-  | AnswerPreviewRetractEvent
-  | AnswerPreviewResetEvent
-export type RealtimeRuntimeEvent =
-  | AnswerPreviewEvent
-  | ReasoningWindowStartedEvent
-  | ReasoningDeltaEvent
-  | ReasoningWindowCompletedEvent
 export type AnswerDocumentEvent = z.infer<typeof AnswerDocumentEventSchema>
 export type ArtifactEvent = z.infer<typeof ArtifactEventSchema>
 export type RunCompletedEvent = z.infer<typeof RunCompletedEventSchema>
+export type RunInterruptedEvent = z.infer<typeof RunInterruptedEventSchema>
 export type RunFailedEvent = z.infer<typeof RunFailedEventSchema>
 export type RuntimeStreamEvent = z.infer<typeof RuntimeStreamEventSchema>
-export type AnalysisSseEvent = RuntimeStreamEvent
 
 /**
  * WS transport envelope (VES-168 event-sourcing). Pairs the session-monotonic
@@ -608,7 +588,7 @@ export type TokenUsage = z.infer<typeof TokenUsageSchema>
 export type RunOutput = z.infer<typeof RunOutputSchema>
 export type RunError = z.infer<typeof RunErrorSchema>
 
-export interface SseParserOptions {
+export interface RuntimeEventHandlers {
   onRunStarted?: (payload: RunStartedEvent) => void
   onWorkUpdate?: (payload: WorkUpdateEvent) => void
   onWorkActivity?: (payload: WorkActivityEvent) => void
@@ -625,249 +605,10 @@ export interface SseParserOptions {
   onAssistantMessageStarted?: (payload: AssistantMessageStartedEvent) => void
   onAssistantMessageDelta?: (payload: AssistantMessageDeltaEvent) => void
   onAssistantMessage?: (payload: AssistantMessageEvent) => void
-  onAnswerPreviewDelta?: (payload: AnswerPreviewDeltaEvent) => void
-  onAnswerPreviewRetract?: (payload: AnswerPreviewRetractEvent) => void
-  onAnswerPreviewReset?: (payload: AnswerPreviewResetEvent) => void
   onAnswerDocument?: (payload: AnswerDocumentEvent) => void
   onArtifact?: (payload: ArtifactEvent) => void
   onRunCompleted?: (payload: RunCompletedEvent) => void
+  onRunInterrupted?: (payload: RunInterruptedEvent) => void
   onRunFailed?: (payload: RunFailedEvent) => void
   onEvent?: (event: RuntimeStreamEvent) => void
-  onValidationError?: (error: z.ZodError, rawFrame: string) => void
-  throwOnValidationError?: boolean
-}
-
-const splitFrames = (buffer: string): { frames: string[]; remaining: string } => {
-  const frames: string[] = []
-  let normalized = buffer.replace(/\r\n/g, '\n')
-  let separatorIndex = normalized.indexOf('\n\n')
-
-  while (separatorIndex >= 0) {
-    frames.push(normalized.slice(0, separatorIndex))
-    normalized = normalized.slice(separatorIndex + 2)
-    separatorIndex = normalized.indexOf('\n\n')
-  }
-
-  return {
-    frames,
-    remaining: normalized,
-  }
-}
-
-const parseFrame = (rawFrame: string): { event: string; data: string } | null => {
-  const lines = rawFrame
-    .split('\n')
-    .map((line) => line.trimEnd())
-    .filter((line) => !line.startsWith(':'))
-
-  if (lines.length === 0) {
-    return null
-  }
-
-  let event = 'message'
-  const dataLines: string[] = []
-
-  for (const line of lines) {
-    if (line.startsWith('event:')) {
-      event = line.slice('event:'.length).trim()
-      continue
-    }
-
-    if (line.startsWith('data:')) {
-      dataLines.push(line.slice('data:'.length).trimStart())
-    }
-  }
-
-  if (!dataLines.length) {
-    return null
-  }
-
-  return {
-    event,
-    data: dataLines.join('\n'),
-  }
-}
-
-const validateSseEvent = (event: string, payload: unknown): RuntimeStreamEvent | null => {
-  const parsedEvent = parseRuntimeStreamEvent(payload)
-
-  if (event && event !== parsedEvent.event) {
-    if (import.meta.env?.DEV) {
-      console.warn('[SseParser] Ignoring mismatched event frame:', event, parsedEvent.event)
-    }
-    return null
-  }
-
-  return parsedEvent
-}
-
-function processFrame(
-  rawFrame: string,
-  options: SseParserOptions,
-  throwOnError: boolean,
-  onValidationError?: (error: z.ZodError, rawFrame: string) => void
-): void {
-  const parsedFrame = parseFrame(rawFrame)
-
-  if (!parsedFrame) {
-    return
-  }
-
-  let parsedEvent: RuntimeStreamEvent | null = null
-
-  try {
-    const payload = JSON.parse(parsedFrame.data)
-    parsedEvent = validateSseEvent(parsedFrame.event, payload)
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      if (onValidationError) {
-        onValidationError(error, rawFrame)
-      } else if (import.meta.env?.DEV) {
-        console.warn('[SseParser] Zod validation failed:', error.format(), '\nRaw:', rawFrame)
-      }
-
-      if (throwOnError) {
-        throw error
-      }
-      return
-    }
-
-    if (import.meta.env?.DEV) {
-      console.warn('[SseParser] Failed to parse SSE frame:', rawFrame, error)
-    }
-
-    if (throwOnError) {
-      throw error
-    }
-  }
-
-  if (!parsedEvent) {
-    return
-  }
-
-  // Callback failures are runtime failures and must propagate to the caller.
-  options.onEvent?.(parsedEvent)
-
-  switch (parsedEvent.event) {
-    case 'run_started':
-      options.onRunStarted?.(parsedEvent)
-      break
-    case 'work_update':
-      options.onWorkUpdate?.(parsedEvent)
-      break
-    case 'work_activity':
-      options.onWorkActivity?.(parsedEvent)
-      break
-    case 'retrieval':
-      options.onRetrieval?.(parsedEvent)
-      break
-    case 'tool_call':
-      options.onToolCall?.(parsedEvent)
-      break
-    case 'tool_permission_request':
-      options.onToolPermissionRequest?.(parsedEvent)
-      break
-    case 'tool_permission_resolved':
-      options.onToolPermissionResolved?.(parsedEvent)
-      break
-    case 'tool_result':
-      options.onToolResult?.(parsedEvent)
-      break
-    case 'verification':
-      options.onVerification?.(parsedEvent)
-      break
-    case 'reasoning_window_started':
-      options.onReasoningWindowStarted?.(parsedEvent)
-      break
-    case 'reasoning_delta':
-      options.onReasoningDelta?.(parsedEvent)
-      break
-    case 'reasoning_window_completed':
-      options.onReasoningWindowCompleted?.(parsedEvent)
-      break
-    case 'assistant_message_started':
-      options.onAssistantMessageStarted?.(parsedEvent)
-      break
-    case 'assistant_message_delta':
-      options.onAssistantMessageDelta?.(parsedEvent)
-      break
-    case 'assistant_message':
-      options.onAssistantMessage?.(parsedEvent)
-      break
-    case 'answer_preview_delta':
-      options.onAnswerPreviewDelta?.(parsedEvent)
-      break
-    case 'answer_preview_retract':
-      options.onAnswerPreviewRetract?.(parsedEvent)
-      break
-    case 'answer_preview_reset':
-      options.onAnswerPreviewReset?.(parsedEvent)
-      break
-    case 'answer_document':
-      options.onAnswerDocument?.(parsedEvent)
-      break
-    case 'artifact':
-      options.onArtifact?.(parsedEvent)
-      break
-    case 'run_completed':
-      options.onRunCompleted?.(parsedEvent)
-      break
-    case 'run_failed':
-      options.onRunFailed?.(parsedEvent)
-      break
-  }
-}
-
-export async function parseSseResponse(
-  response: Response,
-  options: SseParserOptions
-): Promise<void> {
-  const { onValidationError, throwOnValidationError = false } = options
-
-  if (!response.ok) {
-    throw new Error(`Stream request failed: ${response.status} ${response.statusText}`)
-  }
-
-  if (!response.body) {
-    throw new Error('Response body is null')
-  }
-
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-
-      if (done) {
-        buffer += decoder.decode()
-        const { frames, remaining } = splitFrames(buffer)
-
-        for (const frame of frames) {
-          if (frame.trim()) {
-            processFrame(frame, options, throwOnValidationError, onValidationError)
-          }
-        }
-
-        if (remaining.trim()) {
-          processFrame(remaining, options, throwOnValidationError, onValidationError)
-        }
-
-        break
-      }
-
-      buffer += decoder.decode(value, { stream: true })
-      const { frames, remaining } = splitFrames(buffer)
-      buffer = remaining
-
-      for (const frame of frames) {
-        if (frame.trim()) {
-          processFrame(frame, options, throwOnValidationError, onValidationError)
-        }
-      }
-    }
-  } finally {
-    reader.releaseLock()
-  }
 }
