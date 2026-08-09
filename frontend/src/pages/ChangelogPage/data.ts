@@ -4114,4 +4114,191 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.2.3',
+    'Aug 09, 2026',
+    ['Chat UI', 'Goals', 'Transactions', 'Desktop'],
+    'Canonical conversations, factor goals, and ledger-safe actions',
+    'Vestry 0.2.3 puts conversations, goals, transactions, and approval-gated financial actions on durable canonical records. Goals can now combine several measurable factors with real account funding, Chat can queue and steer follow-ups across windows without losing turn identity, account balances can be reconciled from Chat or Account detail, and selected CSV suggestions can be applied as one recoverable batch. The desktop app also gains a manual update check and safer sidecar recovery.',
+    [
+      group('Highlights', [
+        item(
+          'One measurable Goal portfolio',
+          'Goals now combine factor definitions, health boundaries, lifecycle state, and optional funding in one portfolio. A full-width indexed chart compares every enabled factor against its own Critical-to-Healthy range while the complete Goal list remains available below it.'
+        ),
+        item(
+          'One canonical conversation record',
+          'Live turns, reconnect replay, interruption, queued follow-ups, steering, and forks now use the same durable conversation records. What appears after a refresh follows the same lifecycle that produced the live transcript instead of being reconstructed by a second history path.'
+        ),
+        item(
+          'Approval-gated balance reconciliation',
+          'Ask Vestry to align an account with a statement balance or start from Account detail. The proposal freezes the account, currency, ledger scope, current balance, target balance, and source revision before any reconciliation entry can be posted.'
+        ),
+        item(
+          'Batch application for selected CSV fixes',
+          'Selected AI suggestions can be applied together. Vestry records one durable result for every independent row or atomic transfer group, so a retry returns the same outcomes without replaying changes that already succeeded.'
+        ),
+        item(
+          'Canonical transaction ownership',
+          'Transactions, journal entries, and postings now form one authoritative aggregate. Accounts, budgets, analytics, schedules, imports, reconciliation, and maintenance reads consume the same posted financial flows.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Factor-driven Goal definitions',
+          'A Goal can track required or supporting factors such as savings rate and liquidity coverage, with explicit healthy and critical boundaries, measurement windows, completeness, and current health.'
+        ),
+        item(
+          'Goal lifecycle actions',
+          'Create, revise, activate, archive, and inspect Goals through revisioned definitions instead of the former savings-only record. Stale actions are rejected when the underlying Goal definition has changed.'
+        ),
+        item(
+          'Real Goal funding',
+          'Funding targets can bind to an account and use explicit transfer actions. Funding progress remains distinct from factor health, so a financially funded Goal cannot be mistaken for one whose operating factors are healthy.'
+        ),
+        item(
+          'Goal analysis in Chat',
+          'Typed Goal reads expose the portfolio, factor history, funding state, lifecycle, and source identity to Chat. Goal changes arrive as server-owned proposal groups with the same stale-snapshot protections as other financial writes.'
+        ),
+        item(
+          'Indexed Goal baseline chart',
+          'Every visible series is named after its factor and normalized to a shared attainment index where Critical is 0 and Healthy is 100. Tooltips retain the raw value, unit, Goal owner, and threshold context.'
+        ),
+        item(
+          'Persistent queued follow-ups',
+          'Follow-up messages waiting behind an active turn persist in IndexedDB, synchronize across Vestry windows, and keep one transport owner. Refreshing or opening another window no longer creates a second queue authority.'
+        ),
+        item(
+          'Queue editing and steering controls',
+          'Queued follow-ups can be reordered, edited, deleted, retried, paused, resumed, or steered into the active turn. Accepted steers leave the queue immediately and reconcile with the canonical user item when it arrives.'
+        ),
+        item(
+          'Durable unread conversation state',
+          'Unread attention is tracked as a per-user cursor over canonical conversation records. Progress noise does not mark a session unread, while completed turns and permission requests do.'
+        ),
+        item(
+          'Manual desktop update checks',
+          'The packaged macOS app includes a Check for updates action after updater setup. It reports when no update is available and surfaces update-check failures without changing the configured downgrade policy.'
+        ),
+        item(
+          'Product release history',
+          'The Changelog workspace now presents the user-visible product history as structured releases with narrative highlights, detailed additions, changes, fixes, and security notes.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Transaction writes use one aggregate',
+          'Creating or changing a financial event now validates Transaction, JournalEntry, and Posting ownership together. Reconciliation no longer maintains a separate legacy write model beside the journal.'
+        ),
+        item(
+          'Ledger consumers read posted flows',
+          'Account balances, budget calculations, analytics, subscriptions, installments, imports, CLI operations, and administrative maintenance follow canonical postings and tenant-safe transaction identity.'
+        ),
+        item(
+          'Proposal approval is revision-locked',
+          'Proposal groups validate append-only group, item, and revision ownership before mutation. Approvals execute in one locked unit of work so concurrency or a failed item cannot leave a partially applied group.'
+        ),
+        item(
+          'Conversation live and replay paths are identical',
+          'Turn, item, delta, error, permission, and Vestry sidecar records are decoded through one WebSocket protocol. The retired generic runtime-event transcript and Chat SSE paths are no longer alternate sources of truth.'
+        ),
+        item(
+          'Forks own immutable snapshots',
+          'Forking a conversation copies the selected boundary into a child-owned snapshot. The source turn may continue, while the child cannot absorb later source updates or share mutable turn references.'
+        ),
+        item(
+          'Prompt history follows canonical records',
+          'Model context is rebuilt from thread-owned turn and item records. Interrupted reasoning and completed tool work remain available without synthesizing a cancelled message or reading transient answer previews.'
+        ),
+        item(
+          'Interrupts wait for a durable safe point',
+          'Cancellation is bound to one exact run and completes at a tool-safe termination point. The interrupt response is serialized before the interrupted terminal notification, preventing later output from reviving the stopped turn.'
+        ),
+        item(
+          'Financial approvals use proposal-group resources',
+          'Chat no longer carries a second single-proposal approval channel. Permission resumes, proposal hydration, approval, rejection, conflict recovery, and history replay all use the server-owned proposal group.'
+        ),
+        item(
+          'Goal numbers use consistent financial typography',
+          'Displayed Goal figures round to two decimal places, and monetary values use the shared MoneyParts presentation in lists, funding summaries, proposal cards, and chart tooltips.'
+        ),
+        item(
+          'CSV batch outcomes stay attached to their actions',
+          'Each applied review capability persists its own accepted, rejected, blocked, or needs-user receipt. Mapping barriers and atomic transfer groups retain their original authority across retries.'
+        ),
+        item(
+          'Current product documentation',
+          'The documentation site now reflects the current Ledger, Goals, CSV review, subscriptions, accounts, Automations, Evidence, Chat sessions, AI usage, and recovery journeys.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Commentary stays in authored order',
+          'Provider commentary, reasoning, work, tool activity, and final messages preserve their canonical sequence instead of being reclassified independently by each model adapter.'
+        ),
+        item(
+          'Working duration remains accurate',
+          'Active and completed Working time is derived from the canonical turn lifecycle, avoiding stalled timers and cancelled labels after an interruption or steer.'
+        ),
+        item(
+          'Steers do not duplicate queued messages',
+          'Accepted steer rows disappear immediately but keep their replay identity until the committed user item arrives. Stale active-turn identities recover without submitting the same follow-up twice.'
+        ),
+        item(
+          'Committed turns survive terminal-tail failures',
+          'A failure while writing the final tail of a turn no longer removes already committed conversation records. Deferred submissions resume against the canonical active tip.'
+        ),
+        item(
+          'Goal factor windows stay canonical',
+          'Measurement windows are normalized before identity, validation, and persistence, preventing equivalent factors from producing mismatched definitions or provider tool schemas.'
+        ),
+        item(
+          'Goal tools remain provider-safe',
+          'Goal tool schemas preserve real business fields such as title while removing only incompatible JSON Schema annotations. Expired evaluation timestamps refresh without changing factor identity.'
+        ),
+        item(
+          'Reconciliation proposals match Account detail',
+          'Chat renders the same reconciliation panel and money treatment as Account detail, and its approval strip stays directly above the composer with the frozen adjustment visible.'
+        ),
+        item(
+          'Account transaction headers remain attached',
+          'Recent transaction column headings and rows now share one semantic table with a single sticky header group, preventing the header from drifting away from the table body.'
+        ),
+        item(
+          'Canonical ledger recovery is explicit',
+          'The Accounts workspace no longer imports a removed ledger-creation mutation. If the server-owned canonical ledger is unavailable, the interface presents a recovery state instead of calling an obsolete endpoint.'
+        ),
+        item(
+          'Desktop sidecar discovery preserves unknown processes',
+          'When the preferred local port belongs to a process Vestry cannot identify, startup fails closed and leaves that listener untouched. Only a recognized stale Vestry sidecar may be terminated.'
+        ),
+        item(
+          'Narrow desktop windows keep financial totals visible',
+          'The app toolbar now collapses its flexible drag gap before compressing the spend summary, keeping the complete financial toolbar available at tighter widths.'
+        ),
+        item(
+          'Incomplete CSV units remain selected',
+          'After a batch apply, completed units clear from the selection while blocked or incomplete units remain selected with the next required review explained.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Legacy Chat migration fails closed',
+          'Desktop and cloud migration require a complete, attributable conversion into canonical turns before legacy tables and columns are removed. A partially materialized store is preserved for recovery instead of being guessed through.'
+        ),
+        item(
+          'Tenant-safe transaction persistence',
+          'Canonical transaction, journal, posting, reconciliation, and maintenance paths validate ledger and owner boundaries before reading or changing financial records.'
+        ),
+        item(
+          'Stale balance snapshots cannot post',
+          'A reconciliation proposal is rejected if the account balance, ledger source revision, currency, or frozen proposal version no longer matches the current server state.'
+        ),
+        item(
+          'Unknown local listeners are never killed',
+          'Desktop recovery identifies a stale Vestry sidecar before termination and preserves every listener whose ownership cannot be proven.'
+        ),
+      ]),
+    ]
+  ),
 ]

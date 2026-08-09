@@ -40,6 +40,7 @@ const PRODUCT_VERSIONS = [
   '0.2.0',
   '0.2.1',
   '0.2.2',
+  '0.2.3',
 ] as const
 
 const NON_PRODUCT_VERSIONS = [
@@ -107,6 +108,7 @@ const NARRATIVE_RELEASES = [
   '0.2.0',
   '0.2.1',
   '0.2.2',
+  '0.2.3',
 ] as const
 
 const MINIMUM_ITEMS_BY_RELEASE: Record<string, number> = {
@@ -148,6 +150,7 @@ const MINIMUM_ITEMS_BY_RELEASE: Record<string, number> = {
   '0.2.0': 62,
   '0.2.1': 36,
   '0.2.2': 43,
+  '0.2.3': 42,
 }
 
 describe('product changelog data', () => {
@@ -160,10 +163,10 @@ describe('product changelog data', () => {
     expect(timestamps).toEqual([...timestamps].sort((left, right) => left - right))
   })
 
-  it('classifies all 74 tagged versions as product or non-product', () => {
+  it('classifies all 75 tagged versions as product or non-product', () => {
     const classifiedVersions = new Set([...PRODUCT_VERSIONS, ...NON_PRODUCT_VERSIONS])
 
-    expect(classifiedVersions.size).toBe(74)
+    expect(classifiedVersions.size).toBe(75)
     expect(
       PRODUCT_VERSIONS.some((version) => NON_PRODUCT_VERSIONS.includes(version as never))
     ).toBe(false)
@@ -202,7 +205,7 @@ describe('product changelog data', () => {
       0
     )
 
-    expect(itemCount).toBeGreaterThanOrEqual(870)
+    expect(itemCount).toBeGreaterThanOrEqual(912)
 
     for (const version of NARRATIVE_RELEASES) {
       const entry = CHANGELOG_DATA.find((candidate) => candidate.version === version)
