@@ -73,9 +73,10 @@ describe('TransactionActivityTable', () => {
       'Category',
       'Amount',
     ])
-    expect(headers.every((header) => header.closest('thead') !== null)).toBe(true)
-    expect(headers.every((header) => header.classList.contains('sticky'))).toBe(true)
-    expect(headers.every((header) => header.classList.contains('top-0'))).toBe(true)
+    const headerGroup = headers[0]?.closest('thead')
+    expect(headers.every((header) => header.closest('thead') === headerGroup)).toBe(true)
+    expect(headerGroup).toHaveClass('sticky', 'top-0', 'z-20', 'bg-white')
+    expect(headers.every((header) => !header.classList.contains('sticky'))).toBe(true)
     expect(headers.every((header) => header.classList.contains('text-xs'))).toBe(true)
     expect(row?.closest('tbody')).not.toBeNull()
     expect(row).toHaveClass('[&>td:first-child]:before:w-8')
