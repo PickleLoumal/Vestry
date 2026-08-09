@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import asyncpg
@@ -20,9 +21,10 @@ import vestry.presentation.routers.agents as agents_module
 from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.runtime.chat_protocol import ChatProtocolProjector
 from vestry.runtime.chat_run_events import ChatRunEventStore
+from vestry.runtime.chat_turn_control import ChatProtocolRecord
 from vestry.runtime.contracts import (
-    ReasoningDeltaEvent,
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
@@ -139,8 +141,9 @@ async def _insert_conversation(
         await conn.execute(
             """
             INSERT INTO rag_conversations
-                (id, user_id, session_id, query, response_summary, created_at)
-            VALUES ($1, $2, $3, 'q', 'a', $4)
+                (id, user_id, session_id, query, response_summary,
+                 interaction_kind, created_at)
+            VALUES ($1, $2, $3, 'q', 'a', 'tool_permission_decision', $4)
             ON CONFLICT (id) DO UPDATE SET
                 created_at = EXCLUDED.created_at
             """,
@@ -158,12 +161,29 @@ async def _append(
     *events: RuntimeStreamEvent,
     user_id: str | None = None,
 ) -> None:
-    await store.append_batch(
-        run_id=run_id,
-        session_id=session_id,
-        user_id=user_id,
-        events=list(events),
-    )
+    terminals = [
+        event
+        for event in events
+        if isinstance(event, (RunCompletedEvent, RunInterruptedEvent, RunFailedEvent))
+    ]
+    nonterminals = [event for event in events if event not in terminals]
+    if nonterminals:
+        await store.append_batch(
+            run_id=run_id,
+            session_id=session_id,
+            user_id=user_id,
+            events=nonterminals,
+        )
+    if len(terminals) > 1:
+        raise AssertionError("test helper accepts at most one terminal")
+    if terminals:
+        await store.commit_terminal(
+            run_id=run_id,
+            session_id=session_id,
+            user_id=user_id,
+            items=(),
+            terminal=terminals[0],
+        )
 
 
 def _started(run_id: str, seq: int, *, text: str = "hello") -> RunStartedEvent:
@@ -393,12 +413,58 @@ def _actor(
     )
 
 
-class _TurnChainStub:
-    def __init__(self, turn_ids: tuple[str, ...]) -> None:
-        self.turn_ids = turn_ids
+class _ProtocolRecordStub:
+    def __init__(
+        self,
+        records: tuple[ChatProtocolRecord, ...] = (),
+        error: Exception | None = None,
+    ) -> None:
+        self.records = records
+        self.error = error
 
-    async def thread_turn_ids(self, **_kwargs: Any) -> tuple[str, ...]:
-        return self.turn_ids
+    async def protocol_records(self, **_kwargs: Any) -> tuple[ChatProtocolRecord, ...]:
+        if self.error is not None:
+            raise self.error
+        return self.records
+
+
+def _protocol_record(
+    *,
+    thread_id: str,
+    turn_id: str,
+    sequence: int,
+    record_kind: str,
+    payload: dict[str, Any],
+) -> ChatProtocolRecord:
+    return ChatProtocolRecord(
+        user_id=f"user-{thread_id}",
+        thread_id=thread_id,
+        turn_id=turn_id,
+        sequence=sequence,
+        source_key=f"test:{turn_id}:{sequence}",
+        source_sequence=sequence,
+        record_kind=record_kind,  # type: ignore[arg-type]
+        payload=payload,
+        context_only=False,
+        created_at=_BASE_TIME,
+    )
+
+
+def _replay_actor(
+    *,
+    session_id: str,
+    user_id: str,
+    stub: _ProtocolRecordStub,
+) -> SessionActor:
+    actor = SessionActor(
+        session_id,
+        owner_user_id=user_id,
+        coordinator=None,  # type: ignore[arg-type]
+        event_store=SimpleNamespace(),  # type: ignore[arg-type]
+        turn_control=stub,  # type: ignore[arg-type]
+    )
+    actor._chat_protocol = ChatProtocolProjector(stub)  # type: ignore[arg-type]
+    return actor
 
 
 @pytest.mark.asyncio
@@ -425,9 +491,7 @@ async def test_session_manager_separates_same_session_id_by_owner(
 
 
 @pytest.mark.asyncio
-async def test_fetch_replay_uses_turn_chain_and_keeps_interrupted_reasoning(
-    memory_service: MemoryService,
-) -> None:
+async def test_fetch_replay_uses_turn_chain_and_keeps_interrupted_reasoning() -> None:
     """Interrupted turns stay in the canonical chain; replaced siblings do not."""
     pfx = uuid.uuid4().hex
     session_id = f"sess-{pfx}"
@@ -436,106 +500,84 @@ async def test_fetch_replay_uses_turn_chain_and_keeps_interrupted_reasoning(
     sibling = f"{pfx}-sibling"
     interrupted = f"{pfx}-interrupted"
 
-    actor = _actor(memory_service, session_id, owner_user_id=user_id)
-    actor._turn_control = _TurnChainStub((root, interrupted))  # type: ignore[assignment]
-    store = actor._store
-    await _append(
-        store,
-        session_id,
-        root,
-        _started(root, 0),
-        _completed(root, 1),
+    actor = _replay_actor(
+        session_id=session_id,
         user_id=user_id,
-    )
-    await _append(
-        store,
-        session_id,
-        sibling,
-        _started(sibling, 0),
-        _completed(sibling, 1),
-        user_id=user_id,
-    )
-    await _append(
-        store,
-        session_id,
-        interrupted,
-        _started(interrupted, 0),
-        ReasoningDeltaEvent(
-            run_id=interrupted,
-            sequence=1,
-            window_id=f"{interrupted}:reasoning",
-            delta="中断前的完整思考",
+        stub=_ProtocolRecordStub(
+            (
+                _protocol_record(
+                    thread_id=session_id,
+                    turn_id=root,
+                    sequence=1,
+                    record_kind="turn_completed",
+                    payload={"turn": {"id": root, "status": "completed"}},
+                ),
+                _protocol_record(
+                    thread_id=session_id,
+                    turn_id=interrupted,
+                    sequence=2,
+                    record_kind="item_delta",
+                    payload={
+                        "method": "item/reasoning/textDelta",
+                        "itemId": f"{interrupted}:reasoning",
+                        "contentIndex": 0,
+                        "delta": "中断前的完整思考",
+                    },
+                ),
+                _protocol_record(
+                    thread_id=session_id,
+                    turn_id=interrupted,
+                    sequence=3,
+                    record_kind="turn_completed",
+                    payload={"turn": {"id": interrupted, "status": "interrupted"}},
+                ),
+            )
         ),
-        RunInterruptedEvent(run_id=interrupted, sequence=2),
-        user_id=user_id,
     )
 
     records = await actor.fetch_replay(after_seq=0, user_id=user_id)
-    seen = {r.run_id for r in records}
+    seen = {record.turn_id for record in records}
 
     assert seen == {root, interrupted}
     assert sibling not in seen
     assert any(
-        record.event.get("event") == "reasoning_delta"
-        and record.event.get("delta") == "中断前的完整思考"
+        record.record_kind == "item_delta"
+        and record.payload.get("delta") == "中断前的完整思考"
         for record in records
     )
-    record_seqs = [r.global_seq for r in records]
+    record_seqs = [record.sequence for record in records]
     assert record_seqs == sorted(record_seqs)
 
 
 @pytest.mark.asyncio
-async def test_fetch_replay_with_no_canonical_turns_is_empty(
-    memory_service: MemoryService,
-) -> None:
+async def test_fetch_replay_with_no_canonical_turns_is_empty() -> None:
     """There is no fallback that revives unowned rollout rows."""
     session_id = f"sess-{uuid.uuid4().hex}"
     user_id = f"user-{uuid.uuid4().hex}"
-    actor = _actor(memory_service, session_id, owner_user_id=user_id)
-    actor._turn_control = _TurnChainStub(())  # type: ignore[assignment]
-    store = actor._store
-    run_a = f"{session_id}-a"
-    run_b = f"{session_id}-b"
-
-    await _append(
-        store,
-        session_id,
-        run_a,
-        _started(run_a, 0),
-        _completed(run_a, 1),
+    actor = _replay_actor(
+        session_id=session_id,
         user_id=user_id,
+        stub=_ProtocolRecordStub(),
     )
-    await _append(store, session_id, run_b, _started(run_b, 0), user_id=user_id)
     records = await actor.fetch_replay(after_seq=0, user_id=user_id)
 
     assert records == []
 
 
 @pytest.mark.asyncio
-async def test_fetch_replay_fails_closed_on_turn_chain_error(
-    memory_service: MemoryService,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_fetch_replay_fails_closed_on_turn_chain_error() -> None:
     """A lineage failure cannot leak discarded or foreign branches."""
     pfx = uuid.uuid4().hex
     session_id = f"sess-{pfx}"
     user_id = f"user-{pfx}"
 
-    actor = _actor(memory_service, session_id, owner_user_id=user_id)
-    store = actor._store
-    run_a = f"{pfx}-a"
-    run_b = f"{pfx}-b"
-    await _append(store, session_id, run_a, _started(run_a, 0), user_id=user_id)
-    await _append(store, session_id, run_b, _started(run_b, 0), user_id=user_id)
+    actor = _replay_actor(
+        session_id=session_id,
+        user_id=user_id,
+        stub=_ProtocolRecordStub(error=RuntimeError("canonical replay query failed")),
+    )
 
-    actor._turn_control = _TurnChainStub(())  # type: ignore[assignment]
-
-    async def _boom(**_kwargs: Any) -> tuple[str, ...]:
-        raise RuntimeError("turn chain query failed")
-
-    monkeypatch.setattr(actor._turn_control, "thread_turn_ids", _boom)
-
-    with pytest.raises(RuntimeError, match="turn chain query failed"):
+    with pytest.raises(RuntimeError, match="canonical replay query failed"):
         await actor.fetch_replay(after_seq=0, user_id=user_id)
 
 
