@@ -336,6 +336,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       },
     } as Storage)
     mocks.customFetch.mockReset()
+    mocks.customFetch.mockResolvedValue({ is_unread: false })
     mocks.requestScrollToActiveMessage.mockReset()
     mocks.scrollTranscriptToBottom.mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -598,16 +599,18 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
   it('retries a rendered read cursor after a transient persistence failure', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'retry-read-session'
-    mocks.customFetch
-      .mockRejectedValueOnce(new TypeError('Network request failed'))
-      .mockResolvedValue({ is_unread: false })
 
     const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
       expect(client()?.connect).toHaveBeenCalledWith('retry-read-session', expect.any(Number))
+      expect(mocks.customFetch).toHaveBeenCalled()
     })
+    mocks.customFetch.mockClear()
+    mocks.customFetch
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValue({ is_unread: false })
     vi.useFakeTimers()
 
     act(() => {
@@ -625,14 +628,16 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
   it('does not retry a rendered read cursor after a terminal client error', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'missing-read-session'
-    mocks.customFetch.mockRejectedValue(new FakeApiError(404, { detail: 'Session not found' }))
 
     const { useChatPageController } = await import('../useChatPageController')
     renderHook(() => useChatPageController(), { wrapper })
 
     await waitFor(() => {
       expect(client()?.connect).toHaveBeenCalledWith('missing-read-session', expect.any(Number))
+      expect(mocks.customFetch).toHaveBeenCalled()
     })
+    mocks.customFetch.mockClear()
+    mocks.customFetch.mockRejectedValue(new FakeApiError(404, { detail: 'Session not found' }))
     vi.useFakeTimers()
 
     act(() => {
@@ -704,6 +709,10 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(sentOps().some((op) => (op as { op?: string }).op === 'interrupt')).toBe(false)
     await waitFor(() => {
       expect(client()?.connect).toHaveBeenCalledWith(otherSessionId, expect.any(Number))
+      expect(mocks.customFetch).toHaveBeenCalledWith(
+        `/agents/sessions/${otherSessionId}/read-state`,
+        { method: 'PUT', body: {} }
+      )
     })
   })
 
@@ -722,10 +731,12 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     })
     expect(result.current.chatHistory).toEqual([])
     expect(storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'demo-user')]).toBeUndefined()
-    expect(client()?.connect).toHaveBeenCalledWith(
-      '22222222-2222-2222-2222-222222222222',
-      expect.any(Number)
-    )
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith(
+        '22222222-2222-2222-2222-222222222222',
+        expect.any(Number)
+      )
+    })
   })
 
   it('does not expose the legacy single-proposal approval handler', async () => {

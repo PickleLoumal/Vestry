@@ -180,6 +180,55 @@ describe('ChatTranscriptStore canonical projection', () => {
     ).toEqual(['work:reviewing', 'work:starting', 'reason-order'])
   })
 
+  it('hydrates a live proposal card from the tool result sidecar', () => {
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'))
+    store.ingestSidecarEnvelope('thread-1', {
+      globalSeq: 1,
+      event: {
+        event: 'tool_result',
+        run_id: 'turn-1',
+        sequence: 1,
+        call_id: 'call-reconcile',
+        tool_name: 'propose_account_reconciliation',
+        status: 'success',
+        summary: 'Prepared account reconciliation proposal',
+        output: {
+          proposal_group: {
+            group_id: 'grp-reconcile',
+            kind: 'account_reconciliation',
+            status: 'pending',
+            title: 'Account reconciliation ready',
+            summary: '',
+            version: 1,
+            items: [
+              {
+                item_id: 'item-reconcile',
+                display_order: 1,
+                action_type: 'reconcile_account_balance',
+                status: 'pending',
+                execution_result: null,
+                current_revision: {
+                  revision_id: 'revision-reconcile',
+                  summary: 'Reconcile Daily account',
+                  details: {},
+                  impact_snapshot: {},
+                  payload: {},
+                  status: 'pending',
+                },
+              },
+            ],
+          },
+        },
+        artifacts: [],
+        source: 'orchestrator',
+      },
+    })
+
+    expect(store.getSnapshot('thread-1').messages[0]?.proposalGroups).toMatchObject([
+      { group_id: 'grp-reconcile', kind: 'account_reconciliation' },
+    ])
+  })
+
   it('keeps partial reasoning inactive after interruption without inventing item completion', () => {
     for (const notification of flow().slice(0, 4)) {
       store.ingestCanonical('thread-1', notification)

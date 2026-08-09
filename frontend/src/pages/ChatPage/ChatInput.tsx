@@ -256,6 +256,23 @@ export const ChatInput = memo(function ChatInput({
         <AgentActivityPill state={agentActivityState} />
       </div>
       <div className={cn('pointer-events-auto relative w-full max-w-3xl', containerClassName)}>
+        {!focusMode && turnQueue ? (
+          <div className="relative px-[13px] empty:hidden">
+            <div className="flex min-w-0 flex-col">
+              <ChatInputQueue
+                queue={turnQueue}
+                onSteer={onSteerQueuedTurn}
+                onRetry={onRetryQueuedTurn}
+                onDelete={onDeleteQueuedTurn}
+                onEdit={onEditQueuedTurn}
+                onOpenInSideChat={onOpenQueuedTurnInSideChat}
+                onResume={onResumeQueuedTurns}
+                onReorder={onReorderQueuedTurns}
+                onQueueingPreferenceChange={onQueueingPreferenceChange}
+              />
+            </div>
+          </div>
+        ) : null}
         <div
           data-chat-input-mode={focusMode ? 'focus' : 'default'}
           className={cn(
@@ -265,19 +282,6 @@ export const ChatInput = memo(function ChatInput({
               : 'flex-col rounded-[20px]'
           )}
         >
-          {!focusMode && turnQueue ? (
-            <ChatInputQueue
-              queue={turnQueue}
-              onSteer={onSteerQueuedTurn}
-              onRetry={onRetryQueuedTurn}
-              onDelete={onDeleteQueuedTurn}
-              onEdit={onEditQueuedTurn}
-              onOpenInSideChat={onOpenQueuedTurnInSideChat}
-              onResume={onResumeQueuedTurns}
-              onReorder={onReorderQueuedTurns}
-              onQueueingPreferenceChange={onQueueingPreferenceChange}
-            />
-          ) : null}
           <motion.div
             initial={false}
             animate={animateComposerHeight ? { height: composerHeight } : undefined}

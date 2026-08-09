@@ -34,6 +34,7 @@ import {
   buildUserMessage,
   createBatchedThrottle,
   normalizeStoredProposalGroups,
+  proposalGroupFromToolOutput,
   retrievalSidecarToActivitySteps,
   runTimelineItemKey,
   toolPermissionFromRuntimeRequest,
@@ -154,6 +155,7 @@ type ChatSidecarEvent = Extract<
       | 'retrieval'
       | 'tool_permission_request'
       | 'tool_permission_resolved'
+      | 'tool_result'
       | 'verification'
       | 'answer_document'
       | 'artifact'
@@ -1103,6 +1105,7 @@ export class ChatTranscriptStore {
       case 'retrieval':
       case 'tool_permission_request':
       case 'tool_permission_resolved':
+      case 'tool_result':
       case 'verification':
       case 'answer_document':
       case 'artifact':
@@ -1233,6 +1236,16 @@ export class ChatTranscriptStore {
         this.dispatch(
           sessionId,
           chatPageActions.upsertToolPermission(run.loadingMessageId, permission)
+        )
+        return
+      }
+      case 'tool_result': {
+        if (event.status !== 'success') return
+        const proposalGroup = proposalGroupFromToolOutput(event.tool_name, event.output)
+        if (!proposalGroup) return
+        this.dispatch(
+          sessionId,
+          chatPageActions.upsertProposalGroup(run.loadingMessageId, proposalGroup)
         )
         return
       }

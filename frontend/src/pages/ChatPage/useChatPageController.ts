@@ -5,8 +5,8 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { ApiError, customFetch } from '@/shared/api'
-import { ChatWsRequestError } from '@/shared/api/ws'
 import type { SessionReadStateUpdate } from '@/shared/api/generated/model'
+import { ChatWsRequestError } from '@/shared/api/ws'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -217,10 +217,7 @@ export function useChatPageController({
   const latestAttentionGlobalSeq = snapshot.latestAttentionGlobalSeq
   const isSessionHistoryLoading = !historyReady
   const submittedReadCursorsRef = useRef(new Map<string, number>())
-
-  useEffect(() => {
-    void turnQueue.bindActor(userId)
-  }, [turnQueue, userId])
+  const lastReadStateTriggerRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!queuedEditDraft || queuedEditDraft.threadId === sessionId) return
@@ -535,23 +532,39 @@ export function useChatPageController({
     userId,
   ])
 
-  // The WS cursor is persisted before delivery. Once Chat has actually
-  // rendered an attention event (or replayed it), advance the server cursor
-  // through that exact global_seq. The monotonic backend contract makes this
-  // safe across reconnects, StrictMode effects, and multiple clients.
+  // Codex marks a conversation read when it becomes visible and again when a
+  // visible turn settles. Canonical attention sequences refine that operation
+  // for replayed terminal/permission records; they never come from the retired
+  // runtime-event cursor domain.
   useEffect(() => {
-    if (!historyReady || latestAttentionGlobalSeq <= 0) return
     const submitted = submittedReadCursorsRef.current.get(sessionId) ?? 0
-    if (latestAttentionGlobalSeq <= submitted) return
+    const hasNewAttentionCursor = historyReady && latestAttentionGlobalSeq > submitted
+    const lifecycleTrigger = `${sessionId}:${isProcessing ? 'active' : (snapshot.lastRunOutcome ?? 'visible')}`
+    const shouldMarkLatest = lastReadStateTriggerRef.current !== lifecycleTrigger
+    if (!hasNewAttentionCursor && !shouldMarkLatest) return
 
-    submittedReadCursorsRef.current.set(sessionId, latestAttentionGlobalSeq)
-    const body: SessionReadStateUpdate = {
-      through_global_seq: latestAttentionGlobalSeq,
+    if (hasNewAttentionCursor) {
+      submittedReadCursorsRef.current.set(sessionId, latestAttentionGlobalSeq)
     }
+    if (shouldMarkLatest) lastReadStateTriggerRef.current = lifecycleTrigger
+    const body: SessionReadStateUpdate = hasNewAttentionCursor
+      ? { through_global_seq: latestAttentionGlobalSeq }
+      : {}
     let cancelled = false
     let persisted = false
     let retryAttempt = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
+    const releaseSubmission = () => {
+      if (
+        hasNewAttentionCursor &&
+        submittedReadCursorsRef.current.get(sessionId) === latestAttentionGlobalSeq
+      ) {
+        submittedReadCursorsRef.current.delete(sessionId)
+      }
+      if (lastReadStateTriggerRef.current === lifecycleTrigger) {
+        lastReadStateTriggerRef.current = null
+      }
+    }
 
     const persistReadCursor = () => {
       void customFetch(`/agents/sessions/${encodeURIComponent(sessionId)}/read-state`, {
@@ -565,9 +578,7 @@ export function useChatPageController({
         .catch((error: unknown) => {
           if (cancelled) return
           if (!isRetryableReadStateError(error)) {
-            if (submittedReadCursorsRef.current.get(sessionId) === latestAttentionGlobalSeq) {
-              submittedReadCursorsRef.current.delete(sessionId)
-            }
+            releaseSubmission()
             return
           }
           retryAttempt += 1
@@ -580,14 +591,9 @@ export function useChatPageController({
     return () => {
       cancelled = true
       if (retryTimer !== undefined) clearTimeout(retryTimer)
-      if (
-        !persisted &&
-        submittedReadCursorsRef.current.get(sessionId) === latestAttentionGlobalSeq
-      ) {
-        submittedReadCursorsRef.current.delete(sessionId)
-      }
+      if (!persisted) releaseSubmission()
     }
-  }, [historyReady, latestAttentionGlobalSeq, sessionId])
+  }, [historyReady, isProcessing, latestAttentionGlobalSeq, sessionId, snapshot.lastRunOutcome])
 
   // Derive turn-started / settled side effects from the store's isProcessing
   // transitions (the run itself is driven by the resident ingest, not here).

@@ -1,5 +1,5 @@
 import { waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ChatWindowCoordinator } from '../chatWindowCoordinator'
 
 describe('ChatWindowCoordinator', () => {
@@ -45,5 +45,30 @@ describe('ChatWindowCoordinator', () => {
     expect(second.isOwner('thread-1')).toBe(true)
     first.dispose()
     second.dispose()
+  })
+
+  it('forwards a critical follower intent without re-running owner election', async () => {
+    const owner = new ChatWindowCoordinator()
+    const follower = new ChatWindowCoordinator()
+    await owner.bindActor('actor-1')
+    await follower.bindActor('actor-1')
+    owner.setIntentHandler(async () => 'steered')
+
+    expect(await owner.ensureThreadRole('thread-1')).toBe('owner')
+    expect(await follower.ensureThreadRole('thread-1')).toBe('follower')
+    const requestLock = vi.spyOn(navigator.locks, 'request')
+    const electionCount = requestLock.mock.calls.length
+
+    await expect(
+      follower.requestIntent<string>('thread-1', {
+        kind: 'steer-queued',
+        payload: { clientUserMessageId: 'queued-1' },
+      })
+    ).resolves.toBe('steered')
+    expect(requestLock).toHaveBeenCalledTimes(electionCount)
+
+    requestLock.mockRestore()
+    owner.dispose()
+    follower.dispose()
   })
 })

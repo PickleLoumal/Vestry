@@ -11,7 +11,7 @@ export interface ChatTurnSubmission {
   createdAt?: number
 }
 
-export type ChatQueueDelivery = 'queued' | 'pendingStart' | 'pendingSteer'
+export type ChatQueueDelivery = 'queued' | 'pendingStart' | 'pendingSteer' | 'acceptedSteer'
 export type ChatQueuePausedReason = 'interrupted' | 'sendFailed'
 export type ChatQueueingPreference = 'queue' | 'steer'
 
@@ -704,7 +704,15 @@ export class QueuedFollowUpsStore {
       const index = state.items.findIndex(
         (item) => item.submission.clientUserMessageId === clientUserMessageId
       )
-      if (index >= 0) state.items.splice(index, 1)
+      const item = index >= 0 ? state.items[index] : undefined
+      if (item?.delivery === 'pendingStart') {
+        state.items.splice(index, 1)
+      } else if (item?.delivery === 'pendingSteer') {
+        // A replayed/live user item proves the steer reached the server, so it
+        // must not be sent again. Keep its restore payload until item/completed.
+        item.delivery = 'acceptedSteer'
+        item.pausedReason = null
+      }
     }
     if (state.items.length === 0) state.pausedReason = null
     this.changed(threadId)
@@ -766,12 +774,61 @@ export class QueuedFollowUpsStore {
     return true
   }
 
+  rerouteSteerAsStart(threadId: string, clientUserMessageId: string): ChatTurnSubmission | null {
+    const state = this.state(threadId)
+    const item = state.items.find(
+      (candidate) => candidate.submission.clientUserMessageId === clientUserMessageId
+    )
+    if (!item || item.delivery !== 'pendingSteer') return null
+    state.activeTurnId = null
+    state.interruptPending = false
+    state.pausedReason = null
+    item.delivery = 'pendingStart'
+    item.pausedReason = null
+    state.startPending = item.submission
+    this.changed(threadId)
+    return item.submission
+  }
+
+  rebindPendingSteer(
+    threadId: string,
+    clientUserMessageId: string,
+    actualTurnId: string
+  ): Extract<ChatSubmissionRoute, { kind: 'steer' }> | null {
+    const state = this.state(threadId)
+    const item = state.items.find(
+      (candidate) => candidate.submission.clientUserMessageId === clientUserMessageId
+    )
+    if (!item || item.delivery !== 'pendingSteer' || !actualTurnId) return null
+    state.activeTurnId = actualTurnId
+    this.changed(threadId)
+    return { kind: 'steer', submission: item.submission, turnId: actualTurnId }
+  }
+
+  /**
+   * Codex removes a queued row as soon as turn/steer is accepted, while
+   * retaining the original message until the canonical user item commits.
+   * Keep that recovery payload in the one durable QueueStore, but exclude it
+   * from the visible queued-message projection.
+   */
+  resolveSteer(threadId: string, clientUserMessageId: string): boolean {
+    const state = this.state(threadId)
+    const item = state.items.find(
+      (candidate) => candidate.submission.clientUserMessageId === clientUserMessageId
+    )
+    if (!item || item.delivery !== 'pendingSteer') return false
+    item.delivery = 'acceptedSteer'
+    item.pausedReason = null
+    this.changed(threadId)
+    return true
+  }
+
   commitSteer(threadId: string, clientUserMessageId: string | null): ChatTurnSubmission | null {
     if (!clientUserMessageId) return null
     const state = this.state(threadId)
     const index = state.items.findIndex(
       (item) =>
-        item.delivery === 'pendingSteer' &&
+        (item.delivery === 'pendingSteer' || item.delivery === 'acceptedSteer') &&
         item.submission.clientUserMessageId === clientUserMessageId
     )
     if (index < 0) return null
@@ -876,7 +933,7 @@ export class QueuedFollowUpsStore {
       state.startPending = null
     }
     state.items = state.items.map((item) =>
-      item.delivery === 'pendingSteer'
+      item.delivery === 'pendingSteer' || item.delivery === 'acceptedSteer'
         ? { ...item, delivery: 'queued', pausedReason: 'sendFailed' }
         : item
     )
@@ -891,7 +948,9 @@ export class QueuedFollowUpsStore {
 
   private settleCompleted(threadId: string, state: ThreadQueueState): ChatTurnSettlement {
     state.startPending = null
-    const uncommittedSteer = state.items.find((item) => item.delivery === 'pendingSteer')
+    const uncommittedSteer = state.items.find(
+      (item) => item.delivery === 'pendingSteer' || item.delivery === 'acceptedSteer'
+    )
     if (uncommittedSteer) {
       uncommittedSteer.delivery = 'queued'
       uncommittedSteer.pausedReason = 'sendFailed'
@@ -969,14 +1028,16 @@ export class QueuedFollowUpsStore {
     const snapshot: ChatTurnQueueSnapshot = {
       activeTurnId: state.activeTurnId,
       startPending: state.startPending !== null,
-      pendingSteers: state.items.filter((item) => item.delivery === 'pendingSteer').length,
+      pendingSteers: state.items.filter(
+        (item) => item.delivery === 'pendingSteer' || item.delivery === 'acceptedSteer'
+      ).length,
       queuedMessages: state.items.filter((item) => item.delivery === 'queued').length,
       interruptPending: state.interruptPending,
       queueingPreference: this.queueingPreference,
       pausedReason: state.pausedReason,
       supported: this.supported,
       unsupportedReason: this.unsupportedReason,
-      items: state.items.map(copyItem),
+      items: state.items.filter((item) => item.delivery !== 'acceptedSteer').map(copyItem),
     }
     this.snapshots.set(threadId, snapshot)
     return snapshot

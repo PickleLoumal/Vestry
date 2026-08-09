@@ -79,6 +79,20 @@ type ChatThreadFrame =
 const isMissingActiveTurnInterruptError = (error: unknown): boolean =>
   error instanceof ChatWsRequestError && error.message.trim() === 'no active turn to interrupt'
 
+const isMissingActiveTurnSteerError = (error: unknown): boolean =>
+  error instanceof ChatWsRequestError && error.code === 'NO_ACTIVE_TURN'
+
+const mismatchedSteerTurnId = (error: unknown): string | null => {
+  if (!(error instanceof ChatWsRequestError) || error.code !== 'EXPECTED_TURN_MISMATCH') return null
+  const actualTurnId = error.data?.actualTurnId
+  return typeof actualTurnId === 'string' && actualTurnId ? actualTurnId : null
+}
+
+type ChatSteerRoute = Extract<
+  Awaited<ReturnType<QueuedFollowUpsStore['routeForTransport']>>,
+  { kind: 'steer' }
+>
+
 const monotonicNow = (): number =>
   typeof performance === 'undefined' ? Date.now() : performance.now()
 
@@ -454,16 +468,16 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
           if (message.item.type !== 'userMessage') return
           turnQueueRef.current.observeTurnStarted(sessionId, message.turnId, message.item.clientId)
-          turnQueueRef.current.commitSteer(sessionId, message.item.clientId)
           const clientTurnId = message.item.clientId
           const timing = clientTurnId ? clientTurnTimingsRef.current.get(clientTurnId) : undefined
           if (clientTurnId && timing?.sessionId === sessionId) {
             runClientTurnIdsRef.current.set(message.turnId, clientTurnId)
           }
         },
-        onItemCompleted: () => {
-          // The committed user item is already projected by `item/started`.
-          // Codex emits `item/completed` to close the lifecycle; no second row is created.
+        onItemCompleted: (message) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          if (message.item.type !== 'userMessage') return
+          turnQueueRef.current.commitSteer(sessionId, message.item.clientId)
         },
         onTurnStarted: (message) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
@@ -713,15 +727,112 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   )
   startClaimedSubmissionRef.current = startClaimedSubmission
 
+  const restartStaleSteer = useCallback(
+    async (sessionId: string, route: ChatSteerRoute): Promise<boolean> => {
+      const submission = turnQueueRef.current.rerouteSteerAsStart(
+        sessionId,
+        route.submission.clientUserMessageId
+      )
+      store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
+      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+        kind: 'local-steer-rejected',
+        clientUserMessageId: route.submission.clientUserMessageId,
+      } satisfies ChatThreadFrame)
+      store.reconcileMissingActiveTurn(sessionId, route.turnId)
+      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+        kind: 'local-missing-active-turn',
+        turnId: route.turnId,
+      } satisfies ChatThreadFrame)
+      return submission ? startClaimedSubmission(sessionId, submission, false) : false
+    },
+    [startClaimedSubmission, store]
+  )
+
+  const rebindMismatchedSteer = useCallback(
+    async (sessionId: string, route: ChatSteerRoute, actualTurnId: string): Promise<boolean> => {
+      const rebound = turnQueueRef.current.rebindPendingSteer(
+        sessionId,
+        route.submission.clientUserMessageId,
+        actualTurnId
+      )
+      if (!rebound) return false
+      store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
+      store.stageLocalSteer(
+        sessionId,
+        {
+          requestId: route.submission.clientUserMessageId,
+          query: route.submission.query,
+          mentions: route.submission.mentions,
+        },
+        actualTurnId
+      )
+      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+        kind: 'local-steer-rejected',
+        clientUserMessageId: route.submission.clientUserMessageId,
+      } satisfies ChatThreadFrame)
+      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+        kind: 'local-steer',
+        submission: route.submission,
+        turnId: actualTurnId,
+      } satisfies ChatThreadFrame)
+      const client = getOrCreateClient(sessionId)
+      try {
+        await client.request<{ turnId: string }>({
+          id: crypto.randomUUID(),
+          method: 'turn/steer',
+          params: {
+            threadId: sessionId,
+            expectedTurnId: actualTurnId,
+            clientUserMessageId: route.submission.clientUserMessageId,
+            input: userInput(route.submission),
+          },
+        })
+        turnQueueRef.current.resolveSteer(sessionId, route.submission.clientUserMessageId)
+        return true
+      } catch (error) {
+        if (error instanceof ChatWsRequestError && error.code === 'TRANSPORT_DISCONNECTED') {
+          return true
+        }
+        if (isMissingActiveTurnSteerError(error)) {
+          return restartStaleSteer(sessionId, rebound)
+        }
+        turnQueueRef.current.rejectSteer(sessionId, route.submission.clientUserMessageId)
+        store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
+        windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+          kind: 'local-steer-rejected',
+          clientUserMessageId: route.submission.clientUserMessageId,
+        } satisfies ChatThreadFrame)
+        return false
+      }
+    },
+    [getOrCreateClient, restartStaleSteer, store, userInput]
+  )
+
+  const recoverSteerAdmissionError = useCallback(
+    async (sessionId: string, route: ChatSteerRoute, error: unknown): Promise<boolean> => {
+      if (error instanceof ChatWsRequestError && error.code === 'TRANSPORT_DISCONNECTED') {
+        return true
+      }
+      if (isMissingActiveTurnSteerError(error)) {
+        return restartStaleSteer(sessionId, route)
+      }
+      const actualTurnId = mismatchedSteerTurnId(error)
+      if (actualTurnId) {
+        return rebindMismatchedSteer(sessionId, route, actualTurnId)
+      }
+      turnQueueRef.current.rejectSteer(sessionId, route.submission.clientUserMessageId)
+      store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
+      windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+        kind: 'local-steer-rejected',
+        clientUserMessageId: route.submission.clientUserMessageId,
+      } satisfies ChatThreadFrame)
+      return false
+    },
+    [rebindMismatchedSteer, restartStaleSteer, store]
+  )
+
   const sendSteer = useCallback(
-    async (
-      sessionId: string,
-      route: Extract<
-        Awaited<ReturnType<QueuedFollowUpsStore['routeForTransport']>>,
-        { kind: 'steer' }
-      >,
-      queuedFollowUp = true
-    ): Promise<boolean> => {
+    async (sessionId: string, route: ChatSteerRoute, queuedFollowUp = true): Promise<boolean> => {
       store.stageLocalSteer(
         sessionId,
         {
@@ -750,18 +861,10 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
               input: userInput(route.submission),
             },
           })
+          turnQueueRef.current.resolveSteer(sessionId, route.submission.clientUserMessageId)
           return true
         } catch (error) {
-          if (error instanceof ChatWsRequestError && error.code === 'TRANSPORT_DISCONNECTED') {
-            return true
-          }
-          turnQueueRef.current.rejectSteer(sessionId, route.submission.clientUserMessageId)
-          store.rejectLocalSteer(sessionId, route.submission.clientUserMessageId)
-          windowCoordinatorRef.current.publishThreadFrame(sessionId, {
-            kind: 'local-steer-rejected',
-            clientUserMessageId: route.submission.clientUserMessageId,
-          } satisfies ChatThreadFrame)
-          return false
+          return recoverSteerAdmissionError(sessionId, route, error)
         }
       }
       return queuedFollowUp
@@ -772,7 +875,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           )
         : send()
     },
-    [getOrCreateClient, store, userInput]
+    [getOrCreateClient, recoverSteerAdmissionError, store, userInput]
   )
   sendSteerRef.current = sendSteer
 
@@ -819,6 +922,10 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   const steerQueuedTurnAsOwner = useCallback(
     async (sessionId: string, clientUserMessageId: string): Promise<boolean> => {
       await queueReadyRef.current
+      const active = store.peekActiveRun(sessionId)
+      if (active?.runId && !turnQueueRef.current.snapshot(sessionId).activeTurnId) {
+        turnQueueRef.current.observeTurnStarted(sessionId, active.runId, active.requestId)
+      }
       const route = await turnQueueRef.current.claimQueuedSteerForTransport(
         sessionId,
         clientUserMessageId
@@ -826,7 +933,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       if (!route) return false
       return sendSteer(sessionId, route)
     },
-    [sendSteer]
+    [sendSteer, store]
   )
 
   const retryQueuedTurnAsOwner = useCallback(

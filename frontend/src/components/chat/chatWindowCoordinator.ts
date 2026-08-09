@@ -143,7 +143,13 @@ export class ChatWindowCoordinator {
     if (!this.actorId || !this.channel || typeof navigator === 'undefined' || !navigator.locks) {
       throw new Error('Chat window coordination is not bound to an authenticated actor.')
     }
-    if (this.roles.get(threadId) === 'owner') return 'owner'
+    const currentRole = this.roles.get(threadId)
+    if (currentRole === 'owner') return 'owner'
+    if (currentRole === 'follower') {
+      const lastSeenAt = this.ownerLastSeenAt.get(threadId) ?? 0
+      if (Date.now() - lastSeenAt < OWNER_UNAVAILABLE_AFTER_MS) return 'follower'
+      this.setRole(threadId, null)
+    }
     const activeElection = this.elections.get(threadId)
     if (activeElection) return activeElection
 

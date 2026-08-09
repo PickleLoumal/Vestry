@@ -442,6 +442,11 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
       pendingSteers: 1,
       queuedMessages: 1,
+      items: [
+        expect.objectContaining({
+          submission: expect.objectContaining({ clientUserMessageId: 'queued-1' }),
+        }),
+      ],
     })
     expect(
       result.current.store
@@ -449,7 +454,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         .messages.filter((message) => message.clientUserMessageId === 'queued-2')
     ).toHaveLength(1)
 
-    const committedSteer = {
+    const startedSteer = {
       type: 'item/started' as const,
       seq: 3,
       item: {
@@ -463,8 +468,22 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       startedAtMs: Date.now(),
     }
     act(() => {
-      wsMocks.FakeChatWsClient.latest?.emitCanonical(committedSteer)
-      wsMocks.FakeChatWsClient.latest?.handlers.onItemStarted?.(committedSteer)
+      wsMocks.FakeChatWsClient.latest?.emitCanonical(startedSteer)
+      wsMocks.FakeChatWsClient.latest?.handlers.onItemStarted?.(startedSteer)
+    })
+    expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
+      pendingSteers: 1,
+      queuedMessages: 1,
+    })
+
+    const completedSteer = {
+      ...startedSteer,
+      type: 'item/completed' as const,
+      completedAtMs: Date.now(),
+    }
+    act(() => {
+      wsMocks.FakeChatWsClient.latest?.emitCanonical(completedSteer)
+      wsMocks.FakeChatWsClient.latest?.handlers.onItemCompleted?.(completedSteer)
     })
     expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
       pendingSteers: 0,
@@ -836,5 +855,127 @@ describe('ChatStreamProvider (event-sourced store)', () => {
             'critical-steer'
       )
     ).toBe(true)
+  })
+
+  it('steers immediately when canonical state owns the active turn identity', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    const client = wsMocks.FakeChatWsClient.latest
+    act(() => client?.replayComplete(0))
+
+    const activeSubmission = {
+      clientUserMessageId: 'active-message',
+      query: 'Initial task',
+      mentions: [],
+      model: 'grok-4.3-latest',
+      effort: 'high',
+    }
+    const queuedSubmission = {
+      clientUserMessageId: 'queued-steer',
+      query: 'Change direction now',
+      mentions: [],
+      model: 'grok-4.3-latest',
+      effort: 'high',
+    }
+    act(() => {
+      result.current.turnQueue.route('session-1', activeSubmission)
+      result.current.turnQueue.route('session-1', queuedSubmission)
+      result.current.store.startLocalTurn('session-1', {
+        requestId: activeSubmission.clientUserMessageId,
+        query: activeSubmission.query,
+        mentions: [],
+      })
+      result.current.store.ingestCanonical('session-1', {
+        type: 'turn/started',
+        threadId: 'session-1',
+        turn: {
+          id: 'canonical-active-turn',
+          items: [],
+          itemsView: 'notLoaded',
+          error: null,
+          status: 'inProgress',
+          startedAt: null,
+          completedAt: null,
+          durationMs: null,
+        },
+      })
+    })
+
+    await expect(
+      result.current.steerQueuedTurn('session-1', queuedSubmission.clientUserMessageId)
+    ).resolves.toBe(true)
+    expect(client?.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'turn/steer',
+        params: expect.objectContaining({
+          expectedTurnId: 'canonical-active-turn',
+          clientUserMessageId: queuedSubmission.clientUserMessageId,
+        }),
+      })
+    )
+  })
+
+  it('re-admits the same message as turn/start when a stale steer has no active turn', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    const client = wsMocks.FakeChatWsClient.latest
+    act(() => client?.replayComplete(0))
+
+    const active = {
+      clientUserMessageId: 'stale-active-message',
+      query: 'hi',
+      mentions: [],
+      model: 'grok-4.3-latest',
+      effort: 'high',
+    }
+    const followUp = {
+      clientUserMessageId: 'stale-steer-follow-up',
+      query: 'Create a goal',
+      mentions: [],
+      model: 'grok-4.3-latest',
+      effort: 'high',
+    }
+    act(() => {
+      result.current.turnQueue.route('session-1', active)
+      result.current.turnQueue.route('session-1', followUp)
+      result.current.store.startLocalTurn('session-1', {
+        requestId: active.clientUserMessageId,
+        query: active.query,
+        mentions: [],
+      })
+      result.current.store.ingestCanonical('session-1', {
+        type: 'turn/started',
+        threadId: 'session-1',
+        turn: {
+          id: 'stale-active-turn',
+          items: [],
+          itemsView: 'notLoaded',
+          error: null,
+          status: 'inProgress',
+          startedAt: null,
+          completedAt: null,
+          durationMs: null,
+        },
+      })
+    })
+    client?.request.mockRejectedValueOnce(
+      new ChatWsRequestError('NO_ACTIVE_TURN', 'no active turn to steer')
+    )
+
+    await expect(
+      result.current.steerQueuedTurn('session-1', followUp.clientUserMessageId)
+    ).resolves.toBe(true)
+
+    const methods = client?.request.mock.calls.map(
+      ([request]) => (request as { method: string }).method
+    )
+    expect(methods?.slice(-2)).toEqual(['turn/steer', 'turn/start'])
+    expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
+      activeTurnId: 'turn-1',
+      startPending: true,
+      pendingSteers: 0,
+    })
   })
 })

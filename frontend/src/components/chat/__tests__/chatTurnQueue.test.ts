@@ -54,7 +54,7 @@ beforeEach(() => {
 })
 
 describe('QueuedFollowUpsStore', () => {
-  it('keeps an admitted steer until the matching canonical user item commits', async () => {
+  it('hides an accepted steer until the matching canonical user item commits', async () => {
     const queue = await boundQueue()
     queue.setQueueingPreference('thread', 'steer')
     const first = submission('first', 'start')
@@ -64,7 +64,9 @@ describe('QueuedFollowUpsStore', () => {
     expect(queue.route('thread', submission('steer', 'more context'))).toEqual(
       expect.objectContaining({ kind: 'steer', turnId: 'turn-1' })
     )
+    expect(queue.resolveSteer('thread', 'steer')).toBe(true)
     expect(queue.snapshot('thread').pendingSteers).toBe(1)
+    expect(queue.snapshot('thread').items).toHaveLength(0)
     expect(queue.commitSteer('thread', 'different')).toBeNull()
     expect(queue.commitSteer('thread', 'steer')?.query).toBe('more context')
     expect(queue.snapshot('thread').items).toHaveLength(0)
@@ -78,6 +80,7 @@ describe('QueuedFollowUpsStore', () => {
     queue.resolveStart('thread', first, 'turn-1')
     queue.observeTurnStarted('thread', 'turn-1', 'first')
     queue.route('thread', submission('pending', 'pending steer'))
+    queue.resolveSteer('thread', 'pending')
     queue.setQueueingPreference('thread', 'queue')
     queue.route('thread', submission('queued', 'queued input'))
 

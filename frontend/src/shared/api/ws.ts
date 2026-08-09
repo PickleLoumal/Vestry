@@ -526,6 +526,7 @@ export class ChatWsClient {
       case 'vestry/retrieval':
       case 'vestry/toolPermission/requested':
       case 'vestry/toolPermission/resolved':
+      case 'vestry/tool/result':
       case 'vestry/verification/updated':
       case 'vestry/answer/document':
       case 'vestry/artifact/created': {
@@ -537,6 +538,7 @@ export class ChatWsClient {
           'vestry/retrieval': 'retrieval',
           'vestry/toolPermission/requested': 'tool_permission_request',
           'vestry/toolPermission/resolved': 'tool_permission_resolved',
+          'vestry/tool/result': 'tool_result',
           'vestry/verification/updated': 'verification',
           'vestry/answer/document': 'answer_document',
           'vestry/artifact/created': 'artifact',

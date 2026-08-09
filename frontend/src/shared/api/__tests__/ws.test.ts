@@ -150,11 +150,31 @@ describe('ChatWsClient canonical notifications', () => {
       },
     })
 
-    expect(client.getLastSeq()).toBe(7)
-    expect(onSidecarEnvelope).toHaveBeenCalledWith({
+    socket.emit({
+      method: 'vestry/tool/result',
+      params: {
+        seq: 8,
+        run_id: 'turn-1',
+        sequence: 3,
+        call_id: 'call-proposal',
+        tool_name: 'propose_account_reconciliation',
+        status: 'success',
+        output: { proposal_group: { group_id: 'grp-reconcile' } },
+        artifacts: [],
+      },
+    })
+
+    expect(client.getLastSeq()).toBe(8)
+    expect(onSidecarEnvelope).toHaveBeenNthCalledWith(1, {
       globalSeq: 7,
       event: expect.objectContaining({ event: 'work_update', run_id: 'turn-1' }),
     })
+    expect(onSidecarEnvelope).toHaveBeenNthCalledWith(2, {
+      globalSeq: 8,
+      event: expect.objectContaining({
+        event: 'tool_result',
+        tool_name: 'propose_account_reconciliation',
+      }),
+    })
   })
-
 })
