@@ -6,7 +6,7 @@ import type {
   CsvReviewResolutionRun,
 } from './types'
 
-const WS_MARKER_SUBPROTOCOL = 'vestry.v1'
+const WS_MARKER_SUBPROTOCOL = 'vestry.v2'
 const MAX_RECONNECT_DELAY_MS = 8_000
 const SNAPSHOT_ACK_DEADLINE_MS = 10_000
 const PERMANENT_CLOSE_CODES = new Set([4400, 4401, 4402, 4403, 4404])

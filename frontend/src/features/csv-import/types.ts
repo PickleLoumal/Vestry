@@ -13,6 +13,10 @@ import type {
   CsvReviewResolutionItemResponseCapabilityId,
   CsvReviewResolutionResultResponse,
   CsvReviewResolutionRunResponse,
+  CsvReviewResolutionBatchAcceptRequest as GeneratedCsvReviewResolutionBatchAcceptRequest,
+  CsvReviewResolutionBatchAcceptResponse as GeneratedCsvReviewResolutionBatchAcceptResponse,
+  CsvReviewResolutionBatchReceiptResponse as GeneratedCsvReviewResolutionBatchReceiptResponse,
+  CsvReviewResolutionBatchUnitResponse as GeneratedCsvReviewResolutionBatchUnitResponse,
   CsvReviewResolutionItemAcceptResponse as GeneratedCsvReviewResolutionItemAcceptResponse,
   InstallmentRecurringReviewDetails,
   PendingAccountReference,
@@ -272,6 +276,30 @@ export type CsvReviewResolutionItemAcceptResponse = Omit<
 }
 
 export type CsvReviewResolutionItemAcceptRequest = CsvImportVersionRequest
+
+export type CsvReviewResolutionBatchAcceptRequest = GeneratedCsvReviewResolutionBatchAcceptRequest
+
+export type CsvReviewResolutionBatchUnit = Omit<
+  GeneratedCsvReviewResolutionBatchUnitResponse,
+  'result'
+> & {
+  result: CsvReviewResolutionResultEvent | null
+}
+
+export type CsvReviewResolutionBatchReceipt = Omit<
+  GeneratedCsvReviewResolutionBatchReceiptResponse,
+  'units'
+> & {
+  units: CsvReviewResolutionBatchUnit[]
+}
+
+export type CsvReviewResolutionBatchAcceptResponse = Omit<
+  GeneratedCsvReviewResolutionBatchAcceptResponse,
+  'session' | 'receipt'
+> & {
+  session: CsvImportSession
+  receipt: CsvReviewResolutionBatchReceipt
+}
 
 export interface CsvImportRow {
   id: string

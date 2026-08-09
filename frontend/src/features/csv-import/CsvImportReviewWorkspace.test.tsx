@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CsvImportReviewWorkspace } from './CsvImportReviewWorkspace'
 import {
   acceptCsvReviewResolutionItem,
+  acceptCsvReviewResolutionItems,
   approveCsvImport,
   approveCsvImportProposalGroup,
   assignCsvImportRows,
@@ -78,6 +79,7 @@ vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
 
 vi.mock('./api', () => ({
   acceptCsvReviewResolutionItem: vi.fn(),
+  acceptCsvReviewResolutionItems: vi.fn(),
   approveCsvImport: vi.fn(),
   approveCsvImportProposalGroup: vi.fn(),
   assignCsvImportRows: vi.fn(),
@@ -626,11 +628,7 @@ describe('CsvImportReviewWorkspace', () => {
     vi.mocked(getCsvImportRows).mockResolvedValue(page(rows, { page_size: 2, total: 2 }))
 
     render(
-      <CsvImportReviewWorkspace
-        session={makeSession()}
-        pageSize={2}
-        onSessionChange={vi.fn()}
-      />
+      <CsvImportReviewWorkspace session={makeSession()} pageSize={2} onSessionChange={vi.fn()} />
     )
 
     const secondRowButton = await screen.findByRole('button', {
@@ -1076,7 +1074,7 @@ describe('CsvImportReviewWorkspace', () => {
     })
 
     render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
-    await screen.findByRole('button', { name: 'Suggestions ready' })
+    await screen.findByRole('button', { name: 'Apply 1 fix' })
     fireEvent.click(screen.getByRole('button', { name: 'Review row 1: Coffee' }))
     fireEvent.click(await screen.findByLabelText('Reject AI category Dining'))
 
@@ -1160,7 +1158,7 @@ describe('CsvImportReviewWorkspace', () => {
     })
     expect(getCsvImport).not.toHaveBeenCalled()
     expect(getCsvImportRows).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button', { name: 'Suggestions ready' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Apply 1 fix' })).toBeEnabled()
     expect(
       screen.getByLabelText('Accept AI category Dining for this review scope')
     ).toBeInTheDocument()
@@ -1707,7 +1705,7 @@ describe('CsvImportReviewWorkspace', () => {
 
     render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
 
-    expect(await screen.findByRole('button', { name: 'Suggestions ready' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Apply 1 fix' })).toBeEnabled()
     expect(screen.getByLabelText('Select row 1: Coffee')).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Review row 1: Coffee' }))
     expect(
@@ -1742,7 +1740,7 @@ describe('CsvImportReviewWorkspace', () => {
       />
     )
 
-    expect(await screen.findByRole('button', { name: 'Suggestions ready' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Apply 1 fix' })).toBeEnabled()
     rerender(
       <CsvImportReviewWorkspace
         session={makeSession({ version: 5 })}
@@ -1810,13 +1808,31 @@ describe('CsvImportReviewWorkspace', () => {
     const updatedSession = makeSession({ version: 5 })
     vi.mocked(getCsvImportRows).mockResolvedValue(page([readyRow, needsUserRow]))
     vi.mocked(startCsvReviewResolution).mockResolvedValue(run)
-    vi.mocked(acceptCsvReviewResolutionItem).mockResolvedValue({
+    const acceptedResult = acceptedResolutionResult({
+      runId: run.id,
+      items: [suggestion],
+      rowStatuses: { [readyRow.id]: 'accepted' },
+    })
+    vi.mocked(acceptCsvReviewResolutionItems).mockResolvedValue({
       session: updatedSession,
-      result: acceptedResolutionResult({
-        runId: run.id,
-        items: [suggestion],
-        rowStatuses: { [readyRow.id]: 'accepted' },
-      }),
+      receipt: {
+        id: 'receipt-mixed',
+        session_id: 'import-1',
+        idempotency_key: 'csv-review-test-batch',
+        requested_item_ids: [suggestion.id],
+        before_version: 4,
+        after_version: 5,
+        units: [
+          {
+            key: suggestion.id,
+            item_ids: [suggestion.id],
+            status: 'accepted',
+            result: acceptedResult,
+            detail: null,
+          },
+        ],
+        created_at: '2026-08-08T10:00:00Z',
+      },
     })
 
     render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
@@ -1825,13 +1841,17 @@ describe('CsvImportReviewWorkspace', () => {
     fireEvent.click(screen.getByLabelText('Select row 2: Needs a manual category'))
     fireEvent.click(screen.getByRole('button', { name: 'Intelligence Resolve' }))
 
-    expect(await screen.findByRole('button', { name: 'Suggestions ready' })).toBeDisabled()
-    fireEvent.click(await screen.findByLabelText('Accept AI category Dining for this review scope'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply 1 fix' }))
 
     await waitFor(() =>
-      expect(acceptCsvReviewResolutionItem).toHaveBeenCalledWith('import-1', suggestion.id, {
-        version: 4,
-      })
+      expect(acceptCsvReviewResolutionItems).toHaveBeenCalledWith(
+        'import-1',
+        expect.objectContaining({
+          version: 4,
+          item_ids: [suggestion.id],
+          idempotency_key: expect.any(String),
+        })
+      )
     )
     await waitFor(() => {
       expect(screen.getByLabelText('Select row 1: Coffee')).not.toBeChecked()
