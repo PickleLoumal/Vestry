@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import uuid
 
 import asyncpg
@@ -139,7 +140,7 @@ async def _append_protocol_attention(
             sequence,
             f"test:{turn_id}:{record_kind}",
             record_kind,
-            payload,
+            json.dumps(payload),
         )
     return sequence
 
