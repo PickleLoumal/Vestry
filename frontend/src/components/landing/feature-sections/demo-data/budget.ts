@@ -101,7 +101,6 @@ export const DEMO_BUDGET_GROUP: ProposalGroupView = {
       action_type: 'save_budget_plan',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-budget-raise',
         supersedes_revision_id: null,
@@ -171,7 +170,6 @@ export const DEMO_BUDGET_GROUP: ProposalGroupView = {
       action_type: 'save_budget_plan',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-budget-reallocate',
         supersedes_revision_id: null,

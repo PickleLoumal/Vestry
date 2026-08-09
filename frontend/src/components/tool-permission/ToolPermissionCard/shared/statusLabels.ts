@@ -62,5 +62,6 @@ export const proposalKindLabel = (group: ProposalGroupView): string => {
   if (group.kind === 'goal_funding_binding') return 'Goal funding binding'
   if (group.kind === 'goal_funds') return 'Goal funds proposal'
   if (group.kind === 'goal_archive') return 'Goal archive'
+  if (group.kind === 'account_reconciliation') return 'Account reconciliation'
   return humanizeKey(group.kind)
 }

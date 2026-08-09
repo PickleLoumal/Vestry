@@ -16,7 +16,6 @@ export type ProposalItemView = {
   action_type: string
   status: string
   execution_result: Record<string, unknown> | null
-  legacy_proposal_id?: string | null
   current_revision: ProposalRevisionView
 }
 

@@ -1,3 +1,4 @@
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
@@ -33,7 +34,7 @@ function GoalBadge({ value }: { value: string }) {
   return (
     <span
       className={cn(
-        'rounded-full px-2 py-1 text-[11px] font-medium',
+        'vestry-type-small rounded-full px-2 py-1',
         healthTone[value] ?? 'bg-zinc-100 text-zinc-600'
       )}
     >
@@ -46,19 +47,15 @@ function FundingPlanSummary({ plan }: { plan: GoalFundingPlanProposalView }) {
   return (
     <div className="rounded-xl bg-zinc-50 px-4 py-3">
       <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-[11px] font-medium text-zinc-400">Funding plan</p>
-          <p className="mt-1 text-sm font-medium text-zinc-900">{plan.currency}</p>
+        <p className="vestry-type-small text-zinc-400">Funding plan</p>
+        <div className="vestry-type-normal text-right text-zinc-900">
+          {plan.targetAmount === null ? (
+            'Open-ended'
+          ) : (
+            <MoneyParts amount={plan.targetAmount} currency={plan.currency} />
+          )}
         </div>
-        <p className="text-right text-sm tabular-nums text-zinc-900">
-          {plan.targetAmount === null
-            ? 'Open-ended'
-            : formatGoalValue(plan.targetAmount, plan.currency)}
-        </p>
       </div>
-      <p className="mt-2 text-xs text-zinc-500">
-        Account binding and funding transfers are reviewed as separate commands.
-      </p>
     </div>
   )
 }
@@ -67,34 +64,27 @@ function DefinitionCard({ model }: { model: DefinitionModel }) {
   return (
     <div className="space-y-5">
       <div>
-        <p className="text-[11px] font-medium text-zinc-400">
-          {model.action === 'create' ? 'New Goal definition' : 'Definition revision'}
-          {model.goalId ? ` · ${model.goalId}` : ''}
-        </p>
-        <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-zinc-900">{model.title}</h3>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+        <h3 className="vestry-type-title text-zinc-900">{model.title}</h3>
+        <div className="vestry-type-small mt-2 flex flex-wrap items-center gap-2 text-zinc-500">
           {model.importance ? <span className="capitalize">{model.importance}</span> : null}
           {model.effectiveFrom ? <span>Effective {model.effectiveFrom}</span> : null}
           {model.previewHealth ? <GoalBadge value={model.previewHealth} /> : null}
-          {model.previewCompleteness ? (
-            <span className="capitalize">{model.previewCompleteness} data</span>
-          ) : null}
         </div>
         {model.purpose ? (
-          <p className="mt-3 text-sm leading-6 text-zinc-600">{model.purpose}</p>
+          <p className="vestry-type-normal mt-3 text-zinc-600">{model.purpose}</p>
         ) : null}
       </div>
 
       {model.factors.length > 0 ? (
         <div className="overflow-hidden rounded-xl border border-zinc-200">
-          <table className="w-full text-left text-xs">
+          <table className="vestry-type-small w-full text-left">
             <thead className="bg-zinc-50 text-zinc-500">
               <tr>
-                <th className="px-3 py-2 font-medium">Factor</th>
-                <th className="px-3 py-2 text-right font-medium">Actual</th>
-                <th className="px-3 py-2 text-right font-medium">Healthy</th>
-                <th className="px-3 py-2 text-right font-medium">Critical</th>
-                <th className="px-3 py-2 text-right font-medium">Health</th>
+                <th className="px-3 py-2">Factor</th>
+                <th className="px-3 py-2 text-right">Actual</th>
+                <th className="px-3 py-2 text-right">Healthy</th>
+                <th className="px-3 py-2 text-right">Critical</th>
+                <th className="px-3 py-2 text-right">Health</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
@@ -102,7 +92,7 @@ function DefinitionCard({ model }: { model: DefinitionModel }) {
                 <tr key={factor.key}>
                   <td className="px-3 py-3">
                     <div className="flex items-center gap-2">
-                      <p className="font-medium text-zinc-900">{factor.label}</p>
+                      <p className="text-zinc-900">{factor.label}</p>
                       {!factor.enabled ? (
                         <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-500">
                           Disabled

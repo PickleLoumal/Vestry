@@ -673,7 +673,8 @@ export default function ChatPage({
         if (
           proposalGroup?.kind === 'transaction_batch' ||
           proposalGroup?.kind === 'create_installment' ||
-          proposalGroup?.kind === 'credit_card_payment'
+          proposalGroup?.kind === 'credit_card_payment' ||
+          proposalGroup?.kind === 'account_reconciliation'
         ) {
           return { message, proposalGroup }
         }

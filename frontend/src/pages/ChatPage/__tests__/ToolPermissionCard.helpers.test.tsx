@@ -28,7 +28,6 @@ const subscriptionUpdateItem = (): ProposalItemView => ({
   action_type: 'update_subscription',
   status: 'pending',
   execution_result: null,
-  legacy_proposal_id: null,
   current_revision: {
     revision_id: 'rev_update_subscription',
     supersedes_revision_id: null,
@@ -85,7 +84,6 @@ describe('ToolPermissionCard.helpers', () => {
       action_type: 'create_goal',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'rev_goal',
         supersedes_revision_id: null,
@@ -221,7 +219,6 @@ describe('ToolPermissionCard.helpers', () => {
       action_type: 'save_budget_plan',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'rev_budget',
         supersedes_revision_id: null,

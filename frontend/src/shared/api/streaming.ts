@@ -39,7 +39,6 @@ export const ProposalItemPayloadSchema = z.object({
   action_type: z.preprocess(StrOr('create_transaction'), z.string()),
   status: z.preprocess(StrOr('pending'), z.string()),
   execution_result: z.record(z.unknown()).nullable().optional(),
-  legacy_proposal_id: z.string().nullable().optional(),
   current_revision: ProposalRevisionPayloadSchema,
 })
 

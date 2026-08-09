@@ -30,7 +30,6 @@ export function buildProposalGroup(tags?: string[]): ProposalGroupView {
         action_type: 'create_transaction',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: 'prop_1',
         current_revision: {
           revision_id: 'rev_1',
           supersedes_revision_id: null,
@@ -79,7 +78,6 @@ export function buildMixedProposalGroup(): ProposalGroupView {
         action_type: 'create_transaction',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: 'prop_income',
         current_revision: {
           revision_id: 'rev_income',
           supersedes_revision_id: null,
@@ -111,7 +109,6 @@ export function buildMixedProposalGroup(): ProposalGroupView {
         action_type: 'create_transaction',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: 'prop_expense',
         current_revision: {
           revision_id: 'rev_expense',
           supersedes_revision_id: null,
@@ -154,7 +151,6 @@ export function buildMultiCurrencyProposalGroup(): ProposalGroupView {
         ...cnyItem,
         item_id: 'itm_hkd',
         display_order: 2,
-        legacy_proposal_id: 'prop_hkd',
         current_revision: {
           ...cnyItem.current_revision,
           revision_id: 'rev_hkd',
@@ -195,7 +191,6 @@ export function buildInterleavedMixedProposalGroup(): ProposalGroupView {
         ...group.items[1],
         item_id: 'itm_expense_2',
         display_order: 3,
-        legacy_proposal_id: 'prop_expense_2',
         current_revision: {
           ...group.items[1].current_revision,
           revision_id: 'rev_expense_2',
@@ -235,7 +230,6 @@ export function buildInstallmentProposalGroup(): ProposalGroupView {
         action_type: 'create_installment',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: 'prop_installment',
         current_revision: {
           revision_id: 'rev_installment',
           supersedes_revision_id: null,
@@ -268,6 +262,168 @@ export function buildInstallmentProposalGroup(): ProposalGroupView {
   }
 }
 
+export function buildAccountReconciliationProposalGroup(): ProposalGroupView {
+  return {
+    group_id: 'grp_account_reconciliation',
+    kind: 'account_reconciliation',
+    status: 'pending',
+    title: 'Account reconciliation ready',
+    summary: 'Align the account with the latest bank statement balance.',
+    version: 1,
+    created_at: '2026-08-09T09:30:00+08:00',
+    approved_at: null,
+    executed_at: null,
+    expires_at: null,
+    items: [
+      {
+        item_id: 'itm_account_reconciliation',
+        display_order: 1,
+        action_type: 'reconcile_account_balance',
+        status: 'pending',
+        execution_result: null,
+        current_revision: {
+          revision_id: 'rev_account_reconciliation',
+          supersedes_revision_id: null,
+          summary: 'Reconcile Daily account',
+          details: {
+            account_id: 'acct_daily_kwd',
+            account_name: 'Daily account',
+            account_type: 'asset',
+            currency: 'KWD',
+            balance_before: '90.123',
+            target_balance: '100.123',
+            difference_amount: '10.000',
+            transaction_date: '2026-08-09',
+            notes: 'Bank statement balance',
+          },
+          impact_snapshot: {
+            balance_before: '90.123',
+            target_balance: '100.123',
+            difference_amount: '10.000',
+            currency: 'KWD',
+            source_revision: 'a'.repeat(64),
+          },
+          payload: {
+            account_id: 'acct_daily_kwd',
+            ledger_id: 'ledger_primary',
+            currency: 'KWD',
+            expected_current_balance: '90.123',
+            expected_source_revision: 'a'.repeat(64),
+            target_balance: '100.123',
+            transaction_date: '2026-08-09',
+            notes: 'Bank statement balance',
+            idempotency_key: 'proposal:account-reconciliation:storybook',
+          },
+          status: 'pending',
+          created_at: '2026-08-09T09:30:00+08:00',
+        },
+      },
+    ],
+  }
+}
+
+export function buildGoalDefinitionProposalGroup(): ProposalGroupView {
+  const factors = [
+    {
+      proposal_factor_rule_id: 'preview:liquidity',
+      identity_key: 'liquidity_coverage_months:ledger:trailing_months:3',
+      metric_key: 'liquidity_coverage_months',
+      label: 'Liquidity coverage',
+      unit: 'months',
+      scope: { type: 'ledger' },
+      window: { kind: 'trailing_months', months: 3 },
+      enabled: true,
+      presentation_role: 'primary',
+      health_effect: 'required',
+      direction: 'at_least',
+      healthy_boundary: '6',
+      critical_boundary: '4',
+    },
+    {
+      proposal_factor_rule_id: 'preview:savings',
+      identity_key: 'savings_rate_percent:ledger:trailing_months:6',
+      metric_key: 'savings_rate_percent',
+      label: 'Savings rate',
+      unit: 'percent',
+      scope: { type: 'ledger' },
+      window: { kind: 'trailing_months', months: 6 },
+      enabled: true,
+      presentation_role: 'supporting',
+      health_effect: 'informational',
+      direction: 'at_least',
+      healthy_boundary: '20',
+      critical_boundary: '10',
+    },
+  ]
+
+  return {
+    group_id: 'grp_goal_definition',
+    kind: 'goal_definition',
+    status: 'pending',
+    title: 'Goal definition ready',
+    summary: 'Create a measurable emergency-resilience goal from the current ledger position.',
+    version: 1,
+    created_at: '2026-08-09T09:35:00+08:00',
+    approved_at: null,
+    executed_at: null,
+    expires_at: null,
+    items: [
+      {
+        item_id: 'itm_goal_definition',
+        display_order: 1,
+        action_type: 'create_goal',
+        status: 'pending',
+        execution_result: null,
+        current_revision: {
+          revision_id: 'rev_goal_definition',
+          supersedes_revision_id: null,
+          summary: 'Emergency resilience',
+          details: {
+            factors,
+            metric_snapshot: {
+              health: 'at_risk',
+              completeness: 'complete',
+              factors: [
+                {
+                  factor_rule_id: 'preview:liquidity',
+                  metric_key: 'liquidity_coverage_months',
+                  label: 'Liquidity coverage',
+                  health: 'at_risk',
+                  observation: { canonical_value: '5.4', unit: 'months' },
+                },
+                {
+                  factor_rule_id: 'preview:savings',
+                  metric_key: 'savings_rate_percent',
+                  label: 'Savings rate',
+                  health: 'healthy',
+                  observation: { canonical_value: '23', unit: 'percent' },
+                },
+              ],
+            },
+          },
+          impact_snapshot: {},
+          payload: {
+            action: 'create',
+            definition: {
+              title: 'Emergency resilience',
+              purpose: 'Maintain enough liquid runway to absorb an income interruption.',
+              importance: 'essential',
+              effective_from: '2026-08-09',
+              factors,
+              funding_plan: {
+                currency: 'HKD',
+                target_amount: '180000',
+              },
+            },
+          },
+          status: 'pending',
+          created_at: '2026-08-09T09:35:00+08:00',
+        },
+      },
+    ],
+  }
+}
+
 export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
   return {
     group_id: 'grp_subscription',
@@ -287,7 +443,6 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
         action_type: 'create_subscription',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: null,
         current_revision: {
           revision_id: 'rev_create_subscription',
           supersedes_revision_id: null,
@@ -335,7 +490,6 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
         action_type: 'update_subscription',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: null,
         current_revision: {
           revision_id: 'rev_update_subscription',
           supersedes_revision_id: null,
@@ -384,7 +538,6 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
         action_type: 'pause_subscription',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: null,
         current_revision: {
           revision_id: 'rev_pause_subscription',
           supersedes_revision_id: null,
@@ -407,7 +560,6 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
         action_type: 'resume_subscription',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: null,
         current_revision: {
           revision_id: 'rev_resume_subscription',
           supersedes_revision_id: null,
@@ -430,7 +582,6 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
         action_type: 'delete_subscription',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: null,
         current_revision: {
           revision_id: 'rev_delete_subscription',
           supersedes_revision_id: null,
@@ -477,7 +628,6 @@ export function buildSubscriptionRefChangeProposalGroup(): ProposalGroupView {
         action_type: 'update_subscription',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: null,
         current_revision: {
           revision_id: 'rev_update_subscription_refs',
           supersedes_revision_id: null,
@@ -541,7 +691,6 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
         action_type: 'save_budget_plan',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: null,
         current_revision: {
           revision_id: 'rev_raise',
           supersedes_revision_id: null,
@@ -778,7 +927,6 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
         action_type: 'save_budget_plan',
         status: 'pending',
         execution_result: null,
-        legacy_proposal_id: null,
         current_revision: {
           revision_id: 'rev_reallocate',
           supersedes_revision_id: null,

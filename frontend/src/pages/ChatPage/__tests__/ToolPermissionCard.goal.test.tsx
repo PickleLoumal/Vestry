@@ -1,9 +1,12 @@
+import { ProposalGroupCard } from '@/components/tool-permission/ToolPermissionCard/controller'
+import { buildGoalDefinitionProposalGroup } from '@/components/tool-permission/ToolPermissionCard/fixtures'
 import { renderGoalCard } from '@/components/tool-permission/ToolPermissionCard/goal'
 import {
   buildGoalCardModel,
   formatGoalValue,
 } from '@/components/tool-permission/ToolPermissionCard/goal/helpers'
 import type { ProposalItemView } from '@/components/tool-permission/proposals/types'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -18,7 +21,6 @@ function item(
     action_type: actionType,
     status: 'pending',
     execution_result: null,
-    legacy_proposal_id: null,
     current_revision: {
       revision_id: `revision-${actionType}`,
       supersedes_revision_id: null,
@@ -51,6 +53,33 @@ function proposalFactor(months: number, id: string, role: 'primary' | 'supportin
 }
 
 describe('Goal proposal card model', () => {
+  it('renders a concise definition card with the shared money contract', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ProposalGroupCard
+          proposalGroup={buildGoalDefinitionProposalGroup()}
+          messageId={1}
+          canAct={false}
+          hideActions
+        />
+      </QueryClientProvider>
+    )
+
+    expect(screen.getByLabelText('180,000 HKD')).toBeInTheDocument()
+    expect(screen.queryByText('New Goal definition')).not.toBeInTheDocument()
+    expect(screen.queryByText(/complete data/i)).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Account binding and funding transfers are reviewed as separate commands.')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        'Create a measurable emergency-resilience goal from the current ledger position.'
+      )
+    ).not.toBeInTheDocument()
+  })
+
   it('joins factor preview evidence only through the canonical proposal rule ID', () => {
     const factor = {
       ...proposalFactor(3, 'preview:0'),

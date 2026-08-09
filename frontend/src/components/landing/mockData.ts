@@ -125,7 +125,6 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-booking-ramen',
         supersedes_revision_id: null,
@@ -157,7 +156,6 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-booking-taxi',
         supersedes_revision_id: null,
@@ -189,7 +187,6 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-booking-izakaya',
         supersedes_revision_id: null,
@@ -221,7 +218,6 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-booking-konbini',
         supersedes_revision_id: null,
@@ -253,7 +249,6 @@ export const DEMO_BOOKING_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-booking-coffee',
         supersedes_revision_id: null,
@@ -301,7 +296,6 @@ export const DEMO_INSTALLMENT_GROUP: ProposalGroupView = {
       action_type: 'create_installment',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-installment',
         supersedes_revision_id: null,
@@ -355,7 +349,6 @@ export const DEMO_SUBSCRIPTION_GROUP: ProposalGroupView = {
       action_type: 'create_subscription',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-sub-create',
         supersedes_revision_id: null,
@@ -424,7 +417,6 @@ export const DEMO_BATCH_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-batch-salary',
         supersedes_revision_id: null,
@@ -456,7 +448,6 @@ export const DEMO_BATCH_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-batch-groceries',
         supersedes_revision_id: null,
@@ -488,7 +479,6 @@ export const DEMO_BATCH_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-batch-taxi',
         supersedes_revision_id: null,
@@ -537,7 +527,6 @@ export const DEMO_MULTI_CURRENCY_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-fx-jpy',
         supersedes_revision_id: null,
@@ -569,7 +558,6 @@ export const DEMO_MULTI_CURRENCY_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-fx-usd',
         supersedes_revision_id: null,
@@ -601,7 +589,6 @@ export const DEMO_MULTI_CURRENCY_GROUP: ProposalGroupView = {
       action_type: 'create_transaction',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-fx-hkd',
         supersedes_revision_id: null,
@@ -651,7 +638,6 @@ export const DEMO_CREATE_INSTALLMENT_GROUP: ProposalGroupView = {
       action_type: 'create_installment',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-create-installment',
         supersedes_revision_id: null,
@@ -706,7 +692,6 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
       action_type: 'update_subscription',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-sub-update',
         supersedes_revision_id: null,
@@ -749,7 +734,6 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
       action_type: 'pause_subscription',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-sub-pause',
         supersedes_revision_id: null,
@@ -772,7 +756,6 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
       action_type: 'resume_subscription',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-sub-resume',
         supersedes_revision_id: null,
@@ -795,7 +778,6 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
       action_type: 'delete_subscription',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-sub-delete',
         supersedes_revision_id: null,
@@ -843,7 +825,6 @@ export const DEMO_GOAL_FUNDS_GROUP: ProposalGroupView = {
       action_type: 'contribute_goal_funds',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-goal-funds',
         supersedes_revision_id: null,
@@ -956,7 +937,6 @@ export const DEMO_GOAL_CREATE_GROUP: ProposalGroupView = {
       action_type: 'create_goal',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-goal-create',
         supersedes_revision_id: null,
@@ -1062,7 +1042,6 @@ export const DEMO_GOAL_UPDATE_GROUP: ProposalGroupView = {
       action_type: 'revise_goal_definition',
       status: 'pending',
       execution_result: null,
-      legacy_proposal_id: null,
       current_revision: {
         revision_id: 'demo-rev-goal-update',
         supersedes_revision_id: null,
