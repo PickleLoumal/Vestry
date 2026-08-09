@@ -130,30 +130,35 @@ export const splitStreamingMarkdown = (
   return { completed, pending: pending.trim() || null }
 }
 
-export const StreamingAnswerPreview = memo(({ markdown }: { markdown: string }) => {
-  // Markdown parsing is intentionally deferred: when provider deltas arrive
-  // faster than React can paint, intermediate tails may be skipped while the
-  // input, scroll position, and activity timeline stay responsive.
-  const deferredMarkdown = useDeferredValue(markdown)
-  const chunks = useMemo(() => splitStreamingMarkdown(deferredMarkdown), [deferredMarkdown])
-  const occurrences = new Map<string, number>()
+export const StreamingAgentMessage = memo(
+  ({ markdown, isStreaming = true }: { markdown: string; isStreaming?: boolean }) => {
+    // Markdown parsing is intentionally deferred: when provider deltas arrive
+    // faster than React can paint, intermediate tails may be skipped while the
+    // input, scroll position, and activity timeline stay responsive.
+    const deferredMarkdown = useDeferredValue(markdown)
+    const chunks = useMemo(() => splitStreamingMarkdown(deferredMarkdown), [deferredMarkdown])
+    const occurrences = new Map<string, number>()
 
-  return (
-    <article
-      className={answerPresentation.article}
-      data-answer-preview
-      data-preview-render-pending={deferredMarkdown !== markdown ? 'true' : undefined}
-      aria-busy="true"
-    >
-      {chunks.completed.map((chunk) => {
-        const hash = markdownChunkHash(chunk)
-        const occurrence = occurrences.get(hash) ?? 0
-        occurrences.set(hash, occurrence + 1)
-        return <MarkdownChunk key={`${hash}-${occurrence}`} markdown={chunk} />
-      })}
-      {chunks.pending ? <MarkdownChunk markdown={chunks.pending} /> : null}
-    </article>
-  )
-})
+    return (
+      <article
+        className={answerPresentation.article}
+        data-agent-message
+        data-streaming-agent-message={isStreaming ? 'true' : undefined}
+        data-stream-render-pending={
+          isStreaming && deferredMarkdown !== markdown ? 'true' : undefined
+        }
+        aria-busy={isStreaming}
+      >
+        {chunks.completed.map((chunk) => {
+          const hash = markdownChunkHash(chunk)
+          const occurrence = occurrences.get(hash) ?? 0
+          occurrences.set(hash, occurrence + 1)
+          return <MarkdownChunk key={`${hash}-${occurrence}`} markdown={chunk} />
+        })}
+        {chunks.pending ? <MarkdownChunk markdown={chunks.pending} /> : null}
+      </article>
+    )
+  }
+)
 
-StreamingAnswerPreview.displayName = 'StreamingAnswerPreview'
+StreamingAgentMessage.displayName = 'StreamingAgentMessage'

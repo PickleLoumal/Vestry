@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-AssistantMessagePhase = Literal["commentary", "final_answer"]
+AssistantMessagePhase = Literal["commentary", "final_answer"] | None
 
 
 @dataclass(frozen=True, slots=True)

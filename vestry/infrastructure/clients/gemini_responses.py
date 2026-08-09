@@ -104,13 +104,7 @@ def _typed_assistant_turn_events(
         tuple[ResponseStreamEvent, AssistantMessagePhase | None]
     ],
 ) -> list[ResponseStreamEvent]:
-    """Apply Gemini's no-native-phase fallback at the adapter boundary.
-
-    Gemini normally exposes no assistant ``phase``. A turn containing a client
-    function call is therefore commentary; a text-only turn is a final answer.
-    Native phase metadata wins when a compatible endpoint provides it. Raw
-    thought parts never enter this buffer and can never become commentary.
-    """
+    """Preserve Gemini's native optional assistant phase on one item lifecycle."""
     native_phase = next(
         (
             phase
@@ -119,12 +113,7 @@ def _typed_assistant_turn_events(
         ),
         None,
     )
-    fallback_phase: AssistantMessagePhase = (
-        "commentary"
-        if any(isinstance(event, ResponseToolCall) for event, _ in buffered_events)
-        else "final_answer"
-    )
-    phase = native_phase or fallback_phase
+    phase = native_phase
     assistant_item_id = f"gemini_message_{response_id}_0"
     assistant_output_index: int | None = None
     assistant_text_parts: list[str] = []

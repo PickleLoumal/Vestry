@@ -1,12 +1,12 @@
 import { answerPresentation } from '@/components/widgets/answerPresentation'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { StreamingAnswerPreview, splitStreamingMarkdown } from '../StreamingAnswerPreview'
+import { splitStreamingMarkdown, StreamingAgentMessage } from '../StreamingAgentMessage'
 
-describe('StreamingAnswerPreview', () => {
+describe('StreamingAgentMessage', () => {
   it('uses the canonical answer typography and GFM table geometry', () => {
     const { container } = render(
-      <StreamingAnswerPreview
+      <StreamingAgentMessage
         markdown={`## 收支趋势总览
 
 | 指标 | 近 3 个月 | 近 6 个月 |
@@ -16,7 +16,7 @@ describe('StreamingAnswerPreview', () => {
       />
     )
 
-    const article = container.querySelector('[data-answer-preview]')
+    const article = container.querySelector('[data-streaming-agent-message]')
     expect(article).toHaveClass(...answerPresentation.article.split(' '))
     expect(screen.getByRole('heading', { level: 2 })).toHaveClass(
       ...answerPresentation.heading2.split(' ')

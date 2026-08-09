@@ -40,6 +40,67 @@ class _FakeResponsesClient:
 
 
 @pytest.mark.asyncio
+async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeCompleted,
+    )
+    from vestry.runtime.loop.models import PendingTurnInput
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseTextDelta(text="第一段"),
+                ResponseCompleted(response_id="resp-1", usage={}, sources=[]),
+            ],
+            [
+                ResponseTextDelta(text="结合补充后的回答"),
+                ResponseCompleted(response_id="resp-2", usage={}, sources=[]),
+            ],
+        ]
+    )
+    pending = [
+        PendingTurnInput(
+            client_user_message_id="message-2",
+            input=({"type": "text", "text": "补充条件"},),
+        )
+    ]
+    drain_count = 0
+
+    async def pending_input_source() -> tuple[PendingTurnInput, ...]:
+        nonlocal drain_count
+        drain_count += 1
+        if pending:
+            return (pending.pop(),)
+        return ()
+
+    events = [
+        event
+        async for event in ModelToolLoop(client=client).run(
+            model="qwen-test",
+            input=[{"role": "user", "content": "原始问题"}],
+            metadata={"run_id": "turn-1", "provider": "qwen"},
+            pending_input_source=pending_input_source,
+        )
+    ]
+
+    assert len(client.create_calls) == 2
+    assert client.create_calls[1]["input"][-1] == {
+        "role": "user",
+        "content": "补充条件",
+    }
+    assert drain_count == 2
+    completed = next(event for event in events if isinstance(event, RuntimeCompleted))
+    steered = [
+        item
+        for item in completed.response_items
+        if getattr(item, "client_user_message_id", None) == "message-2"
+    ]
+    assert len(steered) == 1
+    assert steered[0].content == "补充条件"
+
+
+@pytest.mark.asyncio
 async def test_httpx_connect_error_is_retried_with_opaque_message() -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
@@ -100,11 +161,14 @@ def test_model_tool_loop_hard_cut_removes_legacy_module_and_class() -> None:
 
 
 @pytest.mark.asyncio
-async def test_retryable_midstream_disconnect_retracts_preview_and_resumes() -> None:
+async def test_retryable_midstream_disconnect_preserves_partial_item_and_resumes(
+) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         ProviderRetryPolicy,
-        RuntimeAnswerDraftRetract,
+        RuntimeAssistantMessageDelta,
+        RuntimeAssistantMessageStart,
+        RuntimeStreamError,
         RuntimeTextDelta,
     )
     from vestry.runtime.run_usage import run_usage_registry
@@ -150,12 +214,27 @@ async def test_retryable_midstream_disconnect_retracts_preview_and_resumes() -> 
 
     assert client.calls == 2
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
-        "partial",
-        "answer",
+        "answer"
     ]
-    assert [
-        event.chars for event in events if isinstance(event, RuntimeAnswerDraftRetract)
-    ] == [len("partial")]
+    starts = [
+        event
+        for event in events
+        if isinstance(event, RuntimeAssistantMessageStart)
+    ]
+    deltas = [
+        event
+        for event in events
+        if isinstance(event, RuntimeAssistantMessageDelta)
+    ]
+    assert [event.phase for event in starts] == [None, None]
+    assert [event.text for event in deltas] == ["partial", "answer"]
+    assert deltas[0].item_id != deltas[1].item_id
+    stream_errors = [event for event in events if isinstance(event, RuntimeStreamError)]
+    observed_errors = [
+        (event.message, event.attempt, event.retry_after_ms)
+        for event in stream_errors
+    ]
+    assert observed_errors == [("connection reset by peer", 1, 0)]
     snapshot = run_usage_registry.get("run-midstream")
     assert snapshot is not None
     assert snapshot.provider_attempts.started == 2
@@ -220,7 +299,7 @@ async def test_insufficient_system_resource_retries_before_answer_publication() 
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         ProviderRetryPolicy,
-        RuntimeAnswerDraftRetract,
+        RuntimeAssistantMessageDelta,
         RuntimeTextDelta,
     )
 
@@ -273,12 +352,13 @@ async def test_insufficient_system_resource_retries_before_answer_publication() 
 
     assert client.calls == 2
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
-        "partial",
-        "answer",
+        "answer"
     ]
     assert [
-        event.chars for event in events if isinstance(event, RuntimeAnswerDraftRetract)
-    ] == [len("partial")]
+        event.text
+        for event in events
+        if isinstance(event, RuntimeAssistantMessageDelta)
+    ] == ["partial", "answer"]
 
 
 @pytest.mark.asyncio
@@ -286,7 +366,7 @@ async def test_content_filter_fails_closed_without_retry() -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         ProviderRetryPolicy,
-        RuntimeAnswerDraftRetract,
+        RuntimeAssistantMessageDelta,
     )
 
     client = _FakeResponsesClient(
@@ -322,10 +402,10 @@ async def test_content_filter_fails_closed_without_retry() -> None:
 
     assert len(client.create_calls) == 1
     assert [
-        event.chars
+        event.text
         for event in emitted
-        if isinstance(event, RuntimeAnswerDraftRetract)
-    ] == [len("blocked preview")]
+        if isinstance(event, RuntimeAssistantMessageDelta)
+    ] == ["blocked preview"]
 
 
 @pytest.mark.asyncio
@@ -1301,6 +1381,17 @@ async def test_explicit_assistant_phases_preserve_item_identity() -> None:
             text="I'll inspect the evidence first.",
             output_index=0,
         ),
+        RuntimeAssistantMessageStart(
+            item_id="msg_final",
+            phase="final_answer",
+            output_index=1,
+        ),
+        RuntimeAssistantMessageDelta(
+            item_id="msg_final",
+            phase="final_answer",
+            text="Here is the verified answer.",
+            output_index=1,
+        ),
         RuntimeTextDelta(text="Here is the verified answer."),
         RuntimeCompleted(
             response_id="resp_explicit",
@@ -1382,15 +1473,15 @@ async def test_missing_done_keeps_start_output_index() -> None:
 
 
 @pytest.mark.asyncio
-async def test_provider_turn_text_is_classified_as_commentary_before_tools() -> None:
+async def test_unlabeled_tool_preambles_complete_as_commentary_before_tools() -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeAssistantMessage,
+        RuntimeAssistantMessageDelta,
+        RuntimeAssistantMessageStart,
         RuntimeCompleted,
         RuntimeTextDelta,
-        RuntimeToolEnd,
         RuntimeToolStart,
-        RuntimeWorkUpdate,
     )
 
     client = _FakeResponsesClient(
@@ -1444,30 +1535,32 @@ async def test_provider_turn_text_is_classified_as_commentary_before_tools() -> 
         )
     ]
 
-    assert [type(event) for event in events] == [
-        RuntimeAssistantMessage,
-        RuntimeToolStart,
-        RuntimeToolEnd,
-        RuntimeAssistantMessage,
-        RuntimeToolStart,
-        RuntimeToolEnd,
-        RuntimeTextDelta,
-        RuntimeCompleted,
-    ]
-    commentary = [
+    messages = [
         event for event in events if isinstance(event, RuntimeAssistantMessage)
     ]
-    assert [event.text for event in commentary] == [
+    assert [event.phase for event in messages] == ["commentary", "commentary"]
+    assert [event.text for event in messages] == [
         "I'll inspect the ledger first.",
         "The first check is complete; I'll verify the forecast.",
     ]
-    assert [event.item_id for event in commentary] == [
-        "run-commentary:assistant:commentary:0",
-        "run-commentary:assistant:commentary:1",
+    assert len({event.item_id for event in messages}) == 2
+    starts = [
+        event
+        for event in events
+        if isinstance(event, RuntimeAssistantMessageStart)
     ]
-    assert len({event.item_id for event in commentary}) == 2
-    assert not any(isinstance(event, RuntimeWorkUpdate) for event in events)
-    assert events[-2] == RuntimeTextDelta(text="This is the final verified answer.")
+    deltas = [
+        event
+        for event in events
+        if isinstance(event, RuntimeAssistantMessageDelta)
+    ]
+    assert [event.phase for event in starts] == ["commentary", "commentary", None]
+    assert [event.phase for event in deltas] == ["commentary", "commentary", None]
+    tool_starts = [event for event in events if isinstance(event, RuntimeToolStart)]
+    for message, tool_start in zip(messages, tool_starts, strict=True):
+        assert events.index(message) < events.index(tool_start)
+    assert RuntimeTextDelta(text="This is the final verified answer.") in events
+    assert isinstance(events[-1], RuntimeCompleted)
 
 
 @pytest.mark.asyncio
@@ -2075,31 +2168,65 @@ async def test_direct_opening_keeps_tools_and_selected_profile() -> None:
 
 
 @pytest.mark.parametrize(
-    ("provider", "model"),
+    ("provider", "model", "typed_unlabeled_item"),
     (
-        ("glm", "glm-5.2"),
-        ("deepseek", "deepseek-v4-pro"),
-        ("qwen", "Qwen3.6-27B"),
+        ("glm", "glm-5.2", False),
+        ("deepseek", "deepseek-v4-pro", False),
+        ("qwen", "Qwen3.6-27B", False),
+        ("xai", "grok-4.3-latest", True),
     ),
 )
 @pytest.mark.asyncio
-async def test_chat_completions_unlabeled_text_flushes_as_commentary_before_tool_call(
+async def test_unlabeled_tool_preamble_uses_commentary_phase(
     provider: str,
     model: str,
+    typed_unlabeled_item: bool,
 ) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
-        RuntimeAnswerDraftRetract,
         RuntimeAssistantMessage,
+        RuntimeAssistantMessageDelta,
+        RuntimeAssistantMessageStart,
         RuntimeTextDelta,
         RuntimeToolStart,
     )
 
+    preamble_events = (
+        [
+            ResponseAssistantMessageStart(
+                item_id="provider-message",
+                phase=None,
+                output_index=0,
+            ),
+            ResponseAssistantMessageDelta(
+                item_id="provider-message",
+                phase=None,
+                text="\n\nChecking your ",
+                output_index=0,
+            ),
+            ResponseAssistantMessageDelta(
+                item_id="provider-message",
+                phase=None,
+                text="recent spending.\n\n\n",
+                output_index=0,
+            ),
+            ResponseAssistantMessageDone(
+                item_id="provider-message",
+                phase=None,
+                text="\n\nChecking your recent spending.\n\n\n",
+                output_index=0,
+            ),
+        ]
+        if typed_unlabeled_item
+        else [
+            ResponseTextDelta(text="\n\nChecking your "),
+            ResponseTextDelta(text="recent spending.\n\n\n"),
+        ]
+    )
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text="\n\nChecking your "),
-                ResponseTextDelta(text="recent spending.\n\n\n"),
+                *preamble_events,
                 ResponseToolCall(
                     call_id="call-read",
                     tool_name="read_data",
@@ -2131,20 +2258,34 @@ async def test_chat_completions_unlabeled_text_flushes_as_commentary_before_tool
         )
     ]
 
-    # Unlabeled Chat Completions text is shown optimistically from its first
-    # delta. A later tool call reclassifies the exact preview as commentary.
+    # Providers may omit Codex's phase field on raw deltas or on a typed item.
+    # Vestry holds either form until the turn shape is known, then publishes
+    # one stable commentary lifecycle before the tool and one final lifecycle
+    # for the closing answer.
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
+        "Answer from the closing turn.",
+    ]
+    starts = [
+        event
+        for event in events
+        if isinstance(event, RuntimeAssistantMessageStart)
+    ]
+    assert [event.phase for event in starts] == ["commentary", None]
+    deltas = [
+        event
+        for event in events
+        if isinstance(event, RuntimeAssistantMessageDelta)
+    ]
+    assert [event.text for event in deltas] == [
         "\n\nChecking your ",
         "recent spending.\n\n\n",
         "Answer from the closing turn.",
     ]
-    retract = next(
-        event for event in events if isinstance(event, RuntimeAnswerDraftRetract)
-    )
-    assert retract.chars == len("\n\nChecking your recent spending.\n\n\n")
     closes = [event for event in events if isinstance(event, RuntimeAssistantMessage)]
-    assert [event.text for event in closes] == ["Checking your recent spending."]
-    assert events.index(retract) < events.index(closes[0])
+    assert [event.phase for event in closes] == ["commentary"]
+    assert [event.text for event in closes] == [
+        "\n\nChecking your recent spending.\n\n\n"
+    ]
     close_index = events.index(closes[0])
     tool_start_index = next(
         index
@@ -2769,6 +2910,8 @@ async def test_tool_cycle_resumes_previous_response() -> None:
         "RuntimeWorkUpdate",
         "RuntimeToolStart",
         "RuntimeToolEnd",
+        "RuntimeAssistantMessageStart",
+        "RuntimeAssistantMessageDelta",
         "RuntimeTextDelta",
         "RuntimeSource",
         "RuntimeCompleted",
@@ -2820,15 +2963,15 @@ async def test_tool_cycle_resumes_previous_response() -> None:
         ],
     )
     assert non_reasoning_events[2].duration_ms >= 0
-    assert non_reasoning_events[3] == RuntimeTextDelta(
+    assert non_reasoning_events[5] == RuntimeTextDelta(
         text="Net worth is [value:e_aaaaaaaaaaaaaaaaaaaa]."
     )
-    assert non_reasoning_events[4] == RuntimeSource(
+    assert non_reasoning_events[6] == RuntimeSource(
         url="https://example.com/runway",
         title="Runway note",
         source_type="web",
     )
-    assert non_reasoning_events[5] == RuntimeCompleted(
+    assert non_reasoning_events[7] == RuntimeCompleted(
         response_id="resp_2",
         usage={
             "input_tokens": 14,
@@ -3027,9 +3170,6 @@ async def test_permission_request_persists_resume_state() -> None:
             }
         ],
         "mentioned_account_ids": ["account-1"],
-        "parent_interaction_id": "parent-1",
-        "branch_id": "branch-1",
-        "branch_origin_id": "origin-1",
         "original_query": "Record a transaction",
     }
 
@@ -3737,6 +3877,8 @@ async def test_invalid_question_becomes_tool_error() -> None:
         "RuntimeWorkUpdate",
         "RuntimeToolStart",
         "RuntimeToolEnd",
+        "RuntimeAssistantMessageStart",
+        "RuntimeAssistantMessageDelta",
         "RuntimeTextDelta",
         "RuntimeCompleted",
     ]
@@ -3772,10 +3914,10 @@ async def test_invalid_question_becomes_tool_error() -> None:
         "one amount or line-item choice"
         in non_reasoning_events[2].output["summary"]
     )
-    assert non_reasoning_events[3] == RuntimeTextDelta(
+    assert non_reasoning_events[5] == RuntimeTextDelta(
         text="Need separate clarification questions for each transaction."
     )
-    assert non_reasoning_events[4] == RuntimeCompleted(
+    assert non_reasoning_events[6] == RuntimeCompleted(
         response_id="resp_invalid_ask_2",
         usage={
             "input_tokens": 15,
@@ -3930,8 +4072,8 @@ async def test_large_tool_output_uses_persisted_reference(
             "rows.length": 23,
         },
     }
-    assert non_reasoning_events[3] == RuntimeTextDelta(text="Referenced heavy result.")
-    assert non_reasoning_events[4] == RuntimeCompleted(
+    assert non_reasoning_events[5] == RuntimeTextDelta(text="Referenced heavy result.")
+    assert non_reasoning_events[6] == RuntimeCompleted(
         response_id="resp_heavy_2",
         usage={
             "input_tokens": 14,
@@ -4112,8 +4254,8 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
         "selected_path": "metrics.runway_months",
         "value": 7.5,
     }
-    assert non_reasoning_events[3] == RuntimeTextDelta(text="Fetched persisted result.")
-    assert non_reasoning_events[4] == RuntimeCompleted(
+    assert non_reasoning_events[5] == RuntimeTextDelta(text="Fetched persisted result.")
+    assert non_reasoning_events[6] == RuntimeCompleted(
         response_id="resp_fetch_2",
         usage={
             "input_tokens": 10,

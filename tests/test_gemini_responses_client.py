@@ -140,12 +140,12 @@ async def test_gemini_stream_marks_only_provider_usage_as_reported() -> None:
 
 @pytest.mark.parametrize(
     ("native_phase", "expected_phase"),
-    [(None, "commentary"), ("final_answer", "final_answer")],
+    [(None, None), ("final_answer", "final_answer")],
 )
 @pytest.mark.asyncio
-async def test_gemini_stream_assigns_adapter_phase_after_buffering_tool_turn(
+async def test_gemini_stream_preserves_optional_native_phase_on_tool_turn(
     native_phase: str | None,
-    expected_phase: str,
+    expected_phase: str | None,
 ) -> None:
     visible_part = {"text": "I will inspect the ledger."}
     if native_phase is not None:
@@ -685,7 +685,7 @@ async def test_gemini_stream_preserves_text_part_thought_signature() -> None:
 
     assert any(
         isinstance(event, ResponseAssistantMessageDelta)
-        and event.phase == "final_answer"
+        and event.phase is None
         and event.text == "Final answer."
         for event in events
     )
@@ -970,7 +970,7 @@ async def test_gemini_client_extracts_grounding_metadata_sources() -> None:
 
     assert any(
         isinstance(event, ResponseAssistantMessageDelta)
-        and event.phase == "final_answer"
+        and event.phase is None
         and event.text == "Tokyo budget summary."
         for event in events
     )

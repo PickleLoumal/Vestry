@@ -37,12 +37,13 @@ import {
 import { toast } from 'sonner'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
-import { StreamingAnswerPreview } from './StreamingAnswerPreview'
+import { StreamingAgentMessage } from './StreamingAgentMessage'
 import { ThinkingBlock, ToolActivityRow } from './ThinkingBlock'
 import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import { resolveTimelineToolPermission } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
+import { responsePhaseForMessage } from './responsePhase'
 import type { ChatMessage, MessageFeedback, RunTimelineItem, ToolPermissionState } from './types'
 
 // Shared empties keep the derived `useMemo`s and child `memo` comparisons
@@ -243,6 +244,8 @@ const ThinkingSection = memo(function ThinkingSection({
   msg,
   thinkingSteps,
   renderRunItem,
+  runTimelineOverride,
+  messageScopeId,
 }: {
   msg: ChatMessage
   thinkingSteps: NonNullable<ChatMessage['thinkingSteps']>
@@ -250,13 +253,19 @@ const ThinkingSection = memo(function ThinkingSection({
     item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
     context: { isActive: boolean }
   ) => ReactElement | null
+  runTimelineOverride?: NonNullable<ChatMessage['runTimeline']>
+  messageScopeId?: string
 }) {
-  const allRunTimeline = msg.runTimeline ?? NO_RUN_TIMELINE
+  const allRunTimeline = runTimelineOverride ?? msg.runTimeline ?? NO_RUN_TIMELINE
   const runTimeline = useMemo(
     () =>
       allRunTimeline.filter(
-        (item) =>
-          item.kind !== 'work_update' && item.kind !== 'final_answer' && item.kind !== 'error'
+        (
+          item
+        ): item is Exclude<
+          RunTimelineItem,
+          { kind: 'work_update' } | { kind: 'final_answer' } | { kind: 'error' }
+        > => item.kind !== 'work_update' && item.kind !== 'final_answer' && item.kind !== 'error'
       ),
     [allRunTimeline]
   )
@@ -264,7 +273,9 @@ const ThinkingSection = memo(function ThinkingSection({
   // minting a new `startTime` — and defeating ThinkingBlock's memo — each pass.
   const startTime = useMemo(() => msg.thinkingStartTime ?? Date.now(), [msg.thinkingStartTime])
   const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
+  const hasCommentary = allRunTimeline.some((item) => item.kind === 'commentary')
   const hasCanonicalAnswer = Boolean(msg.document && msg.attribution)
+  const responsePhase = responsePhaseForMessage(msg)
 
   if (runTimeline.length > 0) {
     const hasPendingInteraction = runTimeline.some((item) =>
@@ -276,13 +287,14 @@ const ThinkingSection = memo(function ThinkingSection({
     )
     const isComplete =
       hasCanonicalAnswer ||
+      responsePhase === 'final_answer' ||
       hasTerminal ||
-      (!hasPendingInteraction && !msg.isLoading && msg.sseComplete !== false)
+      (!hasPendingInteraction && !msg.isLoading && msg.streamComplete !== false)
     return (
       <ThinkingBlock
         steps={NO_THINKING_STEPS}
         runTimeline={runTimeline}
-        messageScopeId={`message-${msg.id}`}
+        messageScopeId={messageScopeId ?? `message-${msg.id}`}
         startTime={startTime}
         isComplete={isComplete}
         completedDurationMs={msg.durationMs ?? null}
@@ -294,7 +306,11 @@ const ThinkingSection = memo(function ThinkingSection({
     )
   }
 
-  if (!hasCanonicalAnswer && (msg.isLoading || (hasWorkUpdate && msg.sseComplete === false))) {
+  if (
+    !hasCanonicalAnswer &&
+    !hasCommentary &&
+    (msg.isLoading || (hasWorkUpdate && msg.streamComplete === false))
+  ) {
     return (
       <ThinkingBlock
         steps={thinkingSteps}
@@ -346,13 +362,17 @@ const NarrativeSection = memo(function NarrativeSection({
     [msg.document, msg.attribution]
   )
 
-  const answerSurface = (kind: 'preview' | 'canonical', children: ReactNode, className: string) => (
+  const answerSurface = (
+    kind: 'streaming' | 'canonical',
+    children: ReactNode,
+    className: string
+  ) => (
     <AnimatePresence initial={false} mode="popLayout">
       <motion.div
         key={kind}
         initial={kind === 'canonical' && !shouldReduceMotion ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
-        exit={kind === 'preview' && !shouldReduceMotion ? { opacity: 0 } : undefined}
+        exit={undefined}
         transition={{ duration: shouldReduceMotion ? 0 : 0.1, ease: [0.23, 1, 0.32, 1] }}
         className={`vestry-chat-markdown ${className}`}
         data-final-answer-body
@@ -377,14 +397,6 @@ const NarrativeSection = memo(function NarrativeSection({
     )
   }
 
-  if (msg.answerPreview) {
-    return answerSurface(
-      'preview',
-      <StreamingAnswerPreview markdown={msg.answerPreview} />,
-      'mt-4 max-w-5xl'
-    )
-  }
-
   if (!msg.isLoading && msg.content.startsWith('Error:')) {
     return (
       <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-700">
@@ -392,6 +404,15 @@ const NarrativeSection = memo(function NarrativeSection({
       </p>
     )
   }
+
+  if (msg.content) {
+    return answerSurface(
+      'streaming',
+      <StreamingAgentMessage markdown={msg.content} />,
+      'mt-4 max-w-5xl'
+    )
+  }
+
   return null
 })
 
@@ -680,7 +701,7 @@ const MessageFooterToolbar = ({
   verificationPending: boolean
   onVerifyCitations: () => Promise<void>
 }) => {
-  const showToolbar = !msg.isLoading && msg.sseComplete !== false
+  const showToolbar = !msg.isLoading && msg.streamComplete !== false
   const showFeedback = showToolbar && !!msg.interactionId && !!onFeedback
   const showRegenerate = showToolbar && !!msg.interactionId && !!onRegenerate
   const canVerify = !!msg.interactionId && hasPostHocVerifiableNumericEvidence(msg.attribution)
@@ -888,7 +909,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       ),
     [msg.attribution?.evidence]
   )
-  const canActOnProposalGroups = msg.sseComplete !== false
+  const canActOnProposalGroups = msg.streamComplete !== false
   const timelinePermissionIds = useMemo(
     () =>
       new Set(
@@ -1056,6 +1077,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           const questions = permission.arguments?.questions
           const questionCount = Array.isArray(questions) ? Math.max(1, questions.length) : 1
           if (permission.status === 'pending') {
+            if (permission.callId === dockedToolPermissionCallId) return null
             return (
               <ToolActivityRow
                 isActive={isActive}
@@ -1145,7 +1167,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
 
         case 'final_answer':
           // Narrative owns one stable answer slot below the work timeline.
-          // The canonical document replaces its live preview in place.
+          // The verified document completes the same canonical agent item.
           return null
 
         case 'error':
@@ -1156,7 +1178,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           )
       }
     },
-    [displayedProposalGroups, latestPermission]
+    [displayedProposalGroups, dockedToolPermissionCallId, latestPermission]
   )
 
   const terminalTimeline = useMemo(
@@ -1166,9 +1188,16 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
 
   return (
     <div className="relative py-1">
-      {showLogo ? <StrategistRowLogo active={msg.isLoading || msg.sseComplete === false} /> : null}
+      {showLogo ? (
+        <StrategistRowLogo active={msg.isLoading || msg.streamComplete === false} />
+      ) : null}
 
-      <ThinkingSection msg={msg} thinkingSteps={thinkingSteps} renderRunItem={renderTimelineItem} />
+      <ThinkingSection
+        msg={msg}
+        thinkingSteps={thinkingSteps}
+        renderRunItem={renderTimelineItem}
+        messageScopeId={messageScopeId}
+      />
 
       <RunActivityTimeline
         items={terminalTimeline}

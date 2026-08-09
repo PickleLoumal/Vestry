@@ -380,7 +380,7 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
 
 
 @pytest.mark.asyncio
-async def test_xai_responses_client_defaults_missing_message_phase_to_final_answer(
+async def test_xai_responses_client_preserves_missing_message_phase(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import vestry.infrastructure.clients.xai_responses as responses_module
@@ -445,18 +445,18 @@ async def test_xai_responses_client_defaults_missing_message_phase_to_final_answ
     assert events[:3] == [
         ResponseAssistantMessageStart(
             item_id="msg_without_phase",
-            phase="final_answer",
+            phase=None,
             output_index=2,
         ),
         ResponseAssistantMessageDelta(
             item_id="msg_without_phase",
-            phase="final_answer",
+            phase=None,
             text="Final",
             output_index=2,
         ),
         ResponseAssistantMessageDone(
             item_id="msg_without_phase",
-            phase="final_answer",
+            phase=None,
             text="Final answer.",
             output_index=2,
         ),
@@ -466,12 +466,12 @@ async def test_xai_responses_client_defaults_missing_message_phase_to_final_answ
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("native_phase", "expected_phase"),
-    [(None, "commentary"), ("final_answer", "final_answer")],
+    [(None, None), ("final_answer", "final_answer")],
 )
-async def test_xai_responses_tool_turn_uses_native_phase_or_commentary_fallback(
+async def test_xai_responses_tool_turn_preserves_optional_native_phase(
     monkeypatch: pytest.MonkeyPatch,
     native_phase: str | None,
-    expected_phase: str,
+    expected_phase: str | None,
 ) -> None:
     import vestry.infrastructure.clients.xai_responses as responses_module
     from vestry.infrastructure.clients.responses_types import (
@@ -716,12 +716,12 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
         ResponseReasoningUpdate(reasoning_tokens=0),
         ResponseAssistantMessageStart(
             item_id="xai_sdk_message_sdk_resp_1_0",
-            phase="commentary",
+            phase=None,
             output_index=0,
         ),
         ResponseAssistantMessageDelta(
             item_id="xai_sdk_message_sdk_resp_1_0",
-            phase="commentary",
+            phase=None,
             text="SDK text ",
             output_index=0,
         ),
@@ -734,13 +734,13 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
         ),
         ResponseAssistantMessageDelta(
             item_id="xai_sdk_message_sdk_resp_1_0",
-            phase="commentary",
+            phase=None,
             text="done.",
             output_index=0,
         ),
         ResponseAssistantMessageDone(
             item_id="xai_sdk_message_sdk_resp_1_0",
-            phase="commentary",
+            phase=None,
             text="SDK text done authoritatively.",
             output_index=0,
         ),
@@ -1372,7 +1372,7 @@ async def test_xai_responses_client_keeps_reasoning_usage_on_completed_without_l
     ]
     assert events[0] == ResponseAssistantMessageDelta(
         item_id="msg_1",
-        phase="final_answer",
+        phase=None,
         text="The answer is 42.",
         output_index=1,
     )

@@ -254,7 +254,7 @@ describe('RunActivityTimeline tool groups', () => {
       kind: 'thinking',
       itemId: 'thinking-1',
       text: '',
-      status: 'streaming',
+      completedAtMs: null,
     }
 
     render(
@@ -297,7 +297,7 @@ describe('RunActivityTimeline tool groups', () => {
       kind: 'thinking',
       itemId: 'thinking-after-tools',
       text: '',
-      status: 'streaming',
+      completedAtMs: null,
     }
 
     render(
@@ -583,6 +583,7 @@ describe('RunActivityTimeline tool groups', () => {
             itemId: 'boundary',
             phase: 'commentary',
             text: 'Boundary',
+            completedAtMs: 1,
           },
           grouped('second-a', 0),
           grouped('second-b', 1),
@@ -635,6 +636,7 @@ describe('RunActivityTimeline tool groups', () => {
             itemId: 'after-group',
             phase: 'commentary',
             text: 'The visible work is complete.',
+            completedAtMs: 1,
           },
         ]}
       />

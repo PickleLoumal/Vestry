@@ -54,12 +54,31 @@ import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
 import { ThinkingTimelineRow } from '../ThinkingTimelineRow'
 
 describe('ThinkingBlock', () => {
+  it('keeps interrupted partial reasoning visible but inactive', () => {
+    const { container } = render(
+      <ThinkingTimelineRow
+        item={{
+          kind: 'thinking',
+          itemId: 'thinking-interrupted',
+          text: 'Preserved thought',
+          completedAtMs: null,
+          durationMs: 1_200,
+        }}
+      />
+    )
+
+    expect(screen.getByText('Thinking')).toBeInTheDocument()
+    expect(screen.queryByText(/cancelled|interrupted/i)).not.toBeInTheDocument()
+    expect(container.querySelector('[data-thinking-active="false"]')).not.toBeNull()
+    expect(container.querySelector('[data-shimmer]')).toBeNull()
+  })
+
   it('follows streaming thought text internally until the user scrolls away', () => {
     const initialItem = {
       kind: 'thinking' as const,
       itemId: 'thinking-scroll',
       text: 'First line',
-      status: 'streaming' as const,
+      completedAtMs: null,
     }
     const { container, rerender } = render(<ThinkingTimelineRow item={initialItem} isActive />)
     const scrollContainer = container.querySelector<HTMLDivElement>(
@@ -274,19 +293,13 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText(/\d+\.\d+s/)).not.toBeInTheDocument()
   })
 
-  it('collapses commentary and ordered tool activity with the existing thinking preview', async () => {
+  it('collapses ordered work activity with the existing thinking preview', async () => {
     const user = userEvent.setup()
 
     render(
       <ThinkingBlock
         steps={[]}
         runTimeline={[
-          {
-            kind: 'commentary',
-            itemId: 'message-1',
-            phase: 'commentary',
-            text: 'I’ll inspect the ledger first.',
-          },
           {
             kind: 'tool',
             callId: 'call-1',
@@ -296,12 +309,6 @@ describe('ThinkingBlock', () => {
               agent: 'orchestrator',
               action: 'Completed quant_scan',
             },
-          },
-          {
-            kind: 'commentary',
-            itemId: 'message-2',
-            phase: 'commentary',
-            text: 'The ledger is consistent.',
           },
           {
             kind: 'activity',
@@ -320,7 +327,6 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.queryByText('I’ll inspect the ledger first.')).not.toBeInTheDocument()
     expect(screen.queryByText('quant_scan')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
@@ -328,19 +334,13 @@ describe('ThinkingBlock', () => {
     const timelineRegion = screen.getByRole('region', { name: 'Work timeline' })
     const timeline = within(timelineRegion)
     const text = timelineRegion.textContent ?? ''
-    expect(text.indexOf('I’ll inspect the ledger first.')).toBeLessThan(text.indexOf('quant_scan'))
-    expect(text.indexOf('quant_scan')).toBeLessThan(text.indexOf('The ledger is consistent.'))
-    expect(text.indexOf('The ledger is consistent.')).toBeLessThan(
-      text.indexOf('Verification passed')
-    )
+    expect(text.indexOf('quant_scan')).toBeLessThan(text.indexOf('Verification passed'))
     expect(timeline.getByText('quant_scan')).toBeInTheDocument()
-    expect(timeline.getByText('The ledger is consistent.')).toBeInTheDocument()
     expect(timeline.getByText('Verification passed')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
 
     expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
-    expect(screen.queryByText('I’ll inspect the ledger first.')).not.toBeInTheDocument()
   })
 
   it('does not lock to 0s when reasoning_delta elapsed_ms is persisted as 0 (missing on wire)', async () => {
@@ -370,7 +370,7 @@ describe('ThinkingBlock', () => {
     vi.useFakeTimers()
     try {
       vi.setSystemTime(new Date('2026-07-23T03:00:10.000Z'))
-      render(
+      const view = render(
         <ThinkingBlock
           steps={[]}
           startTime={new Date('2026-07-23T03:00:00.000Z').getTime()}
@@ -381,22 +381,33 @@ describe('ThinkingBlock', () => {
       expect(screen.getByText('Working for 10s')).toBeInTheDocument()
       act(() => vi.advanceTimersByTime(2000))
       expect(screen.getByText('Working for 12s')).toBeInTheDocument()
+      view.rerender(
+        <ThinkingBlock
+          steps={[]}
+          startTime={new Date('2026-07-23T03:00:00.000Z').getTime()}
+          isComplete
+        />
+      )
+      expect(screen.getByRole('button', { name: /Worked for 12s/ })).toBeInTheDocument()
       expect(screen.queryByText('Thinking')).not.toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('keeps a completed block expanded when it still contains a pending interaction', () => {
+  it('keeps a completed block expanded when collapse-on-complete is disabled', () => {
     render(
       <ThinkingBlock
         steps={[]}
         runTimeline={[
           {
-            kind: 'commentary',
+            kind: 'activity',
             itemId: 'pending-context',
-            phase: 'commentary',
-            text: 'Choose an account to continue.',
+            step: {
+              type: 'log',
+              agent: 'orchestrator',
+              action: 'Waiting for input',
+            },
           },
         ]}
         startTime={0}
@@ -409,7 +420,7 @@ describe('ThinkingBlock', () => {
       'aria-expanded',
       'true'
     )
-    expect(screen.getByText('Choose an account to continue.')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for input')).toBeInTheDocument()
   })
 
   it('ignores reasoning text and retained reasoning deltas while keeping tool rows', () => {
@@ -557,7 +568,7 @@ describe('ThinkingBlock', () => {
             kind: 'thinking',
             itemId: 'thinking-1',
             text: '',
-            status: 'streaming',
+            completedAtMs: null,
           },
         ]}
         messageScopeId="message-latest-thinking"
