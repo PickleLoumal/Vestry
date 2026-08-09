@@ -360,6 +360,7 @@
     "ledger_subscriptions_read",
     "ledger_transactions_query",
     "ledger_upcoming_payments_read",
+    "propose_account_reconciliation",
     "propose_credit_card_payment",
     "propose_transaction",
     "propose_transactions",
@@ -406,6 +407,7 @@
     "onboarding_profile_draft_update",
     "onboarding_stage_review",
     "onboarding_state_read",
+    "propose_account_reconciliation",
     "propose_budget_plan",
     "propose_credit_card_payment",
     "propose_goal_archive",
@@ -478,6 +480,7 @@
     "onboarding_profile_draft_update",
     "onboarding_stage_review",
     "onboarding_state_read",
+    "propose_account_reconciliation",
     "propose_budget_plan",
     "propose_credit_card_payment",
     "propose_goal_archive",
@@ -1271,7 +1274,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:d76f3634295d720b3d216f68bbc8e0e83fe65bf45297a5772f6ba537f1429e67",
+        "schema_digest": "sha256:3c42e643fb209c563d3c054a589bd59af00396af6dcf44d14bde233f0396cf0d",
         "tool_ref": "goal_definition_read@1"
       },
       "display": {
@@ -1312,6 +1315,8 @@
           "additionalProperties": false,
           "properties": {
             "goal_id": {
+              "description": "Goal identifier to read.",
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -1388,7 +1393,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:8f1ce2c17ea52e9e8def732b0a6e5ab026b73874a7ba1278ec734495340b0161",
+        "schema_digest": "sha256:efbee31c06bc98c23e9825db156792f0fee3a65cf97ae86f0a30af3ecfcfcbf9",
         "tool_ref": "goal_health_series_read@1"
       },
       "display": {
@@ -1429,19 +1434,24 @@
           "additionalProperties": false,
           "properties": {
             "end_date": {
+              "description": "Inclusive series end date in YYYY-MM-DD form.",
               "format": "date",
               "type": "string"
             },
             "factor_keys": {
-              "description": "Optional exact catalog keys; omit for all factors.",
+              "default": null,
+              "description": "Optional unique exact catalog keys; omit for all factors.",
               "items": {
                 "type": "string"
               },
               "maxItems": 12,
+              "minItems": 1,
+              "nullable": true,
               "type": "array",
               "uniqueItems": true
             },
             "goal_ids": {
+              "description": "Ordered unique Goal identifiers to read.",
               "items": {
                 "type": "string"
               },
@@ -1456,6 +1466,7 @@
               "type": "boolean"
             },
             "start_date": {
+              "description": "Inclusive series start date in YYYY-MM-DD form.",
               "format": "date",
               "type": "string"
             }
@@ -1480,7 +1491,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:0f28c6a7c7f7a8f0cbce8e4bb9ceeb97c1f7c47fadda1456d864a1e85b1937fc",
+        "schema_digest": "sha256:8c130150d390976b37b6ce4aeb5eeb2427a46f3acc8074339454704646a214d0",
         "tool_ref": "goal_portfolio_read@1"
       },
       "display": {
@@ -1525,7 +1536,7 @@
                 "active",
                 "paused"
               ],
-              "description": "Exact lifecycle states to read. Omit for active and paused.",
+              "description": "Exact lifecycle states to read; defaults to active and paused.",
               "items": {
                 "enum": [
                   "draft",
@@ -3653,6 +3664,86 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:74323086568da2de9b43599a53b8e00343055badc7d13c735d4e04c00671fc96",
+        "tool_ref": "propose_account_reconciliation@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "proposal",
+        "interaction_kind": "proposal",
+        "result_kind": "approval",
+        "result_surface": "answer_body",
+        "user_facing_name": "Propose Account Reconciliation"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "propose_account_reconciliation",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "interaction_ref",
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare an account target-balance reconciliation for explicit approval. Call ledger_accounts_read first and pass the exact account_id selected by the user. Pass the target balance as a decimal string and an explicit ledger date. Currency, current balance, ledger scope, snapshot revision, and idempotency identity are resolved and frozen by the server. The proposal creates no reconciliation entry until approved, and approval fails if the account balance changed. Put the returned answer_token exactly once at the semantic position where the approval card belongs, on its own line as a standalone paragraph.",
+        "name": "propose_account_reconciliation",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Exact canonical account id returned by ledger_accounts_read.",
+              "type": "string"
+            },
+            "date": {
+              "description": "Explicit ledger date in YYYY-MM-DD.",
+              "type": "string"
+            },
+            "memo": {
+              "description": "Optional short memo shown on the approval card.",
+              "type": "string"
+            },
+            "notes": {
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "target_balance": {
+              "description": "Exact target balance as a decimal string in the account currency.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "account_id",
+            "target_balance",
+            "date"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
@@ -3919,7 +4010,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:4e9778b3e0e827428a89eacc66f6e360005ae29b17bd7d2aba124b8ec37c28ee",
+        "schema_digest": "sha256:d50d1a4422ba3894844c0055ec1b30fd73d4da2f5c7f2d86093d9ceeadbe7f8c",
         "tool_ref": "propose_goal_archive@1"
       },
       "display": {
@@ -3962,29 +4053,42 @@
                 "additionalProperties": false,
                 "properties": {
                   "executed_fx_rate": {
-                    "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                    "default": null,
+                    "gt": 0,
+                    "nullable": true,
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
                     "type": "string"
                   },
                   "settled_amount": {
-                    "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                    "default": null,
+                    "gt": 0,
+                    "nullable": true,
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
                     "type": "string"
                   }
                 },
                 "type": "object"
               },
+              "description": "Source-id or original-account-id keyed FX settlements.",
               "type": "object"
             },
             "goal_id": {
+              "maxLength": 128,
+              "minLength": 1,
               "type": "string"
             },
             "memo": {
+              "default": null,
+              "description": "Optional short explanation shown on the proposal card.",
+              "maxLength": 2000,
+              "nullable": true,
               "type": "string"
             },
             "replacement_account_ids": {
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "Optional source-id to real destination asset-account mapping.",
+              "description": "Source-id to replacement real destination asset-account mapping.",
               "type": "object"
             }
           },
@@ -4006,7 +4110,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:a4c23c30d81671d625f8649f22cf54cc6e966fa2ca6723c57e13fca7dc17676c",
+        "schema_digest": "sha256:9336a261b12146e596690618de232cfc3f1eb67468899a810532e7f379dd90ca",
         "tool_ref": "propose_goal_definition_change@1"
       },
       "display": {
@@ -4063,8 +4167,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "critical_boundary": {
-                        "description": "Canonical decimal string.",
-                        "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
                         "type": "string"
                       },
                       "direction": {
@@ -4076,10 +4179,10 @@
                       },
                       "enabled": {
                         "default": true,
-                        "description": "Disabled rules remain revision history but do not affect health.",
                         "type": "boolean"
                       },
                       "health_effect": {
+                        "default": "required",
                         "enum": [
                           "required",
                           "informational"
@@ -4087,14 +4190,16 @@
                         "type": "string"
                       },
                       "healthy_boundary": {
-                        "description": "Canonical decimal string.",
-                        "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
                         "type": "string"
                       },
                       "metric_key": {
+                        "maxLength": 64,
+                        "minLength": 1,
                         "type": "string"
                       },
                       "presentation_role": {
+                        "default": "supporting",
                         "enum": [
                           "primary",
                           "supporting"
@@ -4105,15 +4210,11 @@
                         "additionalProperties": false,
                         "properties": {
                           "type": {
-                            "enum": [
-                              "ledger"
-                            ],
+                            "const": "ledger",
+                            "default": "ledger",
                             "type": "string"
                           }
                         },
-                        "required": [
-                          "type"
-                        ],
                         "type": "object"
                       },
                       "window": {
@@ -4128,8 +4229,10 @@
                             "type": "string"
                           },
                           "months": {
+                            "default": null,
                             "maximum": 24,
                             "minimum": 1,
+                            "nullable": true,
                             "type": "integer"
                           }
                         },
@@ -4141,10 +4244,7 @@
                     },
                     "required": [
                       "metric_key",
-                      "scope",
                       "window",
-                      "presentation_role",
-                      "health_effect",
                       "direction",
                       "healthy_boundary",
                       "critical_boundary"
@@ -4156,14 +4256,22 @@
                 },
                 "funding_plan": {
                   "additionalProperties": false,
+                  "default": null,
+                  "description": "Revisioned funding intent; account binding is an operational command.",
+                  "nullable": true,
                   "properties": {
                     "currency": {
-                      "description": "Normalized three-letter ISO currency code.",
+                      "maxLength": 3,
+                      "minLength": 3,
                       "type": "string"
                     },
                     "target_amount": {
-                      "description": "Optional positive canonical decimal string in the funding-plan currency.",
-                      "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                      "decimal_places": 4,
+                      "default": null,
+                      "gt": 0,
+                      "max_digits": 24,
+                      "nullable": true,
+                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
                       "type": "string"
                     }
                   },
@@ -4173,6 +4281,7 @@
                   "type": "object"
                 },
                 "importance": {
+                  "default": "standard",
                   "enum": [
                     "essential",
                     "standard",
@@ -4181,25 +4290,36 @@
                   "type": "string"
                 },
                 "purpose": {
+                  "default": null,
+                  "maxLength": 2000,
+                  "nullable": true,
                   "type": "string"
                 },
                 "title": {
+                  "maxLength": 255,
+                  "minLength": 1,
                   "type": "string"
                 }
               },
               "required": [
                 "title",
-                "importance",
-                "effective_from",
-                "factors"
+                "effective_from"
               ],
               "type": "object"
             },
             "goal_id": {
-              "description": "Required for revise; omitted for create.",
+              "default": null,
+              "description": "Required for revise and forbidden for create.",
+              "maxLength": 128,
+              "minLength": 1,
+              "nullable": true,
               "type": "string"
             },
             "memo": {
+              "default": null,
+              "description": "Optional short explanation shown on the proposal card.",
+              "maxLength": 2000,
+              "nullable": true,
               "type": "string"
             }
           },
@@ -4222,7 +4342,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:040cc93b0b8ca8cff4de804cc502f4f7237ba9d13625aa61f4e4ad90e2f24b80",
+        "schema_digest": "sha256:7488eb08f372cb5d7bc166d9bd6f499996c4e673db6cbcf304e8be756a606707",
         "tool_ref": "propose_goal_funding_binding_change@1"
       },
       "display": {
@@ -4269,25 +4389,39 @@
               "type": "string"
             },
             "existing_account_id": {
-              "description": "Required only when bind or rebind uses existing funding.",
+              "default": null,
+              "description": "Required only for existing-account bind or rebind.",
+              "maxLength": 128,
+              "minLength": 1,
+              "nullable": true,
               "type": "string"
             },
             "funding_mode": {
-              "description": "Required for bind and rebind; omitted for unbind.",
+              "default": null,
+              "description": "Required for bind and rebind; forbidden for unbind.",
               "enum": [
                 "existing",
                 "virtual"
               ],
+              "nullable": true,
               "type": "string"
             },
             "goal_id": {
+              "maxLength": 128,
+              "minLength": 1,
               "type": "string"
             },
             "memo": {
+              "default": null,
+              "description": "Optional short explanation shown on the proposal card.",
+              "maxLength": 2000,
+              "nullable": true,
               "type": "string"
             },
             "reason": {
-              "description": "Optional reason for rebind or unbind.",
+              "default": null,
+              "maxLength": 2000,
+              "nullable": true,
               "type": "string"
             }
           },
@@ -4310,7 +4444,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:827c611c9dae6551fad5d12f6f32f33c3c6fb7504b8e7470b3ea916e2ce8a89e",
+        "schema_digest": "sha256:cf6363d6a605e04badc34c1cc35dedf33ffdd2dffc4fe9401e8b5b563a4bd112",
         "tool_ref": "propose_goal_funds_transfer@1"
       },
       "display": {
@@ -4356,43 +4490,64 @@
               "type": "string"
             },
             "amount": {
-              "description": "Positive canonical decimal string in the debited account currency: source currency for contribute, Goal account currency for release.",
-              "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+              "description": "Positive canonical decimal string in debited currency.",
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
               "type": "string"
             },
             "destination_account_id": {
-              "description": "Required for release: the real asset account to credit.",
+              "default": null,
+              "description": "Required for release and forbidden for contribute.",
+              "maxLength": 128,
+              "minLength": 1,
+              "nullable": true,
               "type": "string"
             },
             "executed_fx_rate": {
-              "description": "Optional positive canonical decimal string for the actual or user-confirmed destination-per-source rate.",
-              "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+              "default": null,
+              "gt": 0,
+              "nullable": true,
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
               "type": "string"
             },
             "fx_fee_amount": {
-              "description": "Optional non-negative canonical decimal string; requires fx_fee_currency.",
-              "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+              "default": null,
+              "ge": 0,
+              "nullable": true,
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
               "type": "string"
             },
             "fx_fee_currency": {
-              "description": "Required with fx_fee_amount and must equal the debited account currency.",
+              "default": null,
+              "maxLength": 3,
+              "minLength": 3,
+              "nullable": true,
               "type": "string"
             },
             "goal_id": {
-              "description": "The Goal with an active funding binding that receives or releases funds. Lifecycle may be draft, active, or paused.",
+              "maxLength": 128,
+              "minLength": 1,
               "type": "string"
             },
             "memo": {
+              "default": null,
               "description": "Optional short explanation shown on the proposal card.",
+              "maxLength": 2000,
+              "nullable": true,
               "type": "string"
             },
             "settled_amount": {
-              "description": "Positive canonical decimal string credited to the destination account. If omitted, the proposal freezes a dated reference estimate.",
-              "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+              "default": null,
+              "gt": 0,
+              "nullable": true,
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
               "type": "string"
             },
             "source_account_id": {
-              "description": "Required for contribute: the real asset account to debit.",
+              "default": null,
+              "description": "Required for contribute and forbidden for release.",
+              "maxLength": 128,
+              "minLength": 1,
+              "nullable": true,
               "type": "string"
             }
           },
@@ -4416,7 +4571,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:58f4a5abc5d4c171bfdc44d4bab6a7a8ca1b6a445a0dfac9b074eecae9ba82bd",
+        "schema_digest": "sha256:40af9735274fa2db7fb1e92c728acdb35eb69cf3587eadd503fc96eedf825e4a",
         "tool_ref": "propose_goal_lifecycle_transition@1"
       },
       "display": {
@@ -4455,12 +4610,21 @@
           "additionalProperties": false,
           "properties": {
             "goal_id": {
+              "maxLength": 128,
+              "minLength": 1,
               "type": "string"
             },
             "memo": {
+              "default": null,
+              "description": "Optional short explanation shown on the proposal card.",
+              "maxLength": 2000,
+              "nullable": true,
               "type": "string"
             },
             "reason": {
+              "default": null,
+              "maxLength": 2000,
+              "nullable": true,
               "type": "string"
             },
             "to_state": {
@@ -5135,7 +5299,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:cdff1d073080d2ea1849ff5aa9c83ec32922f760fa8bf3bb03788150bdbba054",
+        "schema_digest": "sha256:ebd662da470f55bdc3593c4e8c5b527aa044bfc25f1abb01eee63e1598fb73f7",
         "tool_ref": "propose_transaction@1"
       },
       "display": {
@@ -5210,7 +5374,7 @@
               "type": "string"
             },
             "tags": {
-              "description": "Required for expense or income proposals. Include exactly one budget tag: Fixed Expenses, Daily Expenses, or Unexpected Expenses (aliases: fixed, daily, exceptional; legacy Chinese labels accepted). Extra strings are allowed as free-form labels.",
+              "description": "Required for expense or income proposals. Include exactly one budget tag: Fixed Expenses, Daily Expenses, or Unexpected Expenses. Use the exact canonical label. Extra strings are allowed as free-form labels.",
               "items": {
                 "type": "string"
               },
@@ -5247,7 +5411,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:3affc0949a1bbc330d49dec0b90c729193d410f314f45978ec8386ede2494f53",
+        "schema_digest": "sha256:adfe895f31d713d29abf41e1ff21e70b083a5a03774bd0f37658d13f6662dcd0",
         "tool_ref": "propose_transactions@1"
       },
       "display": {
@@ -5319,7 +5483,7 @@
                     "type": "string"
                   },
                   "tags": {
-                    "description": "Required for expense or income rows. Include exactly one budget tag: Fixed Expenses, Daily Expenses, or Unexpected Expenses (aliases: fixed, daily, exceptional; legacy Chinese labels accepted). Extra strings are allowed as free-form labels.",
+                    "description": "Required for expense or income rows. Include exactly one budget tag: Fixed Expenses, Daily Expenses, or Unexpected Expenses. Use the exact canonical label. Extra strings are allowed as free-form labels.",
                     "items": {
                       "type": "string"
                     },
