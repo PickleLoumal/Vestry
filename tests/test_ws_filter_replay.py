@@ -1,27 +1,15 @@
-"""VES-168 characterization tests for active-chain WS replay filtering.
+"""Canonical active-Turn replay and mutable session-sidecar contracts.
 
-These regression tests pin the *already-committed* behavior of:
-
-* ``MemoryService.get_active_chain_interaction_ids`` -- the active-branch id set
-  that drives replay filtering (discarded edit/regenerate siblings excluded).
-* ``ChatRunEventStore.list_events(run_ids=...)`` -- run-id whitelist filter.
-* ``ChatRunEventStore.running_run_ids`` -- runs without a terminal event.
-* ``SessionActor.fetch_replay`` / ``_allowed_replay_run_ids`` -- the composed
-  whitelist (active chain + running runs + ``_active_run_id``) and its
-  degrade-to-unfiltered fallbacks.
-* ``agents._build_ws_session_state`` -- ``transcript_source`` selection plus the
-  feedback-vote / proposal sidecar.
-
-DB-backed tests use the live RAG Postgres (skipped when unreachable), mirroring
-``tests/test_structured_history_storage.py``. The agents tests are pure-logic
-unit tests with the dependency providers monkeypatched.
+The runtime transcript is filtered only by ``chat_turns`` lineage. Completed,
+interrupted, failed, and in-progress Turns replay from the same event log;
+discarded edit/regenerate siblings never re-enter through a RAG fallback.
 """
 
 from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import asyncpg
@@ -34,9 +22,11 @@ from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.contracts import (
+    ReasoningDeltaEvent,
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
+    RunInterruptedEvent,
     RunOutput,
     RunStartedEvent,
     RuntimeStreamEvent,
@@ -45,22 +35,8 @@ from vestry.runtime.contracts import (
 from vestry.runtime.session_actor import SessionActor, SessionManager
 
 
-def test_ws_work_activity_requires_explicit_client_capability() -> None:
-    event = {"event": "work_activity", "run_id": "run-1", "sequence": 1}
-
-    assert not agents_module._ws_event_supported(event, frozenset())
-    assert agents_module._ws_event_supported(
-        event,
-        frozenset({"work_activity"}),
-    )
-    assert agents_module._ws_event_supported(
-        {"event": "run_completed"},
-        frozenset(),
-    )
-
-
 @pytest.mark.asyncio
-async def test_ws_live_tail_skips_optional_activity_but_advances_cursor() -> None:
+async def test_ws_live_tail_delivers_work_activity_as_an_explicit_sidecar() -> None:
     class SendStopped(Exception):
         pass
 
@@ -80,16 +56,22 @@ async def test_ws_live_tail_skips_optional_activity_but_advances_cursor() -> Non
     subscriber = SubscriberStub()
     await subscriber.queue.put(
         {
-            "type": "event",
+            "type": "protocol_record",
             "seq": 5,
-            "data": {"event": "work_activity", "run_id": "run-1"},
+            "data": {
+                "method": "vestry/work/activity",
+                "params": {"seq": 5, "run_id": "run-1"},
+            },
         }
     )
     await subscriber.queue.put(
         {
-            "type": "event",
+            "type": "protocol_record",
             "seq": 6,
-            "data": {"event": "run_completed", "run_id": "run-1"},
+            "data": {
+                "method": "turn/completed",
+                "params": {"threadId": "thread-1", "turn": {"id": "run-1"}},
+            },
         }
     )
 
@@ -102,9 +84,8 @@ async def test_ws_live_tail_skips_optional_activity_but_advances_cursor() -> Non
 
     assert websocket.sent == [
         {
-            "type": "event",
-            "seq": 6,
-            "data": {"event": "run_completed", "run_id": "run-1"},
+            "method": "vestry/work/activity",
+            "params": {"seq": 5, "run_id": "run-1"},
         }
     ]
 
@@ -152,54 +133,21 @@ async def _insert_conversation(
     conv_id: str,
     session_id: str,
     user_id: str,
-    parent_id: str | None,
-    branch_id: str,
     created_at: datetime,
 ) -> None:
     async with memory._connection() as conn:
         await conn.execute(
             """
             INSERT INTO rag_conversations
-                (id, user_id, session_id, parent_interaction_id, branch_id,
-                 query, response_summary, created_at)
-            VALUES ($1, $2, $3, $4, $5, 'q', 'a', $6)
+                (id, user_id, session_id, query, response_summary, created_at)
+            VALUES ($1, $2, $3, 'q', 'a', $4)
             ON CONFLICT (id) DO UPDATE SET
-                parent_interaction_id = EXCLUDED.parent_interaction_id,
-                branch_id = EXCLUDED.branch_id,
                 created_at = EXCLUDED.created_at
             """,
             conv_id,
             user_id,
             session_id,
-            parent_id,
-            branch_id,
             created_at,
-        )
-
-
-async def _set_session_meta(
-    memory: MemoryService,
-    *,
-    session_id: str,
-    user_id: str,
-    active_branch_id: str | None,
-    active_tip: str | None,
-) -> None:
-    async with memory._connection() as conn:
-        await conn.execute(
-            """
-            INSERT INTO rag_session_meta
-                (session_id, user_id, title, active_branch_id,
-                 active_tip_interaction_id, updated_at)
-            VALUES ($1, $2, '', $3, $4, NOW())
-            ON CONFLICT (session_id) DO UPDATE SET
-                active_branch_id = EXCLUDED.active_branch_id,
-                active_tip_interaction_id = EXCLUDED.active_tip_interaction_id
-            """,
-            session_id,
-            user_id,
-            active_branch_id,
-            active_tip,
         )
 
 
@@ -272,129 +220,6 @@ def _failed(run_id: str, seq: int) -> RunFailedEvent:
     )
 
 
-# ===========================================================================
-# 1. memory.get_active_chain_interaction_ids
-# ===========================================================================
-
-
-@pytest.mark.asyncio
-async def test_active_chain_excludes_discarded_edit_sibling(
-    memory_service: MemoryService,
-) -> None:
-    """The recursive chain returns the active branch; the original child that an
-    edit displaced (now on a *different* branch off the same parent) is gone."""
-    pfx = uuid.uuid4().hex
-    session_id = f"sess-{pfx}"
-    user_id = f"user-{pfx}"
-    root = f"{pfx}-root"
-    sibling = f"{pfx}-sibling"  # original child, discarded by the edit
-    edited = f"{pfx}-edited"  # edit result, the new active tip
-
-    await _insert_conversation(
-        memory_service,
-        conv_id=root,
-        session_id=session_id,
-        user_id=user_id,
-        parent_id=None,
-        branch_id="branch-main",
-        created_at=_BASE_TIME,
-    )
-    await _insert_conversation(
-        memory_service,
-        conv_id=sibling,
-        session_id=session_id,
-        user_id=user_id,
-        parent_id=root,
-        branch_id="branch-main",
-        created_at=_BASE_TIME + timedelta(minutes=1),
-    )
-    await _insert_conversation(
-        memory_service,
-        conv_id=edited,
-        session_id=session_id,
-        user_id=user_id,
-        parent_id=root,
-        branch_id="branch-edit",
-        created_at=_BASE_TIME + timedelta(minutes=2),
-    )
-    await _set_session_meta(
-        memory_service,
-        session_id=session_id,
-        user_id=user_id,
-        active_branch_id="branch-edit",
-        active_tip=edited,
-    )
-
-    ids = await memory_service.get_active_chain_interaction_ids(
-        session_id, user_id=user_id
-    )
-
-    assert ids == {root, edited}
-    assert sibling not in ids
-
-
-@pytest.mark.asyncio
-async def test_active_chain_returns_none_when_no_active_tip(
-    memory_service: MemoryService,
-) -> None:
-    """Actual committed contract: no active tip -> ``None`` (not an empty set);
-    the caller reads that as 'replay unfiltered'."""
-    session_id = f"sess-{uuid.uuid4().hex}"
-
-    ids = await memory_service.get_active_chain_interaction_ids(
-        session_id, user_id=f"user-{uuid.uuid4().hex}"
-    )
-
-    assert ids is None
-
-
-@pytest.mark.asyncio
-async def test_active_chain_falls_back_to_user_history_when_active_tip_is_dangling(
-    memory_service: MemoryService,
-) -> None:
-    pfx = uuid.uuid4().hex
-    session_id = f"sess-{pfx}"
-    user_id = f"user-{pfx}"
-    root = f"{pfx}-root"
-    child = f"{pfx}-child"
-
-    await _insert_conversation(
-        memory_service,
-        conv_id=root,
-        session_id=session_id,
-        user_id=user_id,
-        parent_id=None,
-        branch_id="branch-main",
-        created_at=_BASE_TIME,
-    )
-    await _insert_conversation(
-        memory_service,
-        conv_id=child,
-        session_id=session_id,
-        user_id=user_id,
-        parent_id=root,
-        branch_id="branch-main",
-        created_at=_BASE_TIME + timedelta(minutes=1),
-    )
-    await _set_session_meta(
-        memory_service,
-        session_id=session_id,
-        user_id=user_id,
-        active_branch_id="branch-main",
-        active_tip=f"{pfx}-other-user-tip",
-    )
-
-    ids = await memory_service.get_active_chain_interaction_ids(
-        session_id, user_id=user_id
-    )
-    history = await memory_service.get_active_session_history(
-        session_id, limit=5, user_id=user_id
-    )
-
-    assert ids == {root, child}
-    assert [item.interaction_id for item in history] == [child, root]
-
-
 @pytest.mark.asyncio
 async def test_get_interaction_requires_matching_user(
     memory_service: MemoryService,
@@ -409,8 +234,6 @@ async def test_get_interaction_requires_matching_user(
         conv_id=interaction_id,
         session_id=session_id,
         user_id=owner,
-        parent_id=None,
-        branch_id="branch-main",
         created_at=_BASE_TIME,
     )
 
@@ -428,41 +251,8 @@ async def test_get_interaction_requires_matching_user(
             user_id=foreign,
         )
 
-
-@pytest.mark.asyncio
-async def test_active_tip_requires_matching_user(
-    memory_service: MemoryService,
-) -> None:
-    pfx = uuid.uuid4().hex
-    session_id = f"sess-{pfx}"
-    owner = f"user-{pfx}"
-    tip = f"{pfx}-tip"
-    await _set_session_meta(
-        memory_service,
-        session_id=session_id,
-        user_id=owner,
-        active_branch_id="branch-main",
-        active_tip=tip,
-    )
-
-    assert (
-        await memory_service.get_active_tip_interaction_id(
-            session_id,
-            user_id=owner,
-        )
-        == tip
-    )
-    assert (
-        await memory_service.get_active_tip_interaction_id(
-            session_id,
-            user_id=f"user-foreign-{pfx}",
-        )
-        is None
-    )
-
-
 # ===========================================================================
-# 2. chat_run_events.list_events(run_ids=...)
+# chat_run_events.list_events(run_ids=...)
 # ===========================================================================
 
 
@@ -603,6 +393,14 @@ def _actor(
     )
 
 
+class _TurnChainStub:
+    def __init__(self, turn_ids: tuple[str, ...]) -> None:
+        self.turn_ids = turn_ids
+
+    async def thread_turn_ids(self, **_kwargs: Any) -> tuple[str, ...]:
+        return self.turn_ids
+
+
 @pytest.mark.asyncio
 async def test_session_manager_separates_same_session_id_by_owner(
     memory_service: MemoryService,
@@ -627,48 +425,20 @@ async def test_session_manager_separates_same_session_id_by_owner(
 
 
 @pytest.mark.asyncio
-async def test_fetch_replay_filters_sibling_keeps_inflight_and_running(
+async def test_fetch_replay_uses_turn_chain_and_keeps_interrupted_reasoning(
     memory_service: MemoryService,
 ) -> None:
-    """Composite of (a) discarded sibling excluded, (b) in-flight ``_active_run_id``
-    kept even though it is absent from rag_conversations and already terminal,
-    (c) a not-yet-persisted running run kept via ``running_run_ids``."""
+    """Interrupted turns stay in the canonical chain; replaced siblings do not."""
     pfx = uuid.uuid4().hex
     session_id = f"sess-{pfx}"
     user_id = f"user-{pfx}"
     root = f"{pfx}-root"
     sibling = f"{pfx}-sibling"
-    edited = f"{pfx}-edited"
-    inflight = f"{pfx}-inflight"
-    orphan = f"{pfx}-orphan"
-
-    # Active chain root -> edited; sibling is the discarded original child.
-    for conv_id, parent, branch, minute in (
-        (root, None, "branch-main", 0),
-        (sibling, root, "branch-main", 1),
-        (edited, root, "branch-edit", 2),
-    ):
-        await _insert_conversation(
-            memory_service,
-            conv_id=conv_id,
-            session_id=session_id,
-            user_id=user_id,
-            parent_id=parent,
-            branch_id=branch,
-            created_at=_BASE_TIME + timedelta(minutes=minute),
-        )
-    await _set_session_meta(
-        memory_service,
-        session_id=session_id,
-        user_id=user_id,
-        active_branch_id="branch-edit",
-        active_tip=edited,
-    )
+    interrupted = f"{pfx}-interrupted"
 
     actor = _actor(memory_service, session_id, owner_user_id=user_id)
+    actor._turn_control = _TurnChainStub((root, interrupted))  # type: ignore[assignment]
     store = actor._store
-
-    # run_id == interaction_id on the main path; both terminal.
     await _append(
         store,
         session_id,
@@ -688,52 +458,44 @@ async def test_fetch_replay_filters_sibling_keeps_inflight_and_running(
     await _append(
         store,
         session_id,
-        edited,
-        _started(edited, 0),
-        _completed(edited, 1),
+        interrupted,
+        _started(interrupted, 0),
+        ReasoningDeltaEvent(
+            run_id=interrupted,
+            sequence=1,
+            window_id=f"{interrupted}:reasoning",
+            delta="中断前的完整思考",
+        ),
+        RunInterruptedEvent(run_id=interrupted, sequence=2),
         user_id=user_id,
     )
-    # In-flight run: terminal AND absent from rag_conversations, so only the
-    # _active_run_id whitelist (not running_run_ids) can keep it.
-    await _append(
-        store,
-        session_id,
-        inflight,
-        _started(inflight, 0),
-        _completed(inflight, 1),
-        user_id=user_id,
-    )
-    # Orphan run: no terminal, absent from rag_conversations -> running_run_ids.
-    await _append(store, session_id, orphan, _started(orphan, 0), user_id=user_id)
-
-    actor._active_run_id = inflight
 
     records = await actor.fetch_replay(after_seq=0, user_id=user_id)
     seen = {r.run_id for r in records}
 
-    assert sibling not in seen  # (a)
-    assert inflight in seen  # (b)
-    assert orphan in seen  # (c)
-    assert {root, edited} <= seen
-    assert seen == {root, edited, inflight, orphan}
-    # ordered by global_seq ASC throughout
+    assert seen == {root, interrupted}
+    assert sibling not in seen
+    assert any(
+        record.event.get("event") == "reasoning_delta"
+        and record.event.get("delta") == "中断前的完整思考"
+        for record in records
+    )
     record_seqs = [r.global_seq for r in records]
     assert record_seqs == sorted(record_seqs)
 
 
 @pytest.mark.asyncio
-async def test_fetch_replay_user_scoped_when_no_active_tip(
+async def test_fetch_replay_with_no_canonical_turns_is_empty(
     memory_service: MemoryService,
 ) -> None:
-    """(d) No active tip -> get_active_chain_interaction_ids returns None ->
-    replay keeps current-user runs but does not cross actor boundaries."""
+    """There is no fallback that revives unowned rollout rows."""
     session_id = f"sess-{uuid.uuid4().hex}"
     user_id = f"user-{uuid.uuid4().hex}"
     actor = _actor(memory_service, session_id, owner_user_id=user_id)
+    actor._turn_control = _TurnChainStub(())  # type: ignore[assignment]
     store = actor._store
     run_a = f"{session_id}-a"
     run_b = f"{session_id}-b"
-    run_other = f"{session_id}-other"
 
     await _append(
         store,
@@ -744,73 +506,37 @@ async def test_fetch_replay_user_scoped_when_no_active_tip(
         user_id=user_id,
     )
     await _append(store, session_id, run_b, _started(run_b, 0), user_id=user_id)
-    await _append(
-        store,
-        session_id,
-        run_other,
-        _started(run_other, 0),
-        user_id=f"user-{uuid.uuid4().hex}",
-    )
-
     records = await actor.fetch_replay(after_seq=0, user_id=user_id)
 
-    assert {r.run_id for r in records} == {run_a, run_b}
+    assert records == []
 
 
 @pytest.mark.asyncio
-async def test_fetch_replay_degrades_to_unfiltered_on_chain_error(
+async def test_fetch_replay_fails_closed_on_turn_chain_error(
     memory_service: MemoryService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """(e) If get_active_chain_interaction_ids raises, replay degrades to
-    unfiltered rather than returning a blank transcript."""
+    """A lineage failure cannot leak discarded or foreign branches."""
     pfx = uuid.uuid4().hex
     session_id = f"sess-{pfx}"
     user_id = f"user-{pfx}"
-
-    # Even with a real active tip, the chain lookup error must not blank replay.
-    root = f"{pfx}-root"
-    await _insert_conversation(
-        memory_service,
-        conv_id=root,
-        session_id=session_id,
-        user_id=user_id,
-        parent_id=None,
-        branch_id="branch-main",
-        created_at=_BASE_TIME,
-    )
-    await _set_session_meta(
-        memory_service,
-        session_id=session_id,
-        user_id=user_id,
-        active_branch_id="branch-main",
-        active_tip=root,
-    )
 
     actor = _actor(memory_service, session_id, owner_user_id=user_id)
     store = actor._store
     run_a = f"{pfx}-a"
     run_b = f"{pfx}-b"
-    run_other = f"{pfx}-other"
     await _append(store, session_id, run_a, _started(run_a, 0), user_id=user_id)
     await _append(store, session_id, run_b, _started(run_b, 0), user_id=user_id)
-    await _append(
-        store,
-        session_id,
-        run_other,
-        _started(run_other, 0),
-        user_id=f"user-{uuid.uuid4().hex}",
-    )
 
-    async def _boom(*args: Any, **kwargs: Any) -> set[str] | None:
-        del args, kwargs
-        raise RuntimeError("chain query failed")
+    actor._turn_control = _TurnChainStub(())  # type: ignore[assignment]
 
-    monkeypatch.setattr(memory_service, "get_active_chain_interaction_ids", _boom)
+    async def _boom(**_kwargs: Any) -> tuple[str, ...]:
+        raise RuntimeError("turn chain query failed")
 
-    records = await actor.fetch_replay(after_seq=0, user_id=user_id)
+    monkeypatch.setattr(actor._turn_control, "thread_turn_ids", _boom)
 
-    assert {r.run_id for r in records} == {run_a, run_b}
+    with pytest.raises(RuntimeError, match="turn chain query failed"):
+        await actor.fetch_replay(after_seq=0, user_id=user_id)
 
 
 # ===========================================================================
@@ -818,40 +544,22 @@ async def test_fetch_replay_degrades_to_unfiltered_on_chain_error(
 # ===========================================================================
 
 
-class _StubMemory:
-    def __init__(self, active_tip: str | None) -> None:
-        self._tip = active_tip
-
-    async def get_active_tip_interaction_id(
-        self,
-        session_id: str,
-        *,
-        user_id: str | None = None,
-    ) -> str | None:
-        del session_id, user_id
-        return self._tip
-
-
 def _patch_session_state_deps(
     monkeypatch: pytest.MonkeyPatch,
     *,
     rows: list[dict[str, Any]],
-    active_tip: str | None = "tip-1",
 ) -> None:
     class _FakeAnalysis:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             del args, kwargs
 
-        async def get_session_history(
-            self, session_id: str, *, limit: int = 50, user_id: str | None = None
+        async def get_turn_history(
+            self, turn_ids: list[str], *, user_id: str | None = None
         ) -> list[dict[str, Any]]:
-            del session_id, limit, user_id
+            del turn_ids, user_id
             return rows
 
     monkeypatch.setattr(agents_module, "AnalysisService", _FakeAnalysis)
-    monkeypatch.setattr(
-        agents_module, "get_memory_service", lambda: _StubMemory(active_tip)
-    )
     monkeypatch.setattr(agents_module, "get_proposal_service", lambda: object())
     monkeypatch.setattr(
         providers_module, "get_session_history_service", lambda: object()
@@ -859,75 +567,22 @@ def _patch_session_state_deps(
 
 
 @pytest.mark.asyncio
-async def test_session_state_legacy_for_fresh_subscribe_with_rest_history(
+async def test_session_state_has_no_transcript_source_switch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rows = [{"id": "i1", "feedback_vote": 1, "proposal_groups": []}]
     _patch_session_state_deps(monkeypatch, rows=rows)
 
-    message, transcript_source = await agents_module._build_ws_session_state(
+    message = await agents_module._build_ws_session_state(
         "session-1",
         actor="user-1",
-        had_replay_events=False,
-        is_fresh_subscribe=True,
+        active_tip_turn_id="tip-1",
+        visible_turn_ids=("i1",),
     )
 
-    assert transcript_source == "legacy"
-    assert message["type"] == "session_state"
-    assert message["session_id"] == "session-1"
-    assert message["feedback_votes"] == {"i1": 1}
-
-
-@pytest.mark.asyncio
-async def test_session_state_events_for_fresh_subscribe_empty_history(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _patch_session_state_deps(monkeypatch, rows=[])
-
-    message, transcript_source = await agents_module._build_ws_session_state(
-        "session-1",
-        actor="user-1",
-        had_replay_events=False,
-        is_fresh_subscribe=True,
-    )
-
-    assert transcript_source == "events"
-    assert message["feedback_votes"] == {}
-    assert message["interactions"] == []
-
-
-@pytest.mark.asyncio
-async def test_session_state_events_when_replay_had_events(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rows = [{"id": "i1", "feedback_vote": 1, "proposal_groups": []}]
-    _patch_session_state_deps(monkeypatch, rows=rows)
-
-    _, transcript_source = await agents_module._build_ws_session_state(
-        "session-1",
-        actor="user-1",
-        had_replay_events=True,
-        is_fresh_subscribe=True,
-    )
-
-    assert transcript_source == "events"
-
-
-@pytest.mark.asyncio
-async def test_session_state_events_when_not_fresh_subscribe(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rows = [{"id": "i1", "feedback_vote": 1, "proposal_groups": []}]
-    _patch_session_state_deps(monkeypatch, rows=rows)
-
-    _, transcript_source = await agents_module._build_ws_session_state(
-        "session-1",
-        actor="user-1",
-        had_replay_events=False,
-        is_fresh_subscribe=False,
-    )
-
-    assert transcript_source == "events"
+    assert message["sessionId"] == "session-1"
+    assert message["feedbackVotes"] == {"i1": 1}
+    assert "transcript_source" not in message
 
 
 @pytest.mark.asyncio
@@ -962,20 +617,20 @@ async def test_session_state_votes_and_proposal_sidecar_filtering(
             "posthoc_verification": posthoc_verification,
         },
     ]
-    _patch_session_state_deps(monkeypatch, rows=rows, active_tip="tip-xyz")
+    _patch_session_state_deps(monkeypatch, rows=rows)
 
-    message, _ = await agents_module._build_ws_session_state(
+    message = await agents_module._build_ws_session_state(
         "session-1",
         actor="user-1",
-        had_replay_events=True,
-        is_fresh_subscribe=True,
+        active_tip_turn_id="tip-xyz",
+        visible_turn_ids=("i1", "i2", "i3", "i4"),
     )
 
     # Only 1 / -1 votes are recorded; 0 and None are dropped.
-    assert message["feedback_votes"] == {"i1": 1, "i2": -1}
+    assert message["feedbackVotes"] == {"i1": 1, "i2": -1}
     # Interactions carry every mutable answer-side state needed after event replay.
     by_id = {item["interaction_id"]: item for item in message["interactions"]}
     assert set(by_id) == {"i1", "i4"}
     assert by_id["i1"]["proposal_groups"] == [{"group_id": "g1"}]
     assert by_id["i4"]["posthoc_verification"] == posthoc_verification
-    assert message["active_tip_interaction_id"] == "tip-xyz"
+    assert message["activeTipTurnId"] == "tip-xyz"

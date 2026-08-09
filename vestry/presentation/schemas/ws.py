@@ -1,138 +1,222 @@
-"""WebSocket SQ/EQ op + event schemas (VES-168).
+"""Codex app-server shaped messages for the resident Chat WebSocket.
 
-The chat runtime moves from HTTP/SSE to a single WebSocket per client. The
-client sends typed *ops* (the submission queue / SQ) and receives *server
-messages* (the event queue / EQ). Runtime events are wrapped in a thin
-envelope carrying the session-monotonic ``seq`` cursor so a reconnecting
-client can resume with ``after_seq``.
+The transport intentionally follows Codex's JSON-RPC-like framing: requests
+are ``{id, method, params}``, responses are ``{id, result}`` or
+``{id, error}``, and notifications are ``{method, params}``.  Codex omits the
+``jsonrpc`` member and so does Vestry.
 
-Only client ops are validated as pydantic models here (untrusted input).
-Server messages are emitted as plain dicts by the session actor / endpoint
-and documented by :class:`ServerMessageType` for the frontend contract.
+Vestry-only transport services use a ``vestry/`` method namespace.  Turn and
+item lifecycle methods retain the canonical Codex v2 names and payloads.
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StrictStr,
+    TypeAdapter,
+    model_validator,
+)
 
-from vestry.presentation.schemas.agents import ChatMention
+_WIRE_CONFIG = ConfigDict(strict=True, extra="forbid")
+RequestId = StrictStr | StrictInt
 
-_OP_CONFIG = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+
+class ByteRangeModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
 
 
-class SubscribeOp(BaseModel):
-    """First op on a connection: replay from ``after_seq`` then live-tail."""
+class TextElementModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    byte_range: ByteRangeModel = Field(alias="byteRange")
+    placeholder: str | None = None
 
-    model_config = _OP_CONFIG
-    op: Literal["subscribe"] = "subscribe"
-    session_id: str = Field(min_length=1)
-    after_seq: int = Field(default=0, ge=0)
-    access_token: str | None = Field(default=None, min_length=1, max_length=8192)
-    # Unknown names are intentionally accepted and ignored by older servers;
-    # capability negotiation must be forward-compatible within ``vestry.v1``.
-    capabilities: tuple[
-        Annotated[str, Field(min_length=1, max_length=64)], ...
-    ] = Field(
-        default_factory=tuple,
-        max_length=16,
+
+class TextUserInputModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    type: Literal["text"] = "text"
+    text: str
+    text_elements: list[TextElementModel] = Field(
+        default_factory=list,
+        alias="textElements",
     )
 
 
-class UserTurnOpModel(BaseModel):
-    """Start a new turn (or an edit/regenerate branch) in the session."""
-
-    model_config = _OP_CONFIG
-    op: Literal["user_turn"] = "user_turn"
-    query: str = Field(min_length=1, max_length=20000)
-    model_profile_id: str = Field(min_length=1, max_length=128)
-    current_route: str | None = Field(default=None, max_length=512)
-    active_ledger_id: str | None = Field(default=None, max_length=128)
-    enable_web_search: bool = False
-    mentions: list[ChatMention] = Field(default_factory=list, max_length=20)
-    expected_active_tip_interaction_id: str | None = Field(default=None, max_length=128)
-    mode: Literal["new", "edit", "regenerate"] = "new"
-    interaction_id: str | None = Field(default=None, max_length=128)
-    client_turn_id: str | None = Field(default=None, min_length=1, max_length=128)
-    client_sent_at_ms: int | None = Field(default=None, ge=0)
-
-    @field_validator("model_profile_id")
-    @classmethod
-    def validate_model_profile_id(cls, value: str) -> str:
-        from vestry.orchestrator.chat_model_modes import chat_model_mode_ids
-
-        if value not in chat_model_mode_ids():
-            raise ValueError("Unknown chat model profile")
-        return value
+class MentionUserInputModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    type: Literal["mention"] = "mention"
+    name: str
+    path: str
 
 
-class InterruptOpModel(BaseModel):
-    """Request cancellation of one exact active run."""
-
-    model_config = _OP_CONFIG
-    op: Literal["interrupt"] = "interrupt"
-    run_id: str = Field(min_length=1, max_length=128)
+UserInputModel = Annotated[
+    TextUserInputModel | MentionUserInputModel,
+    Field(discriminator="type"),
+]
 
 
-class LatencyObservationOpModel(BaseModel):
-    """A browser-clock duration observed after React committed visible text."""
+class TurnStartParamsModel(BaseModel):
+    """The Codex v2 turn/start subset Vestry executes completely."""
 
-    model_config = _OP_CONFIG
-    op: Literal["latency_observation"] = "latency_observation"
-    run_id: str = Field(min_length=1, max_length=128)
-    client_turn_id: str = Field(min_length=1, max_length=128)
-    milestone: Literal["browser_first_preview_paint"]
-    elapsed_ms: float = Field(ge=0, le=30 * 60 * 1000)
+    model_config = _WIRE_CONFIG
+    thread_id: str = Field(alias="threadId")
+    client_user_message_id: str | None = Field(
+        default=None,
+        alias="clientUserMessageId",
+    )
+    input: list[UserInputModel]
+    responsesapi_client_metadata: dict[str, str] | None = Field(
+        default=None,
+        alias="responsesapiClientMetadata",
+    )
+    model: str | None = None
+    effort: str | None = None
+
+    @model_validator(mode="after")
+    def validate_model_override(self) -> TurnStartParamsModel:
+        from vestry.orchestrator.chat_model_modes import resolve_chat_turn_model
+
+        resolve_chat_turn_model(self.model, self.effort)
+        return self
 
 
-class ToolPermissionOpModel(BaseModel):
-    """Resolve a pending tool-permission request for the live turn (B4)."""
+class TurnSteerParamsModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    thread_id: str = Field(alias="threadId")
+    client_user_message_id: str | None = Field(
+        default=None,
+        alias="clientUserMessageId",
+    )
+    input: list[UserInputModel]
+    expected_turn_id: str = Field(alias="expectedTurnId")
 
-    model_config = _OP_CONFIG
-    op: Literal["tool_permission"] = "tool_permission"
-    call_id: str = Field(min_length=1)
+
+class TurnInterruptParamsModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    thread_id: str = Field(alias="threadId")
+    turn_id: str = Field(alias="turnId")
+
+
+class ThreadForkParamsModel(BaseModel):
+    """The Codex v2 thread/fork subset Vestry executes completely."""
+
+    model_config = _WIRE_CONFIG
+    thread_id: str = Field(alias="threadId")
+    last_turn_id: str | None = Field(default=None, alias="lastTurnId")
+    before_turn_id: str | None = Field(default=None, alias="beforeTurnId")
+    exclude_turns: bool = Field(default=False, alias="excludeTurns")
+
+
+class SubscribeParamsModel(BaseModel):
+    """Vestry transport bootstrap; turn/item messages remain Codex-native."""
+
+    model_config = _WIRE_CONFIG
+    session_id: str = Field(alias="sessionId", min_length=1)
+    after_seq: int = Field(default=0, alias="afterSeq", ge=0)
+    access_token: str | None = Field(
+        default=None,
+        alias="accessToken",
+        min_length=1,
+        max_length=8192,
+    )
+
+
+class LatencyObservationParamsModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    run_id: str = Field(alias="runId", min_length=1, max_length=128)
+    client_turn_id: str = Field(alias="clientTurnId", min_length=1, max_length=128)
+    milestone: Literal["browser_first_agent_message_paint"]
+    elapsed_ms: float = Field(alias="elapsedMs", ge=0, le=30 * 60 * 1000)
+
+
+class ToolPermissionParamsModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    call_id: str = Field(alias="callId", min_length=1)
     approved: bool
     answers: dict[str, str] | None = None
 
 
-ClientOp = Annotated[
-    SubscribeOp
-    | UserTurnOpModel
-    | LatencyObservationOpModel
-    | InterruptOpModel
-    | ToolPermissionOpModel,
-    Field(discriminator="op"),
+class SubscribeRequestModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    id: RequestId
+    method: Literal["vestry/subscribe"] = "vestry/subscribe"
+    params: SubscribeParamsModel
+
+
+class TurnStartRequestModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    id: RequestId
+    method: Literal["turn/start"] = "turn/start"
+    params: TurnStartParamsModel
+
+
+class TurnSteerRequestModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    id: RequestId
+    method: Literal["turn/steer"] = "turn/steer"
+    params: TurnSteerParamsModel
+
+
+class TurnInterruptRequestModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    id: RequestId
+    method: Literal["turn/interrupt"] = "turn/interrupt"
+    params: TurnInterruptParamsModel
+
+
+class ThreadForkRequestModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    id: RequestId
+    method: Literal["thread/fork"] = "thread/fork"
+    params: ThreadForkParamsModel
+
+
+class LatencyObservationRequestModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    id: RequestId
+    method: Literal["vestry/latencyObservation"] = "vestry/latencyObservation"
+    params: LatencyObservationParamsModel
+
+
+class ToolPermissionRequestModel(BaseModel):
+    model_config = _WIRE_CONFIG
+    id: RequestId
+    method: Literal["vestry/toolPermission/resolve"] = "vestry/toolPermission/resolve"
+    params: ToolPermissionParamsModel
+
+
+ClientRequest = Annotated[
+    SubscribeRequestModel
+    | TurnStartRequestModel
+    | TurnSteerRequestModel
+    | TurnInterruptRequestModel
+    | ThreadForkRequestModel
+    | LatencyObservationRequestModel
+    | ToolPermissionRequestModel,
+    Field(discriminator="method"),
 ]
 
-CLIENT_OP_ADAPTER: TypeAdapter[ClientOp] = TypeAdapter(ClientOp)
-
-
-# Server → client message ``type`` values (emitted as plain JSON dicts):
-#   - "event":             {type, seq, data}  runtime event envelope
-#   - "replay_complete":   {type, seq, transcript_source}  end of backfill;
-#                          transcript_source ∈ {"events","legacy"} selects the
-#                          event-sourced vs REST `/history` rendering path.
-#   - "session_state":     {type, session_id, active_tip_interaction_id,
-#                          feedback_votes, interactions}  mutable sidecar
-#                          (votes + hydrated proposal status) sent right after
-#                          replay_complete.
-#   - "error":             {type, detail}     op validation / auth failure
-ServerMessageType = Literal[
-    "event",
-    "replay_complete",
-    "session_state",
-    "error",
-]
+CLIENT_MESSAGE_ADAPTER: TypeAdapter[ClientRequest] = TypeAdapter(ClientRequest)
 
 
 __all__ = [
-    "CLIENT_OP_ADAPTER",
-    "ClientOp",
-    "InterruptOpModel",
-    "LatencyObservationOpModel",
-    "ServerMessageType",
-    "SubscribeOp",
-    "ToolPermissionOpModel",
-    "UserTurnOpModel",
+    "CLIENT_MESSAGE_ADAPTER",
+    "ClientRequest",
+    "LatencyObservationRequestModel",
+    "MentionUserInputModel",
+    "SubscribeRequestModel",
+    "TextUserInputModel",
+    "ThreadForkRequestModel",
+    "ToolPermissionRequestModel",
+    "TurnInterruptRequestModel",
+    "TurnStartRequestModel",
+    "TurnSteerRequestModel",
+    "UserInputModel",
 ]

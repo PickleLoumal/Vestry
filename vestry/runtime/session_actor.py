@@ -1,9 +1,10 @@
 """Long-lived chat session actor + manager (VES-168).
 
 Codex-style "the agent process owns the session, the UI is just a
-subscriber". Each :class:`SessionActor` owns a single submission loop that
-consumes typed ops (``user_turn`` / ``interrupt`` / ``tool_permission`` /
-``approve`` / ``reject``) and runs at-most-one active turn at a time. Runtime
+subscriber". Each :class:`SessionActor` owns a single bounded submission loop
+that consumes typed ops (``turn/start`` / ``turn/steer`` /
+``turn/interrupt`` / ``tool_permission``) and runs at-most-one active turn at
+a time. Runtime
 structural events are persisted (``ChatRunEventStore.append_batch``) before
 fan-out. High-frequency reasoning events take a live-first path and are
 persisted on a short timer; their window/chunk identity makes the later durable
@@ -24,24 +25,39 @@ import time
 from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from vestry.ledger.business_date import actor_timezone_scope
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
+from vestry.runtime.chat_protocol import (
+    ChatProtocolProjector,
+    fold_protocol_items,
+    protocol_record_notification,
+)
 from vestry.runtime.chat_run_events import (
     ATTENTION_RUNTIME_EVENTS,
-    ITEM_KIND_EMITTED_EVENT,
     ChatRunEventInvariantError,
     ChatRunEventRecord,
     ChatRunEventStore,
+)
+from vestry.runtime.chat_turn_control import (
+    TURN_ABORTED_CONTEXT_MARKER,
+    ChatTurn,
+    ChatTurnControl,
+    ChatTurnControlError,
+    InMemoryChatTurnControl,
+    PostgresChatTurnControl,
+    new_turn_id,
 )
 from vestry.runtime.contracts import (
     ProviderAttemptSummary,
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
+    RunInterruptedEvent,
     RunStartedEvent,
     RuntimeStreamEvent,
     ToolPermissionRequestEvent,
@@ -60,6 +76,7 @@ from vestry.runtime.loop.context import (
     TurnContextSnapshot,
 )
 from vestry.runtime.loop.event_stream import RunEventEmitter
+from vestry.runtime.loop.models import PendingTurnInput
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.transcript_items import (
@@ -75,9 +92,8 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# Reasoning is broadcast immediately, then durably batched on a bounded time
-# window. The count cap is only a memory/backpressure guard; it is no longer the
-# condition that determines what the user sees.
+# Reasoning deltas are durably batched on a bounded window before canonical
+# notification. The count cap is the memory/backpressure guard for that batch.
 _REALTIME_PERSISTED_EVENT_NAMES = frozenset(
     {
         "reasoning_window_started",
@@ -86,17 +102,26 @@ _REALTIME_PERSISTED_EVENT_NAMES = frozenset(
     }
 )
 _REALTIME_PERSIST_INTERVAL_SECONDS = 0.02
-_REALTIME_PERSIST_BATCH_LIMIT = 128
-_TRANSIENT_EVENT_NAMES = frozenset(
-    {
-        "answer_preview_delta",
-        "answer_preview_retract",
-        "answer_preview_reset",
+
+
+def _codex_turn_start_response(turn_id: str) -> dict[str, Any]:
+    """Build the Codex acknowledgement for one UUIDv7 user-input submission."""
+
+    return {
+        "id": turn_id,
+        "items": [],
+        "itemsView": "notLoaded",
+        "error": None,
+        "status": "inProgress",
+        "startedAt": None,
+        "completedAt": None,
+        "durationMs": None,
     }
-)
+_REALTIME_PERSIST_BATCH_LIMIT = 128
 _DEFAULT_GRACE_SECONDS = 30 * 60
 _CLOSE_TASK_DRAIN_TIMEOUT_SECONDS = 5.0
 _CLOSE_FLUSH_TIMEOUT_SECONDS = 5.0
+_OP_QUEUE_MAXSIZE = 512
 ChatRunEventListener = Callable[[ChatRunEventRecord], Awaitable[None]]
 AutomationHeartbeat = Callable[..., Awaitable[bool]]
 
@@ -169,7 +194,7 @@ def _record_persisted_latency_milestone(record: ChatRunEventRecord) -> None:
     if event_type == "answer_document":
         run_latency_registry.mark(run_id, "final_answer")
         return
-    if event_type in {"run_completed", "run_failed"}:
+    if event_type in {"run_completed", "run_interrupted", "run_failed"}:
         run_latency_registry.complete(run_id)
 
 
@@ -179,8 +204,8 @@ def _record_persisted_latency_milestone(record: ChatRunEventRecord) -> None:
 
 
 @dataclass(frozen=True, slots=True)
-class UserTurnOp:
-    kind: Literal["user_turn"]
+class TurnStartOp:
+    kind: Literal["turn/start"]
     query: str
     actor: str
     user_id: str | None
@@ -191,25 +216,43 @@ class UserTurnOp:
     active_ledger_id: str | None = None
     enable_web_search: bool = False
     mentions: tuple[dict[str, Any], ...] = ()
-    expected_active_tip_interaction_id: str | None = None
-    # Branch variants reuse the same op with a mode + target interaction.
-    mode: Literal["new", "edit", "regenerate"] = "new"
-    interaction_id: str | None = None
     # Server-originated turns may provide a stable run id + metadata. These
     # fields are not exposed by the public WS op schema.
     run_id: str | None = None
     received_at_ns: int | None = None
-    surface: str = "agents.ws.user_turn"
+    surface: str = "agents.ws.turn_start"
     runtime_metadata: dict[str, Any] | None = None
     intent_resume: dict[str, Any] | None = None
     queue_if_busy: bool = False
+    client_user_message_id: str | None = None
+    input_items: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
-class InterruptOp:
-    kind: Literal["interrupt"]
+class TurnSteerOp:
+    kind: Literal["turn/steer"]
     actor: str
-    run_id: str
+    user_id: str
+    expected_turn_id: str
+    client_user_message_id: str | None
+    input_items: tuple[dict[str, Any], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TurnInterruptOp:
+    kind: Literal["turn/interrupt"]
+    actor: str
+    turn_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadForkOp:
+    kind: Literal["thread/fork"]
+    actor: str
+    new_thread_id: str
+    metadata: dict[str, Any]
+    last_turn_id: str | None = None
+    before_turn_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,7 +271,23 @@ class ToolPermissionOp:
     run_id: str | None = None
 
 
-SessionOp = UserTurnOp | InterruptOp | ToolPermissionOp
+SessionOp = (
+    TurnStartOp | TurnSteerOp | TurnInterruptOp | ThreadForkOp | ToolPermissionOp
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SessionSubmissionResult:
+    """Correlated result for one accepted Session op."""
+
+    result: dict[str, Any] | None = None
+    error: ChatTurnControlError | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _SessionSubmission:
+    op: SessionOp
+    completion: asyncio.Future[SessionSubmissionResult]
 
 
 # ---------------------------------------------------------------------------
@@ -245,12 +304,29 @@ class SessionSubscriber:
     queue: asyncio.Queue[dict[str, Any]] = field(
         default_factory=lambda: asyncio.Queue(maxsize=0)
     )
+    pending_interrupts: dict[str, list[str | int]] = field(default_factory=dict)
 
     def put(self, message: dict[str, Any]) -> None:
         # Unbounded queue: a slow consumer backpressures memory, not the
         # turn loop. WS send-coroutine drains it; on disconnect the actor
         # drops the subscriber.
         self.queue.put_nowait(message)
+
+    def register_interrupt(self, turn_id: str, request_id: str | int) -> None:
+        self.pending_interrupts.setdefault(turn_id, []).append(request_id)
+
+    def unregister_interrupt(self, turn_id: str, request_id: str | int) -> None:
+        pending = self.pending_interrupts.get(turn_id)
+        if pending is None:
+            return
+        with contextlib.suppress(ValueError):
+            pending.remove(request_id)
+        if not pending:
+            self.pending_interrupts.pop(turn_id, None)
+
+    def resolve_interrupts(self, turn_id: str) -> None:
+        for request_id in self.pending_interrupts.pop(turn_id, ()):
+            self.put({"id": request_id, "result": {}})
 
 
 class SessionActor:
@@ -266,6 +342,7 @@ class SessionActor:
         proposal_service: Any | None = None,
         event_listener: ChatRunEventListener | None = None,
         intent_checkpoint_store: DurableIntentCheckpointStore | None = None,
+        turn_control: ChatTurnControl | None = None,
         grace_seconds: float = _DEFAULT_GRACE_SECONDS,
     ) -> None:
         self.session_id = session_id
@@ -280,15 +357,26 @@ class SessionActor:
             if event_memory is not None
             else NullDurableIntentCheckpointStore()
         )
+        self._turn_control = turn_control or (
+            PostgresChatTurnControl(memory=event_memory, event_store=event_store)
+            if event_memory is not None
+            else InMemoryChatTurnControl(
+                intent_store=self._intent_store,
+                event_store=event_store,
+            )
+        )
+        self._chat_protocol = ChatProtocolProjector(self._turn_control)
         self.grace_seconds = grace_seconds
 
-        self._op_queue: asyncio.Queue[SessionOp] = asyncio.Queue()
+        self._op_queue: asyncio.Queue[_SessionSubmission] = asyncio.Queue(
+            maxsize=_OP_QUEUE_MAXSIZE
+        )
         self._subscribers: set[SessionSubscriber] = set()
         self._loop_task: asyncio.Task[None] | None = None
         self._reconciliation_task: asyncio.Task[None] | None = None
         self._active_turn: asyncio.Task[None] | None = None
         self._active_run_id: str | None = None
-        self._deferred_turns: deque[UserTurnOp] = deque()
+        self._deferred_turns: deque[TurnStartOp] = deque()
         self._deferred_permission_continuations: deque[ToolPermissionOp] = deque()
         self._active_permission_call_id: str | None = None
         self._continuation_recovery_task: asyncio.Task[None] | None = None
@@ -444,9 +532,19 @@ class SessionActor:
         self._deferred_permission_continuations.clear()
         while True:
             try:
-                self._op_queue.get_nowait()
+                submission = self._op_queue.get_nowait()
             except asyncio.QueueEmpty:
                 break
+            if not submission.completion.done():
+                submission.completion.set_result(
+                    SessionSubmissionResult(
+                        error=ChatTurnControlError(
+                            "SESSION_CLOSED",
+                            "thread session closed before the op was processed",
+                        )
+                    )
+                )
+            self._op_queue.task_done()
         self._subscribers.clear()
         for attribute in (
             "_realtime_flush_task",
@@ -499,65 +597,157 @@ class SessionActor:
     async def fetch_replay(
         self, *, after_seq: int = 0, user_id: str | None = None
     ) -> list[Any]:
-        """Return persisted events with ``global_seq > after_seq``, ordered.
+        """Return the thread-owned canonical protocol sequence."""
 
-        The WS endpoint sends these directly (ahead of the live-tail queue)
-        and dedups subsequent live events by ``global_seq`` to keep ordering
-        correct even if a turn fans out concurrently during replay.
-
-        VES-168 active-chain filter: when the session has an
-        ``active_tip_interaction_id`` we replay only the runs on the active
-        branch (``run_id == interaction_id``) **plus** any run that has not
-        reached a terminal event (``running_run_ids`` — the in-flight turn and
-        not-yet-persisted "orphan" runs) plus the current ``_active_run_id``.
-        Aborted/interrupted runs carry a synthetic ``run_failed`` terminal, so
-        they are excluded — discarded edit/regenerate siblings never reappear.
-        When there is no active tip we replay unfiltered (cold session / first
-        turn), matching the ``retrieve_session_history`` fallback.
-        """
-        allowed = await self._allowed_replay_run_ids(user_id=user_id)
-        return await self._store.read_session_transcript(
-            self.session_id,
-            after_seq=after_seq,
-            run_ids=allowed,
-            user_id=user_id or self.owner_user_id,
+        return list(
+            await self._chat_protocol.replay(
+                user_id=user_id or self.owner_user_id,
+                thread_id=self.session_id,
+                after_sequence=after_seq,
+            )
         )
 
-    async def _allowed_replay_run_ids(self, *, user_id: str | None) -> set[str] | None:
-        """Compute the active-chain plus in-flight run whitelist (or None)."""
-        try:
-            active_chain = await self._memory.get_active_chain_interaction_ids(
-                self.session_id,
-                user_id=user_id,
+    async def active_tip_turn_id(self, *, user_id: str | None = None) -> str | None:
+        """Return the newest Turn visible in this thread."""
+
+        return await self._turn_control.active_tip_turn_id(
+            user_id=user_id or self.owner_user_id,
+            thread_id=self.session_id,
+        )
+
+    async def visible_turn_ids(self, *, user_id: str | None = None) -> tuple[str, ...]:
+        """Return the ordered canonical Turn snapshot visible in this thread."""
+
+        return await self._turn_control.thread_turn_ids(
+            user_id=user_id or self.owner_user_id,
+            thread_id=self.session_id,
+        )
+
+    async def codex_full_turn_wire(
+        self,
+        turn: ChatTurn,
+        *,
+        thread_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Load one Turn exclusively from canonical protocol records."""
+
+        records = await self._turn_control.protocol_records(
+            user_id=self.owner_user_id,
+            thread_id=thread_id or self.session_id,
+            turn_ids=(turn.id,),
+        )
+        return turn.wire(
+            items=fold_protocol_items(records),
+            items_view="full",
+        )
+
+    async def thread_runtime_config(self) -> dict[str, Any]:
+        """Return persisted source metadata used by thread/fork responses."""
+
+        from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
+
+        stored = await self._turn_control.thread_metadata(
+            user_id=self.owner_user_id,
+            thread_id=self.session_id,
+        )
+        raw_profile_id = stored.get("modelProfileId") if stored is not None else None
+        profile = resolve_chat_model_mode(
+            raw_profile_id if isinstance(raw_profile_id, str) else None
+        )
+        cwd = str(Path.cwd().resolve())
+        defaults = {
+            "model": profile.provider_model,
+            "modelProvider": profile.provider.value,
+            "reasoningEffort": profile.reasoning_effort,
+            "serviceTier": None,
+            "cwd": cwd,
+            "runtimeWorkspaceRoots": [],
+            "instructionSources": [],
+            "approvalPolicy": "on-request",
+            "approvalsReviewer": "user",
+            "sandbox": {"type": "dangerFullAccess"},
+            "activePermissionProfile": None,
+            "threadSource": "user",
+            "historyMode": "paginated",
+            "name": None,
+        }
+        if stored is None or isinstance(raw_profile_id, str):
+            defaults["modelProfileId"] = profile.id
+        normalized = {**defaults, **(stored or {})}
+        if stored != normalized:
+            stored = await self._turn_control.replace_thread_metadata(
+                user_id=self.owner_user_id,
+                thread_id=self.session_id,
+                metadata=normalized,
             )
-        except Exception as exc:
-            # Degrade safe: an unfiltered replay is correct-but-noisy; never
-            # blank the transcript because the chain query failed.
-            logger.warning(
-                "session_actor_active_chain_failed",
-                session_id=self.session_id,
-                error=str(exc),
+        else:
+            stored = normalized
+        protocol_records = await self._turn_control.protocol_records(
+            user_id=self.owner_user_id,
+            thread_id=self.session_id,
+        )
+        preview = ""
+        for item in fold_protocol_items(protocol_records):
+            if item.get("type") != "userMessage":
+                continue
+            for content in item.get("content") or ():
+                if isinstance(content, dict) and content.get("type") == "text":
+                    text = content.get("text")
+                    if isinstance(text, str):
+                        preview = text
+                        break
+            if preview:
+                break
+        return {**stored, "preview": preview}
+
+    async def _persist_thread_runtime_config(self, op: TurnStartOp) -> None:
+        """Commit the sticky execution settings owned by this thread."""
+
+        from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
+
+        existing = await self.thread_runtime_config()
+        runtime_metadata = op.runtime_metadata or {}
+        profile_id = runtime_metadata.get("model_profile_id")
+        provider_options = op.provider_options or {}
+        requested_effort = provider_options.get("reasoning_effort")
+        explicit_profile = isinstance(profile_id, str)
+        if explicit_profile:
+            profile = resolve_chat_model_mode(profile_id)
+            model = op.provider_model or profile.provider_model
+            provider = op.provider or profile.provider.value
+            effort = (
+                requested_effort
+                if isinstance(requested_effort, str)
+                else profile.reasoning_effort
             )
-            return None
-        if active_chain is None:
-            return None
-        allowed = set(active_chain)
-        try:
-            allowed.update(
-                await self._store.running_run_ids(
-                    self.session_id,
-                    user_id=user_id or self.owner_user_id,
-                )
+        else:
+            model = op.provider_model or str(existing["model"])
+            provider = op.provider or str(existing["modelProvider"])
+            effort = (
+                requested_effort
+                if isinstance(requested_effort, str)
+                else existing["reasoningEffort"]
             )
-        except Exception as exc:
-            logger.warning(
-                "session_actor_running_runs_failed",
-                session_id=self.session_id,
-                error=str(exc),
-            )
-        if self._active_run_id is not None:
-            allowed.add(self._active_run_id)
-        return allowed
+        updated = {
+            **existing,
+            "model": model,
+            "modelProvider": provider,
+            "reasoningEffort": effort,
+        }
+        if explicit_profile:
+            updated["modelProfileId"] = profile.id
+        elif (
+            model != existing["model"]
+            or provider != existing["modelProvider"]
+            or effort != existing["reasoningEffort"]
+        ):
+            updated.pop("modelProfileId", None)
+        updated.pop("preview", None)
+        await self._turn_control.replace_thread_metadata(
+            user_id=op.user_id or self.owner_user_id,
+            thread_id=self.session_id,
+            metadata=updated,
+        )
 
     @property
     def _memory(self) -> Any:
@@ -565,7 +755,7 @@ class SessionActor:
 
     # -- op submission --------------------------------------------------
 
-    def submit(self, op: SessionOp) -> None:
+    def submit(self, op: SessionOp) -> asyncio.Future[SessionSubmissionResult]:
         if self._closed:
             raise SessionActorClosedError(
                 f"session actor {self.session_id!r} is closed"
@@ -574,18 +764,42 @@ class SessionActor:
         if isinstance(actor, str):
             self._assert_actor(actor)
         self.last_active_at = time.monotonic()
-        self._op_queue.put_nowait(op)
+        completion: asyncio.Future[SessionSubmissionResult] = (
+            asyncio.get_running_loop().create_future()
+        )
+        try:
+            self._op_queue.put_nowait(_SessionSubmission(op=op, completion=completion))
+        except asyncio.QueueFull as exc:
+            raise ChatTurnControlError(
+                "TURN_QUEUE_FULL",
+                "thread submission queue is full",
+                data={"capacity": _OP_QUEUE_MAXSIZE},
+            ) from exc
+        return completion
 
     async def _submission_loop(self) -> None:
         while not self._closed:
             try:
-                op = await self._op_queue.get()
+                submission = await self._op_queue.get()
             except asyncio.CancelledError:
                 break
+            op = submission.op
             try:
-                await self._dispatch(op)
+                result = await self._dispatch(op)
             except asyncio.CancelledError:
+                if not submission.completion.done():
+                    submission.completion.set_result(
+                        SessionSubmissionResult(
+                            error=ChatTurnControlError(
+                                "SESSION_CLOSED",
+                                "thread session closed before the op completed",
+                            )
+                        )
+                    )
                 break
+            except ChatTurnControlError as exc:
+                if not submission.completion.done():
+                    submission.completion.set_result(SessionSubmissionResult(error=exc))
             except Exception as exc:
                 logger.warning(
                     "session_actor_op_failed",
@@ -593,25 +807,70 @@ class SessionActor:
                     op=getattr(op, "kind", "unknown"),
                     error=str(exc),
                 )
+                if not submission.completion.done():
+                    submission.completion.set_result(
+                        SessionSubmissionResult(
+                            error=ChatTurnControlError(
+                                "INTERNAL_ERROR",
+                                "thread op failed",
+                            )
+                        )
+                    )
+            else:
+                if not submission.completion.done():
+                    submission.completion.set_result(
+                        SessionSubmissionResult(
+                            result=result,
+                        )
+                    )
+            finally:
+                self._op_queue.task_done()
 
-    async def _dispatch(self, op: SessionOp) -> None:
+    async def _dispatch(
+        self,
+        op: SessionOp,
+    ) -> dict[str, Any]:
         if self._closed:
-            return
-        if isinstance(op, UserTurnOp):
-            await self._start_turn(op)
-        elif isinstance(op, InterruptOp):
+            raise ChatTurnControlError("SESSION_CLOSED", "thread session is closed")
+        if isinstance(op, TurnStartOp):
+            turn_id = await self._start_turn(op)
+            return (
+                {"turn": _codex_turn_start_response(turn_id)}
+                if turn_id is not None
+                else {"queued": True}
+            )
+        if isinstance(op, TurnSteerOp):
+            turn_id = await self._steer_turn(op)
+            return {"turnId": turn_id}
+        if isinstance(op, TurnInterruptOp):
             self._assert_actor(op.actor)
-            await self._interrupt(op.run_id)
-        elif isinstance(op, ToolPermissionOp):
+            await self._request_interrupt(op.turn_id)
+            return {}
+        if isinstance(op, ThreadForkOp):
+            self._assert_actor(op.actor)
+            fork = await self._turn_control.fork_thread(
+                user_id=op.actor,
+                source_thread_id=self.session_id,
+                new_thread_id=op.new_thread_id,
+                metadata=op.metadata,
+                last_turn_id=op.last_turn_id,
+                before_turn_id=op.before_turn_id,
+            )
+            return {"fork": fork}
+        if isinstance(op, ToolPermissionOp):
             await self._resolve_tool_permission(op)
+            return {}
+        raise AssertionError(f"unsupported session op: {type(op).__name__}")
 
     # -- turn execution -------------------------------------------------
 
-    async def _start_turn(self, op: UserTurnOp) -> None:
+    async def _start_turn(self, op: TurnStartOp) -> str | None:
         if self._closed:
-            return
+            raise ChatTurnControlError("SESSION_CLOSED", "thread session is closed")
         if op.run_id is None:
-            op = replace(op, run_id=str(uuid4()))
+            op = replace(op, run_id=new_turn_id())
+        input_items = op.input_items or ({"type": "text", "text": op.query},)
+        await self._persist_thread_runtime_config(op)
         if self.has_active_turn:
             if op.queue_if_busy and not any(
                 pending.run_id == op.run_id for pending in self._deferred_turns
@@ -623,14 +882,25 @@ class SessionActor:
                     run_id=op.run_id,
                 )
                 return
-            logger.info(
-                "session_actor_turn_rejected_active",
-                session_id=self.session_id,
-                run_id=op.run_id,
+            active = await self._turn_control.active_turn(
+                user_id=op.user_id or self.owner_user_id,
+                thread_id=self.session_id,
             )
-            if op.run_id is not None:
-                await self._emit_rejected(op.run_id, reason="active_turn")
-            return
+            if active is None:
+                raise ChatTurnControlError(
+                    "NO_ACTIVE_TURN",
+                    "active turn changed before input admission",
+                )
+            turn_id = await self._turn_control.steer(
+                user_id=op.user_id or self.owner_user_id,
+                thread_id=self.session_id,
+                expected_turn_id=active.id,
+                client_user_message_id=op.client_user_message_id,
+                input_items=input_items,
+            )
+            if turn_id != active.id:
+                raise AssertionError("steered turn identity changed during admission")
+            return op.run_id
         runtime_metadata = dict(op.runtime_metadata or {})
         resume_lease = (
             op.intent_resume.get("lease_id")
@@ -647,11 +917,6 @@ class SessionActor:
         runtime_metadata.update(
             {
                 "intent_lease_id": lease_id,
-                "intent_mode": op.mode,
-                "intent_interaction_id": op.interaction_id,
-                "intent_expected_active_tip_interaction_id": (
-                    op.expected_active_tip_interaction_id
-                ),
             }
         )
         try:
@@ -666,13 +931,15 @@ class SessionActor:
                 run_id=op.run_id,
                 error=str(exc),
             )
-            if op.run_id is not None:
-                await self._emit_failed(op.run_id, message=str(exc))
-            return
+            raise ChatTurnControlError(
+                "TURN_START_FAILED",
+                str(exc).strip() or "turn admission failed",
+            ) from exc
         op = replace(op, runtime_metadata=runtime_metadata)
-        if op.run_id is not None and op.intent_resume is None:
-            admitted = await self._intent_store.admit(
-                IntentFrontierCheckpoint(
+        assert op.run_id is not None
+        if op.intent_resume is None:
+            admission = await self._turn_control.admit_start(
+                checkpoint=IntentFrontierCheckpoint(
                     phase="admitted",
                     run_id=op.run_id,
                     session_id=self.session_id,
@@ -686,23 +953,45 @@ class SessionActor:
                     frontier_index=0,
                 ),
                 lease_id=lease_id,
+                kind=(
+                    "automation"
+                    if op.surface.startswith("automation.")
+                    else "regular"
+                ),
+                client_user_message_id=op.client_user_message_id,
+                input_items=input_items,
             )
-            if not admitted:
-                logger.info(
-                    "session_actor_turn_rejected_durable_admission",
-                    session_id=self.session_id,
-                    run_id=op.run_id,
+            turn = admission.turn
+        else:
+            turn = await self._turn_control.active_turn(
+                user_id=op.user_id or self.owner_user_id,
+                thread_id=self.session_id,
+            )
+            if turn is None or turn.id != op.run_id:
+                raise ChatTurnControlError(
+                    "RECOVERY_TURN_NOT_FOUND",
+                    "durable intent has no matching active turn",
+                    data={"turnId": op.run_id},
                 )
-                await self._emit_rejected(op.run_id, reason="durable_intent_active")
-                return
         self._active_turn = asyncio.create_task(
             self._run_turn(op),
             name=f"session-turn-{self.session_id}",
         )
+        return turn.id
+
+    async def _steer_turn(self, op: TurnSteerOp) -> str:
+        self._assert_actor(op.actor)
+        return await self._turn_control.steer(
+            user_id=op.user_id,
+            thread_id=self.session_id,
+            expected_turn_id=op.expected_turn_id,
+            client_user_message_id=op.client_user_message_id,
+            input_items=op.input_items,
+        )
 
     async def _admission_runtime_metadata(
         self,
-        op: UserTurnOp,
+        op: TurnStartOp,
         runtime_metadata: dict[str, Any],
     ) -> dict[str, Any]:
         if op.run_id is None:
@@ -744,7 +1033,7 @@ class SessionActor:
             extra_metadata=runtime_metadata,
         ).to_resume_snapshot()
 
-    async def _run_turn(self, op: UserTurnOp) -> None:
+    async def _run_turn(self, op: TurnStartOp) -> None:
         run_id: str | None = op.run_id
         raw_intent_lease_id = (op.runtime_metadata or {}).get("intent_lease_id")
         intent_lease_id = (
@@ -775,6 +1064,7 @@ class SessionActor:
         self._next_abort_seq = turn_seq
         turn_events: list[RuntimeStreamEvent] = []
         terminal_intent_action: str | None = None
+        initial_input_published = False
         self._active_run_id = run_id
         if run_id is not None and intent_lease_id is not None:
             self._start_intent_lease_heartbeat(
@@ -799,6 +1089,24 @@ class SessionActor:
                     actor=op.actor,
                 ),
             ):
+                if op.intent_resume is not None and run_id is not None:
+                    persisted = await self._store.list_events(
+                        run_id=run_id,
+                        user_id=self.owner_user_id,
+                    )
+                    if any(
+                        record.event.get("event") == "run_started"
+                        for record in persisted
+                    ):
+                        initial_records = (
+                            await self._turn_control.publish_initial_input(
+                                user_id=op.user_id or self.owner_user_id,
+                                thread_id=self.session_id,
+                                turn_id=run_id,
+                            )
+                        )
+                        await self._deliver_records(list(initial_records))
+                        initial_input_published = True
                 async for event in self._open_turn_stream(
                     op,
                     actor_timezone=actor_tz,
@@ -812,20 +1120,14 @@ class SessionActor:
                             "Vestry Loop changed run identity: "
                             f"expected {run_id!r}, received {event.run_id!r}"
                         )
-                    # Whitelist source for active-chain replay filtering: the
-                    # in-flight run must never be dropped by the active_tip
-                    # filter while it is still streaming (it has no
-                    # ``rag_conversations`` row until persist). Idempotent —
-                    # same value every iteration.
+                    # The in-flight Turn is already present in chat_turns, so it
+                    # is part of this thread's canonical replay snapshot.
                     self._active_run_id = run_id
                     turn_seq = self._advance_event_sequence(
                         event,
                         expected=turn_seq,
                     )
                     self._next_abort_seq = turn_seq
-                    if event.event in _TRANSIENT_EVENT_NAMES:
-                        self._broadcast_transient(event)
-                        continue
                     turn_events.append(event)
                     # A successful terminal is the commit marker for the typed
                     # transcript.  Persist both in one store transaction before
@@ -838,9 +1140,10 @@ class SessionActor:
                             terminal=event,
                         )
                         terminal_intent_action = "complete"
-                    elif isinstance(event, RunFailedEvent):
-                        # A Vestry Loop failure is already a durable terminal,
-                        # not an exception that reaches the outer handler.
+                    elif isinstance(event, (RunInterruptedEvent, RunFailedEvent)):
+                        # Interrupted and failed Loop outcomes are already
+                        # durable terminals, not exceptions that reach the
+                        # outer handler.
                         # Persist it first, then retire the private frontier so
                         # a dead run cannot retain a claimed lease until the
                         # next process reconciliation.
@@ -853,6 +1156,19 @@ class SessionActor:
                         terminal_intent_action = "abandon"
                     else:
                         await self._enqueue_event(event)
+                        if (
+                            isinstance(event, RunStartedEvent)
+                            and not initial_input_published
+                        ):
+                            initial_records = (
+                                await self._turn_control.publish_initial_input(
+                                    user_id=op.user_id or self.owner_user_id,
+                                    thread_id=self.session_id,
+                                    turn_id=run_id,
+                                )
+                            )
+                            await self._deliver_records(list(initial_records))
+                            initial_input_published = True
                 await self._flush(run_id)
                 # Exhausting the coordinator generator is part of the commit:
                 # it persists ``rag_conversations`` after yielding the terminal.
@@ -991,12 +1307,30 @@ class SessionActor:
 
     def _open_turn_stream(
         self,
-        op: UserTurnOp,
+        op: TurnStartOp,
         *,
         actor_timezone: str | None = None,
         business_date: str | None = None,
         sequence_start: int,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        async def _pending_input_source(
+        ) -> tuple[PendingTurnInput, ...]:
+            if op.run_id is None:
+                return ()
+            accepted = await self._turn_control.drain_pending_inputs(
+                user_id=op.user_id or self.owner_user_id,
+                thread_id=self.session_id,
+                turn_id=op.run_id,
+            )
+            await self._deliver_records(list(accepted.records))
+            return tuple(
+                PendingTurnInput(
+                    client_user_message_id=item.client_user_message_id,
+                    input=item.input,
+                )
+                for item in accepted.inputs
+            )
+
         common = {
             "provider": op.provider,
             "provider_model": op.provider_model,
@@ -1012,40 +1346,25 @@ class SessionActor:
             "_actor_timezone": actor_timezone,
             "_business_date": business_date,
             "_sequence_start": sequence_start,
+            "_pending_input_source": (
+                _pending_input_source
+                if not op.surface.startswith("automation.")
+                else None
+            ),
         }
         if op.intent_resume is not None:
             return self._coordinator.stream(
                 query=op.query,
                 session_id=self.session_id,
                 mentions=[dict(m) for m in op.mentions],
-                expected_active_tip_interaction_id=None,
                 _surface=op.surface,
                 _intent_resume=op.intent_resume,
-                **common,
-            )
-        if op.mode == "edit" and op.interaction_id:
-            return self._coordinator.stream_edit(
-                session_id=self.session_id,
-                interaction_id=op.interaction_id,
-                query=op.query,
-                mentions=[dict(m) for m in op.mentions],
-                expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
-                **common,
-            )
-        if op.mode == "regenerate" and op.interaction_id:
-            return self._coordinator.stream_regenerate(
-                session_id=self.session_id,
-                interaction_id=op.interaction_id,
-                query=op.query,
-                mentions=[dict(m) for m in op.mentions],
-                expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
                 **common,
             )
         return self._coordinator.stream(
             query=op.query,
             session_id=self.session_id,
             mentions=[dict(m) for m in op.mentions],
-            expected_active_tip_interaction_id=op.expected_active_tip_interaction_id,
             _surface=op.surface,
             **common,
         )
@@ -1113,7 +1432,7 @@ class SessionActor:
         run_id: str,
         query: str,
         events: list[RuntimeStreamEvent],
-        terminal: RunCompletedEvent | RunFailedEvent,
+        terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
     ) -> None:
         await self._flush(run_id)
         items: list[ModelRolloutItem] = []
@@ -1128,14 +1447,47 @@ class SessionActor:
                 query=provider_visible_query,
                 events=events,
             )
-        records = await self._store.commit_terminal(
-            run_id=run_id,
-            session_id=self.session_id,
+        elif isinstance(terminal, RunInterruptedEvent):
+            provider_visible_query = await self._provider_visible_query(
+                run_id=run_id,
+                fallback=query,
+                events=events,
+            )
+            items = [
+                *(
+                    [
+                        response_item_from_message(
+                            role="user",
+                            content=provider_visible_query,
+                            run_id=run_id,
+                        )
+                    ]
+                    if provider_visible_query.strip()
+                    else []
+                ),
+                response_item_from_message(
+                    role="user",
+                    content=TURN_ABORTED_CONTEXT_MARKER,
+                    run_id=run_id,
+                ),
+            ]
+        records = await self._turn_control.commit_terminal(
+            turn_id=run_id,
+            thread_id=self.session_id,
             user_id=self.owner_user_id,
             items=items,
             terminal=terminal,
         )
-        await self._deliver_records(records)
+        try:
+            await self._deliver_records(records)
+        except BaseException:
+            # The terminal/raw rows are already durable. Re-run the one
+            # idempotent canonical projector on this resident actor as well as
+            # on restart, so a post-commit delivery failure cannot strand the
+            # client in an inProgress state until process replacement.
+            if not self._closed:
+                self._schedule_continuation_recovery(0.05)
+            raise
 
     async def _provider_visible_query(
         self,
@@ -1166,63 +1518,87 @@ class SessionActor:
                 return original_input
         return fallback
 
-    async def _interrupt(self, run_id: str) -> None:
-        """Request cancellation for one exact run without stealing ownership."""
+    async def _request_interrupt(
+        self,
+        turn_id: str,
+    ) -> None:
+        """Latch cancellation; responses are ordered by subscriber queues."""
 
-        if not run_id.strip():
-            return
-        try:
-            with ledger_owner_scope(self.owner_user_id):
-                if await self._has_terminal_event(run_id):
+        with ledger_owner_scope(self.owner_user_id):
+            active = await self._turn_control.request_interrupt(
+                user_id=self.owner_user_id,
+                thread_id=self.session_id,
+                turn_id=turn_id,
+            )
+            if active is None:
+                if not turn_id:
+                    self._resolve_interrupt_responses("")
                     return
-                status = await self._intent_store.request_cancellation(
+                raise ChatTurnControlError(
+                    "NO_ACTIVE_TURN",
+                    "no active turn to interrupt",
+                )
+
+            run_id = active.id
+            status = await self._intent_store.request_cancellation(
+                user_id=self.owner_user_id,
+                session_id=self.session_id,
+                run_id=run_id,
+            )
+            # Codex acknowledges an empty-id startup interrupt as soon as the
+            # interrupt submission has been accepted. Any resulting terminal
+            # notification is independently ordered later on this same queue.
+            if not turn_id:
+                self._resolve_interrupt_responses("")
+            if status is None:
+                terminal_name = await self._terminal_event_name(run_id)
+                if terminal_name == "run_interrupted":
+                    self._resolve_interrupt_responses(run_id)
+                    return
+                raise ChatTurnControlError(
+                    "INTERRUPT_FENCE_NOT_FOUND",
+                    "active turn has no cancellation fence",
+                    data={"turnId": run_id},
+                )
+
+            target = self._active_turn
+            if (
+                status == "claimed"
+                and self._active_run_id == run_id
+                and target is not None
+                and not target.done()
+            ):
+                # Financial writes own the cancellation safe point. The
+                # heartbeat observes the durable latch and cancels only after
+                # the current write frontier has committed.
+                lease_id = self._active_intent_lease_id
+                if lease_id is not None and await self._intent_store.cancellation_ready(
+                    user_id=self.owner_user_id,
+                    session_id=self.session_id,
+                    run_id=run_id,
+                    lease_id=lease_id,
+                ):
+                    self._intent_cancel_requested_run_id = run_id
+                    target.cancel()
+            elif (
+                status == "active"
+                and await self._intent_store.abandon_unclaimed_cancellation(
                     user_id=self.owner_user_id,
                     session_id=self.session_id,
                     run_id=run_id,
                 )
-                if status is None:
-                    return
+            ):
+                self._next_abort_seq = await self._next_seq_for_run(run_id)
+                await self._emit_aborted(run_id, reason="interrupted")
 
-                turn = self._active_turn
-                if (
-                    status == "claimed"
-                    and self._active_run_id == run_id
-                    and turn is not None
-                    and not turn.done()
-                ):
-                    # The heartbeat cancels only after any executing tool has
-                    # committed its durable result. Check once immediately to
-                    # keep Stop responsive at provider-only safe points.
-                    lease_id = self._active_intent_lease_id
-                    if lease_id is not None and await (
-                        self._intent_store.cancellation_ready(
-                            user_id=self.owner_user_id,
-                            session_id=self.session_id,
-                            run_id=run_id,
-                            lease_id=lease_id,
-                        )
-                    ):
-                        self._intent_cancel_requested_run_id = run_id
-                        turn.cancel()
-                        with contextlib.suppress(asyncio.CancelledError, Exception):
-                            await turn
-                elif status == "active" and await (
-                    self._intent_store.abandon_unclaimed_cancellation(
-                        user_id=self.owner_user_id,
-                        session_id=self.session_id,
-                        run_id=run_id,
-                    )
-                ):
-                    self._next_abort_seq = await self._next_seq_for_run(run_id)
-                    await self._emit_aborted(run_id, reason="interrupted")
-                await self._repair_interrupted_tool_permissions((run_id,))
-        except Exception as exc:
-            logger.warning(
-                "session_actor_interrupt_failed",
-                session_id=self.session_id,
-                run_id=run_id,
-                error=str(exc),
-            )
+    def _resolve_interrupt_responses(self, turn_id: str) -> None:
+        """Enqueue every matching response before any later notification."""
+
+        for subscriber in tuple(self._subscribers):
+            try:
+                subscriber.resolve_interrupts(turn_id)
+            except Exception:
+                self._subscribers.discard(subscriber)
 
     async def _repair_interrupted_tool_permissions(
         self,
@@ -1340,9 +1716,7 @@ class SessionActor:
         self._next_abort_seq = 0
         turn_events: list[RuntimeStreamEvent] = []
         stream: AsyncGenerator[RuntimeStreamEvent, None] | None = None
-        terminal_intent_action: Literal["complete", "release", "abandon"] | None = (
-            None
-        )
+        terminal_intent_action: Literal["complete", "release", "abandon"] | None = None
         next_permission_pending = False
         from vestry.agents.ledger import proposal_runtime_context
         from vestry.application.services.profiles import ProfileService
@@ -1378,6 +1752,20 @@ class SessionActor:
                 raise RuntimeError(
                     "Claimed tool continuation belongs to a different run"
                 )
+            if await self._has_terminal_event(run_id):
+                repair = getattr(
+                    self._coordinator,
+                    "repair_completed_tool_permission_continuation",
+                    None,
+                )
+                if callable(repair):
+                    await repair(
+                        session_id=self.session_id,
+                        call_id=op.call_id,
+                        actor=op.actor,
+                        user_id=owner_id,
+                    )
+                return
             intent_claim = await self._intent_store.claim_for_tool_continuation(
                 user_id=owner_id,
                 session_id=self.session_id,
@@ -1451,9 +1839,6 @@ class SessionActor:
                             expected=turn_seq,
                         )
                         self._next_abort_seq = turn_seq
-                        if event.event in _TRANSIENT_EVENT_NAMES:
-                            self._broadcast_transient(event)
-                            continue
                         turn_events.append(event)
                         if isinstance(event, RunCompletedEvent):
                             await self._commit_terminal(
@@ -1463,7 +1848,10 @@ class SessionActor:
                                 terminal=event,
                             )
                             terminal_intent_action = "complete"
-                        elif isinstance(event, RunFailedEvent):
+                        elif isinstance(
+                            event,
+                            (RunInterruptedEvent, RunFailedEvent),
+                        ):
                             await self._commit_terminal(
                                 run_id=run_id,
                                 query="Tool permission resolved.",
@@ -1550,10 +1938,7 @@ class SessionActor:
                         lease_id=intent_lease_id,
                     )
                     raise
-                if (
-                    is_retryable_intent_failure(exc)
-                    and intent_lease_id is not None
-                ):
+                if is_retryable_intent_failure(exc) and intent_lease_id is not None:
                     await self._release_intent_checkpoint(
                         run_id=run_id,
                         lease_id=intent_lease_id,
@@ -1637,11 +2022,6 @@ class SessionActor:
 
     async def _enqueue_event(self, event: RuntimeStreamEvent) -> None:
         is_realtime_persisted = event.event in _REALTIME_PERSISTED_EVENT_NAMES
-        if is_realtime_persisted:
-            # The UI path is intentionally independent from append_batch.
-            # Persisted fan-out follows later with a global cursor; the client
-            # dedupes it by window_id/chunk_seq while advancing replay state.
-            self._broadcast_transient(event)
         self._pending.append(event)
         if is_realtime_persisted:
             if len(self._pending) >= _REALTIME_PERSIST_BATCH_LIMIT:
@@ -1700,12 +2080,13 @@ class SessionActor:
                     user_id=self.owner_user_id,
                     events=events,
                 )
+                await self._deliver_records(records)
             except BaseException:
-                # Background persistence must be retryable by the next timer,
-                # structural event, or shutdown flush.
+                # Raw rollout append and canonical projection are idempotent.
+                # Keep the batch until both durable layers are complete; no
+                # subscriber observes a partially projected transcript.
                 self._pending = [*events, *self._pending]
                 raise
-            await self._deliver_records(records)
 
     async def _stop_realtime_flush_and_wait(self) -> None:
         """Cancel and join the timer before another caller owns its batch."""
@@ -1724,10 +2105,16 @@ class SessionActor:
             await task
 
     async def _deliver_records(self, records: list[ChatRunEventRecord]) -> None:
+        projected: list[tuple[ChatRunEventRecord, tuple[Any, ...]]] = []
         for record in records:
-            self._last_seq = max(self._last_seq, record.global_seq)
-            if record.item_kind != ITEM_KIND_EMITTED_EVENT:
-                continue
+            canonical = await self._chat_protocol.project(
+                record,
+                user_id=self.owner_user_id,
+                thread_id=self.session_id,
+            )
+            projected.append((record, canonical))
+
+        for record, canonical_records in projected:
             _record_persisted_latency_milestone(record)
             if self._event_listener is not None:
                 try:
@@ -1739,9 +2126,26 @@ class SessionActor:
                         run_id=record.run_id,
                         error=str(exc),
                     )
-            self._broadcast(
-                {"type": "event", "seq": record.global_seq, "data": record.event}
-            )
+            if record.event.get("event") == "run_interrupted":
+                await self._repair_interrupted_tool_permissions((record.run_id,))
+                self._resolve_interrupt_responses(record.run_id)
+            for canonical in canonical_records:
+                notification = protocol_record_notification(canonical)
+                if notification is None:
+                    continue
+                self._last_seq = max(self._last_seq, canonical.sequence)
+                self._broadcast(
+                    {
+                        "type": "protocol_record",
+                        "seq": canonical.sequence,
+                        "data": notification,
+                    }
+                )
+                if notification.get("method") == "item/agentMessage/delta":
+                    run_latency_registry.mark(
+                        record.run_id,
+                        "agent_message_broadcast",
+                    )
 
     def _broadcast(self, message: dict[str, Any]) -> None:
         for subscriber in tuple(self._subscribers):
@@ -1750,25 +2154,9 @@ class SessionActor:
             except Exception:
                 self._subscribers.discard(subscriber)
 
-    def _broadcast_transient(self, event: RuntimeStreamEvent) -> None:
-        """Fan out cursor-free realtime state.
-
-        Answer previews remain live-only; reasoning receives a durable copy
-        with a global cursor after the timed persistence batch.
-        """
-
-        if event.event == "answer_preview_delta":
-            run_latency_registry.mark(event.run_id, "preview_broadcast")
-        self._broadcast(
-            {
-                "type": "transient_event",
-                "data": event.model_dump(mode="json", exclude_none=True),
-            }
-        )
-
     async def _emit_synthetic_terminal(
         self,
-        event: RunCompletedEvent | RunFailedEvent,
+        event: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
     ) -> None:
         await self._commit_terminal(
             run_id=event.run_id,
@@ -1783,27 +2171,24 @@ class SessionActor:
             run_id=run_id,
             start_sequence=self._next_abort_seq,
         )
-        await self._emit_synthetic_terminal(
-            emitter.emit(
-                RunFailedEvent,
-                error=RunError(
-                    code="TURN_ABORTED",
-                    message="Turn was interrupted. Ask again to continue.",
-                    retryable=True,
-                    details={"reason": reason},
-                ),
-                usage=usage_snapshot.usage if usage_snapshot is not None else None,
-                provider_model=(
-                    usage_snapshot.provider_model
-                    if usage_snapshot is not None
-                    else None
-                ),
-                provider_attempts=(
-                    usage_snapshot.provider_attempts
-                    if usage_snapshot is not None
-                    else ProviderAttemptSummary()
-                ),
-            )
+        terminal = emitter.emit(
+            RunInterruptedEvent,
+            reason=reason,
+            usage=usage_snapshot.usage if usage_snapshot is not None else None,
+            provider_model=(
+                usage_snapshot.provider_model if usage_snapshot is not None else None
+            ),
+            provider_attempts=(
+                usage_snapshot.provider_attempts
+                if usage_snapshot is not None
+                else ProviderAttemptSummary()
+            ),
+        )
+        await self._commit_terminal(
+            run_id=run_id,
+            query="",
+            events=[terminal],
+            terminal=terminal,
         )
 
     async def _emit_failed(self, run_id: str, *, message: str) -> None:
@@ -1834,32 +2219,33 @@ class SessionActor:
             )
         )
 
-    async def _emit_rejected(self, run_id: str, *, reason: str) -> None:
-        """Persist a terminal for a submission that never entered the turn task."""
-
-        await self._flush(self._active_run_id)
-        sequence_start = await self._next_seq_for_run(run_id)
-        emitter = RunEventEmitter(
-            run_id=run_id,
-            start_sequence=sequence_start,
-        )
-        event = emitter.emit(
-            RunFailedEvent,
-            error=RunError(
-                code="SESSION_TURN_BUSY",
-                message="Another turn is already running for this session.",
-                retryable=True,
-                details={"reason": reason},
-            ),
-        )
-        await self._emit_synthetic_terminal(event)
-
     async def _reconcile_running_turns(self) -> None:
         """Recover durable continuations before aborting stale running turns."""
 
         if self._closed:
             return
         try:
+            # A terminal is committed to the event log and turn row before its
+            # canonical notification records are delivered. Re-run the one
+            # canonical projector idempotently on actor resume so a crash in
+            # that narrow window cannot leave the client replaying forever as
+            # inProgress while turn control correctly reports no active turn.
+            visible_turn_ids = await self._turn_control.thread_turn_ids(
+                user_id=self.owner_user_id,
+                thread_id=self.session_id,
+            )
+            for turn_id in visible_turn_ids:
+                persisted_records = await self._store.list_events(
+                    run_id=turn_id,
+                    session_id=self.session_id,
+                    user_id=self.owner_user_id,
+                )
+                for record in persisted_records:
+                    await self._chat_protocol.project(
+                        record,
+                        user_id=self.owner_user_id,
+                        thread_id=self.session_id,
+                    )
             list_states = getattr(
                 self._coordinator,
                 "list_tool_continuation_states",
@@ -1878,9 +2264,21 @@ class SessionActor:
                     session_id=self.session_id,
                     user_id=self.owner_user_id,
                 )
-                run_ids = await self._store.running_run_ids(
+                event_run_ids = await self._store.running_run_ids(
                     self.session_id,
                     user_id=self.owner_user_id,
+                )
+                active_turn = await self._turn_control.active_turn(
+                    user_id=self.owner_user_id,
+                    thread_id=self.session_id,
+                )
+                run_ids = list(
+                    dict.fromkeys(
+                        [
+                            *event_run_ids,
+                            *([active_turn.id] if active_turn is not None else []),
+                        ]
+                    )
                 )
         except Exception as exc:
             logger.warning(
@@ -1899,9 +2297,7 @@ class SessionActor:
                     # The canonical terminal and transcript commit won the
                     # race. Retire the private checkpoint only after canonical
                     # interaction history is present (or repaired from events).
-                    if await self._ensure_completed_interaction_persisted(
-                        state.run_id
-                    ):
+                    if await self._ensure_completed_interaction_persisted(state.run_id):
                         await self._intent_store.complete(
                             user_id=self.owner_user_id,
                             session_id=self.session_id,
@@ -2027,15 +2423,9 @@ class SessionActor:
                     )
                     if isinstance(item, dict)
                 )
-                raw_mode = metadata.get("intent_mode")
-                mode: Literal["new", "edit", "regenerate"] = (
-                    raw_mode
-                    if raw_mode in {"new", "edit", "regenerate"}
-                    else "new"
-                )
                 await self._start_turn(
-                    UserTurnOp(
-                        kind="user_turn",
+                    TurnStartOp(
+                        kind="turn/start",
                         query=checkpoint.query,
                         actor=self.owner_user_id,
                         user_id=self.owner_user_id,
@@ -2060,14 +2450,6 @@ class SessionActor:
                             metadata.get("native_web_search_enabled") is True
                         ),
                         mentions=mentions,
-                        mode=mode,
-                        interaction_id=(
-                            str(metadata["intent_interaction_id"])
-                            if isinstance(
-                                metadata.get("intent_interaction_id"), str
-                            )
-                            else None
-                        ),
                         run_id=checkpoint.run_id,
                         surface=(
                             str(metadata["surface"])
@@ -2295,12 +2677,14 @@ class SessionActor:
         lease_id: str | None,
     ) -> bool:
         try:
-            return bool(await self._intent_store.abandon(
-                user_id=self.owner_user_id,
-                session_id=self.session_id,
-                run_id=run_id,
-                lease_id=lease_id,
-            ))
+            return bool(
+                await self._intent_store.abandon(
+                    user_id=self.owner_user_id,
+                    session_id=self.session_id,
+                    run_id=run_id,
+                    lease_id=lease_id,
+                )
+            )
         except Exception as exc:
             logger.warning(
                 "session_actor_intent_checkpoint_abandon_failed",
@@ -2351,13 +2735,23 @@ class SessionActor:
         return bool(requested - resolved)
 
     async def _has_terminal_event(self, run_id: str) -> bool:
+        return await self._terminal_event_name(run_id) is not None
+
+    async def _terminal_event_name(self, run_id: str) -> str | None:
         records = await self._store.list_events(
             run_id=run_id,
             user_id=self.owner_user_id,
         )
-        return any(
-            record.event.get("event") in {"run_completed", "run_failed"}
-            for record in records
+        return next(
+            (
+                event_name
+                for record in reversed(records)
+                if (
+                    isinstance((event_name := record.event.get("event")), str)
+                    and event_name in {"run_completed", "run_interrupted", "run_failed"}
+                )
+            ),
+            None,
         )
 
     async def _tool_continuation_run_id(
@@ -2411,6 +2805,7 @@ class SessionActor:
             )
         return expected + 1
 
+
 class SessionManager:
     """Registry of resident :class:`SessionActor`s keyed by ``session_id``."""
 
@@ -2436,6 +2831,15 @@ class SessionManager:
         )
         self._grace_seconds = grace_seconds
         self._eviction_interval = eviction_interval_seconds
+        event_memory = getattr(event_store, "_memory", None)
+        self._turn_control: ChatTurnControl = (
+            PostgresChatTurnControl(memory=event_memory, event_store=event_store)
+            if event_memory is not None
+            else InMemoryChatTurnControl(
+                intent_store=NullDurableIntentCheckpointStore(),
+                event_store=event_store,
+            )
+        )
         self._actors: dict[tuple[str, str], SessionActor] = {}
         self._lock = asyncio.Lock()
         self._eviction_task: asyncio.Task[None] | None = None
@@ -2458,11 +2862,28 @@ class SessionManager:
                     event_store=self._event_store,
                     proposal_service=self._proposal_service,
                     event_listener=self._event_listener,
+                    turn_control=self._turn_control,
                     grace_seconds=self._grace_seconds,
                 )
                 self._actors[key] = actor
         await actor.ensure_started()
         return actor
+
+    async def close_for_delete(self, session_id: str, *, owner_user_id: str) -> None:
+        """Retire an idle resident actor before its owned rows are deleted."""
+
+        key = (owner_user_id, session_id)
+        async with self._lock:
+            actor = self._actors.get(key)
+            if actor is None:
+                return
+            if actor.has_active_turn:
+                raise ChatTurnControlError(
+                    "ACTIVE_TURN",
+                    "cannot delete a thread with an active turn",
+                )
+            self._actors.pop(key, None)
+        await actor.close()
 
     async def recover_durable_intents(self) -> int:
         """Rehydrate active intent actors without waiting for a client reconnect."""
@@ -2517,8 +2938,8 @@ class SessionManager:
             owner_user_id=request.user_id,
         )
         actor.submit(
-            UserTurnOp(
-                kind="user_turn",
+            TurnStartOp(
+                kind="turn/start",
                 query=request.instruction,
                 actor=request.user_id,
                 user_id=request.user_id,
@@ -2607,7 +3028,8 @@ class SessionManager:
                     user_id=user_id,
                 )
                 has_terminal = any(
-                    record.event.get("event") in {"run_completed", "run_failed"}
+                    record.event.get("event")
+                    in {"run_completed", "run_interrupted", "run_failed"}
                     for record in lifecycle_records
                 )
                 heartbeat_checked = False
@@ -2757,12 +3179,14 @@ class SessionManager:
 
 
 __all__ = [
-    "InterruptOp",
     "SessionActor",
     "SessionEventSequenceInvariantError",
     "SessionManager",
     "SessionOp",
     "SessionSubscriber",
+    "ThreadForkOp",
     "ToolPermissionOp",
-    "UserTurnOp",
+    "TurnInterruptOp",
+    "TurnStartOp",
+    "TurnSteerOp",
 ]
