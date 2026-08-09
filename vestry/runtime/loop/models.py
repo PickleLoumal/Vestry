@@ -89,8 +89,6 @@ class TurnRequest:
             "run_id",
             _required_identifier(self.run_id, field_name="run_id"),
         )
-        if not self.query.strip():
-            raise ValueError("TurnRequest.query must not be blank")
         provider = self.provider
         if not isinstance(provider, ProviderName):
             try:
@@ -200,6 +198,25 @@ class VerificationRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class PendingTurnInput:
+    """One accepted steer message awaiting the next provider frontier."""
+
+    client_user_message_id: str | None
+    input: tuple[Mapping[str, JsonValue], ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "input",
+            tuple(freeze_json_object(item) for item in self.input),
+        )
+
+
+class PendingTurnInputSource(Protocol):
+    async def __call__(self) -> tuple[PendingTurnInput, ...]: ...
+
+
+@dataclass(frozen=True, slots=True)
 class TurnExecutionContext:
     """One immutable model/retrieval step view of the active turn.
 
@@ -217,6 +234,7 @@ class TurnExecutionContext:
     tool_runtime_state: Mapping[str, JsonValue] | None = None
     rollout_response_items: tuple[Mapping[str, JsonValue], ...] = ()
     final_response_identity: Mapping[str, JsonValue] | None = None
+    pending_input_source: PendingTurnInputSource | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -325,6 +343,8 @@ __all__ = [
     "AgentOutcome",
     "AgentTurnService",
     "AnswerVerificationService",
+    "PendingTurnInput",
+    "PendingTurnInputSource",
     "RetrievalOutcome",
     "RetrievalRecord",
     "RetrievalService",

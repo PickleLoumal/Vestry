@@ -45,6 +45,14 @@ class SessionHistoryBackend(Protocol):
     ) -> list[dict[str, Any]]:
         ...
 
+    async def get_turn_history(
+        self,
+        turn_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        ...
+
     async def delete_session(
         self,
         session_id: str,
@@ -104,9 +112,6 @@ def _interaction_to_history_row(
 ) -> dict[str, Any]:
     row = {
         "id": interaction.interaction_id,
-        "parent_interaction_id": interaction.parent_interaction_id,
-        "branch_id": interaction.branch_id,
-        "branch_origin_id": interaction.branch_origin_id,
         "query": interaction.query,
         "response_summary": interaction.response_summary,
         "tools_used": interaction.tools_used,
@@ -230,47 +235,15 @@ class MemorySessionHistoryBackend:
             raise SessionHistoryUnavailable("memory service unavailable")
 
         try:
-            history_fn = getattr(
-                self._memory,
-                "get_active_session_history",
-                self._memory.retrieve_session_history,
-            )
-            interactions = await history_fn(
+            interactions = await self._memory.retrieve_session_history(
                 session_id=session_id,
                 limit=limit,
                 user_id=user_id,
             )
-            ordered_interactions = list(reversed(interactions))
-            verifications: dict[str, Any] = {}
-            verification_lookup = getattr(
-                self._memory, "get_posthoc_verifications", None
+            return await self._history_rows(
+                list(reversed(interactions)),
+                user_id=user_id,
             )
-            if inspect.iscoroutinefunction(verification_lookup):
-                try:
-                    verifications = await verification_lookup(
-                        session_id=session_id,
-                        interaction_ids=[
-                            interaction.interaction_id
-                            for interaction in ordered_interactions
-                        ],
-                        user_id=user_id,
-                        algorithm_version=POSTHOC_ALGORITHM_VERSION,
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "session_posthoc_verification_hydration_failed",
-                        error=str(exc),
-                        session_id=session_id,
-                    )
-            return [
-                _interaction_to_history_row(
-                    interaction,
-                    posthoc_verification=verifications.get(
-                        interaction.interaction_id
-                    ),
-                )
-                for interaction in ordered_interactions
-            ]
         except Exception as exc:
             logger.warning(
                 "session_history_failed",
@@ -278,6 +251,64 @@ class MemorySessionHistoryBackend:
                 session_id=session_id,
             )
             raise SessionHistoryUnavailable("session history unavailable") from exc
+
+    async def get_turn_history(
+        self,
+        turn_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read mutable sidecars for an exact canonical Turn snapshot."""
+
+        if self._memory is None:
+            raise SessionHistoryUnavailable("memory service unavailable")
+        try:
+            interactions = await self._memory.retrieve_interactions(
+                turn_ids,
+                user_id=user_id,
+            )
+            return await self._history_rows(interactions, user_id=user_id)
+        except Exception as exc:
+            logger.warning("turn_history_failed", error=str(exc))
+            raise SessionHistoryUnavailable("turn history unavailable") from exc
+
+    async def _history_rows(
+        self,
+        interactions: list[Interaction],
+        *,
+        user_id: str | None,
+    ) -> list[dict[str, Any]]:
+        verifications: dict[str, Any] = {}
+        verification_lookup = getattr(self._memory, "get_posthoc_verifications", None)
+        if inspect.iscoroutinefunction(verification_lookup):
+            by_session: dict[str, list[str]] = {}
+            for interaction in interactions:
+                by_session.setdefault(interaction.session_id, []).append(
+                    interaction.interaction_id
+                )
+            for source_session_id, interaction_ids in by_session.items():
+                try:
+                    verifications.update(
+                        await verification_lookup(
+                            session_id=source_session_id,
+                            interaction_ids=interaction_ids,
+                            user_id=user_id,
+                            algorithm_version=POSTHOC_ALGORITHM_VERSION,
+                        )
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "session_posthoc_verification_hydration_failed",
+                        error=str(exc),
+                        session_id=source_session_id,
+                    )
+        return [
+            _interaction_to_history_row(
+                interaction,
+                posthoc_verification=verifications.get(interaction.interaction_id),
+            )
+            for interaction in interactions
+        ]
 
     async def delete_session(
         self,

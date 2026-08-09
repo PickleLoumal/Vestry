@@ -136,9 +136,6 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
             artifacts = raw_artifacts
     normalized = {
         "id": item.get("id"),
-        "parent_interaction_id": item.get("parent_interaction_id"),
-        "branch_id": item.get("branch_id"),
-        "branch_origin_id": item.get("branch_origin_id"),
         "query": item.get("query"),
         "response_summary": item.get("response_summary"),
         "tools_used": item.get("tools_used") or [],
@@ -307,6 +304,25 @@ class AnalysisService:
             limit=limit,
             user_id=user_id,
         )
+        return await self._hydrate_history_rows(raw, user_id=user_id)
+
+    async def get_turn_history(
+        self,
+        turn_ids: list[str],
+        *,
+        user_id: str | None = None,
+    ) -> list[dict]:
+        """Get mutable answer sidecars for an exact ordered Turn snapshot."""
+
+        raw = await self._history.get_turn_history(turn_ids, user_id=user_id)
+        return await self._hydrate_history_rows(raw, user_id=user_id)
+
+    async def _hydrate_history_rows(
+        self,
+        raw: list[dict[str, Any]],
+        *,
+        user_id: str | None,
+    ) -> list[dict]:
         rows = [_normalize_session_history_item(dict(row)) for row in raw]
         if self._proposal_service is not None:
             for item in rows:

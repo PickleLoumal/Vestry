@@ -158,10 +158,7 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
         active_ledger_id=" demo ",
         enable_web_search=True,
         mentions=mentions,
-        surface="agents.ws.user_turn",
-        parent_interaction_id="parent-1",
-        branch_id="branch-1",
-        branch_origin_id="origin-1",
+        surface="agents.ws.turn_start",
         tool_runtime_state=tool_runtime_state,
     )
 
@@ -170,12 +167,9 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
         "session_id": "sess-1",
         "actor": "dev-token",
         "user_id": "tenant-1",
-        "surface": "agents.ws.user_turn",
+        "surface": "agents.ws.turn_start",
         "timezone": "Asia/Hong_Kong",
         "business_date": "2026-08-05",
-        "branch_id": "branch-1",
-        "parent_interaction_id": "parent-1",
-        "branch_origin_id": "origin-1",
         "mentions": [
             {
                 "type": "account",
@@ -210,12 +204,9 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
         "session_id": "sess-1",
         "actor": "dev-token",
         "user_id": "tenant-1",
-        "surface": "agents.ws.user_turn",
+        "surface": "agents.ws.turn_start",
         "timezone": "Asia/Hong_Kong",
         "business_date": "2026-08-05",
-        "branch_id": "branch-1",
-        "parent_interaction_id": "parent-1",
-        "branch_origin_id": "origin-1",
         "current_route": "/budgets/2026-04",
         "active_ledger_id": "demo",
         "provider": "gemini",
@@ -369,9 +360,6 @@ def test_permission_resume_restores_complete_original_turn_context() -> None:
             }
         ],
         surface="agents.ws.edit",
-        parent_interaction_id="parent-1",
-        branch_id="branch-1",
-        branch_origin_id="origin-1",
         extra_metadata={"actor_role": "owner", "custom_scope": "private"},
     )
 
@@ -397,9 +385,6 @@ def test_permission_resume_restores_complete_original_turn_context() -> None:
     assert resumed.active_ledger_id == "ledger-1"
     assert resumed.native_web_search_enabled is True
     assert resumed.mentioned_account_ids == ("account-1",)
-    assert resumed.branch_id == "branch-1"
-    assert resumed.parent_interaction_id == "parent-1"
-    assert resumed.branch_origin_id == "origin-1"
     assert resumed.extra_metadata == {
         "actor_role": "owner",
         "custom_scope": "private",

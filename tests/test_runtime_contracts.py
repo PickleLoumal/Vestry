@@ -31,6 +31,7 @@ from vestry.runtime import (
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
+    RunInterruptedEvent,
     RunOutput,
     RunStartedEvent,
     RuntimeStreamEvent,
@@ -403,11 +404,11 @@ async def test_completed_interaction_recovery_rehydrates_jsonb_tuple_fields(
     assert recovered.attribution == answer.attribution
 
 
-def test_run_failed_event_carries_usage_consumed_before_the_terminal_error() -> None:
-    event = RunFailedEvent(
-        run_id="run-failed",
+def test_run_interrupted_event_carries_usage_consumed_before_interrupt() -> None:
+    event = RunInterruptedEvent(
+        run_id="run-interrupted",
         sequence=3,
-        error=RunError(code="TURN_ABORTED", message="Stopped", retryable=True),
+        reason="interrupted",
         usage=TokenUsage(
             input_tokens=120,
             cached_input_tokens=80,
@@ -422,7 +423,7 @@ def test_run_failed_event_carries_usage_consumed_before_the_terminal_error() -> 
         strict=True,
     )
 
-    assert isinstance(round_trip, RunFailedEvent)
+    assert isinstance(round_trip, RunInterruptedEvent)
     assert round_trip.usage is not None
     assert round_trip.usage.cached_input_tokens == 80
     assert round_trip.provider_model == "glm-5.2"

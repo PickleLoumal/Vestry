@@ -24,8 +24,8 @@ LatencyMilestone = Literal[
     "first_visible_result",
     "first_commentary_after_result",
     "first_text_delta",
-    "preview_broadcast",
-    "browser_first_preview_paint",
+    "agent_message_broadcast",
+    "browser_first_agent_message_paint",
     "final_answer",
 ]
 
@@ -41,8 +41,8 @@ LATENCY_MILESTONES: tuple[LatencyMilestone, ...] = (
     "first_visible_result",
     "first_commentary_after_result",
     "first_text_delta",
-    "preview_broadcast",
-    "browser_first_preview_paint",
+    "agent_message_broadcast",
+    "browser_first_agent_message_paint",
     "final_answer",
 )
 
@@ -59,8 +59,8 @@ LATENCY_STAGE_PAIRS: tuple[tuple[LatencyMilestone, LatencyMilestone], ...] = (
     ("tool_start", "first_visible_result"),
     ("first_visible_result", "first_commentary_after_result"),
     ("first_provider_byte", "first_text_delta"),
-    ("first_text_delta", "preview_broadcast"),
-    ("preview_broadcast", "final_answer"),
+    ("first_text_delta", "agent_message_broadcast"),
+    ("agent_message_broadcast", "final_answer"),
     ("run_started", "final_answer"),
     ("ws_received", "final_answer"),
 )

@@ -159,9 +159,6 @@ class TurnContextSnapshot:
     active_ledger_id: str | None = None
     mentions: tuple[dict[str, JsonValue], ...] = ()
     mentioned_account_ids: tuple[str, ...] = ()
-    branch_id: str | None = None
-    parent_interaction_id: str | None = None
-    branch_origin_id: str | None = None
     native_web_search_enabled: bool = False
     tool_runtime_state: dict[str, JsonValue] | None = None
     tool_permission_resume: dict[str, JsonValue] | None = None
@@ -218,10 +215,7 @@ class TurnContextSnapshot:
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
         mentions: Iterable[Mapping[str, Any]] | None = None,
-        surface: str = "agents.ws.user_turn",
-        parent_interaction_id: str | None = None,
-        branch_id: str | None = None,
-        branch_origin_id: str | None = None,
+        surface: str = "agents.ws.turn_start",
         tool_runtime_state: Mapping[str, Any] | None = None,
         extra_metadata: Mapping[str, Any] | None = None,
     ) -> TurnContextSnapshot:
@@ -248,9 +242,6 @@ class TurnContextSnapshot:
             active_ledger_id=_normalize_optional_str(active_ledger_id),
             mentions=sanitized_mentions,
             mentioned_account_ids=_mentioned_account_ids(sanitized_mentions),
-            branch_id=_normalize_optional_str(branch_id),
-            parent_interaction_id=_normalize_optional_str(parent_interaction_id),
-            branch_origin_id=_normalize_optional_str(branch_origin_id),
             native_web_search_enabled=bool(enable_web_search),
             tool_runtime_state=_coerce_json_object(tool_runtime_state),
             extra_metadata=_coerce_json_object(extra_metadata) or {},
@@ -351,9 +342,6 @@ class TurnContextSnapshot:
             "active_ledger_id",
             "mentions",
             "mentioned_account_ids",
-            "branch_id",
-            "parent_interaction_id",
-            "branch_origin_id",
             "native_web_search_enabled",
             "tool_runtime_state",
             "tool_permission_resume",
@@ -391,11 +379,6 @@ class TurnContextSnapshot:
             active_ledger_id=_normalize_optional_str(metadata.get("active_ledger_id")),
             mentions=sanitized_mentions,
             mentioned_account_ids=mentioned_account_ids,
-            branch_id=_normalize_optional_str(metadata.get("branch_id")),
-            parent_interaction_id=_normalize_optional_str(
-                metadata.get("parent_interaction_id")
-            ),
-            branch_origin_id=_normalize_optional_str(metadata.get("branch_origin_id")),
             native_web_search_enabled=_normalize_bool(
                 metadata.get("native_web_search_enabled")
             ),
@@ -442,13 +425,6 @@ class TurnContextSnapshot:
                 "provider",
                 self.metadata_provider or self.provider,
             )
-        self._set_if_present(metadata, "branch_id", self.branch_id)
-        self._set_if_present(
-            metadata,
-            "parent_interaction_id",
-            self.parent_interaction_id,
-        )
-        self._set_if_present(metadata, "branch_origin_id", self.branch_origin_id)
         if self.provider_options and self._metadata_key_allowed("provider_options"):
             metadata["provider_options"] = dict(self.provider_options)
         if self.mentions and self._metadata_key_allowed("mentions"):

@@ -48,6 +48,7 @@ from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import (
     AgentOutcome,
+    PendingTurnInputSource,
     TurnExecutionContext,
     TurnOutcome,
     TurnRequest,
@@ -129,6 +130,7 @@ class VestryLoop:
         start_sequence: int = 0,
         emitter: RunEventEmitter | None = None,
         emit_started: bool = True,
+        pending_input_source: PendingTurnInputSource | None = None,
     ) -> TurnRun:
         owned_emitter = emitter or RunEventEmitter(
             run_id=request.run_id,
@@ -141,6 +143,7 @@ class VestryLoop:
                 request,
                 emitter=owned_emitter,
                 emit_started=emit_started,
+                pending_input_source=pending_input_source,
             ),
             name=f"vestry-turn-{request.run_id}",
         )
@@ -151,10 +154,12 @@ class VestryLoop:
         request: TurnRequest,
         *,
         start_sequence: int = 0,
+        pending_input_source: PendingTurnInputSource | None = None,
     ) -> TurnOutcome:
         return await self.start(
             request,
             start_sequence=start_sequence,
+            pending_input_source=pending_input_source,
         ).result()
 
     async def stream(
@@ -162,8 +167,13 @@ class VestryLoop:
         request: TurnRequest,
         *,
         start_sequence: int = 0,
+        pending_input_source: PendingTurnInputSource | None = None,
     ) -> AsyncIterator[TurnStreamUpdate]:
-        run = self.start(request, start_sequence=start_sequence)
+        run = self.start(
+            request,
+            start_sequence=start_sequence,
+            pending_input_source=pending_input_source,
+        )
         try:
             async for event in run.events():
                 yield TurnStreamUpdate(events=(event,))
@@ -179,6 +189,7 @@ class VestryLoop:
         *,
         emitter: RunEventEmitter,
         emit_started: bool,
+        pending_input_source: PendingTurnInputSource | None = None,
     ) -> TurnOutcome:
         """Run the admitted request using an existing single-owner emitter.
 
@@ -246,6 +257,7 @@ class VestryLoop:
                 route=plan.route,
                 recommended_skill_ids=plan.recommended_skill_ids,
                 tool_runtime_state=turn_snapshot.tool_runtime_state,
+                pending_input_source=pending_input_source,
             )
 
             if plan.route is TurnRoute.AGENTIC:
@@ -351,6 +363,11 @@ class VestryLoop:
                 node="finalize",
                 document=verification.answer.document,
                 attribution=verification.answer.attribution,
+                final_response_identity=(
+                    thaw_json_object(agent.final_response_identity)
+                    if agent.final_response_identity is not None
+                    else None
+                ),
             )
             emitter.emit(
                 RunCompletedEvent,

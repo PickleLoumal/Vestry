@@ -282,11 +282,10 @@ async def test_retrieve_context_tiered_without_curated_keeps_list_empty() -> Non
 
 @pytest.mark.asyncio
 async def test_tiered_context_runs_long_term_reads_concurrently() -> None:
-    """Once branch-aware session history is resolved, the remaining tiers
+    """Once current session history is resolved, the remaining tiers
     should overlap instead of paying one network/database round-trip at a time.
     """
     svc = _service_without_pool()
-    svc.get_active_session_history = AsyncMock(return_value=[])
     svc.retrieve_session_history = AsyncMock(return_value=[])
 
     release = asyncio.Event()

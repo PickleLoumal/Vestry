@@ -16,6 +16,7 @@ from pydantic import TypeAdapter
 from vestry.runtime.contracts import (
     RunCompletedEvent,
     RunFailedEvent,
+    RunInterruptedEvent,
     RunStartedEvent,
     RuntimeEventBase,
     RuntimeStreamEvent,
@@ -23,7 +24,7 @@ from vestry.runtime.contracts import (
 
 _EventT = TypeVar("_EventT", bound=RuntimeEventBase)
 _RUNTIME_EVENT_ADAPTER = TypeAdapter(RuntimeStreamEvent)
-_TERMINAL_EVENT_TYPES = (RunCompletedEvent, RunFailedEvent)
+_TERMINAL_EVENT_TYPES = (RunCompletedEvent, RunInterruptedEvent, RunFailedEvent)
 _OWNED_ENVELOPE_FIELDS = frozenset({"event", "run_id", "sequence"})
 
 # ``None`` is the queue's private end-of-stream marker. RuntimeStreamEvent can
@@ -70,7 +71,9 @@ class RunEventEmitter:
         self._events: list[RuntimeStreamEvent] = []
         self._queue: asyncio.Queue[RunEventQueueItem] = asyncio.Queue(maxsize=0)
         self._run_started_emitted = False
-        self._terminal_event: RunCompletedEvent | RunFailedEvent | None = None
+        self._terminal_event: (
+            RunCompletedEvent | RunInterruptedEvent | RunFailedEvent | None
+        ) = None
         self._closed = False
 
     @property
@@ -98,7 +101,9 @@ class RunEventEmitter:
         return self._queue
 
     @property
-    def terminal_event(self) -> RunCompletedEvent | RunFailedEvent | None:
+    def terminal_event(
+        self,
+    ) -> RunCompletedEvent | RunInterruptedEvent | RunFailedEvent | None:
         """The published terminal event, if the run reached one."""
 
         return self._terminal_event
@@ -162,7 +167,10 @@ class RunEventEmitter:
         if isinstance(canonical, RunStartedEvent):
             self._run_started_emitted = True
         if is_terminal:
-            terminal = cast(RunCompletedEvent | RunFailedEvent, canonical)
+            terminal = cast(
+                RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
+                canonical,
+            )
             self._terminal_event = terminal
             self._seal()
 

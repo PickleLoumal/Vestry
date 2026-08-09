@@ -44,6 +44,7 @@ from vestry.runtime.chat_run_events import (
     ITEM_KIND_RESPONSE_ITEM,
     ChatRunEventStore,
 )
+from vestry.runtime.chat_turn_control import InMemoryChatTurnControl
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     RunCompletedEvent,
@@ -70,7 +71,7 @@ from vestry.runtime.retrieval.types import (
     RetrievalState,
     SelectedContext,
 )
-from vestry.runtime.session_actor import SessionActor, UserTurnOp
+from vestry.runtime.session_actor import SessionActor, TurnStartOp
 
 RUN_ID = "stage5-evidence-pipeline-run"
 SESSION_ID = "stage5-evidence-pipeline-session"
@@ -225,15 +226,6 @@ class _SnapshotMemorySpy:
         assert user_id == USER_ID
         return []
 
-    async def get_active_chain_interaction_ids(
-        self,
-        _session_id: str,
-        *,
-        user_id: str | None = None,
-    ) -> None:
-        assert user_id == USER_ID
-        return None
-
     async def save_tool_result_snapshot(
         self,
         snapshot: ToolResultSnapshot,
@@ -302,6 +294,10 @@ def _build_loop(
             tool_registry=tool_registry,
             system_prompt_builder=build_unified_system_prompt,
             memory_service=memory_service,
+            chat_turn_control=InMemoryChatTurnControl(
+                intent_store=NullDurableIntentCheckpointStore(),
+                event_store=SimpleNamespace(),  # type: ignore[arg-type]
+            ),
             guardian_agent=GuardianAgent(),
             reporting_currency_provider=_reporting_context,
         ),
@@ -573,8 +569,8 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
         )
 
         await actor._start_turn(
-            UserTurnOp(
-                kind="user_turn",
+            TurnStartOp(
+                kind="turn/start",
                 query=QUERY,
                 actor=USER_ID,
                 user_id=USER_ID,

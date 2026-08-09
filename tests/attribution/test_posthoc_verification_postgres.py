@@ -143,7 +143,6 @@ async def test_postgres_resolves_cross_turn_proof_with_owner_isolation() -> None
             Interaction(
                 interaction_id=current_run_id,
                 session_id=session_id,
-                parent_interaction_id=origin_run_id,
                 query="Is that unchanged?",
                 response_summary=current_answer.document.plain_text,
                 document=current_answer.document,

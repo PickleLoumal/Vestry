@@ -546,6 +546,8 @@ def get_vestry_loop() -> VestryLoop:
         RagAttributionEvaluationStore,
     )
     from vestry.orchestrator.prompts.system import build_unified_system_prompt
+    from vestry.runtime.chat_run_events import ChatRunEventStore
+    from vestry.runtime.chat_turn_control import PostgresChatTurnControl
     from vestry.runtime.loop.engine import VestryLoop
     from vestry.runtime.loop.execution import build_loop_services
 
@@ -557,6 +559,14 @@ def get_vestry_loop() -> VestryLoop:
     from vestry.config import settings
 
     memory_service = get_memory_service()
+    chat_turn_control = (
+        PostgresChatTurnControl(
+            memory=memory_service,
+            event_store=ChatRunEventStore(memory=memory_service),
+        )
+        if memory_service is not None
+        else None
+    )
     provider_registry = get_provider_registry()
     shadow_runner = ShadowEvaluationRunner(
         checker=LLMSemanticChecker(provider_registry=provider_registry),
@@ -576,6 +586,7 @@ def get_vestry_loop() -> VestryLoop:
             bookkeeping_schema_provider=get_bookkeeping_schema_provider(),
             active_goal_provider=get_goal_prompt_service().active_goal_summaries,
             memory_service=memory_service,
+            chat_turn_control=chat_turn_control,
             guardian_agent=guardian_agent,
             tool_permission_store=get_tool_permission_store(),
             tool_result_store=get_tool_result_store(),

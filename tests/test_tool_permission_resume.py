@@ -364,9 +364,6 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
                 ],
                 "mentioned_account_ids": ["account-1"],
                 "native_web_search_enabled": True,
-                "parent_interaction_id": "parent-1",
-                "branch_id": "branch-1",
-                "branch_origin_id": "origin-1",
                 "original_query": "记住我的花呗仍逾期",
             },
             loop_state=ResponsesLoopState.create(
@@ -731,9 +728,6 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
     assert request_metadata["active_ledger_id"] == "ledger-1"
     assert request_metadata["mentioned_account_ids"] == ["account-1"]
     assert request_metadata["native_web_search_enabled"] is True
-    assert request_metadata["parent_interaction_id"] == "parent-1"
-    assert request_metadata["branch_id"] == "branch-1"
-    assert request_metadata["branch_origin_id"] == "origin-1"
     assert request_metadata["tool_runtime_state"]["permission_overrides"] == {
         "call-existing": "allow"
     }
@@ -751,9 +745,6 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
     assert stored.session_id == "sess-memory-1"
     assert stored.query == "记住我的花呗仍逾期"
     assert stored.tools_used == ["second_approval", "read_after_remember"]
-    assert stored.parent_interaction_id == "parent-1"
-    assert stored.branch_id == "branch-1"
-    assert stored.branch_origin_id == "origin-1"
 
 
 @pytest.mark.asyncio
