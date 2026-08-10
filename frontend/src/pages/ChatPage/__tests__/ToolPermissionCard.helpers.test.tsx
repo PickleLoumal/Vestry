@@ -93,7 +93,7 @@ describe('ToolPermissionCard.helpers', () => {
         payload: {
           definition: {
             title: 'Keep liquidity resilient',
-            importance: 'essential',
+            priority: 'high',
             effective_from: '2026-08-07',
             factors: [],
           },
@@ -108,23 +108,23 @@ describe('ToolPermissionCard.helpers', () => {
       kind: 'json',
     }
 
-    expect(initialDraftValueForField(item, field)).toContain('"importance": "essential"')
+    expect(initialDraftValueForField(item, field)).toContain('"priority": "high"')
     expect(
       buildEditPatch(
         item,
         {
           definition:
-            '{"title":"Keep liquidity resilient","importance":"essential","effective_from":"2026-08-07","factors":[]}',
+            '{"title":"Keep liquidity resilient","priority":"high","effective_from":"2026-08-07","factors":[]}',
         },
         {
           definition:
-            '{"title":"Keep liquidity resilient","importance":"standard","effective_from":"2026-08-07","factors":[]}',
+            '{"title":"Keep liquidity resilient","priority":"medium","effective_from":"2026-08-07","factors":[]}',
         }
       )
     ).toEqual({
       definition: {
         title: 'Keep liquidity resilient',
-        importance: 'essential',
+        priority: 'high',
         effective_from: '2026-08-07',
         factors: [],
       },

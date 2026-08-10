@@ -407,7 +407,7 @@ export function buildGoalDefinitionProposalGroup(): ProposalGroupView {
             definition: {
               title: 'Emergency resilience',
               purpose: 'Maintain enough liquid runway to absorb an income interruption.',
-              importance: 'essential',
+              priority: 'high',
               effective_from: '2026-08-09',
               factors,
               funding_plan: {

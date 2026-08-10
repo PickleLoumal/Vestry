@@ -93,7 +93,7 @@ describe('Goal proposal card model', () => {
     const definition = {
       title: 'Emergency resilience',
       purpose: 'Maintain liquid coverage.',
-      importance: 'essential',
+      priority: 'high',
       effective_from: '2026-08-07',
       factors: [factor],
     }
@@ -123,7 +123,7 @@ describe('Goal proposal card model', () => {
     expect(model).toMatchObject({
       mode: 'definition',
       action: 'create',
-      importance: 'essential',
+      priority: 'high',
       previewHealth: 'at_risk',
       previewCompleteness: 'partial',
     })
@@ -148,7 +148,7 @@ describe('Goal proposal card model', () => {
           action: 'create',
           definition: {
             title: 'Sustainable saving',
-            importance: 'essential',
+            priority: 'high',
             effective_from: '2026-08-07',
             factors,
           },
@@ -194,7 +194,7 @@ describe('Goal proposal card model', () => {
           action: 'create',
           definition: {
             title: 'Japan trip',
-            importance: 'standard',
+            priority: 'medium',
             effective_from: '2026-08-07',
             factors: [],
             funding_plan: { currency: 'JPY', target_amount: '500000' },
@@ -462,7 +462,7 @@ describe('Goal proposal card model', () => {
         current_funding_amount: '0',
         expected_state: {
           definition_revision_id: 'definition-1',
-          lifecycle_state: 'draft',
+          lifecycle_state: 'active',
           funding_binding_revision: null,
         },
         can_execute: true,

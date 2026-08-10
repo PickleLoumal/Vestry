@@ -1,8 +1,8 @@
 import { $createParagraphNode, $createTextNode, $getRoot, createEditor } from 'lexical'
 import { describe, expect, it, vi } from 'vitest'
 
-import { $insertAccountMentionAtTrigger } from '../AccountMentionPlugin'
 import { AccountMentionNode } from '../AccountMentionNode'
+import { $insertAccountMentionAtTrigger } from '../AccountMentionPlugin'
 import { serializeCurrentEditor } from '../serialization'
 import type { ChatMention } from '../types'
 
