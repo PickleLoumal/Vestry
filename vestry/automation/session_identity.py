@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE
+
+_AUTOMATION_ATTEMPT_SESSION_PATTERN = re.compile(
+    r"^automation:(?P<automation_id>[^:]+):run:(?P<run_id>[^:]+):"
+    r"attempt:(?P<attempt_no>[1-9][0-9]*)$"
+)
 
 
 def automation_attempt_session_id(
@@ -17,6 +23,23 @@ def automation_attempt_session_id(
 ) -> str:
     """Return the session id reserved for one run attempt."""
     return f"automation:{automation_id}:run:{run_id}:attempt:{attempt_no}"
+
+
+def canonical_automation_attempt_session_id(value: str) -> str | None:
+    """Canonicalize one durable Automation-attempt chat session id."""
+    match = _AUTOMATION_ATTEMPT_SESSION_PATTERN.fullmatch(value)
+    if match is None:
+        return None
+    try:
+        automation_id = UUID(match.group("automation_id"))
+        run_id = UUID(match.group("run_id"))
+    except ValueError:
+        return None
+    return automation_attempt_session_id(
+        automation_id=automation_id,
+        run_id=run_id,
+        attempt_no=int(match.group("attempt_no")),
+    )
 
 
 def automation_attempt_title(

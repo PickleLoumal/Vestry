@@ -423,7 +423,13 @@ describe('ChatSessionSidebar', () => {
     )
 
     await screen.findByText('Pin inline')
-    fireEvent.click(screen.getByRole('button', { name: 'Pin session' }))
+    const sessionButton = screen.getByRole('button', { name: 'Pin inline' })
+    expect(sessionButton).toHaveClass('group-hover:pr-[68px]')
+    const pinButton = screen.getByRole('button', { name: 'Pin session' })
+    expect(pinButton.parentElement).toHaveClass('bg-transparent')
+    expect(pinButton.parentElement).not.toHaveClass('bg-gradient-to-l')
+    expect(pinButton.parentElement).not.toHaveClass('pl-12')
+    fireEvent.click(pinButton)
 
     await waitFor(() => {
       expect(apiMocks.customFetch).toHaveBeenCalledWith(

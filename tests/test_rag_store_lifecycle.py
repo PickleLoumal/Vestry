@@ -70,6 +70,7 @@ async def test_memory_service_initialize_eagerly_establishes_its_schema(
 ) -> None:
     entered_connection = False
     memory = MemoryService(use_voyage_embeddings=False)
+    memory._schema_bootstrap_enabled = False
 
     @asynccontextmanager
     async def initialized_connection():

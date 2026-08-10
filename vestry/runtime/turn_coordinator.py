@@ -14,6 +14,7 @@ from vestry.application.services.session_titles import SessionTitleService
 from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
+    ToolResultProofPersistenceResult,
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
@@ -1674,10 +1675,14 @@ class TurnCoordinator:
     async def _persist_tool_result_snapshot(
         self,
         snapshot: ToolResultSnapshot,
-    ) -> None:
+    ) -> ToolResultProofPersistenceResult:
         if self._memory_service is None:
-            return
-        await persist_tool_result_snapshot_with_retry(
+            return ToolResultProofPersistenceResult(
+                status="missing",
+                attempts=1,
+                last_error_type="ProofStoreUnavailable",
+            )
+        return await persist_tool_result_snapshot_with_retry(
             snapshot,
             save_snapshot=self._memory_service.save_tool_result_snapshot,
         )
@@ -1707,11 +1712,7 @@ class TurnCoordinator:
             intent_session_id=session_id,
             intent_run_id=intent_run_id,
             intent_lease_id=intent_lease_id,
-            source_snapshot_sink=(
-                self._persist_tool_result_snapshot
-                if self._memory_service is not None
-                else None
-            ),
+            source_snapshot_sink=self._persist_tool_result_snapshot,
             snapshot_user_id=intent_user_id,
             snapshot_ledger_id=snapshot_ledger_id,
         )

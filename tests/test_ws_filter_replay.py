@@ -48,7 +48,8 @@ async def test_ws_live_tail_delivers_work_activity_as_an_explicit_sidecar() -> N
 
         async def send_json(self, message: dict[str, Any]) -> None:
             self.sent.append(message)
-            raise SendStopped
+            if len(self.sent) == 2:
+                raise SendStopped
 
     class SubscriberStub:
         def __init__(self) -> None:
@@ -62,7 +63,8 @@ async def test_ws_live_tail_delivers_work_activity_as_an_explicit_sidecar() -> N
             "seq": 5,
             "data": {
                 "method": "vestry/work/activity",
-                "params": {"seq": 5, "run_id": "run-1"},
+                "params": {"run_id": "run-1"},
+                "seq": 5,
             },
         }
     )
@@ -73,6 +75,7 @@ async def test_ws_live_tail_delivers_work_activity_as_an_explicit_sidecar() -> N
             "data": {
                 "method": "turn/completed",
                 "params": {"threadId": "thread-1", "turn": {"id": "run-1"}},
+                "seq": 6,
             },
         }
     )
@@ -87,8 +90,14 @@ async def test_ws_live_tail_delivers_work_activity_as_an_explicit_sidecar() -> N
     assert websocket.sent == [
         {
             "method": "vestry/work/activity",
-            "params": {"seq": 5, "run_id": "run-1"},
-        }
+            "params": {"run_id": "run-1"},
+            "seq": 5,
+        },
+        {
+            "method": "turn/completed",
+            "params": {"threadId": "thread-1", "turn": {"id": "run-1"}},
+            "seq": 6,
+        },
     ]
 
 
@@ -619,6 +628,7 @@ async def test_session_state_has_no_transcript_source_switch(
         "session-1",
         actor="user-1",
         active_tip_turn_id="tip-1",
+        active_turn_id=None,
         visible_turn_ids=("i1",),
     )
 
@@ -665,6 +675,7 @@ async def test_session_state_votes_and_proposal_sidecar_filtering(
         "session-1",
         actor="user-1",
         active_tip_turn_id="tip-xyz",
+        active_turn_id="turn-live",
         visible_turn_ids=("i1", "i2", "i3", "i4"),
     )
 
@@ -676,3 +687,4 @@ async def test_session_state_votes_and_proposal_sidecar_filtering(
     assert by_id["i1"]["proposal_groups"] == [{"group_id": "g1"}]
     assert by_id["i4"]["posthoc_verification"] == posthoc_verification
     assert message["activeTipTurnId"] == "tip-xyz"
+    assert message["activeTurnId"] == "turn-live"

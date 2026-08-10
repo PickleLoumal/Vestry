@@ -20,6 +20,7 @@ const wsMocks = vi.hoisted(() => {
 
     handlers: Record<string, (...args: unknown[]) => void> = {}
     status: 'idle' | 'connecting' | 'open' | 'closed' = 'idle'
+    canonicalSeq = 0
 
     constructor() {
       FakeChatWsClient.latest = this
@@ -79,7 +80,7 @@ const wsMocks = vi.hoisted(() => {
             durationMs: null,
           },
         }
-        this.handlers.onCanonicalNotification?.(notification)
+        this.handlers.onCanonicalNotification?.(notification, ++this.canonicalSeq)
         this.handlers.onTurnStarted?.(notification)
         const clientId = envelope.event.metadata.client_user_message_id
         if (typeof clientId === 'string') {
@@ -95,7 +96,7 @@ const wsMocks = vi.hoisted(() => {
               content: [{ type: 'text', text: envelope.event.input }],
             },
           }
-          this.handlers.onCanonicalNotification?.(itemNotification)
+          this.handlers.onCanonicalNotification?.(itemNotification, ++this.canonicalSeq)
           this.handlers.onItemStarted?.(itemNotification)
         }
       }
@@ -123,15 +124,15 @@ const wsMocks = vi.hoisted(() => {
             durationMs: null,
           },
         }
-        this.handlers.onCanonicalNotification?.(notification)
+        this.handlers.onCanonicalNotification?.(notification, ++this.canonicalSeq)
         this.handlers.onTurnCompleted?.(notification)
       } else if (envelope.event.event !== 'run_started') {
         this.handlers.onSidecarEnvelope?.(envelope)
       }
     }
 
-    emitCanonical(message: Record<string, unknown>) {
-      this.handlers.onCanonicalNotification?.(message)
+    emitCanonical(message: Record<string, unknown>, globalSeq = ++this.canonicalSeq) {
+      this.handlers.onCanonicalNotification?.(message, globalSeq)
     }
 
     replayComplete(seq = 0) {
@@ -327,6 +328,58 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     })
 
     expect(result.current.store.getSnapshot('session-1').activeRunId).toBe('live-run')
+  })
+
+  it('holds a follow-up behind replay while allowing an interrupt through', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    const client = wsMocks.FakeChatWsClient.latest
+
+    act(() => client?.replayComplete(0))
+    await act(async () => {
+      await result.current.submitTurn('session-1', {
+        clientUserMessageId: 'active-before-reconnect',
+        query: 'Initial task',
+        mentions: [],
+        model: 'glm-5.2',
+        effort: 'high',
+      })
+    })
+    act(() => client?.reconnecting())
+
+    let followUp: Promise<unknown>
+    await act(async () => {
+      followUp = result.current.submitTurn('session-1', {
+        clientUserMessageId: 'follow-up-before-replay',
+        query: 'Continue from history',
+        mentions: [],
+        model: 'glm-5.2',
+        effort: 'high',
+      })
+      await Promise.resolve()
+    })
+    expect(
+      client?.request.mock.calls.filter(
+        ([request]) => (request as { method: string }).method === 'turn/steer'
+      )
+    ).toHaveLength(0)
+
+    await act(async () => {
+      await result.current.interruptTurn('session-1')
+    })
+    expect(client?.request).toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'turn/interrupt' })
+    )
+
+    act(() => client?.replayComplete(0))
+    let outcome: unknown
+    await act(async () => {
+      outcome = await followUp
+    })
+    // The interrupt pauses the queue, so the admitted follow-up remains queued
+    // after the replay barrier opens instead of steering the stopped turn.
+    expect(outcome).toBe('queued')
   })
 
   it('correlates the first canonical agent-message paint with the client turn', async () => {
@@ -638,6 +691,13 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     const client = wsMocks.FakeChatWsClient.latest
     act(() => {
       client?.emitEnvelope(env(runStarted('in-flight-run')))
+      client?.handlers.onSessionState?.({
+        thread_id: 'session-1',
+        active_tip_turn_id: 'in-flight-run',
+        active_turn_id: 'in-flight-run',
+        interactions: [],
+        feedback_votes: {},
+      })
     })
 
     // Still buffered during replay → not yet active.
@@ -817,7 +877,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     await expect(submission).resolves.toBe('start')
   })
 
-  it('sends a critical steer without waiting for reconnect replay to finish', async () => {
+  it('holds a critical steer until reconnect replay finishes', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
     act(() => result.current.connect('session-1'))
     await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
@@ -836,15 +896,29 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     })
     act(() => client?.handlers.onStatusChange?.('connecting'))
 
-    await expect(
-      result.current.submitTurn('session-1', {
-        clientUserMessageId: 'critical-steer',
-        query: 'Change direction now',
-        mentions: [],
-        model: 'grok-4.3-latest',
-        effort: 'high',
-      })
-    ).resolves.toBe('steer')
+    const steer = result.current.submitTurn('session-1', {
+      clientUserMessageId: 'critical-steer',
+      query: 'Change direction now',
+      mentions: [],
+      model: 'grok-4.3-latest',
+      effort: 'high',
+    })
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(
+      client?.request.mock.calls.some(
+        ([request]) =>
+          (request as { method: string; params: { clientUserMessageId?: string } }).method ===
+            'turn/steer' &&
+          (request as { params: { clientUserMessageId?: string } }).params.clientUserMessageId ===
+            'critical-steer'
+      )
+    ).toBe(false)
+
+    act(() => client?.replayComplete(0))
+    await expect(steer).resolves.toBe('steer')
 
     expect(
       client?.request.mock.calls.some(
@@ -886,20 +960,24 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         query: activeSubmission.query,
         mentions: [],
       })
-      result.current.store.ingestCanonical('session-1', {
-        type: 'turn/started',
-        threadId: 'session-1',
-        turn: {
-          id: 'canonical-active-turn',
-          items: [],
-          itemsView: 'notLoaded',
-          error: null,
-          status: 'inProgress',
-          startedAt: null,
-          completedAt: null,
-          durationMs: null,
+      result.current.store.ingestCanonical(
+        'session-1',
+        {
+          type: 'turn/started',
+          threadId: 'session-1',
+          turn: {
+            id: 'canonical-active-turn',
+            items: [],
+            itemsView: 'notLoaded',
+            error: null,
+            status: 'inProgress',
+            startedAt: null,
+            completedAt: null,
+            durationMs: null,
+          },
         },
-      })
+        1
+      )
     })
 
     await expect(
@@ -945,20 +1023,24 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         query: active.query,
         mentions: [],
       })
-      result.current.store.ingestCanonical('session-1', {
-        type: 'turn/started',
-        threadId: 'session-1',
-        turn: {
-          id: 'stale-active-turn',
-          items: [],
-          itemsView: 'notLoaded',
-          error: null,
-          status: 'inProgress',
-          startedAt: null,
-          completedAt: null,
-          durationMs: null,
+      result.current.store.ingestCanonical(
+        'session-1',
+        {
+          type: 'turn/started',
+          threadId: 'session-1',
+          turn: {
+            id: 'stale-active-turn',
+            items: [],
+            itemsView: 'notLoaded',
+            error: null,
+            status: 'inProgress',
+            startedAt: null,
+            completedAt: null,
+            durationMs: null,
+          },
         },
-      })
+        1
+      )
     })
     client?.request.mockRejectedValueOnce(
       new ChatWsRequestError('NO_ACTIVE_TURN', 'no active turn to steer')

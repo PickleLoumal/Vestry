@@ -614,7 +614,7 @@ class ChatProtocolProjector:
 
 
 def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] | None:
-    """Render one thread-neutral record as a Codex v2 notification."""
+    """Render one durable record as a sequenced Codex v2 notification."""
 
     if record.context_only or record.record_kind == "context_marker":
         return None
@@ -644,13 +644,12 @@ def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] |
     elif record.record_kind == "sidecar":
         method = str(payload["method"])
         params = dict(payload["params"])
-        params["seq"] = record.sequence
-        return {"method": method, "params": params}
+        return {"method": method, "params": params, "seq": record.sequence}
     else:
         return None
     if record.record_kind not in {"turn_started", "turn_completed"}:
         params.update({"threadId": record.thread_id, "turnId": record.turn_id})
-    return {"method": method, "params": params}
+    return {"method": method, "params": params, "seq": record.sequence}
 
 
 def fold_protocol_items(

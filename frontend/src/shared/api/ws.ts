@@ -232,8 +232,8 @@ export interface ChatWsHandlers {
   onTurnStarted?: (message: TurnLifecycleMessage) => void
   onTurnCompleted?: (message: TurnLifecycleMessage) => void
   onThreadStarted?: (thread: Record<string, unknown>) => void
-  /** The sole main-transcript input: Codex v2 turn/item/error notifications. */
-  onCanonicalNotification?: (message: CanonicalChatNotification) => void
+  /** The sole main-transcript input: one sequenced Codex v2 notification. */
+  onCanonicalNotification?: (message: CanonicalChatNotification, globalSeq: number) => void
   onProtocolViolation?: (error: ProtocolViolation, runId: string | null, seq: number) => void
   onServerError?: (detail: string) => void
   onStatusChange?: (status: ChatWsStatus) => void
@@ -255,6 +255,7 @@ export interface SessionStateInteraction {
 export interface SessionStateMessage {
   session_id: string
   active_tip_turn_id: string | null
+  active_turn_id?: string | null
   feedback_votes: Record<string, 1 | -1>
   interactions: SessionStateInteraction[]
 }
@@ -263,6 +264,11 @@ const WS_MARKER_SUBPROTOCOL = 'vestry.v2'
 const MAX_BACKOFF_MS = 15_000
 const MAX_DISTINCT_PROTOCOL_WARNINGS = 50
 const MAX_QUEUED_OPS = 512
+const UNSEQUENCED_CONTROL_NOTIFICATION_METHODS = new Set([
+  'thread/started',
+  'vestry/replay/completed',
+  'vestry/session/state',
+])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -498,6 +504,12 @@ export class ChatWsClient {
     )
   }
 
+  private commitDurableSequence(seq: number): void {
+    this.lastSeq = seq
+    if (this.sessionId) this.lastSeqBySession.set(this.sessionId, seq)
+    recordWebSocketEvent()
+  }
+
   private handleMessage(data: unknown): void {
     if (typeof data !== 'string') {
       recordWebSocketProtocolError()
@@ -506,6 +518,7 @@ export class ChatWsClient {
     let message: {
       id?: string | number
       method?: string
+      seq?: unknown
       params?: unknown
       result?: unknown
       error?: unknown
@@ -520,6 +533,15 @@ export class ChatWsClient {
       message.params && typeof message.params === 'object' && !Array.isArray(message.params)
         ? (message.params as Record<string, unknown>)
         : null
+    let durableSeq: number | null = null
+    if (message.method && !UNSEQUENCED_CONTROL_NOTIFICATION_METHODS.has(message.method)) {
+      if (!Number.isSafeInteger(message.seq) || Number(message.seq) <= 0) {
+        recordWebSocketProtocolError()
+        return
+      }
+      durableSeq = Number(message.seq)
+      if (durableSeq <= this.lastSeq) return
+    }
     switch (message.method) {
       case 'vestry/work/update':
       case 'vestry/work/activity':
@@ -530,8 +552,7 @@ export class ChatWsClient {
       case 'vestry/verification/updated':
       case 'vestry/answer/document':
       case 'vestry/artifact/created': {
-        const seq = typeof params?.seq === 'number' ? params.seq : 0
-        if (seq <= this.lastSeq) return
+        const seq = durableSeq as number
         const eventNameByMethod = {
           'vestry/work/update': 'work_update',
           'vestry/work/activity': 'work_activity',
@@ -543,9 +564,7 @@ export class ChatWsClient {
           'vestry/answer/document': 'answer_document',
           'vestry/artifact/created': 'artifact',
         } as const
-        const eventParams = Object.fromEntries(
-          Object.entries(params ?? {}).filter(([key]) => key !== 'seq')
-        )
+        const eventParams = params ?? {}
         const parsed = safeParseRuntimeStreamEvent({
           ...eventParams,
           event: eventNameByMethod[message.method],
@@ -574,11 +593,7 @@ export class ChatWsClient {
           }
           return
         }
-        this.lastSeq = seq
-        if (this.sessionId) {
-          this.lastSeqBySession.set(this.sessionId, this.lastSeq)
-        }
-        recordWebSocketEvent()
+        this.commitDurableSequence(seq)
         dispatchSidecarEvent(parsed.data, this.handlers, seq)
         return
       }
@@ -600,6 +615,7 @@ export class ChatWsClient {
           session_id: typeof params.sessionId === 'string' ? params.sessionId : '',
           active_tip_turn_id:
             typeof params.activeTipTurnId === 'string' ? params.activeTipTurnId : null,
+          active_turn_id: typeof params.activeTurnId === 'string' ? params.activeTurnId : null,
           feedback_votes:
             params.feedbackVotes &&
             typeof params.feedbackVotes === 'object' &&
@@ -611,12 +627,6 @@ export class ChatWsClient {
             : [],
         })
         return
-      case 'vestry/cursor/advanced': {
-        const seq = typeof params?.seq === 'number' ? params.seq : this.lastSeq
-        this.lastSeq = Math.max(this.lastSeq, seq)
-        if (this.sessionId) this.lastSeqBySession.set(this.sessionId, this.lastSeq)
-        return
-      }
       case 'thread/started': {
         if (!isRecord(params?.thread) || typeof params.thread.id !== 'string') {
           recordWebSocketProtocolError()
@@ -646,7 +656,8 @@ export class ChatWsClient {
           threadId: params.threadId,
           turn: turn as unknown as ChatTurnWire,
         }
-        this.handlers.onCanonicalNotification?.(lifecycleMessage)
+        this.commitDurableSequence(durableSeq as number)
+        this.handlers.onCanonicalNotification?.(lifecycleMessage, durableSeq as number)
         if (message.method === 'turn/started') {
           this.handlers.onTurnStarted?.(lifecycleMessage)
         } else {
@@ -672,7 +683,8 @@ export class ChatWsClient {
           turnId: params.turnId,
           startedAtMs: params.startedAtMs,
         }
-        this.handlers.onCanonicalNotification?.(notification)
+        this.commitDurableSequence(durableSeq as number)
+        this.handlers.onCanonicalNotification?.(notification, durableSeq as number)
         this.handlers.onItemStarted?.(notification)
         return
       }
@@ -694,7 +706,8 @@ export class ChatWsClient {
           turnId: params.turnId,
           completedAtMs: params.completedAtMs,
         }
-        this.handlers.onCanonicalNotification?.(notification)
+        this.commitDurableSequence(durableSeq as number)
+        this.handlers.onCanonicalNotification?.(notification, durableSeq as number)
         this.handlers.onItemCompleted?.(notification)
         return
       }
@@ -750,7 +763,8 @@ export class ChatWsClient {
             ? { changes: params.changes as Record<string, unknown>[] }
             : {}),
         }
-        this.handlers.onCanonicalNotification?.(notification)
+        this.commitDurableSequence(durableSeq as number)
+        this.handlers.onCanonicalNotification?.(notification, durableSeq as number)
         return
       }
       case 'error': {
@@ -770,7 +784,8 @@ export class ChatWsClient {
           threadId: params.threadId,
           turnId: params.turnId,
         }
-        this.handlers.onCanonicalNotification?.(notification)
+        this.commitDurableSequence(durableSeq as number)
+        this.handlers.onCanonicalNotification?.(notification, durableSeq as number)
         return
       }
     }

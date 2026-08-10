@@ -24,13 +24,15 @@ from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactEvent,
     ArtifactPayload,
+    AssistantMessageDeltaEvent,
+    AssistantMessageEvent,
+    AssistantMessageStartedEvent,
     ProvenanceLocator,
     ProvenanceRecord,
     RetrievalEvent,
     RetrievalItem,
     RunCompletedEvent,
     RunError,
-    RunFailedEvent,
     RunInterruptedEvent,
     RunOutput,
     RunStartedEvent,
@@ -254,6 +256,47 @@ def test_answer_and_artifact_events_are_typed_and_round_trip() -> None:
         ),
         ArtifactEvent,
     )
+
+
+@pytest.mark.parametrize(
+    ("event_name", "extra", "expected_type"),
+    (
+        (
+            "assistant_message_started",
+            {"item_id": "message-1", "output_index": 0},
+            AssistantMessageStartedEvent,
+        ),
+        (
+            "assistant_message_delta",
+            {"item_id": "message-1", "output_index": 0, "delta": "hello"},
+            AssistantMessageDeltaEvent,
+        ),
+        (
+            "assistant_message",
+            {"item_id": "message-1", "output_index": 0, "text": "hello"},
+            AssistantMessageEvent,
+        ),
+    ),
+)
+def test_legacy_assistant_events_default_missing_phase_to_none(
+    event_name: str,
+    extra: dict[str, object],
+    expected_type: type[object],
+) -> None:
+    payload = {
+        "event": event_name,
+        "run_id": "run-legacy-phase",
+        "sequence": 1,
+        **extra,
+    }
+
+    event = TypeAdapter(RuntimeStreamEvent).validate_json(
+        json.dumps(payload),
+        strict=True,
+    )
+
+    assert isinstance(event, expected_type)
+    assert event.phase is None
 
 
 def test_verification_event_is_run_level_not_fact_match_metadata() -> None:

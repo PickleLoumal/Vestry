@@ -939,10 +939,15 @@ class AutomationService:
 
         session_id = run.attempts[-1].session_id
         try:
-            await self._session_read_service.mark_read(
-                session_id=session_id,
-                user_id=user_id,
+            state = await self._session_read_service.get_state(
+                session_id=session_id, user_id=user_id
             )
+            if state is not None:
+                await self._session_read_service.mark_read(
+                    session_id=session_id,
+                    user_id=user_id,
+                    through_global_seq=state.latest_attention_global_seq,
+                )
         except Exception as exc:
             logger.warning(
                 "automation_session_mark_read_failed",

@@ -935,12 +935,9 @@ export function ChatSessionSidebar({
   const rowInsetClass = embedded ? '-left-0.5 right-0' : 'inset-x-4'
   const rowPadClass = sessionRowPaddingClass(embedded, groupMode)
   const actionPadClass = embedded ? 'right-0' : 'right-4'
-  const hoverFromActive = embedded
-    ? 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
-    : 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
-  const hoverFromIdle = embedded
-    ? 'bg-gradient-to-l from-[#FCFCFC] via-[#FCFCFC]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
-    : 'bg-gradient-to-l from-[#FCFCFC] via-[#FCFCFC]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
+  const actionRevealPadClass = embedded
+    ? 'group-hover:pr-[68px] group-focus-within:pr-[68px]'
+    : 'group-hover:pr-[84px] group-focus-within:pr-[84px]'
 
   const renderSessionRow = (session: SessionInfo, pinnedRow = false) => {
     const isEditing = editingSessionId === session.id
@@ -1015,8 +1012,9 @@ export function ChatSessionSidebar({
               void onSessionSelect(session.id)
             }}
             className={cn(
-              'relative z-10 flex min-w-0 flex-1 select-none items-center text-left transition-colors duration-200',
-              effectiveRowPadClass
+              'relative z-10 flex min-w-0 flex-1 select-none items-center text-left transition-[color,padding] duration-200',
+              effectiveRowPadClass,
+              !isRunning && actionRevealPadClass
             )}
           >
             {pendingTitle ? (
@@ -1110,10 +1108,9 @@ export function ChatSessionSidebar({
         {!isEditing && !isRunning && activeContextSessionId !== session.id ? (
           <div
             className={cn(
-              'absolute inset-y-0 z-20 flex items-center gap-0.5 rounded-r-[10px] pl-12 pr-1',
+              'absolute inset-y-0 z-20 flex items-center gap-0.5 rounded-r-[10px] pr-1',
               actionPadClass,
-              'opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100',
-              isActive ? hoverFromActive : hoverFromIdle
+              'bg-transparent opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100'
             )}
           >
             <Button

@@ -142,8 +142,9 @@ const wsMocks = vi.hoisted(() => {
     })
     getLastSeq = vi.fn(() => 0)
     resetSessionSeq = vi.fn()
+    canonicalSeq = 0
     emitCanonical(notification: CanonicalChatNotification) {
-      this.handlers.onCanonicalNotification?.(notification)
+      this.handlers.onCanonicalNotification?.(notification, ++this.canonicalSeq)
       if (notification.type === 'turn/started') this.handlers.onTurnStarted?.(notification)
       if (notification.type === 'turn/completed') this.handlers.onTurnCompleted?.(notification)
       if (notification.type === 'item/started') this.handlers.onItemStarted?.(notification)
@@ -467,6 +468,11 @@ const sendMessage = (message: string) => {
   fireEvent.click(screen.getByRole('button', { name: 'send' }))
 }
 
+const completeInitialReplay = async (): Promise<void> => {
+  await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+  act(() => client()?.replayComplete())
+}
+
 describe('ChatPage (event-sourced)', () => {
   beforeEach(() => {
     TestBroadcastChannel.reset()
@@ -482,7 +488,10 @@ describe('ChatPage (event-sourced)', () => {
           const callback =
             typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback
           if (!callback) throw new TypeError('Missing lock callback')
-          return callback()
+          return (callback as (lock: Lock) => Promise<T> | T)({
+            name: _name,
+            mode: 'exclusive',
+          })
         },
       },
     })
@@ -654,6 +663,7 @@ describe('ChatPage (event-sourced)', () => {
 
   it('keeps guided onboarding on the answer transcript without evidence tabs', async () => {
     renderChatPage({ mode: 'onboarding', fixedSessionId: 'onboarding-session-1' })
+    await completeInitialReplay()
     sendMessage('I want a concise plan')
 
     await waitFor(() => {
@@ -664,6 +674,7 @@ describe('ChatPage (event-sourced)', () => {
 
   it('uses the top-right view menu instead of transcript tabs in an active chat', async () => {
     renderChatPage()
+    await completeInitialReplay()
     sendMessage('Show supporting evidence')
 
     await waitFor(() => {
@@ -714,11 +725,7 @@ describe('ChatPage (event-sourced)', () => {
     act(() => {
       client()?.emitCanonicals(turnStarted('run_profile', 'Call me Jacky'))
       client()?.emitCanonical(
-        toolCompleted(
-          'run_profile',
-          'call-draft-1',
-          'onboarding_profile_goals_draft_update'
-        )
+        toolCompleted('run_profile', 'call-draft-1', 'onboarding_profile_goals_draft_update')
       )
     })
 
@@ -772,6 +779,7 @@ describe('ChatPage (event-sourced)', () => {
 
   it('docks a live pending question once and adds its compact timeline event after resolution', async () => {
     const { container } = renderChatPage()
+    await completeInitialReplay()
     sendMessage('Add my current account')
 
     act(() => {
@@ -1101,6 +1109,7 @@ describe('ChatPage (event-sourced)', () => {
 
   it('sends turn/start and shows the optimistic user bubble while processing', async () => {
     renderChatPage()
+    await completeInitialReplay()
     sendMessage('first question')
 
     await waitFor(() => {
@@ -1112,6 +1121,7 @@ describe('ChatPage (event-sourced)', () => {
 
   it('renders the committed answer once the run completes over the wire', async () => {
     renderChatPage()
+    await completeInitialReplay()
     sendMessage('show me my runway')
 
     await waitFor(() => {
@@ -1135,6 +1145,7 @@ describe('ChatPage (event-sourced)', () => {
 
   it('keeps a terminal runtime error in the ordered strategist transcript', async () => {
     const { container } = renderChatPage()
+    await completeInitialReplay()
     sendMessage('run a fragile task')
 
     act(() => {
@@ -1152,6 +1163,7 @@ describe('ChatPage (event-sourced)', () => {
 
   it('does not interrupt the active run when switching sessions', async () => {
     renderChatPage()
+    await completeInitialReplay()
     sendMessage('long task')
 
     await waitFor(() => {

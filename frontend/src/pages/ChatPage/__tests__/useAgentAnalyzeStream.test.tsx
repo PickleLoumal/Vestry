@@ -92,8 +92,9 @@ const wsMocks = vi.hoisted(() => {
       }
       return {}
     })
+    canonicalSeq = 0
     emitCanonical(message: CanonicalChatNotification) {
-      this.handlers.onCanonicalNotification?.(message)
+      this.handlers.onCanonicalNotification?.(message, ++this.canonicalSeq)
       if (message.type === 'turn/started') this.handlers.onTurnStarted?.(message)
       if (message.type === 'turn/completed') this.handlers.onTurnCompleted?.(message)
     }

@@ -66,7 +66,8 @@ const subscribeRequests = (socket: FakeWebSocket | undefined): SentOp[] =>
 
 const workActivityNotification = (seq: number, params: Record<string, unknown>) => ({
   method: 'vestry/work/activity',
-  params: { seq, ...params },
+  seq,
+  params,
 })
 
 describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
@@ -199,6 +200,32 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     expect(onReplayComplete).toHaveBeenCalledWith(9)
   })
 
+  it('keeps the historical tip separate from the authoritative active turn', async () => {
+    const onSessionState = vi.fn()
+    const client = new ChatWsClient({ onSessionState })
+    await client.connect('s1', 0)
+    await flush()
+    lastSocket()?.open()
+
+    lastSocket()?.receive({
+      method: 'vestry/session/state',
+      params: {
+        sessionId: 's1',
+        activeTipTurnId: 'turn-completed',
+        activeTurnId: null,
+        feedbackVotes: {},
+        interactions: [],
+      },
+    })
+
+    expect(onSessionState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        active_tip_turn_id: 'turn-completed',
+        active_turn_id: null,
+      })
+    )
+  })
+
   it('delivers runtime events as envelopes carrying the global_seq cursor', async () => {
     const onSidecarEnvelope = vi.fn()
     const client = new ChatWsClient({ onSidecarEnvelope })
@@ -222,6 +249,38 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
         globalSeq: 3,
         event: expect.objectContaining({ event: 'work_activity' }),
       })
+    )
+  })
+
+  it('advances the same cursor from a canonical terminal notification', async () => {
+    const onCanonicalNotification = vi.fn()
+    const client = new ChatWsClient({ onCanonicalNotification })
+    await client.connect('s1', 0)
+    await flush()
+    lastSocket()?.open()
+
+    lastSocket()?.receive({
+      method: 'turn/completed',
+      seq: 3196,
+      params: {
+        threadId: 's1',
+        turn: {
+          id: 'turn-1',
+          items: [],
+          itemsView: 'full',
+          error: null,
+          status: 'completed',
+          startedAt: 1,
+          completedAt: 2,
+          durationMs: 1,
+        },
+      },
+    })
+
+    expect(client.getLastSeq()).toBe(3196)
+    expect(onCanonicalNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'turn/completed' }),
+      3196
     )
   })
 })
