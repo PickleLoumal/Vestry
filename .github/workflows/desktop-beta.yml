@@ -680,11 +680,11 @@ jobs:
             gh release upload "$tag" "${assets[@]}" --clobber --repo "$RELEASE_REPOSITORY"
             if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
               gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
-                --prerelease=false --latest --title "Vestry ${tag}" \
+                --draft=false --prerelease=false --latest --title "Vestry ${tag}" \
                 --notes-file "$notes_file"
             else
               gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
-                --prerelease --title "Vestry ${tag} beta" \
+                --draft=false --prerelease --title "Vestry ${tag} beta" \
                 --notes-file "$notes_file"
             fi
           else
