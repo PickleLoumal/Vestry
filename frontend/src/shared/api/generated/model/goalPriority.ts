@@ -6,11 +6,13 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type GoalImportance = (typeof GoalImportance)[keyof typeof GoalImportance]
+export type GoalPriority = (typeof GoalPriority)[keyof typeof GoalPriority]
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare
-export const GoalImportance = {
-  essential: 'essential',
-  standard: 'standard',
-  aspirational: 'aspirational',
+export const GoalPriority = {
+  none: 'none',
+  urgent: 'urgent',
+  high: 'high',
+  medium: 'medium',
+  low: 'low',
 } as const

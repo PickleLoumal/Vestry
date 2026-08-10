@@ -8150,6 +8150,143 @@
         }
       }
     },
+    "/goals/{goal_id}/metric-series": {
+      "get": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Get Goal Metric Series",
+        "operationId": "get_goal_metric_series_goals__goal_id__metric_series_get",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "factor_rule_ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Factor Rule Ids"
+            }
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Date"
+            }
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End Date"
+            }
+          },
+          {
+            "name": "include_partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Include Partial"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalMetricSeriesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/goals/{goal_id}": {
       "get": {
         "tags": [
@@ -31133,9 +31270,9 @@
             ],
             "title": "Purpose"
           },
-          "importance": {
-            "$ref": "#/components/schemas/GoalImportance",
-            "default": "standard"
+          "priority": {
+            "$ref": "#/components/schemas/GoalPriority",
+            "default": "none"
           },
           "effective_from": {
             "type": "string",
@@ -31194,8 +31331,8 @@
             ],
             "title": "Purpose"
           },
-          "importance": {
-            "$ref": "#/components/schemas/GoalImportance"
+          "priority": {
+            "$ref": "#/components/schemas/GoalPriority"
           },
           "effective_from": {
             "type": "string",
@@ -31236,7 +31373,7 @@
           "id",
           "revision_number",
           "title",
-          "importance",
+          "priority",
           "effective_from",
           "factors",
           "metadata",
@@ -32736,8 +32873,8 @@
           "lifecycle_state": {
             "$ref": "#/components/schemas/GoalLifecycleState"
           },
-          "importance": {
-            "$ref": "#/components/schemas/GoalImportance"
+          "priority": {
+            "$ref": "#/components/schemas/GoalPriority"
           },
           "current_or_last_health": {
             "anyOf": [
@@ -32760,6 +32897,11 @@
             ],
             "title": "Weakest Factor Rule Id"
           },
+          "point_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Point Count"
+          },
           "points": {
             "items": {
               "$ref": "#/components/schemas/GoalHealthSeriesPoint"
@@ -32774,7 +32916,8 @@
           "goal_id",
           "title",
           "lifecycle_state",
-          "importance",
+          "priority",
+          "point_count",
           "points"
         ],
         "title": "GoalHealthSeriesResponse"
@@ -32859,15 +33002,6 @@
         ],
         "title": "GoalHealthSeriesScopePayload"
       },
-      "GoalImportance": {
-        "type": "string",
-        "enum": [
-          "essential",
-          "standard",
-          "aspirational"
-        ],
-        "title": "GoalImportance"
-      },
       "GoalLifecycleState": {
         "type": "string",
         "enum": [
@@ -32913,6 +33047,195 @@
           "idempotency_key"
         ],
         "title": "GoalLifecycleTransitionRequest"
+      },
+      "GoalMetricFactorSeries": {
+        "properties": {
+          "factor_rule_id": {
+            "type": "string",
+            "title": "Factor Rule Id"
+          },
+          "metric_key": {
+            "type": "string",
+            "title": "Metric Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/GoalMetricSeriesPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "factor_rule_id",
+          "metric_key",
+          "label",
+          "unit",
+          "points"
+        ],
+        "title": "GoalMetricFactorSeries"
+      },
+      "GoalMetricSeriesPoint": {
+        "properties": {
+          "period_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Period End"
+          },
+          "period_state": {
+            "$ref": "#/components/schemas/GoalPeriodState"
+          },
+          "observation": {
+            "$ref": "#/components/schemas/GoalFactorObservationResponse"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "period_end",
+          "period_state",
+          "observation"
+        ],
+        "title": "GoalMetricSeriesPoint"
+      },
+      "GoalMetricSeriesResponse": {
+        "properties": {
+          "goal_id": {
+            "type": "string",
+            "title": "Goal Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/GoalMetricFactorSeries"
+            },
+            "type": "array",
+            "title": "Series"
+          },
+          "grain": {
+            "type": "string",
+            "const": "month",
+            "title": "Grain"
+          },
+          "scope_payload": {
+            "$ref": "#/components/schemas/GoalMetricSeriesScopePayload"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "freshness": {
+            "$ref": "#/components/schemas/GoalFreshness"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "goal_id",
+          "title",
+          "series",
+          "grain",
+          "scope_payload",
+          "scope_fingerprint",
+          "as_of",
+          "freshness"
+        ],
+        "title": "GoalMetricSeriesResponse"
+      },
+      "GoalMetricSeriesScopePayload": {
+        "properties": {
+          "scope_kind": {
+            "type": "string",
+            "const": "goal_metric_series",
+            "title": "Scope Kind"
+          },
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "reporting_currency": {
+            "type": "string",
+            "title": "Reporting Currency"
+          },
+          "goal_id": {
+            "type": "string",
+            "title": "Goal Id"
+          },
+          "factor_rule_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Factor Rule Ids"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "include_partial": {
+            "type": "boolean",
+            "title": "Include Partial"
+          },
+          "grain": {
+            "type": "string",
+            "const": "month",
+            "title": "Grain"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope_kind",
+          "ledger_id",
+          "timezone",
+          "reporting_currency",
+          "goal_id",
+          "factor_rule_ids",
+          "start_date",
+          "end_date",
+          "as_of",
+          "include_partial",
+          "grain",
+          "evaluator_version"
+        ],
+        "title": "GoalMetricSeriesScopePayload"
       },
       "GoalMissingFxRate": {
         "properties": {
@@ -33180,6 +33503,17 @@
           "freshness"
         ],
         "title": "GoalPortfolioResponse"
+      },
+      "GoalPriority": {
+        "type": "string",
+        "enum": [
+          "none",
+          "urgent",
+          "high",
+          "medium",
+          "low"
+        ],
+        "title": "GoalPriority"
       },
       "GoalReleasePreviewRequest": {
         "properties": {
@@ -42355,20 +42689,16 @@
       "SessionReadStateUpdate": {
         "properties": {
           "through_global_seq": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "integer",
+            "minimum": 0.0,
             "title": "Through Global Seq"
           }
         },
         "additionalProperties": false,
         "type": "object",
+        "required": [
+          "through_global_seq"
+        ],
         "title": "SessionReadStateUpdate",
         "description": "Advance a session's read cursor through an already-rendered event."
       },

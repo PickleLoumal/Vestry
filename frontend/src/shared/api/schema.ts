@@ -1519,6 +1519,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/goals/{goal_id}/metric-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Goal Metric Series */
+        get: operations["get_goal_metric_series_goals__goal_id__metric_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/goals/{goal_id}": {
         parameters: {
             query?: never;
@@ -8263,8 +8280,8 @@ export interface components {
             title: string;
             /** Purpose */
             purpose?: string | null;
-            /** @default standard */
-            importance: components["schemas"]["GoalImportance"];
+            /** @default none */
+            priority: components["schemas"]["GoalPriority"];
             /**
              * Effective From
              * Format: date
@@ -8284,7 +8301,7 @@ export interface components {
             title: string;
             /** Purpose */
             purpose?: string | null;
-            importance: components["schemas"]["GoalImportance"];
+            priority: components["schemas"]["GoalPriority"];
             /**
              * Effective From
              * Format: date
@@ -8847,10 +8864,12 @@ export interface components {
             /** Title */
             title: string;
             lifecycle_state: components["schemas"]["GoalLifecycleState"];
-            importance: components["schemas"]["GoalImportance"];
+            priority: components["schemas"]["GoalPriority"];
             current_or_last_health?: components["schemas"]["GoalHealth"] | null;
             /** Weakest Factor Rule Id */
             weakest_factor_rule_id?: string | null;
+            /** Point Count */
+            point_count: number;
             /** Points */
             points: components["schemas"]["GoalHealthSeriesPoint"][];
         };
@@ -8897,11 +8916,6 @@ export interface components {
             evaluator_version: string;
         };
         /**
-         * GoalImportance
-         * @enum {string}
-         */
-        GoalImportance: "essential" | "standard" | "aspirational";
-        /**
          * GoalLifecycleState
          * @enum {string}
          */
@@ -8914,6 +8928,94 @@ export interface components {
             expected_state: components["schemas"]["GoalExpectedOperationalState"];
             /** Idempotency Key */
             idempotency_key: string;
+        };
+        /** GoalMetricFactorSeries */
+        GoalMetricFactorSeries: {
+            /** Factor Rule Id */
+            factor_rule_id: string;
+            /** Metric Key */
+            metric_key: string;
+            /** Label */
+            label: string;
+            /** Unit */
+            unit: string;
+            /** Points */
+            points: components["schemas"]["GoalMetricSeriesPoint"][];
+        };
+        /** GoalMetricSeriesPoint */
+        GoalMetricSeriesPoint: {
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            period_state: components["schemas"]["GoalPeriodState"];
+            observation: components["schemas"]["GoalFactorObservationResponse"];
+        };
+        /** GoalMetricSeriesResponse */
+        GoalMetricSeriesResponse: {
+            /** Goal Id */
+            goal_id: string;
+            /** Title */
+            title: string;
+            /** Series */
+            series: components["schemas"]["GoalMetricFactorSeries"][];
+            /**
+             * Grain
+             * @constant
+             */
+            grain: "month";
+            scope_payload: components["schemas"]["GoalMetricSeriesScopePayload"];
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            freshness: components["schemas"]["GoalFreshness"];
+        };
+        /** GoalMetricSeriesScopePayload */
+        GoalMetricSeriesScopePayload: {
+            /**
+             * Scope Kind
+             * @constant
+             */
+            scope_kind: "goal_metric_series";
+            /** Ledger Id */
+            ledger_id: string;
+            /** Timezone */
+            timezone: string;
+            /** Reporting Currency */
+            reporting_currency: string;
+            /** Goal Id */
+            goal_id: string;
+            /** Factor Rule Ids */
+            factor_rule_ids: string[];
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Include Partial */
+            include_partial: boolean;
+            /**
+             * Grain
+             * @constant
+             */
+            grain: "month";
+            /** Evaluator Version */
+            evaluator_version: string;
         };
         /** GoalMissingFxRate */
         GoalMissingFxRate: {
@@ -9022,6 +9124,11 @@ export interface components {
             as_of: string;
             freshness: components["schemas"]["GoalFreshness"];
         };
+        /**
+         * GoalPriority
+         * @enum {string}
+         */
+        GoalPriority: "none" | "urgent" | "high" | "medium" | "low";
         /** GoalReleasePreviewRequest */
         GoalReleasePreviewRequest: {
             /** Destination Account Id */
@@ -12402,7 +12509,7 @@ export interface components {
          */
         SessionReadStateUpdate: {
             /** Through Global Seq */
-            through_global_seq?: number | null;
+            through_global_seq: number;
         };
         /**
          * SessionSummary
@@ -17328,6 +17435,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GoalHealthSeriesBatchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_goal_metric_series_goals__goal_id__metric_series_get: {
+        parameters: {
+            query?: {
+                factor_rule_ids?: string[] | null;
+                start_date?: string | null;
+                end_date?: string | null;
+                include_partial?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalMetricSeriesResponse"];
                 };
             };
             /** @description Validation Error */

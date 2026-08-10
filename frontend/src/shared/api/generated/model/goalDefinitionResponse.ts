@@ -6,7 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { GoalDefinitionResponsePurpose } from './goalDefinitionResponsePurpose'
-import type { GoalImportance } from './goalImportance'
+import type { GoalPriority } from './goalPriority'
 import type { GoalFactorRuleResponse } from './goalFactorRuleResponse'
 import type { GoalDefinitionResponseFundingPlan } from './goalDefinitionResponseFundingPlan'
 import type { GoalDefinitionResponseMetadata } from './goalDefinitionResponseMetadata'
@@ -16,7 +16,7 @@ export interface GoalDefinitionResponse {
   revision_number: number
   title: string
   purpose?: GoalDefinitionResponsePurpose
-  importance: GoalImportance
+  priority: GoalPriority
   effective_from: string
   factors: GoalFactorRuleResponse[]
   funding_plan?: GoalDefinitionResponseFundingPlan
