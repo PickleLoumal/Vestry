@@ -8,8 +8,9 @@ import {
 } from '@/components/transactions/useTransactionBusinessTags'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { Calendar } from '@/components/ui/calendar'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
+import { VestryMultiSelection } from '@/components/ui/VestryMultiSelection'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Textarea } from '@/components/ui/textarea'
 import {
   VestryItemAlignedSelection,
@@ -18,8 +19,6 @@ import {
   VestrySelectionMenuLabel,
   VestrySelectionMenuNavRow,
   VestrySelectionMenuOption,
-  VestrySelectionMenuSearchInput,
-  vestrySelectionMenuShellClassName,
 } from '@/components/ui/vestry-selection-menu'
 import { workspaceAccountFormSelectTriggerClassName } from '@/components/ui/workspace-form-dialog'
 import { useCategories } from '@/features/categories/hooks'
@@ -41,9 +40,8 @@ import {
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ChevronDown, ChevronLeft, ChevronRight, Loader2, Plus, Undo2, X } from 'lucide-react'
+import { ChevronDown, Loader2, Plus, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { type MonthCaptionProps, useDayPicker } from 'react-day-picker'
 import { toast } from 'sonner'
 import { improveAutomationInstruction } from './api'
 import { createAutomationAvatarDefinition } from './avatar'
@@ -401,171 +399,6 @@ function currentDateInTimezone(timezone: string) {
   }
 }
 
-function dateKeyToLocalDate(value: string): Date | undefined {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  if (!match) return undefined
-  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-  return date.getFullYear() === Number(match[1]) &&
-    date.getMonth() === Number(match[2]) - 1 &&
-    date.getDate() === Number(match[3])
-    ? date
-    : undefined
-}
-
-function localDateToDateKey(date: Date) {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-')
-}
-
-function dateKeyDisplayLabel(value: string) {
-  const date = dateKeyToLocalDate(value)
-  if (!date) return 'Select date'
-  return new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date)
-}
-
-function AutomationDatePicker({
-  value,
-  minimumValue,
-  onChange,
-  ariaLabel = 'Schedule starting date',
-}: {
-  value: string
-  minimumValue: string
-  onChange: (value: string) => void
-  ariaLabel?: string
-}) {
-  const [open, setOpen] = useState(false)
-  const selected = dateKeyToLocalDate(value)
-  const minimumDate = dateKeyToLocalDate(minimumValue)
-  const currentMonth = minimumDate ?? new Date()
-  const [calendarMonth, setCalendarMonth] = useState(selected ?? currentMonth)
-  function CalendarMonthHeader({
-    calendarMonth: displayedMonth,
-    displayIndex: DisplayIndex,
-    className,
-    ...props
-  }: MonthCaptionProps) {
-    const { previousMonth, nextMonth, goToMonth } = useDayPicker()
-    const displayedDate = displayedMonth.date
-    const isViewingCurrentMonth =
-      displayedDate.getFullYear() === currentMonth.getFullYear() &&
-      displayedDate.getMonth() === currentMonth.getMonth()
-    const navigationButtonClassName =
-      'flex size-7 items-center justify-center rounded-md text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50'
-
-    return (
-      <div
-        {...props}
-        className={cn(className, 'flex w-full items-center justify-between gap-3 pl-1')}
-      >
-        <span className="select-none text-[12px] font-medium text-zinc-800">
-          {displayedDate.toLocaleDateString('en-US', {
-            month: 'long',
-            year: 'numeric',
-          })}
-        </span>
-        <div
-          className="ml-auto flex shrink-0 items-center gap-1"
-          aria-label="Calendar month navigation"
-        >
-          {!isViewingCurrentMonth ? (
-            <button
-              type="button"
-              aria-label="Back to current month"
-              onClick={() => goToMonth(currentMonth)}
-              className={navigationButtonClassName}
-            >
-              <Undo2 className="size-3" strokeWidth={1.8} aria-hidden />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            aria-label="Previous month"
-            disabled={!previousMonth}
-            onClick={() => previousMonth && goToMonth(previousMonth)}
-            className={navigationButtonClassName}
-          >
-            <ChevronLeft className="size-3.5" strokeWidth={1.8} aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="Next month"
-            disabled={!nextMonth}
-            onClick={() => nextMonth && goToMonth(nextMonth)}
-            className={navigationButtonClassName}
-          >
-            <ChevronRight className="size-3.5" strokeWidth={1.8} aria-hidden />
-          </button>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (nextOpen) setCalendarMonth(selected ?? currentMonth)
-        setOpen(nextOpen)
-      }}
-    >
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={ariaLabel}
-          className="h-7 w-[7.75rem] shrink-0 rounded-[8px] border border-zinc-200 bg-white px-2 text-left text-[13px] tabular-nums text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:border-zinc-300 focus-visible:outline-none data-[state=open]:border-zinc-300 data-[state=open]:ring-2 data-[state=open]:ring-zinc-300/60"
-        >
-          {dateKeyDisplayLabel(value)}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        side="bottom"
-        sideOffset={6}
-        className={cn(vestrySelectionMenuShellClassName, 'w-72 rounded-[14px] p-3')}
-      >
-        <div className="relative w-full">
-          <Calendar
-            mode="single"
-            month={calendarMonth}
-            onMonthChange={setCalendarMonth}
-            selected={selected}
-            disabled={minimumDate ? { before: minimumDate } : undefined}
-            onSelect={(nextDate) => {
-              if (!nextDate || (minimumDate && nextDate < minimumDate)) return
-              onChange(localDateToDateKey(nextDate))
-              setOpen(false)
-            }}
-            weekStartsOn={1}
-            showOutsideDays
-            fixedWeeks
-            components={{
-              Nav: () => <></>,
-              MonthCaption: CalendarMonthHeader,
-            }}
-            className="w-full p-0 [--cell-size:2.25rem] [&_[data-day-highlight]]:size-6"
-            classNames={{
-              months: 'relative flex w-full flex-col',
-              month: 'flex w-full flex-col gap-4',
-              month_caption: 'flex h-[--cell-size] w-full items-center',
-              weekdays: 'flex border-b border-zinc-200 pb-3',
-              weekday: 'flex-1 select-none text-[12px] font-normal text-zinc-500',
-              week: 'mt-1.5 flex h-[--cell-size] w-full',
-            }}
-          />
-        </div>
-      </PopoverContent>
-    </Popover>
-  )
-}
-
 function formFromAutomation(automation: Automation | null, profileTimezone: string): FormState {
   const root = automation?.triggers.root
   const timezone = profileTimezone
@@ -711,139 +544,6 @@ function AutomationSelection<T extends string>({
       )}
       contentClassName={cn(widthClassName, contentClassName)}
     />
-  )
-}
-
-type AutomationMultiSelectionOption = {
-  value: string
-  label: string
-  badge?: string
-  disabled?: boolean
-  ariaLabel: string
-}
-
-function AutomationMultiSelection({
-  selectedValues,
-  options,
-  search,
-  onSearchChange,
-  onToggle,
-  placeholder,
-  searchPlaceholder,
-  emptyText,
-  ariaLabel,
-  loading = false,
-  error = false,
-  onRetry,
-}: {
-  selectedValues: string[]
-  options: AutomationMultiSelectionOption[]
-  search: string
-  onSearchChange: (value: string) => void
-  onToggle: (value: string, selected: boolean) => void
-  placeholder: string
-  searchPlaceholder: string
-  emptyText: string
-  ariaLabel: string
-  loading?: boolean
-  error?: boolean
-  onRetry?: () => void
-}) {
-  const [open, setOpen] = useState(false)
-  const contentId = `${ariaLabel.toLowerCase().replaceAll(' ', '-')}-menu`
-  const selectedCount = selectedValues.length
-  const orderedOptions = useMemo(
-    () =>
-      [...options].sort(
-        (left, right) =>
-          Number(selectedValues.includes(right.value)) - Number(selectedValues.includes(left.value))
-      ),
-    [options, selectedValues]
-  )
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(nextOpen) => {
-        setOpen(nextOpen)
-        if (!nextOpen) onSearchChange('')
-      }}
-    >
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          // biome-ignore lint/a11y/useSemanticElements: multi-select popover follows the ARIA combobox button pattern.
-          role="combobox"
-          aria-expanded={open}
-          aria-controls={contentId}
-          aria-label={ariaLabel}
-          className={cn(
-            workspaceAccountFormSelectTriggerClassName,
-            'flex h-11 w-full items-center justify-between gap-3 rounded-[14px] border-zinc-200 bg-white px-4 text-left text-[13px] shadow-[0_1px_2px_rgba(0,0,0,0.025)] transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/60'
-          )}
-        >
-          <span className={cn('min-w-0 truncate', selectedCount === 0 && 'text-zinc-400')}>
-            {selectedCount === 0 ? placeholder : `${selectedCount} selected`}
-          </span>
-          <ChevronDown className="size-3.5 shrink-0 text-zinc-400" aria-hidden />
-        </button>
-      </PopoverTrigger>
-      <VestrySelectionMenuContent
-        id={contentId}
-        align="start"
-        side="bottom"
-        sideOffset={6}
-        className="w-[var(--radix-popover-trigger-width)] min-w-[260px] overflow-hidden pt-1 pb-1"
-        onWheelCapture={(event) => event.stopPropagation()}
-        onTouchMoveCapture={(event) => event.stopPropagation()}
-      >
-        <div className="flex max-h-[min(22rem,var(--radix-popover-content-available-height,22rem))] flex-col">
-          <VestrySelectionMenuSearchInput
-            autoFocus
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-            placeholder={searchPlaceholder}
-            aria-label={searchPlaceholder}
-          />
-          <div className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide">
-            {loading ? (
-              <p className="px-2 py-3 text-[12px] text-zinc-400">Loading…</p>
-            ) : error ? (
-              <div className="px-2 py-3">
-                <p className="text-[12px] text-red-600">Could not load options.</p>
-                {onRetry ? (
-                  <button
-                    type="button"
-                    className="mt-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950"
-                    onClick={onRetry}
-                  >
-                    Try again
-                  </button>
-                ) : null}
-              </div>
-            ) : orderedOptions.length === 0 ? (
-              <p className="px-2 py-3 text-[12px] text-zinc-400">{emptyText}</p>
-            ) : (
-              orderedOptions.map((option) => {
-                const selected = selectedValues.includes(option.value)
-                return (
-                  <VestrySelectionMenuOption
-                    key={option.value}
-                    className="mx-0 w-full"
-                    label={option.label}
-                    value={option.badge}
-                    selected={selected}
-                    disabled={option.disabled}
-                    aria-label={option.ariaLabel}
-                    onSelect={() => onToggle(option.value, !selected)}
-                  />
-                )
-              })
-            )}
-          </div>
-        </div>
-      </VestrySelectionMenuContent>
-    </Popover>
   )
 }
 
@@ -1429,7 +1129,7 @@ function ScheduleTriggerEditor({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-3 text-[13px] text-zinc-700">
                   <span>Starting</span>
-                  <AutomationDatePicker
+                  <VestryDatePicker
                     value={editor.intervalAnchorDate}
                     minimumValue={currentDateInTimezone(timezone)}
                     onChange={(intervalAnchorDate) => onChange({ intervalAnchorDate })}
@@ -1482,7 +1182,7 @@ function ScheduleTriggerEditor({
             <div className="flex h-7 min-w-0 items-center">
               <div className="flex flex-wrap items-center gap-3 text-[13px] text-zinc-700">
                 <span>Run</span>
-                <AutomationDatePicker
+                <VestryDatePicker
                   value={onceDate}
                   minimumValue={currentDateInTimezone(timezone)}
                   ariaLabel="One-time run date"
@@ -2207,7 +1907,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                   >
                     Capabilities
                   </h3>
-                  <AutomationMultiSelection
+                  <VestryMultiSelection
                     selectedValues={form.toolNames}
                     options={filteredCapabilities.map((capability) => ({
                       value: capability.name,
@@ -2244,7 +1944,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                   >
                     Skills
                   </h3>
-                  <AutomationMultiSelection
+                  <VestryMultiSelection
                     selectedValues={form.skillIds}
                     options={filteredSkills.map((skill) => ({
                       value: skill.id,
