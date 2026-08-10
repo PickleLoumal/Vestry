@@ -677,21 +677,8 @@ class LedgerOnboardingStageApplier:
                 goal_payload = create_request.model_dump(mode="python")
                 goal_payload["idempotency_key"] = goal_key
                 goal_write_attempted = True
-                existing = await goal_repo.create(goal_payload)
-                activated = await goal_repo.transition_lifecycle(
-                    str(existing["id"]),
-                    to_state="active",
-                    reason="Onboarding Goal confirmed",
-                    idempotency_key=f"{goal_key}:activate",
-                    expected_state={
-                        "definition_revision_id": str(existing["definition"]["id"]),
-                        "lifecycle_state": "draft",
-                        "funding_binding_revision": None,
-                    },
-                )
-                if activated is None:
-                    raise RuntimeError("Onboarding Goal disappeared during activation")
-                goal_ids.append(str(activated["id"]))
+                created = await goal_repo.create(goal_payload)
+                goal_ids.append(str(created["id"]))
         except Exception:
             # Goal commands are ledger-scoped and exactly-once. Once a write may
             # have reached the repository, retain its receipt and let the same

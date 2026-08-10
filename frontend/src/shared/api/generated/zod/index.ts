@@ -7784,7 +7784,7 @@ export const getGoalPortfolioGoalsPortfolioGetResponse = zod.object({
         revision_number: zod.number(),
         title: zod.string(),
         purpose: zod.union([zod.string(), zod.null()]).optional(),
-        importance: zod.enum(['essential', 'standard', 'aspirational']),
+        priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
         effective_from: zod.string().date(),
         factors: zod.array(
           zod.object({
@@ -8175,6 +8175,8 @@ export const getGoalHealthSeriesBatchGoalsHealthSeriesGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointCountMin = 0
+
 export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointsItemScopePayloadFactorRulesItemCriticalBoundaryRegExp =
@@ -8209,11 +8211,14 @@ export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponse = zod.object({
       goal_id: zod.string(),
       title: zod.string(),
       lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
-      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
       current_or_last_health: zod
         .union([zod.enum(['healthy', 'at_risk', 'critical', 'unknown']), zod.null()])
         .optional(),
       weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+      point_count: zod
+        .number()
+        .min(getGoalHealthSeriesBatchGoalsHealthSeriesGetResponseSeriesItemPointCountMin),
       points: zod.array(
         zod.object({
           snapshot_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -8504,6 +8509,196 @@ export const getGoalHealthSeriesBatchGoalsHealthSeriesGetResponse = zod.object({
 })
 
 /**
+ * @summary Get Goal Metric Series
+ */
+export const getGoalMetricSeriesGoalsGoalIdMetricSeriesGetParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const getGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryIncludePartialDefault = true
+
+export const getGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryParams = zod.object({
+  factor_rule_ids: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+  start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  end_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  include_partial: zod
+    .boolean()
+    .default(getGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryIncludePartialDefault),
+})
+
+export const getGoalMetricSeriesGoalsGoalIdMetricSeriesGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponseSeriesItemPointsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponseSeriesItemPointsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const getGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponseSeriesItemPointsItemObservationScopePayloadWindowMonthsMaxOne = 24
+
+export const getGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponseSeriesItemPointsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const getGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponse = zod.object({
+  goal_id: zod.string(),
+  title: zod.string(),
+  series: zod.array(
+    zod.object({
+      factor_rule_id: zod.string(),
+      metric_key: zod.string(),
+      label: zod.string(),
+      unit: zod.string(),
+      points: zod.array(
+        zod.object({
+          period_end: zod.string().date(),
+          period_state: zod.enum(['closed', 'current_partial']),
+          observation: zod.object({
+            id: zod.union([zod.string(), zod.null()]).optional(),
+            metric_key: zod.string(),
+            window_start: zod.string().date(),
+            window_end: zod.string().date(),
+            canonical_value: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponseSeriesItemPointsItemObservationCanonicalValueRegExpOne
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            value_kind: zod.enum([
+              'as_of_position',
+              'closed_period_actual',
+              'current_period_run_rate',
+            ]),
+            special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+            period_state: zod.enum(['closed', 'current_partial']),
+            unit: zod.string(),
+            measure: zod.string(),
+            aggregation: zod.string(),
+            availability: zod.enum(['available', 'partial', 'unavailable']),
+            is_partial: zod.boolean(),
+            unavailable_reason: zod
+              .union([
+                zod.enum([
+                  'missing_fx_rates',
+                  'position_basis_unavailable',
+                  'cashflow_buckets_unavailable',
+                  'non_positive_income',
+                  'non_positive_expense_basis',
+                  'reporting_currency_mismatch',
+                ]),
+                zod.null(),
+              ])
+              .optional(),
+            unavailable_details: zod
+              .union([
+                zod.object({
+                  missing_fx_rates: zod
+                    .array(
+                      zod.object({
+                        from: zod.string(),
+                        to: zod.string(),
+                      })
+                    )
+                    .optional(),
+                  basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                  expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                  actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+            source_kind: zod.string(),
+            source_record_key: zod.string(),
+            source_revision: zod.string(),
+            source_locator: zod.string(),
+            scope_payload: zod.object({
+              scope_kind: zod.literal('goal_factor_observation'),
+              ledger_id: zod.string(),
+              metric_key: zod.string(),
+              unit: zod.string(),
+              reporting_currency: zod.string(),
+              scope: zod.object({
+                type: zod
+                  .literal('ledger')
+                  .default(
+                    getGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponseSeriesItemPointsItemObservationScopePayloadScopeTypeDefault
+                  ),
+              }),
+              window: zod.object({
+                kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                months: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(1)
+                      .max(
+                        getGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponseSeriesItemPointsItemObservationScopePayloadWindowMonthsMaxOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+              }),
+              window_start: zod.string().date(),
+              window_end: zod.string().date(),
+              period_state: zod.enum(['closed', 'current_partial']),
+              evaluator_version: zod.string(),
+            }),
+            scope_fingerprint: zod.string(),
+            evaluator_version: zod.string(),
+            calculated_at: zod.string().datetime({}),
+            captured_at: zod.string().datetime({}),
+            derivation: zod
+              .union([
+                zod.object({
+                  operation: zod.string(),
+                  expression: zod.string(),
+                  inputs: zod.record(
+                    zod.string(),
+                    zod
+                      .string()
+                      .regex(
+                        getGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponseSeriesItemPointsItemObservationDerivationInputsRegExpOne
+                      )
+                  ),
+                  evaluator_version: zod.string(),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        })
+      ),
+    })
+  ),
+  grain: zod.literal('month'),
+  scope_payload: zod.object({
+    scope_kind: zod.literal('goal_metric_series'),
+    ledger_id: zod.string(),
+    timezone: zod.string(),
+    reporting_currency: zod.string(),
+    goal_id: zod.string(),
+    factor_rule_ids: zod.array(zod.string()),
+    start_date: zod.string().date(),
+    end_date: zod.string().date(),
+    as_of: zod.string().date(),
+    include_partial: zod.boolean(),
+    grain: zod.literal('month'),
+    evaluator_version: zod.string(),
+  }),
+  scope_fingerprint: zod.string(),
+  as_of: zod.string().date(),
+  freshness: zod.object({
+    status: zod.enum(['fresh', 'stale']),
+    as_of: zod.string().date(),
+    captured_at: zod.string().datetime({}),
+    evaluator_version: zod.string(),
+  }),
+})
+
+/**
  * @summary Get Goal
  */
 export const getGoalGoalsGoalIdGetParams = zod.object({
@@ -8569,7 +8764,7 @@ export const getGoalGoalsGoalIdGetResponse = zod.object({
     revision_number: zod.number(),
     title: zod.string(),
     purpose: zod.union([zod.string(), zod.null()]).optional(),
-    importance: zod.enum(['essential', 'standard', 'aspirational']),
+    priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
     effective_from: zod.string().date(),
     factors: zod.array(
       zod.object({
@@ -8945,7 +9140,7 @@ export const createGoalGoalsPostBody = zod.object({
     purpose: zod
       .union([zod.string().max(createGoalGoalsPostBodyDefinitionPurposeMaxOne), zod.null()])
       .optional(),
-    importance: zod.enum(['essential', 'standard', 'aspirational']).optional(),
+    priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']).optional(),
     effective_from: zod.string().date(),
     factors: zod
       .array(
@@ -9069,7 +9264,7 @@ export const createGoalGoalsPostResponse = zod.object({
       revision_number: zod.number(),
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
-      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
       effective_from: zod.string().date(),
       factors: zod.array(
         zod.object({
@@ -9510,7 +9705,7 @@ export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
       revision_number: zod.number(),
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
-      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
       effective_from: zod.string().date(),
       factors: zod.array(
         zod.object({
@@ -10040,7 +10235,7 @@ export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
       revision_number: zod.number(),
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
-      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
       effective_from: zod.string().date(),
       factors: zod.array(
         zod.object({
@@ -10502,7 +10697,7 @@ export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
       revision_number: zod.number(),
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
-      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
       effective_from: zod.string().date(),
       factors: zod.array(
         zod.object({
@@ -11375,7 +11570,7 @@ export const contributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
       revision_number: zod.number(),
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
-      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
       effective_from: zod.string().date(),
       factors: zod.array(
         zod.object({
@@ -12198,7 +12393,7 @@ export const releaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
       revision_number: zod.number(),
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
-      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
       effective_from: zod.string().date(),
       factors: zod.array(
         zod.object({
@@ -12952,7 +13147,7 @@ export const archiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
       revision_number: zod.number(),
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
-      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
       effective_from: zod.string().date(),
       factors: zod.array(
         zod.object({
@@ -13388,7 +13583,7 @@ export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBody 
         zod.null(),
       ])
       .optional(),
-    importance: zod.enum(['essential', 'standard', 'aspirational']).optional(),
+    priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']).optional(),
     effective_from: zod.string().date(),
     factors: zod
       .array(
@@ -13526,7 +13721,7 @@ export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
       revision_number: zod.number(),
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
-      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
       effective_from: zod.string().date(),
       factors: zod.array(
         zod.object({
@@ -13989,7 +14184,7 @@ export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
       revision_number: zod.number(),
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
-      importance: zod.enum(['essential', 'standard', 'aspirational']),
+      priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
       effective_from: zod.string().date(),
       factors: zod.array(
         zod.object({
@@ -17471,18 +17666,13 @@ export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutHeader = z
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutBodyThroughGlobalSeqMinOne = 0
+export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutBodyThroughGlobalSeqMin = 0
 
 export const updateSessionReadStateAgentsSessionsSessionIdReadStatePutBody = zod
   .object({
     through_global_seq: zod
-      .union([
-        zod
-          .number()
-          .min(updateSessionReadStateAgentsSessionsSessionIdReadStatePutBodyThroughGlobalSeqMinOne),
-        zod.null(),
-      ])
-      .optional(),
+      .number()
+      .min(updateSessionReadStateAgentsSessionsSessionIdReadStatePutBodyThroughGlobalSeqMin),
   })
   .describe("Advance a session's read cursor through an already-rendered event.")
 

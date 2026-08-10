@@ -82,7 +82,7 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
     <div
       data-electron-no-drag
       className={cn(
-        'electron-no-drag flex h-9 shrink-0 items-center gap-3 rounded-[10px] border border-zinc-200/50 bg-white/80 px-4 shadow-[0_1px_2px_rgba(0,0,0,0.025),0_3px_8px_-5px_rgba(0,0,0,0.06)] backdrop-blur-md',
+        'electron-no-drag flex h-9 w-full min-w-0 items-center rounded-[10px] border border-zinc-200/50 bg-white/80 px-4 shadow-[0_1px_2px_rgba(0,0,0,0.025),0_3px_8px_-5px_rgba(0,0,0,0.06)] backdrop-blur-md',
         className
       )}
     >
@@ -91,10 +91,12 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
         todaySpent={todaySummary?.expense}
         todayCurrency={todayCurrency}
       />
-      <div className="h-4 w-px shrink-0 bg-zinc-200/70" aria-hidden />
-      <div className="flex min-w-0 shrink-0 items-center gap-3 overflow-hidden font-sans text-[13px] font-normal tracking-[-0.01em]">
-        <MonthFlowMetric label="Income" amount={monthIncome} currency={monthCurrency} />
-        <MonthFlowMetric label="Expense" amount={monthExpense} currency={monthCurrency} />
+      <div className="ml-auto flex min-w-0 shrink-0 items-center gap-3 pl-3">
+        <div className="h-4 w-px shrink-0 bg-zinc-200/70" aria-hidden />
+        <div className="flex min-w-0 shrink-0 items-center gap-3 overflow-hidden font-sans text-[13px] font-normal tracking-[-0.01em]">
+          <MonthFlowMetric label="Income" amount={monthIncome} currency={monthCurrency} />
+          <MonthFlowMetric label="Expense" amount={monthExpense} currency={monthCurrency} />
+        </div>
       </div>
     </div>
   )

@@ -72,6 +72,16 @@ const flow = (): CanonicalChatNotification[] => [
   canonicalTurn('turn/completed', 'completed'),
 ]
 
+const ingestFlow = (
+  target: ChatTranscriptStore,
+  notifications = flow(),
+  startGlobalSeq = 1
+): void => {
+  notifications.forEach((notification, index) => {
+    target.ingestCanonical('thread-1', notification, startGlobalSeq + index)
+  })
+}
+
 let store: ChatTranscriptStore
 beforeEach(() => {
   store = new ChatTranscriptStore()
@@ -84,7 +94,7 @@ afterEach(() => {
 describe('ChatTranscriptStore canonical projection', () => {
   it('stages steer immediately and reconciles or removes the exact client item', () => {
     store.startLocalTurn('thread-1', { requestId: 'start-client', query: 'Question' })
-    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'))
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
 
     store.stageLocalSteer(
       'thread-1',
@@ -97,18 +107,22 @@ describe('ChatTranscriptStore canonical projection', () => {
       '',
     ])
 
-    store.ingestCanonical('thread-1', {
-      type: 'item/started',
-      threadId: 'thread-1',
-      turnId: 'turn-1',
-      startedAtMs: 2,
-      item: {
-        type: 'userMessage',
-        id: 'steer-user-item',
-        clientId: 'steer-client',
-        content: [{ type: 'text', text: 'Change direction' }],
+    store.ingestCanonical(
+      'thread-1',
+      {
+        type: 'item/started',
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        startedAtMs: 2,
+        item: {
+          type: 'userMessage',
+          id: 'steer-user-item',
+          clientId: 'steer-client',
+          content: [{ type: 'text', text: 'Change direction' }],
+        },
       },
-    })
+      2
+    )
     expect(
       store
         .getSnapshot('thread-1')
@@ -129,10 +143,14 @@ describe('ChatTranscriptStore canonical projection', () => {
   })
 
   it('builds user, reasoning, and assistant content only from canonical frames', () => {
-    for (const notification of flow()) store.ingestCanonical('thread-1', notification)
+    ingestFlow(store)
 
     const snapshot = store.getSnapshot('thread-1')
-    expect(snapshot).toMatchObject({ isProcessing: false, lastRunOutcome: 'completed' })
+    expect(snapshot).toMatchObject({
+      isProcessing: false,
+      lastRunOutcome: 'completed',
+      latestAttentionGlobalSeq: 8,
+    })
     expect(snapshot.messages.map((message) => message.role)).toEqual(['user', 'strategist'])
     expect(snapshot.messages[1]).toMatchObject({
       content: 'Final answer',
@@ -145,7 +163,7 @@ describe('ChatTranscriptStore canonical projection', () => {
 
   it('preserves sidecar and canonical item arrival order in one Work timeline', () => {
     vi.useFakeTimers()
-    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'))
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
     const activity = (
       sequence: number,
       itemId: string,
@@ -166,13 +184,17 @@ describe('ChatTranscriptStore canonical projection', () => {
     })
     store.ingestSidecarEnvelope('thread-1', activity(1, 'work:reviewing', 'reviewing_context'))
     store.ingestSidecarEnvelope('thread-1', activity(2, 'work:starting', 'starting_analysis'))
-    store.ingestCanonical('thread-1', {
-      type: 'item/started',
-      threadId: 'thread-1',
-      turnId: 'turn-1',
-      startedAtMs: 3,
-      item: { type: 'reasoning', id: 'reason-order', summary: [], content: ['Reasoning'] },
-    })
+    store.ingestCanonical(
+      'thread-1',
+      {
+        type: 'item/started',
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        startedAtMs: 3,
+        item: { type: 'reasoning', id: 'reason-order', summary: [], content: ['Reasoning'] },
+      },
+      3
+    )
     vi.runAllTimers()
 
     expect(
@@ -181,7 +203,7 @@ describe('ChatTranscriptStore canonical projection', () => {
   })
 
   it('hydrates a live proposal card from the tool result sidecar', () => {
-    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'))
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
     store.ingestSidecarEnvelope('thread-1', {
       globalSeq: 1,
       event: {
@@ -230,10 +252,8 @@ describe('ChatTranscriptStore canonical projection', () => {
   })
 
   it('keeps partial reasoning inactive after interruption without inventing item completion', () => {
-    for (const notification of flow().slice(0, 4)) {
-      store.ingestCanonical('thread-1', notification)
-    }
-    store.ingestCanonical('thread-1', canonicalTurn('turn/completed', 'interrupted'))
+    ingestFlow(store, flow().slice(0, 4))
+    store.ingestCanonical('thread-1', canonicalTurn('turn/completed', 'interrupted'), 5)
 
     const snapshot = store.getSnapshot('thread-1')
     const strategist = snapshot.messages.find((message) => message.role === 'strategist')
@@ -246,17 +266,21 @@ describe('ChatTranscriptStore canonical projection', () => {
   })
 
   it('keeps retryable errors inside the active turn and terminalizes only on turn/completed', () => {
-    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'))
-    store.ingestCanonical('thread-1', {
-      type: 'error',
-      threadId: 'thread-1',
-      turnId: 'turn-1',
-      error: { message: 'Retrying provider', code: 'provider_unavailable' },
-      willRetry: true,
-    })
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    store.ingestCanonical(
+      'thread-1',
+      {
+        type: 'error',
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        error: { message: 'Retrying provider', code: 'provider_unavailable' },
+        willRetry: true,
+      },
+      2
+    )
     expect(store.getSnapshot('thread-1').isProcessing).toBe(true)
 
-    store.ingestCanonical('thread-1', canonicalTurn('turn/completed', 'failed'))
+    store.ingestCanonical('thread-1', canonicalTurn('turn/completed', 'failed'), 3)
     expect(store.getSnapshot('thread-1')).toMatchObject({
       isProcessing: false,
       lastRunOutcome: 'failed',
@@ -267,16 +291,89 @@ describe('ChatTranscriptStore canonical projection', () => {
     const live = new ChatTranscriptStore()
     const replay = new ChatTranscriptStore()
     replay.beginReplay('thread-1')
-    for (const notification of flow()) {
-      live.ingestCanonical('thread-1', notification)
-      replay.ingestCanonical('thread-1', notification)
-    }
-    replay.completeReplay('thread-1', 0)
+    ingestFlow(live)
+    ingestFlow(replay)
+    replay.completeReplay('thread-1', flow().length)
 
     const stable = (value: ReturnType<ChatTranscriptStore['getSnapshot']>) =>
       value.messages.map(
         ({ timestamp: Timestamp, thinkingStartTime: ThinkingStartTime, ...message }) => message
       )
     expect(stable(replay.getSnapshot('thread-1'))).toEqual(stable(live.getSnapshot('thread-1')))
+    expect(replay.getSnapshot('thread-1').latestAttentionGlobalSeq).toBe(
+      live.getSnapshot('thread-1').latestAttentionGlobalSeq
+    )
+  })
+
+  it('does not revive a terminal turn from a duplicated user item at the replay tail', () => {
+    store.beginReplay('thread-1')
+    ingestFlow(store)
+    store.ingestCanonical(
+      'thread-1',
+      {
+        type: 'item/started',
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        startedAtMs: 5,
+        item: {
+          type: 'userMessage',
+          id: 'legacy-duplicate-user-1',
+          clientId: null,
+          content: [{ type: 'text', text: 'Question' }],
+        },
+      },
+      9
+    )
+
+    store.completeReplay('thread-1', 9)
+
+    expect(store.getSnapshot('thread-1')).toMatchObject({
+      historyReady: true,
+      isProcessing: false,
+      activeRunId: null,
+    })
+    expect(
+      store
+        .getSnapshot('thread-1')
+        .messages.some(
+          (message) => message.role === 'strategist' && message.content === 'Final answer'
+        )
+    ).toBe(true)
+  })
+
+  it('does not confuse the historical tip with an active turn', () => {
+    store.beginReplay('thread-1')
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    store.completeReplay('thread-1', 1)
+    expect(store.getSnapshot('thread-1').isProcessing).toBe(false)
+
+    store.applySessionState('thread-1', {
+      active_tip_turn_id: 'turn-1',
+      active_turn_id: null,
+      feedback_votes: {},
+      interactions: [],
+    })
+
+    expect(store.getSnapshot('thread-1')).toMatchObject({
+      isProcessing: false,
+      activeRunId: null,
+    })
+  })
+
+  it('restores only a genuinely active turn from authoritative session state', () => {
+    store.beginReplay('thread-1')
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    store.applySessionState('thread-1', {
+      active_tip_turn_id: 'turn-1',
+      active_turn_id: 'turn-1',
+      feedback_votes: {},
+      interactions: [],
+    })
+    store.completeReplay('thread-1', 1)
+
+    expect(store.getSnapshot('thread-1')).toMatchObject({
+      isProcessing: true,
+      activeRunId: 'turn-1',
+    })
   })
 })

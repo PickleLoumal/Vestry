@@ -9,11 +9,13 @@ import pytest
 
 from vestry.application.services.session_read_state import SessionReadState
 from vestry.automation.models import (
+    Automation,
     AutomationAttemptStatus,
     AutomationRun,
     AutomationRunAttempt,
     AutomationRunStatus,
     AutomationRunTrigger,
+    AutomationStatus,
 )
 from vestry.automation.service import AutomationService
 
@@ -62,7 +64,16 @@ def automation_run(*, reviewed_at: datetime | None = None) -> AutomationRun:
 async def test_automation_lists_use_the_session_cursor_as_the_read_source() -> None:
     run = automation_run(reviewed_at=NOW)
     store = AsyncMock()
-    store.get_automation.return_value = object()
+    store.get_automation.return_value = Automation(
+        id=AUTOMATION_ID,
+        user_id="user-1",
+        name="Daily review",
+        instruction="Summarize my finances.",
+        status=AutomationStatus.ACTIVE,
+        triggers={},
+        created_at=NOW,
+        updated_at=NOW,
+    )
     store.list_runs.return_value = [run]
     store.list_review_runs.return_value = [run]
     session_read_service = AsyncMock()
@@ -122,6 +133,7 @@ async def test_marking_an_automation_run_read_advances_the_same_session_cursor(
         last_read_global_seq=4,
         latest_attention_global_seq=4,
     )
+    session_read_service.get_state.return_value = read_state
     session_read_service.mark_read.return_value = read_state
     session_read_service.get_states.return_value = {SESSION_ID: read_state}
     service = AutomationService(
@@ -138,6 +150,7 @@ async def test_marking_an_automation_run_read_advances_the_same_session_cursor(
     session_read_service.mark_read.assert_awaited_once_with(
         session_id=SESSION_ID,
         user_id="user-1",
+        through_global_seq=4,
     )
     assert reviewed.reviewed_at is not None
 

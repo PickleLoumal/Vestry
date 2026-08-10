@@ -16,6 +16,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 import structlog
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
@@ -82,6 +83,7 @@ from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
     normalize_transaction_tags_for_write,
 )
+from vestry.orchestrator.tool_contract import ToolInputContractError
 from vestry.presentation.schemas.goals import (
     GoalArchiveRequest,
     GoalCommandReceiptResponse,
@@ -112,7 +114,10 @@ def _validated_goal_proposal_arguments(
     arguments: dict[str, Any],
     expected_model: type[Any],
 ) -> dict[str, Any]:
-    validated = validate_goal_proposal_arguments(tool_name, arguments)
+    try:
+        validated = validate_goal_proposal_arguments(tool_name, arguments)
+    except ValidationError as exc:
+        raise ToolInputContractError(tool_name, cause=exc) from exc
     if not isinstance(validated, expected_model):
         raise TypeError(f"{tool_name} resolved the wrong argument contract")
     return validated.model_dump(mode="json", exclude_none=True)
@@ -1217,12 +1222,16 @@ def _goal_command_execution_result(row: dict[str, Any]) -> dict[str, Any]:
     receipt = row.get("_command_receipt")
     if not isinstance(receipt, dict):
         raise RuntimeError("Goal terminal command returned no command receipt")
-    goal = {key: value for key, value in row.items() if key != "_command_receipt"}
+    goal = {
+        key: value
+        for key, value in row.items()
+        if key not in {"_command_receipt", "ledger_id"}
+    }
     return {
         "goal": GoalResponse.model_validate(goal).model_dump(mode="json"),
-        "command_receipt": GoalCommandReceiptResponse.model_validate(receipt).model_dump(
-            mode="json"
-        ),
+        "command_receipt": GoalCommandReceiptResponse.model_validate(
+            receipt
+        ).model_dump(mode="json"),
     }
 
 
@@ -1236,9 +1245,9 @@ def _goal_display_details(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "title": str(definition.get("title") or ""),
         "purpose": definition.get("purpose"),
-        "importance": str(definition.get("importance") or ""),
+        "priority": str(definition.get("priority") or ""),
         "effective_from": definition.get("effective_from"),
-        "lifecycle_state": payload.get("lifecycle_state") or "draft",
+        "lifecycle_state": payload.get("lifecycle_state") or "active",
         "factors": [
             {
                 **dict(item),
@@ -1360,7 +1369,9 @@ async def _assert_goal_definition_proposal_fresh(payload: dict[str, Any]) -> Non
             snapshot is None
             or _goal_factor_actionability_fingerprint(snapshot) != baseline
         ):
-            raise ValueError("Goal factor observations changed; create a fresh proposal")
+            raise ValueError(
+                "Goal factor observations changed; create a fresh proposal"
+            )
 
     goal_id = str(payload.get("goal_id") or "").strip()
     if goal_id:
@@ -1383,11 +1394,9 @@ async def _goal_revision_content(
         summary=summary or "Goal definition",
         details=details,
         impact_snapshot={
-            "importance": details.get("importance"),
+            "priority": details.get("priority"),
             "factor_count": len(details.get("factors") or []),
-            "target_amount": (details.get("funding_plan") or {}).get(
-                "target_amount"
-            ),
+            "target_amount": (details.get("funding_plan") or {}).get("target_amount"),
             "currency": (details.get("funding_plan") or {}).get("currency"),
             "lifecycle_state": details.get("lifecycle_state"),
         },
@@ -1429,9 +1438,7 @@ def _goal_operational_state(goal: dict[str, Any]) -> dict[str, Any]:
             "definition_revision_id": definition["id"],
             "lifecycle_state": goal.get("lifecycle_state"),
             "funding_binding_revision": (
-                funding.get("binding_revision")
-                if isinstance(funding, dict)
-                else None
+                funding.get("binding_revision") if isinstance(funding, dict) else None
             ),
         }
     )
@@ -1661,10 +1668,12 @@ async def _normalize_update_subscription_payload(
     patch = request.patch.model_dump(exclude_unset=True) if request.patch else None
     if patch:
         await _validate_subscription_update_patch_references(patch)
-    return _subscription_json_safe_value({
-        "subscription_id": subscription_id,
-        **request.model_dump(mode="python", exclude_none=True),
-    })
+    return _subscription_json_safe_value(
+        {
+            "subscription_id": subscription_id,
+            **request.model_dump(mode="python", exclude_none=True),
+        }
+    )
 
 
 def _normalize_subscription_source_url(value: Any) -> str | None:
@@ -1991,11 +2000,7 @@ async def _normalize_goal_definition_revision_payload(
         "expected_state": request.expected_state.model_dump(mode="json"),
         "definition": definition,
         **(
-            {
-                "_base_factor_catalog_version": payload[
-                    "_base_factor_catalog_version"
-                ]
-            }
+            {"_base_factor_catalog_version": payload["_base_factor_catalog_version"]}
             if payload.get("_base_factor_catalog_version")
             else {}
         ),
@@ -2315,11 +2320,7 @@ def create_default_proposal_service() -> ProposalService:
             expected_ledger_id=str(payload["ledger_id"]),
             idempotency_key=str(payload["idempotency_key"]),
             transaction_date=date.fromisoformat(str(payload["transaction_date"])),
-            notes=(
-                str(payload["notes"])
-                if payload.get("notes") is not None
-                else None
-            ),
+            notes=(str(payload["notes"]) if payload.get("notes") is not None else None),
             trigger_source=str(payload["trigger_source"]),
             session=execution.session,
         )
@@ -2445,7 +2446,14 @@ def create_default_proposal_service() -> ProposalService:
     async def _create_goal(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerGoalRepository()
         await _assert_goal_definition_proposal_fresh(payload)
-        row = await repo.create(await _normalize_create_goal_payload(payload))
+        normalized = await _normalize_create_goal_payload(payload)
+        # Freshness metadata is part of the immutable proposal payload, not
+        # part of the canonical Goal create command accepted by the repository.
+        command = {
+            "idempotency_key": normalized["idempotency_key"],
+            "definition": normalized["definition"],
+        }
+        row = await repo.create(command)
         return _goal_command_execution_result(row)
 
     async def _revise_goal_definition(payload: dict[str, Any]) -> dict[str, Any]:
@@ -3034,23 +3042,23 @@ def create_ledger_proposal_tools(
                 "registered metric, explicit window, one healthy boundary, one critical "
                 "boundary, and a declared health effect. A funding_plan declares only the "
                 "revisioned currency and optional target intent; it never binds an account or "
-                "moves funds. New Goals are created as draft. This tool never changes the "
+                "moves funds. New Goals are created in the active state. This tool never changes the "
                 "lifecycle of an existing Goal; use propose_goal_lifecycle_transition for "
                 "that. Factor-backed proposals include a generation-time ledger assessment "
                 "and fail if it cannot be produced. Funding-only proposals have no factor "
                 "health or invented unknown assessment."
             ),
-            parameters=goal_proposal_input_schema('propose_goal_definition_change'),
+            parameters=goal_proposal_input_schema("propose_goal_definition_change"),
         ),
         _function_tool(
             name="propose_goal_lifecycle_transition",
             description=(
                 "Prepare an approval-gated Goal lifecycle transition. Lifecycle is only "
-                "draft, active, paused, or archived and is independent from derived health "
-                "and funding status. Draft is a creation state, not a transition target. "
+                "active, paused, or archived and is independent from derived health "
+                "and funding status. "
                 "Funded Goals must use propose_goal_archive when moving to archived."
             ),
-            parameters=goal_proposal_input_schema('propose_goal_lifecycle_transition'),
+            parameters=goal_proposal_input_schema("propose_goal_lifecycle_transition"),
         ),
         _function_tool(
             name="propose_goal_funding_binding_change",
@@ -3061,9 +3069,12 @@ def create_ledger_proposal_tools(
                 "existing with an existing_account_id, or virtual without one. Rebind and "
                 "unbind require an active binding, and a virtual binding must have zero "
                 "balance before it can close. This tool does not move funds or revise the "
-                "Goal definition."
+                "Goal definition. Bind accepts memo but not reason; reason is available only "
+                "for rebind and unbind."
             ),
-            parameters=goal_proposal_input_schema('propose_goal_funding_binding_change'),
+            parameters=goal_proposal_input_schema(
+                "propose_goal_funding_binding_change"
+            ),
         ),
         _function_tool(
             name="propose_goal_funds_transfer",
@@ -3082,7 +3093,7 @@ def create_ledger_proposal_tools(
                 "tool-permission prompt. The run presents one ProposalCard; approving it posts "
                 "the transfer."
             ),
-            parameters=goal_proposal_input_schema('propose_goal_funds_transfer'),
+            parameters=goal_proposal_input_schema("propose_goal_funds_transfer"),
         ),
         _function_tool(
             name="propose_goal_archive",
@@ -3096,7 +3107,7 @@ def create_ledger_proposal_tools(
                 "preview has a blocker, no proposal is created. Never use an ordinary "
                 "lifecycle transition for a funded archive."
             ),
-            parameters=goal_proposal_input_schema('propose_goal_archive'),
+            parameters=goal_proposal_input_schema("propose_goal_archive"),
         ),
         _function_tool(
             name="propose_budget_plan",
@@ -4578,15 +4589,13 @@ def create_ledger_proposal_tools(
             payload=payload,
             details=details,
             impact_snapshot={
-                "importance": details.get("importance"),
+                "priority": details.get("priority"),
                 "factor_count": len(details.get("factors") or []),
                 "target_amount": (details.get("funding_plan") or {}).get(
                     "target_amount"
                 ),
                 "currency": (details.get("funding_plan") or {}).get("currency"),
-                "preview_health": (details.get("metric_snapshot") or {}).get(
-                    "health"
-                ),
+                "preview_health": (details.get("metric_snapshot") or {}).get("health"),
             },
         )
 
@@ -4704,9 +4713,7 @@ def create_ledger_proposal_tools(
             kind="goal_funding_binding",
             title="1 Goal funding binding change ready",
             group_summary=_proposal_group_memo_from_arguments(arguments),
-            item_summary=(
-                f"{action.capitalize()} funding for {details['goal_title']}"
-            ),
+            item_summary=(f"{action.capitalize()} funding for {details['goal_title']}"),
             tool_summary="Prepared Goal funding binding proposal",
             payload=payload,
             details=details,
@@ -4715,9 +4722,7 @@ def create_ledger_proposal_tools(
                 "plan_currency": details["plan_currency"],
                 "funding_mode": details["funding_mode"],
                 "selected_account_id": details["selected_account_id"],
-                "current_binding_revision": details[
-                    "current_binding_revision"
-                ],
+                "current_binding_revision": details["current_binding_revision"],
                 "current_funding_amount": details["current_funding_amount"],
             },
         )
@@ -4745,10 +4750,7 @@ def create_ledger_proposal_tools(
             replacement_account_ids={
                 str(key): str(value) for key, value in replacements.items()
             },
-            fx_overrides={
-                str(key): dict(value)
-                for key, value in overrides.items()
-            },
+            fx_overrides={str(key): dict(value) for key, value in overrides.items()},
         )
         details = _goal_exact_json_value(
             actionability.preview.model_dump(mode="python")
@@ -4793,9 +4795,7 @@ def create_ledger_proposal_tools(
         "propose_budget_plan": propose_budget_plan,
         "propose_goal_definition_change": propose_goal_definition_change,
         "propose_goal_lifecycle_transition": propose_goal_lifecycle_transition,
-        "propose_goal_funding_binding_change": (
-            propose_goal_funding_binding_change
-        ),
+        "propose_goal_funding_binding_change": (propose_goal_funding_binding_change),
         "propose_goal_funds_transfer": propose_goal_funds_transfer,
         "propose_goal_archive": propose_goal_archive,
         "subscription_search": subscription_search,

@@ -163,6 +163,7 @@ async def test_goal_builder_protocol_loads_without_inlining_companions() -> None
     assert "exactly one enabled presentation-primary factor" in protocol
     assert "Never invent a score" in protocol
     assert "Use exactly one terminal proposal" in protocol
+    assert "Never call `propose_goal_funds_transfer` unless" in protocol
     assert "workflow.md" in protocol
     assert "Do not combine these into one generic change proposal" not in protocol
     assert "revision replaces the whole definition" not in protocol
@@ -176,8 +177,11 @@ async def test_goal_builder_protocol_loads_without_inlining_companions() -> None
     checklist = (skill_root / "validation-checklist.md").read_text(encoding="utf-8")
     assert "Read authoritative state" in workflow
     assert "Do not combine these into one generic change proposal" in workflow
+    assert "do not call a balance tool as a prerequisite to binding" in workflow
+    assert "must show the active funding binding" in workflow
     assert "propose_goal_definition_change" in output_contract
     assert "revision replaces the whole definition" in output_contract
     assert "No `status`, `current_status`, `health_score`" in checklist
+    assert "proceeds directly to an existing-account binding proposal" in checklist
     assert "generation-time observation snapshot" in checklist
     assert state.invoked_skills[0]["skill_id"] == "goal-builder"

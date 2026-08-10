@@ -61,6 +61,9 @@ const CsvImportPage = lazy(() =>
   import('./pages/CsvImportPage').then((module) => ({ default: module.CsvImportPage }))
 )
 const GoalsPage = lazy(() => import('./pages/GoalsPage'))
+const GoalDetailPage = lazy(() =>
+  import('./pages/GoalsPage').then((module) => ({ default: module.GoalDetailPage }))
+)
 const ChatPage = lazy(() => import('./pages/ChatPage'))
 const ChangelogPage = lazy(() =>
   import('./pages/ChangelogPage').then((module) => ({ default: module.ChangelogPage }))
@@ -189,6 +192,7 @@ function AppContent() {
                 <Route path="/quant/:metric" element={<QuantMetricDetailPage />} />
                 <Route path="/transactions" element={<TransactionsPage />} />
                 <Route path="/goals" element={<GoalsPage />} />
+                <Route path="/goals/:goalId" element={<GoalDetailPage />} />
                 <Route
                   path="/chat"
                   element={

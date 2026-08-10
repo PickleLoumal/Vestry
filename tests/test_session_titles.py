@@ -503,7 +503,7 @@ def test_session_read_state_route_advances_only_the_authenticated_owner() -> Non
             *,
             session_id: str,
             user_id: str,
-            through_global_seq: int | None = None,
+            through_global_seq: int,
         ) -> SessionReadState:
             assert session_id == "session-1"
             assert user_id == "dev-token"
@@ -538,6 +538,13 @@ def test_session_read_state_route_advances_only_the_authenticated_owner() -> Non
         "latest_attention_global_seq": 14,
         "is_unread": True,
     }
+
+    missing_cursor = TestClient(app).put(
+        "/agents/sessions/session-1/read-state",
+        headers={"Authorization": "Bearer dev-token"},
+        json={},
+    )
+    assert missing_cursor.status_code == 422
 
 
 @pytest.mark.asyncio
@@ -1002,8 +1009,10 @@ async def test_turn_coordinator_starts_title_beside_answer_before_persistence() 
             *,
             emitter: RunEventEmitter,
             emit_started: bool,
+            pending_input_source: str | None = None,
         ) -> TurnOutcome:
             assert emit_started is False
+            assert pending_input_source is None
             lifecycle.append("answer")
             answer_started.set()
             await release_answer.wait()
@@ -1126,8 +1135,10 @@ async def test_direct_turn_generates_title_without_memory_extraction() -> None:
             *,
             emitter: RunEventEmitter,
             emit_started: bool,
+            pending_input_source: str | None = None,
         ) -> TurnOutcome:
             assert emit_started is False
+            assert pending_input_source is None
             return _complete_turn(
                 request,
                 emitter=emitter,

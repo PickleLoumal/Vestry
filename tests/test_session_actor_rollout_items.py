@@ -1333,6 +1333,7 @@ async def test_session_actor_reasoning_is_durable_before_notification() -> None:
     assert durable["type"] == "protocol_record"
     assert durable["data"]["method"] == "item/reasoning/textDelta"
     assert durable["data"]["params"]["delta"] == "smooth"
+    assert durable["data"]["seq"] == durable["seq"]
     await actor._enqueue_event(
         StreamErrorEvent(
             run_id=event.run_id,
@@ -1349,6 +1350,7 @@ async def test_session_actor_reasoning_is_durable_before_notification() -> None:
     retryable_error = subscriber.queue.get_nowait()
     assert retryable_error["data"] == {
         "method": "error",
+        "seq": retryable_error["seq"],
         "params": {
             "error": {
                 "message": "connection reset by peer",

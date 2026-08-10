@@ -45,7 +45,7 @@ describe('OverviewRecentActivity', () => {
       startDate: '2026-04-22',
       endDate: '2026-07-22',
     })
-    expect(screen.queryByRole('heading', { name: 'Recent activity' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Recent transactions' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'View transactions' })).not.toBeInTheDocument()
     expect(screen.getByText('No recent activity.')).toBeInTheDocument()
   })
@@ -67,7 +67,7 @@ describe('OverviewRecentActivity', () => {
     expect(table.closest('.p-4')).toBeTruthy()
   })
 
-  it('embeds under spending without an outer card shell', () => {
+  it('can still render without an outer card shell when explicitly embedded', () => {
     render(
       <MemoryRouter>
         <OverviewRecentActivity embedded startDate="2026-07-01" endDate="2026-07-22" />

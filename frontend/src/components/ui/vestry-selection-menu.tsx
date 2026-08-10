@@ -187,6 +187,7 @@ export function VestrySelectionMenuOption({
 export interface VestrySelectionOption {
   value: string
   label: string
+  icon?: ReactNode
   disabled?: boolean
 }
 
@@ -360,6 +361,7 @@ export function VestryItemAlignedSelection({
   disabled,
   triggerClassName,
   contentClassName,
+  itemClassName,
   id,
   ariaLabel,
 }: {
@@ -370,9 +372,12 @@ export function VestryItemAlignedSelection({
   disabled?: boolean
   triggerClassName?: string
   contentClassName?: string
+  itemClassName?: string
   id?: string
   ariaLabel?: string
 }) {
+  const selectedOption = options.find((option) => option.value === value)
+
   return (
     <SelectPrimitive.Root value={value} onValueChange={onValueChange} disabled={disabled}>
       <SelectPrimitive.Trigger
@@ -383,10 +388,13 @@ export function VestryItemAlignedSelection({
           triggerClassName
         )}
       >
-        <SelectPrimitive.Value
-          placeholder={placeholder}
-          className="min-w-0 truncate whitespace-nowrap"
-        />
+        <span className="flex min-w-0 items-center gap-2">
+          {selectedOption?.icon}
+          <SelectPrimitive.Value
+            placeholder={placeholder}
+            className="min-w-0 truncate whitespace-nowrap"
+          />
+        </span>
         <SelectPrimitive.Icon asChild>
           <HugeiconsIcon
             icon={ArrowDown01Icon}
@@ -416,9 +424,15 @@ export function VestryItemAlignedSelection({
                 key={option.value}
                 value={option.value}
                 disabled={option.disabled}
-                className="relative flex h-7 w-full cursor-default select-none items-center whitespace-nowrap rounded-[10px] px-1 pr-6 text-[13px] font-normal tracking-[-0.01em] text-zinc-900 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-zinc-100/90 data-[state=checked]:bg-zinc-100/90"
+                className={cn(
+                  'relative flex h-7 w-full cursor-default select-none items-center whitespace-nowrap rounded-[10px] px-1 pr-6 text-[13px] font-normal tracking-[-0.01em] text-zinc-900 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-zinc-100/90 data-[state=checked]:bg-zinc-100/90',
+                  itemClassName
+                )}
               >
-                <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+                <span className="flex min-w-0 items-center gap-2">
+                  {option.icon}
+                  <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+                </span>
                 <span className="absolute right-2 flex size-3.5 items-center justify-center">
                   <SelectPrimitive.ItemIndicator>
                     <VestrySelectionMenuCheckmark />

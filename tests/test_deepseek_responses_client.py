@@ -798,10 +798,11 @@ async def test_deepseek_rejects_tool_finish_without_a_complete_tool_call() -> No
 
 
 @pytest.mark.asyncio
-async def test_deepseek_rejects_unsafe_dsml_and_deduplicates_native_calls() -> None:
+async def test_deepseek_fails_closed_on_tool_free_dsml_and_deduplicates_native_calls(
+) -> None:
     token = f"{chr(0xFF5C)}DSML{chr(0xFF5C)}"
     rejected_dsml = (
-        f'<{token}tool_calls><{token}invoke name="not_offered">'
+        f'<{token}tool_calls><{token}invoke name="use_tool">'
         f"</{token}invoke></{token}tool_calls>"
     )
     duplicate_dsml = (
@@ -874,22 +875,15 @@ async def test_deepseek_rejects_unsafe_dsml_and_deduplicates_native_calls() -> N
     rejected_stream = await client.create(
         model="deepseek-v4-pro",
         input=[{"role": "user", "content": "Explain markup"}],
-        tools=tools,
+        tools=None,
         stream=True,
         extra_body={"provider_options": {"thinking": True}},
     )
-    rejected_events = [event async for event in rejected_stream]
-    assert [
-        event for event in rejected_events if isinstance(event, ResponseToolCall)
-    ] == []
-    assert (
-        "".join(
-            event.text
-            for event in rejected_events
-            if isinstance(event, ResponseTextDelta)
-        )
-        == rejected_dsml
-    )
+    rejected_events = []
+    with pytest.raises(RuntimeError, match="invalid DSML tool-call block"):
+        async for event in rejected_stream:
+            rejected_events.append(event)
+    assert rejected_events == []
 
     native_stream = await client.create(
         model="deepseek-v4-pro",

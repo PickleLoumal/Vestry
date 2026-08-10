@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
+    RootModel,
     StrictStr,
+    Tag,
     field_validator,
     model_validator,
 )
@@ -165,23 +169,29 @@ class _GoalProposalArguments(BaseModel):
     )
 
 
-class GoalDefinitionProposalArguments(_GoalProposalArguments):
-    action: Literal["create", "revise"]
-    goal_id: StrictStr | None = Field(
-        default=None,
-        min_length=1,
-        max_length=128,
-        description="Required for revise and forbidden for create.",
-    )
+class _GoalDefinitionProposalArguments(_GoalProposalArguments):
     definition: GoalDefinitionInput
 
-    @model_validator(mode="after")
-    def validate_action_identity(self) -> GoalDefinitionProposalArguments:
-        if self.action == "revise" and self.goal_id is None:
-            raise ValueError("goal_id is required for revise")
-        if self.action == "create" and self.goal_id is not None:
-            raise ValueError("goal_id is not valid for create")
-        return self
+
+class GoalDefinitionCreateProposalArguments(_GoalDefinitionProposalArguments):
+    action: Literal["create"]
+
+
+class GoalDefinitionReviseProposalArguments(_GoalDefinitionProposalArguments):
+    action: Literal["revise"]
+    goal_id: StrictStr = Field(min_length=1, max_length=128)
+
+
+class GoalDefinitionProposalArguments(
+    RootModel[
+        Annotated[
+            GoalDefinitionCreateProposalArguments
+            | GoalDefinitionReviseProposalArguments,
+            Field(discriminator="action"),
+        ]
+    ]
+):
+    """Action-discriminated Goal definition proposal arguments."""
 
 
 class GoalLifecycleProposalArguments(_GoalProposalArguments):
@@ -190,103 +200,190 @@ class GoalLifecycleProposalArguments(_GoalProposalArguments):
     reason: StrictStr | None = Field(default=None, max_length=2000)
 
 
-class GoalFundingBindingProposalArguments(_GoalProposalArguments):
-    action: Literal["bind", "rebind", "unbind"]
+class _GoalFundingBindingProposalArguments(_GoalProposalArguments):
     goal_id: StrictStr = Field(min_length=1, max_length=128)
-    funding_mode: Literal["existing", "virtual"] | None = Field(
-        default=None,
-        description="Required for bind and rebind; forbidden for unbind.",
-    )
-    existing_account_id: StrictStr | None = Field(
-        default=None,
-        min_length=1,
-        max_length=128,
-        description="Required only for existing-account bind or rebind.",
-    )
-    reason: StrictStr | None = Field(default=None, max_length=2000)
-
-    @model_validator(mode="after")
-    def validate_action_fields(self) -> GoalFundingBindingProposalArguments:
-        if self.action == "unbind":
-            if self.funding_mode is not None or self.existing_account_id is not None:
-                raise ValueError(
-                    "unbind does not accept funding_mode or existing_account_id"
-                )
-            return self
-        if self.funding_mode is None:
-            raise ValueError("bind and rebind require funding_mode")
-        if self.funding_mode == "existing":
-            if self.existing_account_id is None:
-                raise ValueError(
-                    "existing funding requires existing_account_id"
-                )
-        elif self.existing_account_id is not None:
-            raise ValueError(
-                "virtual funding does not accept existing_account_id"
-            )
-        return self
 
 
-class GoalFundsTransferProposalArguments(_GoalProposalArguments):
-    action: Literal["contribute", "release"]
+class _GoalExistingFundingProposalArguments(_GoalFundingBindingProposalArguments):
+    funding_mode: Literal["existing"]
+    existing_account_id: StrictStr = Field(min_length=1, max_length=128)
+
+
+class _GoalVirtualFundingProposalArguments(_GoalFundingBindingProposalArguments):
+    funding_mode: Literal["virtual"]
+
+
+class GoalFundingBindExistingProposalArguments(
+    _GoalExistingFundingProposalArguments
+):
+    action: Literal["bind"]
+
+
+class GoalFundingBindVirtualProposalArguments(
+    _GoalVirtualFundingProposalArguments
+):
+    action: Literal["bind"]
+
+
+class GoalFundingRebindExistingProposalArguments(
+    _GoalExistingFundingProposalArguments
+):
+    action: Literal["rebind"]
+    reason: StrictStr | None = Field(default=None, max_length=1000)
+
+
+class GoalFundingRebindVirtualProposalArguments(
+    _GoalVirtualFundingProposalArguments
+):
+    action: Literal["rebind"]
+    reason: StrictStr | None = Field(default=None, max_length=1000)
+
+
+class GoalFundingUnbindProposalArguments(
+    _GoalFundingBindingProposalArguments
+):
+    action: Literal["unbind"]
+    reason: StrictStr | None = Field(default=None, max_length=1000)
+
+
+def _funding_binding_variant(value: Any) -> str:
+    if isinstance(value, Mapping):
+        payload = value
+    elif isinstance(value, BaseModel):
+        payload = value.model_dump()
+    else:
+        return "invalid"
+    action = payload.get("action")
+    if action == "unbind":
+        return "unbind"
+    return f"{action}_{payload.get('funding_mode')}"
+
+
+GoalFundingBindingVariant = Annotated[
+    Annotated[GoalFundingBindExistingProposalArguments, Tag("bind_existing")]
+    | Annotated[GoalFundingBindVirtualProposalArguments, Tag("bind_virtual")]
+    | Annotated[
+        GoalFundingRebindExistingProposalArguments,
+        Tag("rebind_existing"),
+    ]
+    | Annotated[
+        GoalFundingRebindVirtualProposalArguments,
+        Tag("rebind_virtual"),
+    ]
+    | Annotated[GoalFundingUnbindProposalArguments, Tag("unbind")],
+    Discriminator(_funding_binding_variant),
+]
+
+
+class GoalFundingBindingProposalArguments(RootModel[GoalFundingBindingVariant]):
+    """Action-and-mode-discriminated funding-binding proposal arguments."""
+
+
+class _GoalFundsTransferProposalArguments(_GoalProposalArguments):
     goal_id: StrictStr = Field(min_length=1, max_length=128)
-    source_account_id: StrictStr | None = Field(
-        default=None,
-        min_length=1,
-        max_length=128,
-        description="Required for contribute and forbidden for release.",
-    )
-    destination_account_id: StrictStr | None = Field(
-        default=None,
-        min_length=1,
-        max_length=128,
-        description="Required for release and forbidden for contribute.",
-    )
     amount: GoalDecimal = Field(
         gt=0,
         description="Positive canonical decimal string in debited currency.",
     )
     settled_amount: GoalDecimal | None = Field(default=None, gt=0)
     executed_fx_rate: GoalDecimal | None = Field(default=None, gt=0)
-    fx_fee_amount: GoalDecimal | None = Field(default=None, ge=0)
-    fx_fee_currency: StrictStr | None = Field(
-        default=None,
-        min_length=3,
-        max_length=3,
+
+
+class _GoalFundsTransferWithFeeArguments(_GoalFundsTransferProposalArguments):
+    fx_fee_amount: GoalDecimal = Field(ge=0)
+    fx_fee_currency: StrictStr = Field(min_length=3, max_length=3)
+
+
+class GoalFundsContributeProposalArguments(_GoalFundsTransferProposalArguments):
+    action: Literal["contribute"]
+    source_account_id: StrictStr = Field(min_length=1, max_length=128)
+
+
+class GoalFundsContributeWithFeeProposalArguments(
+    _GoalFundsTransferWithFeeArguments
+):
+    action: Literal["contribute"]
+    source_account_id: StrictStr = Field(min_length=1, max_length=128)
+
+
+class GoalFundsReleaseProposalArguments(_GoalFundsTransferProposalArguments):
+    action: Literal["release"]
+    destination_account_id: StrictStr = Field(min_length=1, max_length=128)
+
+
+class GoalFundsReleaseWithFeeProposalArguments(
+    _GoalFundsTransferWithFeeArguments
+):
+    action: Literal["release"]
+    destination_account_id: StrictStr = Field(min_length=1, max_length=128)
+
+
+def _funds_transfer_variant(value: Any) -> str:
+    if isinstance(value, Mapping):
+        payload = value
+    elif isinstance(value, BaseModel):
+        payload = value.model_dump()
+    else:
+        return "invalid"
+    has_fee = (
+        payload.get("fx_fee_amount") is not None
+        or payload.get("fx_fee_currency") is not None
     )
-
-    @model_validator(mode="after")
-    def validate_action_fields(self) -> GoalFundsTransferProposalArguments:
-        if self.action == "contribute":
-            if self.source_account_id is None:
-                raise ValueError("contribute requires source_account_id")
-            if self.destination_account_id is not None:
-                raise ValueError(
-                    "contribute does not accept destination_account_id"
-                )
-        else:
-            if self.destination_account_id is None:
-                raise ValueError("release requires destination_account_id")
-            if self.source_account_id is not None:
-                raise ValueError("release does not accept source_account_id")
-        if (self.fx_fee_amount is None) != (self.fx_fee_currency is None):
-            raise ValueError(
-                "fx_fee_amount and fx_fee_currency must be provided together"
-            )
-        return self
+    return f"{payload.get('action')}_{'fee' if has_fee else 'no_fee'}"
 
 
-class GoalArchiveFxOverrideArguments(BaseModel):
+GoalFundsTransferVariant = Annotated[
+    Annotated[GoalFundsContributeProposalArguments, Tag("contribute_no_fee")]
+    | Annotated[
+        GoalFundsContributeWithFeeProposalArguments,
+        Tag("contribute_fee"),
+    ]
+    | Annotated[GoalFundsReleaseProposalArguments, Tag("release_no_fee")]
+    | Annotated[
+        GoalFundsReleaseWithFeeProposalArguments,
+        Tag("release_fee"),
+    ],
+    Discriminator(_funds_transfer_variant),
+]
+
+
+class GoalFundsTransferProposalArguments(RootModel[GoalFundsTransferVariant]):
+    """Action-and-fee-shape-discriminated Goal funds transfer arguments."""
+
+
+class _GoalArchiveFxOverrideArguments(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    settled_amount: GoalDecimal | None = Field(default=None, gt=0)
     executed_fx_rate: GoalDecimal | None = Field(default=None, gt=0)
 
-    @model_validator(mode="after")
-    def validate_override(self) -> GoalArchiveFxOverrideArguments:
-        if self.settled_amount is None and self.executed_fx_rate is None:
-            raise ValueError("FX override requires a settlement amount or rate")
-        return self
+
+class GoalArchiveSettlementOverrideArguments(_GoalArchiveFxOverrideArguments):
+    settled_amount: GoalDecimal = Field(gt=0)
+
+
+class GoalArchiveRateOverrideArguments(_GoalArchiveFxOverrideArguments):
+    executed_fx_rate: GoalDecimal = Field(gt=0)
+
+
+def _archive_fx_override_variant(value: Any) -> str:
+    if isinstance(value, Mapping):
+        payload = value
+    elif isinstance(value, BaseModel):
+        payload = value.model_dump()
+    else:
+        return "invalid"
+    return "settlement" if payload.get("settled_amount") is not None else "rate"
+
+
+GoalArchiveFxOverrideVariant = Annotated[
+    Annotated[GoalArchiveSettlementOverrideArguments, Tag("settlement")]
+    | Annotated[GoalArchiveRateOverrideArguments, Tag("rate")],
+    Discriminator(_archive_fx_override_variant),
+]
+
+
+class GoalArchiveFxOverrideArguments(RootModel[GoalArchiveFxOverrideVariant]):
+    """Structurally complete FX settlement override."""
 
 
 class GoalArchiveProposalArguments(_GoalProposalArguments):
@@ -307,7 +404,10 @@ class GoalArchiveProposalArguments(_GoalProposalArguments):
         for mapping in (self.replacement_account_ids, self.fx_overrides):
             if any(not str(key).strip() for key in mapping):
                 raise ValueError("Goal archive mapping keys cannot be blank")
-        if any(not str(value).strip() for value in self.replacement_account_ids.values()):
+        if any(
+            not str(value).strip()
+            for value in self.replacement_account_ids.values()
+        ):
             raise ValueError("replacement account ids cannot be blank")
         return self
 
@@ -595,9 +695,9 @@ def _provider_safe_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
 
     definitions = dict(schema.get("$defs") or {})
 
-    def normalize(value: Any) -> Any:
+    def normalize(value: Any, *, union_variant: bool = False) -> Any:
         if isinstance(value, list):
-            return [normalize(item) for item in value]
+            return [normalize(item, union_variant=union_variant) for item in value]
         if not isinstance(value, dict):
             return value
         reference = value.get("$ref")
@@ -607,17 +707,28 @@ def _provider_safe_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(resolved, dict):
                 raise ValueError(f"Unresolved Goal tool schema ref: {reference}")
             return normalize(
-                {**resolved, **{k: v for k, v in value.items() if k != "$ref"}}
+                {**resolved, **{k: v for k, v in value.items() if k != "$ref"}},
+                union_variant=union_variant,
             )
         normalized: dict[str, Any] = {}
         for key, item in value.items():
             if key == "$defs":
                 continue
+            if key == "discriminator":
+                continue
+            if key == "oneOf" and isinstance(item, list):
+                normalized["anyOf"] = [
+                    normalize(variant, union_variant=True) for variant in item
+                ]
+                continue
+            if key == "const" and union_variant:
+                normalized["enum"] = [item]
+                continue
             # JSON Schema's title annotation is a string. A property named
             # "title" maps to its own schema object and must remain callable.
             if key == "title" and isinstance(item, str):
                 continue
-            normalized[key] = normalize(item)
+            normalized[key] = normalize(item, union_variant=union_variant)
         variants = normalized.get("anyOf")
         if isinstance(variants, list) and len(variants) == 2:
             non_null = [
@@ -634,7 +745,8 @@ def _provider_safe_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
     result = normalize(schema)
     if not isinstance(result, dict):
         raise TypeError("Goal tool schema must be an object")
-    result["additionalProperties"] = False
+    if result.get("type") == "object":
+        result.setdefault("additionalProperties", False)
     return result
 
 

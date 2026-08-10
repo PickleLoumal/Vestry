@@ -1,8 +1,20 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import type { TransactionEditorDialog } from '@/components/transactions/TransactionEditorDialog'
+import { fireEvent, render, screen } from '@testing-library/react'
+import type { ComponentProps } from 'react'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const transactionDialogMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/components/goals/GoalFundingArchiveDialog', () => ({
   GoalFundingArchiveDialog: () => <div>Archive funded Goal</div>,
+}))
+
+vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
+  TransactionEditorDialog: (props: ComponentProps<typeof TransactionEditorDialog>) => {
+    transactionDialogMock(props)
+    return props.open ? <dialog open>Transaction transfer</dialog> : null
+  },
 }))
 
 import { GoalFundingActions } from './GoalFundingActions'
@@ -46,17 +58,65 @@ const goal = {
 }
 
 describe('GoalFundingActions', () => {
+  beforeEach(() => {
+    transactionDialogMock.mockClear()
+  })
+
+  function renderActions() {
+    return render(
+      <MemoryRouter>
+        <GoalFundingActions goal={goal} />
+      </MemoryRouter>
+    )
+  }
+
   it('offers explicit contribution, release, and atomic archive operations', () => {
-    render(<GoalFundingActions goal={goal} />)
+    renderActions()
 
     expect(screen.getByRole('button', { name: 'Add funds' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Release funds' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument()
   })
 
+  it('opens the shared transfer composer once with the Goal account fixed on the correct side', () => {
+    renderActions()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add funds' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('Transaction transfer')
+    expect(transactionDialogMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        open: true,
+        initialType: 'transfer',
+        initialSourceAccountId: null,
+        initialDestinationAccountId: 'goal-account',
+        initialDescription: 'Add funds to Japan trip',
+        lockType: true,
+        lockSourceAccount: false,
+        lockDestinationAccount: true,
+      })
+    )
+
+    transactionDialogMock.mock.lastCall?.[0].onOpenChange(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Release funds' }))
+    expect(transactionDialogMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        open: true,
+        initialType: 'transfer',
+        initialSourceAccountId: 'goal-account',
+        initialDestinationAccountId: null,
+        initialDescription: 'Release funds from Japan trip',
+        lockType: true,
+        lockSourceAccount: true,
+        lockDestinationAccount: false,
+      })
+    )
+  })
+
   it('does not expose money operations after the lifecycle is archived', () => {
     const { container } = render(
-      <GoalFundingActions goal={{ ...goal, lifecycle_state: 'archived' }} />
+      <MemoryRouter>
+        <GoalFundingActions goal={{ ...goal, lifecycle_state: 'archived' }} />
+      </MemoryRouter>
     )
 
     expect(container).toBeEmptyDOMElement()

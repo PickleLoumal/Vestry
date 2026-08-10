@@ -161,12 +161,14 @@ const wsMocks = vi.hoisted(() => {
     getLastSeq = vi.fn(() => 0)
     resetSessionSeq = vi.fn()
     resetAllSessionState = vi.fn()
+    canonicalSeq = 0
 
     emitSidecar(envelope: RuntimeEnvelope) {
       this.handlers.onSidecarEnvelope?.(envelope)
     }
-    emitCanonical(message: CanonicalChatNotification) {
-      this.handlers.onCanonicalNotification?.(message)
+    emitCanonical(message: CanonicalChatNotification, globalSeq = ++this.canonicalSeq) {
+      this.canonicalSeq = Math.max(this.canonicalSeq, globalSeq)
+      this.handlers.onCanonicalNotification?.(message, globalSeq)
     }
     replayComplete(seq = 0) {
       this.handlers.onReplayComplete?.(seq)
@@ -187,7 +189,7 @@ vi.mock('@/shared/api/ws', () => ({
 // Imported after the ws mock so the provider picks up the fake client.
 import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
 
-const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: 2, event })
+const env = (event: RuntimeStreamEvent, globalSeq = 2): RuntimeEnvelope => ({ globalSeq, event })
 
 const turnStarted = (runId: string): CanonicalChatNotification => ({
   type: 'turn/started',
@@ -271,12 +273,12 @@ const turnCompleted = (runId: string): CanonicalChatNotification => ({
 })
 
 const emitCompletedReplay = (runId: string, input: string, text: string) => {
-  client()?.emitCanonical(turnStarted(runId))
-  client()?.emitCanonical(userItemStarted(runId, input))
-  client()?.emitCanonical(agentItemStarted(runId))
-  client()?.emitCanonical(agentItemCompleted(runId, text))
-  client()?.emitSidecar(env(answerDocument(runId, text)))
-  client()?.emitCanonical(turnCompleted(runId))
+  client()?.emitCanonical(turnStarted(runId), 1)
+  client()?.emitCanonical(userItemStarted(runId, input), 2)
+  client()?.emitCanonical(agentItemStarted(runId), 3)
+  client()?.emitCanonical(agentItemCompleted(runId, text), 4)
+  client()?.emitSidecar(env(answerDocument(runId, text), 5))
+  client()?.emitCanonical(turnCompleted(runId), 6)
 }
 
 let storage: Record<string, string> = {}
@@ -554,7 +556,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
     act(() => {
       emitCompletedReplay('run-1', 'stored question', 'Stored answer')
-      client()?.replayComplete(2, 'events')
+      client()?.replayComplete(6)
     })
 
     await waitFor(() => {
@@ -586,15 +588,74 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
     act(() => {
       emitCompletedReplay('read-run', 'stored question', 'Stored answer')
-      client()?.replayComplete(2, 'events')
+      client()?.replayComplete(6)
     })
 
     await waitFor(() => {
       expect(mocks.customFetch).toHaveBeenCalledWith('/agents/sessions/read-session/read-state', {
         method: 'PUT',
-        body: { through_global_seq: 2 },
+        body: { through_global_seq: 6 },
       })
     })
+  })
+
+  it('advances from an approved permission record to the exact terminal record sequence', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'read-live-session'
+    mocks.customFetch.mockResolvedValue({ is_unread: false })
+
+    const { useChatPageController } = await import('../useChatPageController')
+    renderHook(() => useChatPageController(), { wrapper })
+
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('read-live-session', expect.any(Number))
+    })
+    act(() => client()?.replayComplete(0))
+
+    const permissionRequest = {
+      event: 'tool_permission_request',
+      run_id: 'read-live-run',
+      sequence: 1,
+      call_id: 'call-bind-account',
+      tool_name: 'propose_goal_funding_binding',
+      arguments: {},
+      reason: 'Approval required.',
+      matched_rule: 'requires-user-interaction',
+    } as RuntimeStreamEvent
+
+    act(() => {
+      client()?.emitCanonical(turnStarted('read-live-run'), 2200)
+      client()?.emitSidecar(env(permissionRequest, 2305))
+      client()?.emitCanonical(turnCompleted('read-live-run'), 3196)
+    })
+
+    await waitFor(() => {
+      const readStateCalls = mocks.customFetch.mock.calls.filter(([path]) =>
+        String(path).endsWith('/read-state')
+      )
+      expect(readStateCalls.at(-1)?.[1]).toEqual({
+        method: 'PUT',
+        body: { through_global_seq: 3196 },
+      })
+    })
+  })
+
+  it('does not write read state before replay or for a fresh empty session', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'fresh-session'
+
+    const { useChatPageController } = await import('../useChatPageController')
+    renderHook(() => useChatPageController(), { wrapper })
+
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('fresh-session', expect.any(Number))
+    })
+    expect(mocks.customFetch).not.toHaveBeenCalled()
+
+    act(() => {
+      client()?.replayComplete(0)
+    })
+    await act(async () => {})
+
+    expect(mocks.customFetch).not.toHaveBeenCalled()
   })
 
   it('retries a rendered read cursor after a transient persistence failure', async () => {
@@ -605,9 +666,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
     await waitFor(() => {
       expect(client()?.connect).toHaveBeenCalledWith('retry-read-session', expect.any(Number))
-      expect(mocks.customFetch).toHaveBeenCalled()
     })
-    mocks.customFetch.mockClear()
     mocks.customFetch
       .mockRejectedValueOnce(new TypeError('Network request failed'))
       .mockResolvedValue({ is_unread: false })
@@ -615,7 +674,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
     act(() => {
       emitCompletedReplay('retry-read-run', 'stored question', 'Stored answer')
-      client()?.replayComplete(2, 'events')
+      client()?.replayComplete(6)
     })
     await act(async () => {})
 
@@ -634,15 +693,13 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
     await waitFor(() => {
       expect(client()?.connect).toHaveBeenCalledWith('missing-read-session', expect.any(Number))
-      expect(mocks.customFetch).toHaveBeenCalled()
     })
-    mocks.customFetch.mockClear()
     mocks.customFetch.mockRejectedValue(new FakeApiError(404, { detail: 'Session not found' }))
     vi.useFakeTimers()
 
     act(() => {
       emitCompletedReplay('missing-read-run', 'stored question', 'Stored answer')
-      client()?.replayComplete(2, 'events')
+      client()?.replayComplete(6)
     })
     await act(async () => {})
 
@@ -664,7 +721,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     const { result } = renderHook(() => useChatPageController(), { wrapper })
 
     act(() => {
-      client()?.replayComplete(0, 'events')
+      client()?.replayComplete(0)
     })
 
     act(() => {
@@ -691,7 +748,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       expect(client()).not.toBeNull()
     })
     act(() => {
-      client()?.replayComplete(0, 'events')
+      client()?.replayComplete(0)
     })
 
     // Kick off a turn on the current session.
@@ -709,11 +766,11 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(sentOps().some((op) => (op as { op?: string }).op === 'interrupt')).toBe(false)
     await waitFor(() => {
       expect(client()?.connect).toHaveBeenCalledWith(otherSessionId, expect.any(Number))
-      expect(mocks.customFetch).toHaveBeenCalledWith(
-        `/agents/sessions/${otherSessionId}/read-state`,
-        { method: 'PUT', body: {} }
-      )
     })
+    expect(mocks.customFetch).not.toHaveBeenCalledWith(
+      `/agents/sessions/${otherSessionId}/read-state`,
+      expect.anything()
+    )
   })
 
   it('does not restore another user active session from the legacy global key', async () => {

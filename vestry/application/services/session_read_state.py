@@ -33,7 +33,7 @@ class SessionReadStateRepository(Protocol):
         session_id: str,
         *,
         user_id: str,
-        through_global_seq: int | None = None,
+        through_global_seq: int,
     ) -> SessionReadState | None: ...
 
     async def count_unread_automation_sessions(self, *, user_id: str) -> int: ...
@@ -67,7 +67,7 @@ class SessionReadStateService:
         *,
         session_id: str,
         user_id: str,
-        through_global_seq: int | None = None,
+        through_global_seq: int,
     ) -> SessionReadState | None:
         return await self._repository.mark_read(
             session_id,

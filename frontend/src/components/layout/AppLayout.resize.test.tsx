@@ -64,20 +64,10 @@ function RouteProbe() {
 describe('AppLayout sidebar resize', () => {
   beforeEach(() => {
     routeRenderCount = 0
+    window.localStorage.clear()
   })
 
-  it('coalesces pointer moves without re-rendering the active route', () => {
-    let frameCallback: FrameRequestCallback | null = null
-    const requestFrame = vi
-      .spyOn(window, 'requestAnimationFrame')
-      .mockImplementation((callback) => {
-        frameCallback = callback
-        return 1
-      })
-    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {
-      frameCallback = null
-    })
-
+  it('uses the Codex resize lifecycle without re-rendering the active route', () => {
     const { container } = render(
       <MemoryRouter initialEntries={['/chat']}>
         <Routes>
@@ -90,8 +80,12 @@ describe('AppLayout sidebar resize', () => {
 
     const sidebar = container.querySelector<HTMLElement>('[data-app-sidebar]')
     expect(sidebar).not.toBeNull()
+    const resizeHandle = screen.getByRole('separator')
+    expect(resizeHandle).toHaveAttribute('aria-orientation', 'vertical')
+    expect(resizeHandle).toHaveClass('w-4', 'translate-x-2')
 
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Resize navigation sidebar' }), {
+    fireEvent.pointerDown(resizeHandle, {
+      button: 0,
       clientX: 248,
     })
 
@@ -102,21 +96,23 @@ describe('AppLayout sidebar resize', () => {
     fireEvent.pointerMove(window, { clientX: 296 })
     fireEvent.pointerMove(window, { clientX: 310 })
 
-    expect(requestFrame).toHaveBeenCalledTimes(1)
-    frameCallback?.(16)
-    expect(sidebar?.style.getPropertyValue('--app-sidebar-width')).toBe('310px')
+    expect(sidebar?.style.getPropertyValue('--app-sidebar-width')).toBe('337px')
     expect(routeRenderCount).toBe(1)
 
     fireEvent.pointerMove(window, { clientX: 312 })
-    frameCallback?.(24)
-    expect(sidebar?.style.getPropertyValue('--app-sidebar-width')).toBe('312px')
+    expect(sidebar?.style.getPropertyValue('--app-sidebar-width')).toBe('339px')
 
-    fireEvent.pointerUp(window)
+    fireEvent.pointerUp(window, { clientX: 312 })
     expect(routeRenderCount).toBe(1)
     expect(document.documentElement).not.toHaveAttribute('data-app-sidebar-resizing')
+    expect(window.localStorage.getItem('sidebar-width')).toBe('339')
+
+    fireEvent.click(resizeHandle, { detail: 2 })
+    expect(sidebar?.style.getPropertyValue('--app-sidebar-width')).toBe('275px')
+    expect(window.localStorage.getItem('sidebar-width')).toBe('275')
   })
 
-  it('lets the center drag gap collapse before the spend toolbar overflows', () => {
+  it('promotes the spend summary to the full desktop toolbar width', () => {
     const { container } = render(
       <MemoryRouter initialEntries={['/chat']}>
         <Routes>
@@ -128,7 +124,6 @@ describe('AppLayout sidebar resize', () => {
     )
 
     expect(screen.getByTestId('app-layout-spend-toolbar')).toBeInTheDocument()
-    expect(container.querySelector('[data-app-toolbar-spacer]')).toHaveClass('min-w-3')
-    expect(container.querySelector('[data-app-toolbar-spacer]')).not.toHaveClass('min-w-[192px]')
+    expect(container.querySelector('[data-app-toolbar-spacer]')).not.toBeInTheDocument()
   })
 })

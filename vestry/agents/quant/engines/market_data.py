@@ -7,8 +7,9 @@ Replaces hardcoded DEFAULT_RATES with real-time market data.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import pandas as pd
 
@@ -19,6 +20,41 @@ if TYPE_CHECKING:
     from vestry.agents.scout.sources import AsyncMarketDataClient
 
 logger = get_logger(__name__)
+
+_FX_PROVIDER_TIMEOUT_SECONDS = 5.0
+_FXResult = TypeVar("_FXResult")
+_fx_inflight: dict[tuple[object, ...], asyncio.Task[Any]] = {}
+_fx_inflight_lock = asyncio.Lock()
+
+
+async def _bounded_fx_singleflight(
+    key: tuple[object, ...],
+    operation: Callable[[], Awaitable[_FXResult]],
+    *,
+    timeout_value: _FXResult,
+) -> _FXResult:
+    """Share one bounded FX provider call across concurrent request sessions."""
+
+    async with _fx_inflight_lock:
+        task = _fx_inflight.get(key)
+        if task is None:
+
+            async def run() -> _FXResult:
+                try:
+                    async with asyncio.timeout(_FX_PROVIDER_TIMEOUT_SECONDS):
+                        return await operation()
+                except TimeoutError:
+                    logger.warning("market_data_fx_timeout", key=key)
+                    return timeout_value
+                finally:
+                    current_task = asyncio.current_task()
+                    async with _fx_inflight_lock:
+                        if _fx_inflight.get(key) is current_task:
+                            _fx_inflight.pop(key, None)
+
+            task = asyncio.create_task(run(), name=f"fx-provider-{key[0]}")
+            _fx_inflight[key] = task
+    return await asyncio.shield(task)
 
 # Fallback imports for direct data access
 try:
@@ -132,6 +168,23 @@ class MarketDataEngine:
         if base == quote:
             return 1.0
 
+        return await _bounded_fx_singleflight(
+            ("current", base, quote),
+            lambda: self._get_fx_pair_rate_uncached(
+                base,
+                quote,
+                allow_fallback=allow_fallback,
+            ),
+            timeout_value=None,
+        )
+
+    async def _get_fx_pair_rate_uncached(
+        self,
+        base: str,
+        quote: str,
+        *,
+        allow_fallback: bool,
+    ) -> float | None:
         if self.scout:
             try:
                 snapshots = await self.scout.snapshot([f"{base}{quote}"])
@@ -177,12 +230,16 @@ class MarketDataEngine:
             return dict.fromkeys(requested_dates, 1.0)
         if not yf:
             return {}
-        return await asyncio.to_thread(
-            self._fetch_historical_fx_pair_yfinance,
-            base,
-            quote,
-            requested_dates,
-            max_lookback_days,
+        return await _bounded_fx_singleflight(
+            ("historical", base, quote, requested_dates, max_lookback_days),
+            lambda: asyncio.to_thread(
+                self._fetch_historical_fx_pair_yfinance,
+                base,
+                quote,
+                requested_dates,
+                max_lookback_days,
+            ),
+            timeout_value={},
         )
 
     def _fetch_historical_fx_pair_yfinance(

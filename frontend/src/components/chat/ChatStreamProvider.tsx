@@ -18,6 +18,7 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   invalidateChatSessionList,
   isChatSessionAttentionEvent,
+  isChatTerminalAttentionStatus,
 } from '@/features/chat/sessionListLifecycle'
 import { captureTelemetryEvent } from '@/lib/telemetry'
 import {
@@ -67,7 +68,11 @@ type ChatOwnerIntent =
     }
 
 type ChatThreadFrame =
-  | { kind: 'canonical'; message: Parameters<ChatTranscriptStore['ingestCanonical']>[1] }
+  | {
+      kind: 'canonical'
+      message: Parameters<ChatTranscriptStore['ingestCanonical']>[1]
+      globalSeq: number
+    }
   | { kind: 'sidecar'; envelope: Parameters<ChatTranscriptStore['ingestSidecarEnvelope']>[1] }
   | { kind: 'session-state'; message: Parameters<ChatTranscriptStore['applySessionState']>[1] }
   | { kind: 'replica'; replica: ChatTranscriptReplica }
@@ -146,7 +151,7 @@ function handleTerminalAttention(
   replayingSessionIds: ReadonlySet<string>,
   replayAttentionSessionIds: Set<string>
 ): void {
-  if (status !== 'completed' && status !== 'failed') return
+  if (!isChatTerminalAttentionStatus(status)) return
   if (replayingSessionIds.has(sessionId)) {
     replayAttentionSessionIds.add(sessionId)
     return
@@ -327,7 +332,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       windowCoordinatorRef.current.subscribeFrames((sessionId, rawFrame) => {
         const frame = rawFrame as ChatThreadFrame
         if (frame.kind === 'canonical') {
-          store.ingestCanonical(sessionId, frame.message)
+          store.ingestCanonical(sessionId, frame.message, frame.globalSeq)
         } else if (frame.kind === 'sidecar') {
           store.ingestSidecarEnvelope(sessionId, frame.envelope)
         } else if (frame.kind === 'session-state') {
@@ -383,12 +388,13 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
             }
           }
         },
-        onCanonicalNotification: (message) => {
+        onCanonicalNotification: (message, globalSeq) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
-          storeRef.current?.ingestCanonical(sessionId, message)
+          storeRef.current?.ingestCanonical(sessionId, message, globalSeq)
           windowCoordinatorRef.current.publishThreadFrame(sessionId, {
             kind: 'canonical',
             message,
+            globalSeq,
           } satisfies ChatThreadFrame)
           if (
             message.type !== 'item/agentMessage/delta' ||
@@ -570,7 +576,16 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       const clientStatus = client.getStatus?.() ?? 'idle'
       if (currentSessionIdRef.current === sessionId) setStatus(clientStatus)
       if (clientStatus === 'open') {
-        completeOwnerReplay(sessionId)
+        // `open` only means the socket handshake completed. A newly opened
+        // socket can still be replaying its after_seq snapshot, so it must not
+        // release queued mutations until onReplayComplete establishes the
+        // snapshot + live-subscription boundary.
+        if (
+          !replayingSessionIdsRef.current.has(sessionId) &&
+          activeStore.getSnapshot(sessionId).historyReady
+        ) {
+          completeOwnerReplay(sessionId)
+        }
         return
       }
       if (clientStatus === 'connecting') return
@@ -1059,20 +1074,10 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   )
 
   ownerIntentHandlerRef.current = async (sessionId, intent) => {
-    const queueSnapshot = turnQueueRef.current.snapshot(sessionId)
-    const activeRun = store.peekActiveRun(sessionId)
-    const canRouteBeforeReplay =
-      activeRun?.runId != null ||
-      queueSnapshot.activeTurnId != null ||
-      queueSnapshot.startPending != null ||
-      store.getSnapshot(sessionId).isProcessing
-    const isCriticalTurnIntent =
-      intent.kind === 'submit' ||
-      intent.kind === 'interrupt' ||
-      intent.kind === 'steer-queued' ||
-      intent.kind === 'retry-queued' ||
-      intent.kind === 'resume-queue'
-    if (!isCriticalTurnIntent || !canRouteBeforeReplay) {
+    // Match Codex's resume boundary: mutations wait for a complete snapshot
+    // plus live subscription. Interrupt alone may bypass recovery so stopping
+    // an already-running turn remains immediate.
+    if (intent.kind !== 'interrupt') {
       await waitForOwnerReplay(sessionId)
     }
     switch (intent.kind) {

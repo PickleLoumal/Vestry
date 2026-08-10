@@ -664,6 +664,12 @@ jobs:
           tag="$RELEASE_TAG"
           RELEASE_DEFAULT_BRANCH="$(gh api "repos/${RELEASE_REPOSITORY}" --jq '.default_branch')"
           test -n "$RELEASE_DEFAULT_BRANCH"
+          notes_file="${RUNNER_TEMP}/vestry-release-notes.md"
+          node desktop/scripts/render-changelog-release-notes.mjs \
+            --version "$RELEASE_VERSION" \
+            --source-sha "$RELEASE_SOURCE_SHA" \
+            --output "$notes_file"
+          test -s "$notes_file"
           manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
           assets=(
             "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg"
@@ -674,17 +680,14 @@ jobs:
             gh release upload "$tag" "${assets[@]}" --clobber --repo "$RELEASE_REPOSITORY"
             if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
               gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
-                --prerelease=false --latest --title "Vestry ${tag}"
+                --prerelease=false --latest --title "Vestry ${tag}" \
+                --notes-file "$notes_file"
             else
               gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
-                --prerelease --title "Vestry ${tag} beta"
+                --prerelease --title "Vestry ${tag} beta" \
+                --notes-file "$notes_file"
             fi
           else
-            notes_file="${RUNNER_TEMP}/vestry-release-notes.md"
-            printf '%s\n' \
-              "Signed and notarized Vestry ${tag} for the ${RELEASE_CHANNEL} update channel." \
-              "" \
-              "Build provenance: ${RELEASE_SOURCE_SHA}" > "$notes_file"
             release_args=(
               --repo "$RELEASE_REPOSITORY"
               --target "$RELEASE_DEFAULT_BRANCH"

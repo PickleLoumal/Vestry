@@ -11,6 +11,7 @@ only one runtime-event-to-Codex mapping.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -39,6 +40,9 @@ _LEGACY_COLUMNS = {
     ("rag_session_meta", "active_tip_interaction_id"),
     ("chat_thread_forks", "session_id"),
 }
+_HARD_CUT_LOCK_TIMEOUT_SECONDS = 30
+_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS = 90
+_REPLAY_ORDER_MIGRATION = "20260810-canonical-replay-terminal-order-v1"
 
 
 def _migration_section(source: str, name: str) -> str:
@@ -149,7 +153,8 @@ async def _materialize_legacy_turns(memory: MemoryService) -> None:
             FROM rag_session_meta
             WHERE user_id IS NOT NULL
             ON CONFLICT (user_id, thread_id) DO NOTHING
-            """
+            """,
+            timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
         )
 
 
@@ -169,7 +174,8 @@ async def _project_canonical_records(memory: MemoryService) -> None:
               ON turn.session_id = event.session_id
              AND turn.turn_id = event.run_id
             ORDER BY event.global_seq
-            """
+            """,
+            timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
         )
     for row in rows:
         record = ChatRunEventStore.record_from_row(row)
@@ -203,7 +209,8 @@ async def _materialize_legacy_fork_snapshots(memory: MemoryService) -> None:
             FROM inherited
             WHERE turn.user_id = inherited.user_id
               AND turn.session_id = inherited.thread_id
-            """
+            """,
+            timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
         )
         await conn.execute(
             """
@@ -532,10 +539,18 @@ async def migrate_legacy_chat_hardcut(memory: MemoryService) -> bool:
     """Migrate one local legacy chat store and return whether work was done."""
 
     async with memory._connection() as lock_conn:
-        await lock_conn.execute(
-            "SELECT pg_advisory_lock(hashtextextended($1, 0))",
-            "vestry:canonical-chat-hardcut:v1",
-        )
+        try:
+            await asyncio.wait_for(
+                lock_conn.execute(
+                    "SELECT pg_advisory_lock(hashtextextended($1, 0))",
+                    "vestry:canonical-chat-hardcut:v1",
+                ),
+                timeout=_HARD_CUT_LOCK_TIMEOUT_SECONDS,
+            )
+        except TimeoutError as exc:
+            raise RuntimeError(
+                "timed out waiting for canonical chat migration ownership"
+            ) from exc
         try:
             if not await _legacy_schema_present(lock_conn):
                 return False
@@ -551,4 +566,181 @@ async def migrate_legacy_chat_hardcut(memory: MemoryService) -> bool:
             )
 
 
-__all__ = ["legacy_event_normalization_sql", "migrate_legacy_chat_hardcut"]
+async def migrate_canonical_replay_order(memory: MemoryService) -> bool:
+    """Put transcript items before their terminal record exactly once.
+
+    The first hard-cut projected legacy rows in raw persistence order. Some
+    legacy user items were committed after ``run_completed`` and therefore
+    revived a finished turn when replayed. Rebuild sequence numbers from turn
+    ordinal and protocol lifecycle while preserving each user's read cursor.
+    """
+
+    async with memory._connection() as conn, conn.transaction():
+        await conn.execute("SET LOCAL lock_timeout = '30s'")
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            "vestry:canonical-replay-order:v1",
+        )
+        await conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_schema_migrations (
+                name TEXT PRIMARY KEY,
+                applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
+        if await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM chat_schema_migrations WHERE name = $1)",
+            _REPLAY_ORDER_MIGRATION,
+        ):
+            return False
+
+        await conn.execute(
+            """
+            CREATE TEMP TABLE chat_replay_order_repair ON COMMIT DROP AS
+            WITH misordered_threads AS (
+                SELECT record.user_id, record.thread_id
+                FROM chat_protocol_records AS record
+                GROUP BY record.user_id, record.thread_id, record.turn_id
+                HAVING
+                    min(record.sequence) FILTER (
+                        WHERE record.record_kind = 'turn_completed'
+                    )
+                    < max(record.sequence) FILTER (
+                        WHERE record.record_kind IN (
+                            'item_started', 'item_delta', 'item_completed', 'error'
+                        )
+                    )
+            ), candidate_threads AS (
+                SELECT DISTINCT user_id, thread_id
+                FROM misordered_threads
+            ), affected AS (
+                SELECT candidate.user_id, candidate.thread_id
+                FROM candidate_threads AS candidate
+                WHERE NOT EXISTS (
+                      SELECT 1
+                      FROM chat_turns AS active
+                      WHERE active.user_id = candidate.user_id
+                        AND active.session_id = candidate.thread_id
+                        AND active.status = 'inProgress'
+                  )
+            )
+            SELECT
+                record.*,
+                record.sequence AS old_sequence,
+                row_number() OVER (
+                    PARTITION BY record.user_id, record.thread_id
+                    ORDER BY
+                        turn.ordinal,
+                        CASE record.record_kind
+                            WHEN 'turn_started' THEN 0
+                            WHEN 'turn_completed' THEN 2
+                            WHEN 'sidecar' THEN 3
+                            WHEN 'context_marker' THEN 3
+                            ELSE 1
+                        END,
+                        record.sequence
+                ) AS new_sequence
+            FROM chat_protocol_records AS record
+            JOIN affected
+              ON affected.user_id = record.user_id
+             AND affected.thread_id = record.thread_id
+            JOIN chat_turns AS turn
+              ON turn.user_id = record.user_id
+             AND turn.session_id = record.thread_id
+             AND turn.turn_id = record.turn_id
+            """,
+            timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+        )
+        await conn.execute(
+            """
+            CREATE INDEX chat_replay_order_repair_thread_idx
+            ON chat_replay_order_repair (user_id, thread_id, old_sequence)
+            """,
+            timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+        )
+        affected_count = int(
+            await conn.fetchval(
+                """
+                SELECT COUNT(DISTINCT (user_id, thread_id))
+                FROM chat_replay_order_repair
+                """
+            )
+        )
+        if affected_count:
+            await conn.execute(
+                """
+                DELETE FROM chat_protocol_records AS record
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM chat_replay_order_repair AS repair
+                    WHERE repair.user_id = record.user_id
+                      AND repair.thread_id = record.thread_id
+                )
+                """,
+                timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+            )
+            await conn.execute(
+                """
+                INSERT INTO chat_protocol_records (
+                    user_id, thread_id, turn_id, sequence,
+                    source_key, source_sequence, record_kind,
+                    payload, context_only, created_at
+                )
+                SELECT
+                    user_id, thread_id, turn_id, new_sequence,
+                    source_key, source_sequence, record_kind,
+                    payload, context_only, created_at
+                FROM chat_replay_order_repair
+                ORDER BY user_id, thread_id, new_sequence
+                """,
+                timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+            )
+            await conn.execute(
+                """
+                UPDATE chat_session_read_state AS cursor
+                SET last_read_global_seq = coalesce((
+                        SELECT max(repair.new_sequence)
+                        FROM chat_replay_order_repair AS repair
+                        WHERE repair.user_id = cursor.user_id
+                          AND repair.thread_id = cursor.session_id
+                          AND repair.old_sequence <= cursor.last_read_global_seq
+                    ), 0),
+                    updated_at = NOW()
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM chat_replay_order_repair AS repair
+                    WHERE repair.user_id = cursor.user_id
+                      AND repair.thread_id = cursor.session_id
+                )
+                """,
+                timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+            )
+            await conn.execute(
+                """
+                UPDATE chat_protocol_thread_state AS state
+                SET next_sequence = repair.next_sequence,
+                    updated_at = NOW()
+                FROM (
+                    SELECT user_id, thread_id, max(new_sequence) + 1 AS next_sequence
+                    FROM chat_replay_order_repair
+                    GROUP BY user_id, thread_id
+                ) AS repair
+                WHERE state.user_id = repair.user_id
+                  AND state.thread_id = repair.thread_id
+                """,
+                timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+            )
+
+        await conn.execute(
+            "INSERT INTO chat_schema_migrations (name) VALUES ($1)",
+            _REPLAY_ORDER_MIGRATION,
+        )
+        return bool(affected_count)
+
+
+__all__ = [
+    "legacy_event_normalization_sql",
+    "migrate_canonical_replay_order",
+    "migrate_legacy_chat_hardcut",
+]

@@ -6,7 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { GoalDefinitionInputPurpose } from './goalDefinitionInputPurpose'
-import type { GoalImportance } from './goalImportance'
+import type { GoalPriority } from './goalPriority'
 import type { GoalFactorRuleInput } from './goalFactorRuleInput'
 import type { GoalDefinitionInputFundingPlan } from './goalDefinitionInputFundingPlan'
 
@@ -17,7 +17,7 @@ export interface GoalDefinitionInput {
    */
   title: string
   purpose?: GoalDefinitionInputPurpose
-  importance?: GoalImportance
+  priority?: GoalPriority
   effective_from: string
   /** @maxItems 12 */
   factors?: GoalFactorRuleInput[]

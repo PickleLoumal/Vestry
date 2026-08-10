@@ -5,11 +5,11 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { SessionReadStateUpdateThroughGlobalSeq } from './sessionReadStateUpdateThroughGlobalSeq'
 
 /**
  * Advance a session's read cursor through an already-rendered event.
  */
 export interface SessionReadStateUpdate {
-  through_global_seq?: SessionReadStateUpdateThroughGlobalSeq
+  /** @minimum 0 */
+  through_global_seq: number
 }

@@ -1,16 +1,12 @@
 {
   "evidence_configs": {
     "Skill": {
-      "extractors": [
-        "extract_no_evidence"
-      ],
+      "extractors": [],
       "source_override": null,
       "summary": "Learning skill"
     },
     "ask_user_question": {
-      "extractors": [
-        "extract_no_evidence"
-      ],
+      "extractors": [],
       "source_override": null,
       "summary": "Ask user question"
     },
@@ -64,9 +60,7 @@
       "summary": "Reading Goal definition"
     },
     "goal_factor_catalog_read": {
-      "extractors": [
-        "extract_no_evidence"
-      ],
+      "extractors": [],
       "source_override": null,
       "summary": "Reading Goal factor catalog"
     },
@@ -200,9 +194,7 @@
       "summary": "Formula evaluation"
     },
     "quant_get_accounts": {
-      "extractors": [
-        "extract_no_evidence"
-      ],
+      "extractors": [],
       "source_override": null,
       "summary": "Account schema"
     },
@@ -291,16 +283,12 @@
       "summary": "Burn rate statistics"
     },
     "tool_result_fetch": {
-      "extractors": [
-        "extract_no_evidence"
-      ],
+      "extractors": [],
       "source_override": null,
       "summary": "Fetch persisted tool result"
     },
     "tool_search": {
-      "extractors": [
-        "extract_no_evidence"
-      ],
+      "extractors": [],
       "source_override": null,
       "summary": "Tool search"
     },
@@ -547,9 +535,7 @@
       },
       "evidence": {
         "default_summary": "Learning skill",
-        "extractors": [
-          "extract_no_evidence"
-        ],
+        "extractors": [],
         "source_override": null
       },
       "is_native": false,
@@ -614,9 +600,7 @@
       },
       "evidence": {
         "default_summary": "Ask user question",
-        "extractors": [
-          "extract_no_evidence"
-        ],
+        "extractors": [],
         "source_override": null
       },
       "is_native": false,
@@ -1353,9 +1337,7 @@
       },
       "evidence": {
         "default_summary": "Reading Goal factor catalog",
-        "extractors": [
-          "extract_no_evidence"
-        ],
+        "extractors": [],
         "source_override": null
       },
       "is_native": false,
@@ -4110,7 +4092,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:9336a261b12146e596690618de232cfc3f1eb67468899a810532e7f379dd90ca",
+        "schema_digest": "sha256:587848d3349f89cc1f604ef3a591d9a9af301ed0189a71fb3aef570a364ec07d",
         "tool_ref": "propose_goal_definition_change@1"
       },
       "display": {
@@ -4143,7 +4125,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare an approval-gated creation or immutable definition revision for a factor-only, funding-only, or combined factor-and-funding Goal. Read goal_factor_catalog_read before authoring factors. Every factor uses a registered metric, explicit window, one healthy boundary, one critical boundary, and a declared health effect. A funding_plan declares only the revisioned currency and optional target intent; it never binds an account or moves funds. New Goals are created as draft. This tool never changes the lifecycle of an existing Goal; use propose_goal_lifecycle_transition for that. Factor-backed proposals include a generation-time ledger assessment and fail if it cannot be produced. Funding-only proposals have no factor health or invented unknown assessment.",
+        "description": "Prepare an approval-gated creation or immutable definition revision for a factor-only, funding-only, or combined factor-and-funding Goal. Read goal_factor_catalog_read before authoring factors. Every factor uses a registered metric, explicit window, one healthy boundary, one critical boundary, and a declared health effect. A funding_plan declares only the revisioned currency and optional target intent; it never binds an account or moves funds. New Goals are created in the active state. This tool never changes the lifecycle of an existing Goal; use propose_goal_lifecycle_transition for that. Factor-backed proposals include a generation-time ledger assessment and fail if it cannot be produced. Funding-only proposals have no factor health or invented unknown assessment.",
         "name": "propose_goal_definition_change",
         "parameters": {
           "additionalProperties": false,
@@ -4280,12 +4262,14 @@
                   ],
                   "type": "object"
                 },
-                "importance": {
-                  "default": "standard",
+                "priority": {
+                  "default": "none",
                   "enum": [
-                    "essential",
-                    "standard",
-                    "aspirational"
+                    "none",
+                    "urgent",
+                    "high",
+                    "medium",
+                    "low"
                   ],
                   "type": "string"
                 },
@@ -4342,7 +4326,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:7488eb08f372cb5d7bc166d9bd6f499996c4e673db6cbcf304e8be756a606707",
+        "schema_digest": "sha256:779c16a4d65985649fba178d7aa069bb17e48c0d5686d662e7ec7e24b6580b99",
         "tool_ref": "propose_goal_funding_binding_change@1"
       },
       "display": {
@@ -4375,61 +4359,140 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one approval-gated bind, rebind, or unbind of a Goal funding account. The Goal definition must already own a funding_plan. The binding inherits that plan's currency; never provide a second currency here. Use existing with an existing_account_id, or virtual without one. Rebind and unbind require an active binding, and a virtual binding must have zero balance before it can close. This tool does not move funds or revise the Goal definition.",
+        "description": "Prepare one approval-gated bind, rebind, or unbind of a Goal funding account. The Goal definition must already own a funding_plan. The binding inherits that plan's currency; never provide a second currency here. Use existing with an existing_account_id, or virtual without one. Rebind and unbind require an active binding, and a virtual binding must have zero balance before it can close. This tool does not move funds or revise the Goal definition. Bind accepts memo but not reason; reason is available only for rebind and unbind.",
         "name": "propose_goal_funding_binding_change",
         "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "action": {
-              "enum": [
-                "bind",
-                "rebind",
-                "unbind"
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "bind"
+                  ],
+                  "type": "string"
+                },
+                "existing_account_id": {
+                  "default": null,
+                  "description": "Required for existing funding and forbidden for virtual funding.",
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "funding_mode": {
+                  "enum": [
+                    "existing",
+                    "virtual"
+                  ],
+                  "type": "string"
+                },
+                "goal_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "memo": {
+                  "default": null,
+                  "description": "Optional short explanation shown on the proposal card.",
+                  "maxLength": 2000,
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "goal_id",
+                "funding_mode",
+                "action"
               ],
-              "type": "string"
+              "type": "object"
             },
-            "existing_account_id": {
-              "default": null,
-              "description": "Required only for existing-account bind or rebind.",
-              "maxLength": 128,
-              "minLength": 1,
-              "nullable": true,
-              "type": "string"
-            },
-            "funding_mode": {
-              "default": null,
-              "description": "Required for bind and rebind; forbidden for unbind.",
-              "enum": [
-                "existing",
-                "virtual"
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "rebind"
+                  ],
+                  "type": "string"
+                },
+                "existing_account_id": {
+                  "default": null,
+                  "description": "Required for existing funding and forbidden for virtual funding.",
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "funding_mode": {
+                  "enum": [
+                    "existing",
+                    "virtual"
+                  ],
+                  "type": "string"
+                },
+                "goal_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "memo": {
+                  "default": null,
+                  "description": "Optional short explanation shown on the proposal card.",
+                  "maxLength": 2000,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "reason": {
+                  "default": null,
+                  "maxLength": 1000,
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "goal_id",
+                "funding_mode",
+                "action"
               ],
-              "nullable": true,
-              "type": "string"
+              "type": "object"
             },
-            "goal_id": {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
-            },
-            "memo": {
-              "default": null,
-              "description": "Optional short explanation shown on the proposal card.",
-              "maxLength": 2000,
-              "nullable": true,
-              "type": "string"
-            },
-            "reason": {
-              "default": null,
-              "maxLength": 2000,
-              "nullable": true,
-              "type": "string"
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "unbind"
+                  ],
+                  "type": "string"
+                },
+                "goal_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "memo": {
+                  "default": null,
+                  "description": "Optional short explanation shown on the proposal card.",
+                  "maxLength": 2000,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "reason": {
+                  "default": null,
+                  "maxLength": 1000,
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "goal_id",
+                "action"
+              ],
+              "type": "object"
             }
-          },
-          "required": [
-            "action",
-            "goal_id"
           ],
-          "type": "object"
+          "description": "Action-discriminated funding-binding proposal arguments."
         },
         "strict": false,
         "type": "function"
@@ -4604,7 +4667,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare an approval-gated Goal lifecycle transition. Lifecycle is only draft, active, paused, or archived and is independent from derived health and funding status. Draft is a creation state, not a transition target. Funded Goals must use propose_goal_archive when moving to archived.",
+        "description": "Prepare an approval-gated Goal lifecycle transition. Lifecycle is only active, paused, or archived and is independent from derived health and funding status. Funded Goals must use propose_goal_archive when moving to archived.",
         "name": "propose_goal_lifecycle_transition",
         "parameters": {
           "additionalProperties": false,
@@ -5943,9 +6006,7 @@
       },
       "evidence": {
         "default_summary": "Account schema",
-        "extractors": [
-          "extract_no_evidence"
-        ],
+        "extractors": [],
         "source_override": null
       },
       "is_native": false,

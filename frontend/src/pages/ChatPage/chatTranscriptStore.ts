@@ -12,7 +12,10 @@
  * {@link ChatTranscriptStore.subscribe} / {@link ChatTranscriptStore.getSnapshot}.
  */
 
-import { isChatSessionAttentionEvent } from '@/features/chat/sessionListLifecycle'
+import {
+  isChatSessionAttentionEvent,
+  isChatTerminalAttentionStatus,
+} from '@/features/chat/sessionListLifecycle'
 import { parseAttributedAnswer } from '@/shared/api/attribution'
 import {
   type PostHocVerificationRecord,
@@ -72,16 +75,6 @@ export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
   latestAttentionGlobalSeq: 0,
 }
 
-function latestAttentionSeq(envelopes: RuntimeEnvelope[]): number {
-  let latest = 0
-  for (const envelope of envelopes) {
-    if (isChatSessionAttentionEvent(envelope.event.event)) {
-      latest = Math.max(latest, envelope.globalSeq)
-    }
-  }
-  return latest
-}
-
 interface ActiveTurn {
   /** Bound on `run_started`; null while a locally-sent turn awaits its first event. */
   runId: string | null
@@ -106,12 +99,15 @@ const flushTurnThrottles = (turn: ActiveTurn | null | undefined): void => {
 }
 
 interface PendingSessionState {
+  activeTurnId: string | null
   feedbackVotes: Record<string, MessageFeedback | null>
   proposalGroups: Record<string, ProposalGroupView[]>
   postHocVerifications: Record<string, PostHocVerificationRecord>
 }
 
 export interface ChatSessionStateMessage {
+  active_tip_turn_id?: string | null
+  active_turn_id?: string | null
   feedback_votes?: Record<string, 1 | -1>
   interactions?: Array<{
     interaction_id: string
@@ -121,7 +117,7 @@ export interface ChatSessionStateMessage {
 }
 
 export type ChatTranscriptFrame =
-  | { kind: 'canonical'; notification: CanonicalChatNotification }
+  | { kind: 'canonical'; notification: CanonicalChatNotification; globalSeq: number }
   | { kind: 'sidecar'; envelope: RuntimeEnvelope }
 
 export interface ChatTranscriptReplica {
@@ -134,8 +130,6 @@ export interface ChatTranscriptReplica {
 interface SessionRuntime {
   nextMessageId: number
   replaying: boolean
-  replayBuffer: RuntimeEnvelope[]
-  replayCanonical: CanonicalChatNotification[]
   replayFrames: ChatTranscriptFrame[]
   journal: ChatTranscriptFrame[]
   replaySeq: number
@@ -262,8 +256,6 @@ export class ChatTranscriptStore {
       runtime = {
         nextMessageId: 1,
         replaying: false,
-        replayBuffer: [],
-        replayCanonical: [],
         replayFrames: [],
         journal: [],
         replaySeq: 0,
@@ -495,11 +487,6 @@ export class ChatTranscriptStore {
     this.finalizeTurn(sessionId, 'failed')
   }
 
-  /** Commit a locally submitted steer only after Codex `item/started`. */
-  ingestThreadItem(sessionId: string, message: ItemStartedMessage): void {
-    this.ingestCanonical(sessionId, message)
-  }
-
   private applyThreadItemSilent(
     sessionId: string,
     runtime: SessionRuntime,
@@ -588,8 +575,6 @@ export class ChatTranscriptStore {
       return
     }
     runtime.replaying = true
-    runtime.replayBuffer = []
-    runtime.replayCanonical = []
     runtime.replayFrames = []
     runtime.seenThreadItemIds.clear()
     this.patch(sessionId, { historyReady: false, hydrationSource: 'pending' })
@@ -598,6 +583,7 @@ export class ChatTranscriptStore {
 
   completeReplay(sessionId: string, seq: number): void {
     const runtime = this.ensure(sessionId)
+    runtime.replaySeq = Math.max(runtime.replaySeq, seq)
     if (!runtime.replaying) {
       // Warm reconnect (no `beginReplay`): any missed events were ingested live
       // onto the existing transcript — there is nothing to rebuild, and we must
@@ -605,24 +591,21 @@ export class ChatTranscriptStore {
       return
     }
     runtime.replaying = false
-    const sidecars = runtime.replayBuffer
-    runtime.replayBuffer = []
-    runtime.replayCanonical = []
     const frames = runtime.replayFrames
     runtime.replayFrames = []
     runtime.journal = frames.map((frame) => structuredClone(frame))
     runtime.replaySeq = seq
-    const hasCanonicalAttention = frames.some(
-      (frame) =>
-        frame.kind === 'canonical' &&
-        frame.notification.type === 'turn/completed' &&
-        (frame.notification.turn.status === 'completed' ||
-          frame.notification.turn.status === 'failed')
-    )
-    const replayAttentionSeq = Math.max(
-      latestAttentionSeq(sidecars),
-      hasCanonicalAttention ? seq : 0
-    )
+    const replayAttentionSeq = frames.reduce((latest, frame) => {
+      if (frame.kind === 'sidecar') {
+        return isChatSessionAttentionEvent(frame.envelope.event.event)
+          ? Math.max(latest, frame.envelope.globalSeq)
+          : latest
+      }
+      return frame.notification.type === 'turn/completed' &&
+        isChatTerminalAttentionStatus(frame.notification.turn.status)
+        ? Math.max(latest, frame.globalSeq)
+        : latest
+    }, 0)
     flushTurnThrottles(runtime.activeRun)
     runtime.activeRun = null
     runtime.nextMessageId = 1
@@ -644,7 +627,16 @@ export class ChatTranscriptStore {
       }
     }
 
-    this.patch(sessionId, { historyReady: true })
+    // Replay is historical state, not evidence that a turn is still running.
+    // Only a live notification delivered after this snapshot/subscription
+    // boundary may make the session active again.
+    flushTurnThrottles(runtime.activeRun)
+    runtime.activeRun = null
+    this.patch(sessionId, {
+      historyReady: true,
+      isProcessing: false,
+      activeRunId: null,
+    })
     this.applyPendingSessionState(sessionId)
     this.emit()
   }
@@ -655,8 +647,6 @@ export class ChatTranscriptStore {
     flushTurnThrottles(runtime.activeRun)
     runtime.activeRun = null
     runtime.replaying = false
-    runtime.replayBuffer = []
-    runtime.replayCanonical = []
     runtime.replayFrames = []
     runtime.journal = []
     runtime.replaySeq = 0
@@ -715,13 +705,14 @@ export class ChatTranscriptStore {
     }
 
     const pending: PendingSessionState = {
+      activeTurnId: message.active_turn_id ?? null,
       feedbackVotes,
       proposalGroups,
       postHocVerifications,
     }
     const snapshot = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
     if (snapshot.historyReady) {
-      this.dispatch(sessionId, chatPageActions.mergeSessionState(pending))
+      this.applyReadySessionState(sessionId, pending)
     } else {
       // Buffer until the transcript is hydrated, then re-apply (idempotent).
       runtime.pendingSessionState = pending
@@ -735,18 +726,52 @@ export class ChatTranscriptStore {
       return
     }
     runtime.pendingSessionState = null
-    this.dispatchSilent(sessionId, chatPageActions.mergeSessionState(pending))
+    this.applyReadySessionState(sessionId, pending, false)
   }
 
-  /** Fold one Codex v2 notification into the resident transcript. */
-  ingestCanonical(sessionId: string, notification: CanonicalChatNotification): void {
+  private applyReadySessionState(
+    sessionId: string,
+    pending: PendingSessionState,
+    emit = true
+  ): void {
+    const runtime = this.ensure(sessionId)
+    if (pending.activeTurnId) {
+      this.ensureCanonicalTurn(sessionId, runtime, pending.activeTurnId)
+    } else {
+      flushTurnThrottles(runtime.activeRun)
+      runtime.activeRun = null
+      this.patch(sessionId, { isProcessing: false, activeRunId: null })
+    }
+    this.dispatchSilent(sessionId, chatPageActions.mergeSessionState(pending))
+    if (emit) this.emit()
+  }
+
+  /** Fold one sequenced Codex v2 notification into the resident transcript. */
+  ingestCanonical(
+    sessionId: string,
+    notification: CanonicalChatNotification,
+    globalSeq: number
+  ): void {
     const runtime = this.ensure(sessionId)
     if (runtime.replaying) {
-      runtime.replayCanonical.push(notification)
-      runtime.replayFrames.push({ kind: 'canonical', notification })
+      runtime.replayFrames.push({ kind: 'canonical', notification, globalSeq })
       return
     }
-    runtime.journal.push({ kind: 'canonical', notification: structuredClone(notification) })
+    runtime.replaySeq = Math.max(runtime.replaySeq, globalSeq)
+    runtime.journal.push({
+      kind: 'canonical',
+      notification: structuredClone(notification),
+      globalSeq,
+    })
+    if (
+      notification.type === 'turn/completed' &&
+      isChatTerminalAttentionStatus(notification.turn.status)
+    ) {
+      const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
+      if (globalSeq > current.latestAttentionGlobalSeq) {
+        this.patch(sessionId, { latestAttentionGlobalSeq: globalSeq })
+      }
+    }
     this.applyCanonicalSilent(sessionId, runtime, notification)
     this.emit()
   }
@@ -767,7 +792,7 @@ export class ChatTranscriptStore {
     this.beginReplay(sessionId)
     for (const frame of replica.frames) {
       if (frame.kind === 'canonical') {
-        this.ingestCanonical(sessionId, structuredClone(frame.notification))
+        this.ingestCanonical(sessionId, structuredClone(frame.notification), frame.globalSeq)
       } else {
         this.ingestSidecarEnvelope(sessionId, structuredClone(frame.envelope))
       }
@@ -1152,11 +1177,11 @@ export class ChatTranscriptStore {
   ingestSidecarEnvelope(sessionId: string, envelope: RuntimeEnvelope): void {
     const runtime = this.ensure(sessionId)
     if (runtime.replaying) {
-      runtime.replayBuffer.push(envelope)
       runtime.replayFrames.push({ kind: 'sidecar', envelope })
       return
     }
 
+    runtime.replaySeq = Math.max(runtime.replaySeq, envelope.globalSeq)
     runtime.journal.push({ kind: 'sidecar', envelope: structuredClone(envelope) })
 
     const { globalSeq, event } = envelope

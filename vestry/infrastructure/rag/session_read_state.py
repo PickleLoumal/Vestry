@@ -91,11 +91,11 @@ class PostgresSessionReadStateRepository:
         session_id: str,
         *,
         user_id: str,
-        through_global_seq: int | None = None,
+        through_global_seq: int,
     ) -> SessionReadState | None:
-        requested_seq = (
-            max(0, int(through_global_seq)) if through_global_seq is not None else None
-        )
+        if through_global_seq < 0:
+            raise ValueError("through_global_seq must be non-negative")
+        requested_seq = int(through_global_seq)
         async with self._memory._connection() as conn:
             row = await conn.fetchrow(
                 """
@@ -123,7 +123,7 @@ class PostgresSessionReadStateRepository:
                 target AS (
                     SELECT LEAST(
                         latest.global_seq,
-                        COALESCE($3::bigint, latest.global_seq)
+                        $3::bigint
                     ) AS global_seq
                     FROM owned_session
                     CROSS JOIN latest_attention AS latest

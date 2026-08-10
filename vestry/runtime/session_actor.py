@@ -632,6 +632,15 @@ class SessionActor:
             thread_id=self.session_id,
         )
 
+    async def active_turn_id(self, *, user_id: str | None = None) -> str | None:
+        """Return the currently in-progress Turn, if one exists."""
+
+        turn = await self._turn_control.active_turn(
+            user_id=user_id or self.owner_user_id,
+            thread_id=self.session_id,
+        )
+        return turn.id if turn is not None else None
+
     async def visible_turn_ids(self, *, user_id: str | None = None) -> tuple[str, ...]:
         """Return the ordered canonical Turn snapshot visible in this thread."""
 

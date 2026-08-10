@@ -1,27 +1,48 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { Goal, GoalHealthSeries } from '@/components/goals/api'
-import GoalsPage, {
-  buildGoalBaselineRows,
-  buildIndexedGoalChartModel,
-  formatTwoDecimalValue,
-  normalizeGoalAttainment,
-} from './index'
+import type { Goal, GoalMetricSeries } from '@/components/goals/api'
+import GoalsPage, { buildMetricSeries, GoalDetailPage, GoalMetricTooltip } from './index'
 
 const apiMocks = vi.hoisted(() => ({
+  useGoal: vi.fn(),
+  useGoalFactorCatalog: vi.fn(),
   useGoals: vi.fn(),
-  useGoalHealthSeriesBatch: vi.fn(),
+  useGoalMetricSeries: vi.fn(),
+  useReviseGoalDefinition: vi.fn(),
+  useTransitionGoalLifecycle: vi.fn(),
 }))
 
 vi.mock('@/components/goals/api', () => ({
+  useGoal: apiMocks.useGoal,
+  useGoalFactorCatalog: apiMocks.useGoalFactorCatalog,
   useGoals: apiMocks.useGoals,
-  useGoalHealthSeriesBatch: apiMocks.useGoalHealthSeriesBatch,
+  useGoalMetricSeries: apiMocks.useGoalMetricSeries,
+  useReviseGoalDefinition: apiMocks.useReviseGoalDefinition,
+  useTransitionGoalLifecycle: apiMocks.useTransitionGoalLifecycle,
 }))
 vi.mock('@/components/goals/GoalCreateDialog', () => ({ GoalCreateDialog: () => null }))
+vi.mock('@/components/goals/GoalFundingActions', () => ({
+  GoalFundingActions: () => <button type="button">Add funds</button>,
+}))
+vi.mock('@/components/goals/GoalFundingBindingDialog', () => ({
+  GoalFundingBindingDialog: () => null,
+}))
+vi.mock('@/hooks/useProfileTimezone', () => ({ useProfileTimezone: () => 'Asia/Hong_Kong' }))
+vi.mock('@/components/transactions/TransactionDateRangeDialog', () => ({
+  TransactionDateRangeDialog: () => null,
+}))
+vi.mock('@/components/transactions/PeriodSelector', () => ({
+  PeriodSelector: ({ onChange }: { onChange: (period: string) => void }) => (
+    <button type="button" aria-label="Goal analytics period" onClick={() => onChange('6m')}>
+      Period
+    </button>
+  ),
+}))
 vi.mock('@/components/accounts/AccountsWorkspaceHeader', () => ({
-  AccountsWorkspaceHeader: ({ actions }: { actions: React.ReactNode }) => (
-    <header>{actions}</header>
+  AccountsWorkspaceHeader: ({ breadcrumbs }: { breadcrumbs: Array<{ label: string }> }) => (
+    <header>{breadcrumbs.map((item) => item.label).join(' / ')}</header>
   ),
 }))
 vi.mock('recharts', () => ({
@@ -30,19 +51,57 @@ vi.mock('recharts', () => ({
   CartesianGrid: () => null,
   XAxis: () => null,
   YAxis: () => null,
-  Tooltip: () => null,
-  ReferenceLine: ({ y, label }: { y: number; label: { value: string } }) => (
-    <span data-reference-line={y}>{label.value}</span>
+  Tooltip: ({
+    animationDuration,
+    cursor,
+    isAnimationActive,
+    offset,
+  }: {
+    animationDuration: number
+    cursor: { stroke: string; strokeWidth: number }
+    isAnimationActive: boolean
+    offset: number
+  }) => (
+    <span
+      data-chart-tooltip
+      data-animation-duration={animationDuration}
+      data-animation-active={isAnimationActive}
+      data-cursor-stroke={cursor.stroke}
+      data-cursor-stroke-width={cursor.strokeWidth}
+      data-offset={offset}
+    />
   ),
-  Line: ({ dataKey, name }: { dataKey: string; name: string }) => (
-    <span data-line={dataKey}>{name}</span>
+  ReferenceLine: ({ y }: { y: number }) => <span data-baseline={y} />,
+  Line: ({
+    activeDot,
+    dataKey,
+    isAnimationActive,
+    stroke,
+    type,
+  }: {
+    activeDot: { r: number; fill: string; stroke: string; strokeWidth: number }
+    dataKey: string
+    isAnimationActive: boolean
+    stroke: string
+    type: string
+  }) => (
+    <span
+      data-line={dataKey}
+      data-curve={type}
+      data-animation-active={isAnimationActive}
+      data-stroke={stroke}
+      data-active-dot-radius={activeDot.r}
+      data-active-dot-fill={activeDot.fill}
+      data-active-dot-stroke={activeDot.stroke}
+      data-active-dot-stroke-width={activeDot.strokeWidth}
+    />
   ),
 }))
 
-const factorTemplate = {
-  id: 'factor-months',
-  identity_key: 'liquidity_coverage_months:ledger:trailing_months:3',
-  metric_key: 'liquidity_coverage_months',
+const factor = {
+  id: 'factor-savings',
+  identity_key: 'savings-rate',
+  metric_key: 'savings_rate',
   label: 'Savings rate',
   unit: 'percent',
   scope: { type: 'ledger' as const },
@@ -51,214 +110,505 @@ const factorTemplate = {
   presentation_role: 'primary' as const,
   health_effect: 'required' as const,
   direction: 'at_least' as const,
-  healthy_boundary: '10',
-  critical_boundary: '0',
+  healthy_boundary: '20.000000',
+  critical_boundary: '0.000000',
   position: 0,
 }
 
-function factorGoal({
-  id,
-  title,
-  actual,
-  label = 'Savings rate',
-  unit = 'percent',
-  critical = '0',
-  healthy = '10',
-}: {
-  id: string
-  title: string
-  actual: string
-  label?: string
-  unit?: string
-  critical?: string
-  healthy?: string
-}) {
-  const factor = {
-    ...factorTemplate,
-    id: `${id}-factor`,
-    identity_key: `${id}:factor`,
-    metric_key: `${id}_metric`,
-    label,
-    unit,
-    critical_boundary: critical,
-    healthy_boundary: healthy,
-  }
-  return {
-    id,
-    lifecycle_state: 'active',
-    allowed_lifecycle_targets: ['paused'],
-    definition: {
-      id: `${id}-revision`,
-      revision_number: 1,
-      title,
-      purpose: 'Maintain resilience.',
-      importance: 'essential',
-      effective_from: '2026-06-01',
-      factors: [factor],
-      funding_plan: null,
-      metadata: {},
-      recorded_at: '2026-06-01T00:00:00Z',
-    },
-    assessment: {
-      health: 'at_risk',
-      factors: [
+const goal = {
+  id: 'goal-one',
+  lifecycle_state: 'active',
+  allowed_lifecycle_targets: ['paused'],
+  definition: {
+    id: 'revision-one',
+    revision_number: 1,
+    title: 'Savings resilience',
+    purpose: 'Maintain a durable savings rate.',
+    priority: 'high',
+    effective_from: '2026-06-01',
+    factors: [factor],
+    funding_plan: null,
+    metadata: {},
+    recorded_at: '2026-06-01T00:00:00Z',
+  },
+  assessment: {
+    health: 'healthy',
+    factors: [
+      {
+        factor_rule_id: factor.id,
+        health: 'healthy',
+        observation: {
+          availability: 'available',
+          canonical_value: '23.456',
+          scope_payload: { reporting_currency: 'HKD' },
+        },
+      },
+    ],
+  },
+  funding: null,
+  created_at: '2026-06-01T00:00:00Z',
+  updated_at: '2026-08-09T00:00:00Z',
+} as unknown as Goal
+
+const series = {
+  goal_id: goal.id,
+  series: [
+    {
+      factor_rule_id: factor.id,
+      metric_key: factor.metric_key,
+      label: factor.label,
+      unit: factor.unit,
+      points: [
         {
-          factor_rule_id: factor.id,
-          health: 'at_risk',
-          observation: {
-            availability: 'available',
-            canonical_value: actual,
-            is_partial: false,
-          },
+          period_end: '2026-07-31',
+          observation: { availability: 'available', canonical_value: '18.5' },
+        },
+        {
+          period_end: '2026-08-09',
+          observation: { availability: 'available', canonical_value: '23.456' },
         },
       ],
     },
-    funding: null,
-    created_at: '2026-06-01T00:00:00Z',
-    updated_at: '2026-08-09T00:00:00Z',
-  } as unknown as Goal
-}
+  ],
+} as unknown as GoalMetricSeries
 
-const emergencyGoal = factorGoal({
-  id: 'goal-emergency',
-  title: 'Emergency resilience',
-  actual: '5.445',
-})
-const runwayGoal = factorGoal({
-  id: 'goal-runway',
-  title: 'Business runway',
-  actual: '8.125',
-  label: 'Liquidity coverage',
-  unit: 'months',
-  critical: '5',
-  healthy: '7',
-})
-const fundingGoal = {
-  ...emergencyGoal,
-  id: 'goal-trip',
-  definition: {
-    ...emergencyGoal.definition,
-    id: 'goal-trip-revision',
-    title: 'Japan trip',
-    factors: [],
-    funding_plan: { currency: 'HKD', target_amount: '50000.555' },
-  },
-  assessment: null,
-  funding: { current_amount: '10000.125' },
-} as unknown as Goal
-
-function healthSeries(goal: Goal, actual: string): GoalHealthSeries {
-  const rule = goal.definition.factors[0]
-  return {
-    goal_id: goal.id,
-    points: [
-      {
-        period_end: '2026-08-09',
-        factor_rules: [rule],
-        factors: [
-          {
-            factor_rule_id: rule.id,
-            observation: {
-              availability: 'available',
-              canonical_value: actual,
-            },
-          },
-        ],
-      },
-    ],
-  } as unknown as GoalHealthSeries
-}
-
-const series = [healthSeries(emergencyGoal, '5.445'), healthSeries(runwayGoal, '8.125')]
-
-describe('GoalsPage', () => {
+describe('Goals library', () => {
   beforeEach(() => {
     apiMocks.useGoals.mockReturnValue({
-      data: { goals: [emergencyGoal, runwayGoal, fundingGoal], as_of: '2026-08-09' },
+      data: { goals: [goal], as_of: '2026-08-09' },
       isLoading: false,
       error: null,
       refetch: vi.fn(),
     })
-    apiMocks.useGoalHealthSeriesBatch.mockReturnValue({
-      data: { series },
+    apiMocks.useGoal.mockReturnValue({
+      data: goal,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+    apiMocks.useGoalMetricSeries.mockReturnValue({ data: series, isLoading: false })
+    apiMocks.useGoalFactorCatalog.mockReturnValue({
+      data: {
+        catalog_version: 'factor-catalog@2',
+        factors: [
+          {
+            key: factor.metric_key,
+            label: factor.label,
+            unit_kind: 'percent',
+            measure: 'savings_rate_percent',
+            aggregation: 'ratio_of_average_monthly_flows',
+            direction: 'at_least',
+            supported_scopes: ['ledger'],
+            supported_windows: ['calendar_month', 'trailing_months'],
+            historical_resolver: 'ledger_cashflow',
+            partial_period_policy: 'current_month_run_rate',
+            evaluator_version: 'goal-assessment@2',
+            description: 'Net cash flow divided by income.',
+          },
+          {
+            key: 'net_worth',
+            label: 'Net worth',
+            unit_kind: 'reporting_currency',
+            measure: 'net_worth_amount',
+            aggregation: 'closing_position',
+            direction: 'at_least',
+            supported_scopes: ['ledger'],
+            supported_windows: ['current_position'],
+            historical_resolver: 'ledger_position',
+            partial_period_policy: 'as_of_position',
+            evaluator_version: 'goal-assessment@2',
+            description: 'Actual ledger net worth.',
+          },
+        ],
+      },
       isLoading: false,
       isError: false,
+      refetch: vi.fn(),
+    })
+    apiMocks.useReviseGoalDefinition.mockReturnValue({
+      isPending: false,
+      mutateAsync: vi.fn().mockResolvedValue({ goal }),
+    })
+    apiMocks.useTransitionGoalLifecycle.mockReturnValue({
+      isPending: false,
+      mutateAsync: vi.fn(),
     })
   })
 
-  it('renders one genuinely full-width indexed chart followed by one full-width goal list', () => {
-    render(<GoalsPage />)
+  it('uses a Sites-style library and keeps goal details off the main page', () => {
+    const archivedGoal = {
+      ...goal,
+      id: 'goal-archived',
+      lifecycle_state: 'archived',
+      definition: { ...goal.definition, title: 'Archived resilience' },
+    } as Goal
+    apiMocks.useGoals.mockReturnValue({
+      data: { goals: [goal, archivedGoal], as_of: '2026-08-09' },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+    render(
+      <MemoryRouter>
+        <GoalsPage />
+      </MemoryRouter>
+    )
 
-    expect(screen.getByText('Goal performance')).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'All goals' })).toBeInTheDocument()
-    expect(screen.getAllByText('Emergency resilience').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Business runway').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Japan trip').length).toBeGreaterThan(0)
-    expect(screen.queryByText('Factor matrix')).not.toBeInTheDocument()
-    expect(screen.queryByText('Factor history')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Goals' })).toHaveClass('sr-only')
+    expect(
+      screen.queryByText('Turn your intentions into measurable outcomes')
+    ).not.toBeInTheDocument()
+    const filterGroup = screen.getByRole('group', { name: 'Filter goals' })
+    const search = screen.getByRole('searchbox', { name: 'Search goals' })
+    expect(filterGroup.compareDocumentPosition(search)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(screen.getByRole('button', { name: 'All 2' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Active 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Paused 0' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Archived 1' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open Savings resilience' })).toHaveAttribute(
+      'href',
+      '/goals/goal-one'
+    )
+    const goalRow = screen.getByRole('link', { name: 'Open Savings resilience' })
+    expect(goalRow).toHaveClass('grid-cols-subgrid')
+    expect(goalRow.children).toHaveLength(4)
+    expect(goalRow.children[0]).toHaveTextContent('Savings resilience')
+    expect(goalRow.children[1]).toHaveTextContent('Aug 9')
+    expect(within(goalRow).queryByText(/^Goal$/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Open')).not.toBeInTheDocument()
+    const activeStatus = within(goalRow).getByText(/^active$/i)
+    expect(activeStatus).toHaveClass('rounded-full')
+    expect(activeStatus.querySelector('.bg-emerald-500')).toBeInTheDocument()
+    const trends = screen.getAllByRole('img', { name: 'Savings rate trend' })
+    expect(trends).toHaveLength(2)
+    expect(trends[0]).not.toHaveClass('border', 'bg-zinc-50')
+    expect(trends[0]).toHaveAttribute('data-baseline-value', '20')
+    expect(trends[0].querySelector('stop[stop-color="#ef4444"]')).toBeInTheDocument()
+    expect(trends[0].querySelector('stop[stop-color="#2e9bf4"]')).toBeInTheDocument()
+    expect(screen.queryByText('Savings rate')).not.toBeInTheDocument()
+    expect(screen.queryByText('23.46%')).not.toBeInTheDocument()
+    expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
+    expect(screen.queryByText('Maintain a durable savings rate.')).not.toBeInTheDocument()
 
-    const chart = screen.getByRole('figure', { name: 'Goal performance index chart' })
-    expect(chart).toHaveClass('w-full')
-    expect(chart.parentElement?.className).not.toContain('grid-cols-2')
-    expect(screen.getAllByText('Savings rate').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Liquidity coverage').length).toBeGreaterThan(0)
-    expect(screen.queryByText('Emergency resilience actual')).not.toBeInTheDocument()
-    expect(screen.getByText('Healthy 100.00')).toBeInTheDocument()
-    expect(screen.getByText('Critical 0.00')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Archived 1' }))
+    expect(screen.queryByRole('link', { name: 'Open Savings resilience' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open Archived resilience' })).toBeInTheDocument()
   })
 
-  it('rounds every displayed value to two decimals and renders money through MoneyParts', () => {
-    render(<GoalsPage />)
+  it('renders one independent goal page with a Codex analytics-style metric chart', async () => {
+    const transition = vi.fn().mockResolvedValue({ goal: { ...goal, lifecycle_state: 'paused' } })
+    apiMocks.useTransitionGoalLifecycle.mockReturnValue({
+      isPending: false,
+      mutateAsync: transition,
+    })
+    const netWorthFactor = {
+      ...factor,
+      id: 'factor-net-worth',
+      identity_key: 'net-worth',
+      metric_key: 'net_worth',
+      label: 'Net worth',
+      unit: 'HKD',
+      window: { kind: 'current_position' as const },
+      presentation_role: 'supporting' as const,
+      healthy_boundary: '100000',
+      critical_boundary: '50000',
+      position: 1,
+    }
+    apiMocks.useGoal.mockReturnValue({
+      data: {
+        ...goal,
+        definition: { ...goal.definition, factors: [factor, netWorthFactor] },
+        assessment: {
+          ...goal.assessment,
+          factors: [
+            ...(goal.assessment?.factors ?? []),
+            {
+              factor_rule_id: netWorthFactor.id,
+              health: 'at_risk',
+              observation: { availability: 'available', canonical_value: '71980.76' },
+            },
+          ],
+        },
+      } as Goal,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+    apiMocks.useGoalMetricSeries.mockReturnValue({
+      data: {
+        ...series,
+        series: [
+          ...series.series,
+          {
+            factor_rule_id: netWorthFactor.id,
+            metric_key: netWorthFactor.metric_key,
+            label: netWorthFactor.label,
+            unit: netWorthFactor.unit,
+            points: [
+              {
+                period_end: '2026-08-09',
+                observation: { availability: 'available', canonical_value: '71980.76' },
+              },
+            ],
+          },
+        ],
+      } as GoalMetricSeries,
+      isLoading: false,
+      isFetching: true,
+    })
+    render(
+      <MemoryRouter initialEntries={['/goals/goal-one']}>
+        <Routes>
+          <Route path="/goals/:goalId" element={<GoalDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
 
-    expect(screen.getByText('5.45%')).toBeInTheDocument()
-    expect(screen.getByText('8.13 months')).toBeInTheDocument()
-    expect(screen.getByLabelText('10,000.13 HKD')).toBeInTheDocument()
-    expect(formatTwoDecimalValue('-44.67161040787623066104078759')).toBe('-44.67')
-    expect(formatTwoDecimalValue('9007199254740993.125')).toBe('9,007,199,254,740,993.13')
+    expect(screen.getByRole('main', { name: 'Goal detail' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Goal lifecycle' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause goal' }))
+    await waitFor(() =>
+      expect(transition).toHaveBeenCalledWith(
+        expect.objectContaining({ goal_id: goal.id, to_state: 'paused' })
+      )
+    )
+    expect(screen.getByRole('textbox', { name: 'Goal purpose' })).toHaveValue(
+      'Maintain a durable savings rate.'
+    )
+    expect(screen.getByRole('tab', { name: 'Analytics' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getAllByText('23.46%')).toHaveLength(2)
+    expect(screen.getByRole('figure', { name: 'Savings rate over time chart' })).toHaveClass('h-72')
+    expect(screen.getByRole('status')).toHaveTextContent('Updating')
+    const line = document.querySelector('[data-line="value"]')
+    expect(line).toHaveAttribute('data-curve', 'monotone')
+    expect(line).toHaveAttribute('data-animation-active', 'false')
+    expect(line).toHaveAttribute('data-active-dot-radius', '4')
+    expect(line).toHaveAttribute('data-active-dot-fill', '#2e9bf4')
+    expect(line).toHaveAttribute('data-active-dot-stroke', '#ffffff')
+    expect(line).toHaveAttribute('data-active-dot-stroke-width', '2')
+    expect(line?.getAttribute('data-stroke')).toMatch(/^url\(#goal-trend-/)
+    const tooltip = document.querySelector('[data-chart-tooltip]')
+    expect(tooltip).toHaveAttribute('data-animation-duration', '0')
+    expect(tooltip).toHaveAttribute('data-animation-active', 'false')
+    expect(tooltip).toHaveAttribute('data-cursor-stroke', 'rgba(24, 24, 27, 0.1)')
+    expect(tooltip).toHaveAttribute('data-cursor-stroke-width', '1')
+    expect(tooltip).toHaveAttribute('data-offset', '6')
+    expect(document.querySelector('[data-baseline="20"]')).toBeInTheDocument()
+    expect(screen.getByText('Baseline')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show Net worth analytics' }))
+    expect(screen.getByRole('figure', { name: 'Net worth over time chart' })).toBeInTheDocument()
+    expect(screen.getByText('At risk').closest('[data-health-state]')).toHaveAttribute(
+      'data-health-state',
+      'atRisk'
+    )
+    expect(document.querySelector('[data-baseline="100000"]')).toBeInTheDocument()
+    expect(document.querySelector('[data-line="value"]')?.getAttribute('data-stroke')).toMatch(
+      /^url\(#goal-trend-/
+    )
+    expect(screen.getByRole('button', { name: 'Show Net worth analytics' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
   })
 
-  it('uses list selection only to emphasize a goal without removing other series', () => {
-    render(<GoalsPage />)
+  it('shows the persisted funding binding on the Goal page', () => {
+    apiMocks.useGoal.mockReturnValue({
+      data: {
+        ...goal,
+        definition: {
+          ...goal.definition,
+          funding_plan: { currency: 'HKD', target_amount: null },
+        },
+        funding: {
+          binding_revision: 1,
+          funding_mode: 'existing',
+          funding_account: {
+            id: '96bf6365-df38-419b-a123-8b2f65386f9a',
+            name: '汇丰One(3197)',
+            currency_code: 'HKD',
+            is_virtual: false,
+            current_balance: '28627',
+          },
+          current_amount: '28627',
+          status: 'open_ended',
+        },
+      } as Goal,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    })
 
-    const trip = screen.getByRole('button', { name: /Japan trip/ })
-    fireEvent.click(trip)
-    expect(trip).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getAllByText('Savings rate').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Liquidity coverage').length).toBeGreaterThan(0)
+    render(
+      <MemoryRouter initialEntries={['/goals/goal-one']}>
+        <Routes>
+          <Route path="/goals/:goalId" element={<GoalDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(screen.getByRole('heading', { name: 'Funding' })).toBeInTheDocument()
+    expect(screen.getByText('汇丰One(3197)')).toBeInTheDocument()
+    expect(screen.queryByText('open ended')).not.toBeInTheDocument()
+    expect(screen.queryByText('Existing account · HKD')).not.toBeInTheDocument()
+    expect(screen.queryByText('Current funding')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('28,627.00 HKD')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add funds' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change binding' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove binding' })).toBeInTheDocument()
   })
-})
 
-describe('Goal performance data', () => {
-  it('keeps every enabled factor and funding target in the list model', () => {
-    const rows = buildGoalBaselineRows([emergencyGoal, fundingGoal])
-    expect(rows.map((row) => row.id)).toEqual([
-      'goal-emergency:goal-emergency-factor',
-      'goal-trip:funding',
+  it('adds a catalog metric with a complete factor rule and saves it in the revision', async () => {
+    const revise = vi.fn().mockResolvedValue({ goal })
+    apiMocks.useReviseGoalDefinition.mockReturnValue({ isPending: false, mutateAsync: revise })
+    render(
+      <MemoryRouter initialEntries={['/goals/goal-one']}>
+        <Routes>
+          <Route path="/goals/:goalId" element={<GoalDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }))
+    expect(screen.getByRole('textbox', { name: 'Savings rate healthy boundary' })).toHaveValue('20')
+    expect(
+      within(screen.getByLabelText('Savings rate metric rule')).getAllByText('%')
+    ).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Goal metrics' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Net worth' }))
+    expect(within(screen.getByLabelText('Net worth metric rule')).getAllByText('HKD')).toHaveLength(
+      2
+    )
+    expect(screen.queryByRole('combobox', { name: 'Net worth window' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Net worth healthy boundary' }), {
+      target: { value: '1000000' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Net worth critical boundary' }), {
+      target: { value: '100000' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(revise).toHaveBeenCalledOnce())
+    expect(revise.mock.calls[0][0].definition.factors).toEqual([
+      expect.objectContaining({ metric_key: factor.metric_key, presentation_role: 'primary' }),
+      {
+        metric_key: 'net_worth',
+        enabled: true,
+        scope: { type: 'ledger' },
+        window: { kind: 'current_position' },
+        presentation_role: 'supporting',
+        health_effect: 'required',
+        direction: 'at_least',
+        healthy_boundary: '1000000',
+        critical_boundary: '100000',
+      },
     ])
   })
 
-  it('normalizes heterogeneous factors into one direction-aware attainment index', () => {
-    expect(normalizeGoalAttainment('5', '0', '10', 'at_least')).toBe(50)
-    expect(normalizeGoalAttainment('2', '4', '1', 'at_most')).toBeCloseTo(66.6667, 4)
+  it('renders monetary analytics values through MoneyParts', () => {
+    const moneyFactor = { ...factor, unit: 'HKD' }
+    const moneyGoal = {
+      ...goal,
+      definition: { ...goal.definition, factors: [moneyFactor] },
+      assessment: {
+        ...goal.assessment,
+        factors: [
+          {
+            ...goal.assessment?.factors[0],
+            observation: { availability: 'available', canonical_value: '23.456' },
+          },
+        ],
+      },
+    } as unknown as Goal
+    const moneySeries = {
+      ...series,
+      series: [{ ...series.series[0], unit: 'HKD' }],
+    } as unknown as GoalMetricSeries
+    apiMocks.useGoal.mockReturnValue({
+      data: moneyGoal,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+    apiMocks.useGoalMetricSeries.mockReturnValue({ data: moneySeries, isLoading: false })
 
-    const model = buildIndexedGoalChartModel(
-      [emergencyGoal, runwayGoal],
-      series,
-      '2025-09-01',
-      '2026-08-09'
+    render(
+      <MemoryRouter initialEntries={['/goals/goal-one']}>
+        <Routes>
+          <Route path="/goals/:goalId" element={<GoalDetailPage />} />
+        </Routes>
+      </MemoryRouter>
     )
-    expect(model.series.map((item) => item.label)).toEqual(['Savings rate', 'Liquidity coverage'])
-    const latest = model.rows.at(-1)
-    expect(latest?.[model.series[0].dataKey]).toBe(54.45)
-    expect(latest?.[model.series[1].dataKey]).toBe(156.25)
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Analytics' }))
+    const healthStatus = screen.getByText('On track').closest('[data-health-state]')
+    expect(healthStatus).toHaveAttribute('data-health-state', 'onTrack')
+    expect(healthStatus?.querySelector('svg')).toHaveAttribute('viewBox', '0 0 16 16')
+    expect(screen.getAllByLabelText('23.46 HKD')).toHaveLength(2)
+    expect(screen.getByLabelText('20.00 HKD')).toBeInTheDocument()
+  })
+})
+
+describe('goal metric chart tooltip', () => {
+  it('matches the Sites tooltip content hierarchy', () => {
+    const { container } = render(
+      <GoalMetricTooltip
+        active
+        label="Savings rate"
+        unit="percent"
+        payload={[
+          {
+            payload: {
+              date: '2026-08-09',
+              label: 'Aug 9',
+              value: 23.456,
+              raw: '23.456',
+              health: 'unknown',
+            },
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText('Savings rate')).toBeInTheDocument()
+    expect(screen.getByText('23.46%')).toBeInTheDocument()
+    expect(screen.queryByText('Aug 9')).not.toBeInTheDocument()
+    expect(container.firstChild).toHaveClass('bg-white', 'ring-1', 'rounded-md')
+    const marker = container.querySelector('[aria-hidden="true"]')
+    expect(marker).toHaveClass('size-1.5')
+    expect(marker).toHaveStyle({ backgroundColor: '#2e9bf4' })
   })
 
-  it('adds funding-only goals as an indexed series with MoneyParts-compatible raw decimals', () => {
-    const model = buildIndexedGoalChartModel([fundingGoal], [], '2025-09-01', '2026-08-09')
-    expect(model.series).toHaveLength(1)
-    expect(model.series[0]).toMatchObject({ label: 'Funding progress', unit: 'HKD' })
-    const latest = model.rows.at(-1)
-    expect(latest?.[model.series[0].rawKey]).toBe('10000.125')
-    expect(latest?.[model.series[0].healthyKey]).toBe('50000.555')
+  it('renders monetary tooltip values through MoneyParts', () => {
+    render(
+      <GoalMetricTooltip
+        active
+        label="Monthly spending"
+        unit="HKD"
+        payload={[
+          {
+            payload: {
+              date: '2026-08-09',
+              label: 'Aug 9',
+              value: 1234.567,
+              raw: '1234.567',
+              health: 'unknown',
+            },
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByLabelText('1,234.57 HKD')).toBeInTheDocument()
+  })
+})
+
+describe('goal metric series', () => {
+  it('selects exactly one factor by rule id without cross-goal normalization', () => {
+    expect(buildMetricSeries(series, factor)).toEqual([
+      { date: '2026-07-31', label: 'Jul 31', value: 18.5, raw: '18.5', health: 'unknown' },
+      { date: '2026-08-09', label: 'Aug 9', value: 23.456, raw: '23.456', health: 'unknown' },
+    ])
   })
 })

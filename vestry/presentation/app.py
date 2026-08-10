@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -356,6 +357,8 @@ def create_app() -> FastAPI:
         try:
             await initialize_ledger_engine()
             db_ok = await health_check_ledger_db()
+            if not db_ok:
+                raise RuntimeError("Ledger database is unavailable")
             from vestry.presentation.dependencies.providers import (
                 initialize_required_rag_services,
             )
@@ -419,16 +422,28 @@ def create_app() -> FastAPI:
                         )
                     await session_manager.recover_durable_intents()
                 else:
-                    logger.info(
-                        "session_manager_skipped", reason="event_store_unavailable"
-                    )
+                    raise RuntimeError("required chat session manager is unavailable")
             except Exception as exc:
-                logger.warning("session_manager_start_failed", error=str(exc))
+                raise RuntimeError("chat runtime startup failed") from exc
             logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
         except Exception as e:
-            logger.warning("startup_prewarm_failed", error=str(e))
-        finally:
-            app.state.startup_complete = True
+            # Required database/RAG initialization owns application readiness.
+            # Let Uvicorn fail startup instead of advertising a process that can
+            # only return 500/503 for every product route.
+            logger.exception("startup_prewarm_failed", error=str(e))
+            provider_prewarm_task = getattr(
+                app.state, "provider_transport_prewarm_task", None
+            )
+            if provider_prewarm_task is not None and not provider_prewarm_task.done():
+                provider_prewarm_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await provider_prewarm_task
+            raise
+        app.state.startup_complete = True
+        if settings.runtime_mode == "local_app":
+            api_port = os.environ.get("VESTRY_DESKTOP_API_PORT")
+            if api_port:
+                print(f"VESTRY_DESKTOP_READY port={api_port}", flush=True)
 
     @app.on_event("shutdown")
     async def shutdown_event():

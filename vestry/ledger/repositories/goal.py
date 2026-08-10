@@ -47,10 +47,12 @@ from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
 from vestry.ledger.services.account_balance import compute_account_balances
 
-_IMPORTANCE_ORDER = {
-    "essential": 0,
-    "standard": 1,
-    "aspirational": 2,
+_PRIORITY_ORDER = {
+    "urgent": 0,
+    "high": 1,
+    "medium": 2,
+    "low": 3,
+    "none": 4,
 }
 
 
@@ -231,7 +233,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 "revision_number": revision.revision_number,
                 "title": revision.title,
                 "purpose": revision.purpose,
-                "importance": revision.importance,
+                "priority": revision.priority,
                 "effective_from": revision.effective_from,
                 "factors": [cls._factor_to_dict(factor) for factor in factors],
                 "funding_plan": funding_plan,
@@ -502,11 +504,9 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         requested_fee_is_set = payload.get("fx_fee_amount") is not None
         if requested_fee_is_set != posted_fee_is_set:
             raise ValueError("idempotency_key was already used with a different FX fee")
-        if (
-            requested_settlement is not None
-            and self._to_decimal(transaction.get("settled_amount"))
-            != self._to_decimal(requested_settlement)
-        ):
+        if requested_settlement is not None and self._to_decimal(
+            transaction.get("settled_amount")
+        ) != self._to_decimal(requested_settlement):
             raise ValueError(
                 "idempotency_key was already used with a different settled amount"
             )
@@ -560,7 +560,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             return sorted(
                 projected,
                 key=lambda item: (
-                    _IMPORTANCE_ORDER.get(str(item["definition"]["importance"]), 99),
+                    _PRIORITY_ORDER.get(str(item["definition"]["priority"]), 99),
                     str(item["definition"]["title"]).lower(),
                 ),
             )
@@ -638,7 +638,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                         "revision_number": revision.revision_number,
                         "title": revision.title,
                         "purpose": revision.purpose,
-                        "importance": revision.importance,
+                        "priority": revision.priority,
                         "effective_from": revision.effective_from,
                         "factors": [self._factor_to_dict(row) for row in factors],
                         "funding_plan": (
@@ -762,7 +762,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                         "revision_number": revision.revision_number,
                         "title": revision.title,
                         "purpose": revision.purpose,
-                        "importance": revision.importance,
+                        "priority": revision.priority,
                         "effective_from": revision.effective_from,
                         "factors": [
                             self._factor_to_dict(factor)
@@ -1001,7 +1001,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 return replay
             row = GoalModel(
                 ledger_id=ledger_id,
-                lifecycle_state="draft",
+                lifecycle_state="active",
             )
             session.add(row)
             await session.flush()
@@ -1215,7 +1215,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         unexpected = set(definition) - {
             "title",
             "purpose",
-            "importance",
+            "priority",
             "effective_from",
             "factors",
             "funding_plan",
@@ -1238,7 +1238,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             revision_number=revision_number,
             title=str(definition["title"]),
             purpose=definition.get("purpose"),
-            importance=str(definition.get("importance") or "standard"),
+            priority=str(definition.get("priority") or "none"),
             effective_from=effective_from,
             metadata_json={},
         )
@@ -1684,6 +1684,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         from vestry.application.services.goal_funding_math import (
             allocate_proportional_release,
         )
+
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             goal = await session.get(
@@ -1999,9 +2000,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                         destination_account=destination,
                         allow_system_quote=True,
                     )
-                    await LedgerTransactionModule(
-                        ledger_id=str(ledger_id)
-                    ).create(
+                    await LedgerTransactionModule(ledger_id=str(ledger_id)).create(
                         leg_payload,
                         session=session,
                         ledger_id=ledger_id,
@@ -2695,7 +2694,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 "binding_revision": binding.revision_number,
                 "funding_account_id": str(account.id),
                 "currency": account.currency,
-                "as_of": as_of,
+                "as_of": as_of.isoformat(),
                 "evaluator_version": evaluator_version,
             }
             source_record_key = (

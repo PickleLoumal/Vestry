@@ -77,7 +77,7 @@ export type GoalCardModel =
       title: string
       goalId: string | null
       purpose: string | null
-      importance: string | null
+      priority: string | null
       effectiveFrom: string | null
       factors: GoalFactorProposalView[]
       fundingPlan: GoalFundingPlanProposalView | null
@@ -300,7 +300,7 @@ export const buildGoalCardModel = (item: ProposalItemView): GoalCardModel => {
       title: text(definition.title) ?? item.current_revision.summary,
       goalId: text(payload.goal_id),
       purpose: text(definition.purpose),
-      importance: text(definition.importance),
+      priority: text(definition.priority),
       effectiveFrom: text(definition.effective_from),
       factors: parseFactors(details),
       fundingPlan: parseFundingPlan(definition.funding_plan),

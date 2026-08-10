@@ -11,6 +11,7 @@ from vestry.agents.quant.evidence_contract import (
 )
 from vestry.attribution.contracts import CanonicalLiteral, LiteralSemanticKey
 from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
+from vestry.attribution.source_locator import source_record_identifier
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
 )
@@ -2059,7 +2060,8 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             "unavailable_reason": observation.get("unavailable_reason"),
             "unavailable_details": observation.get("unavailable_details"),
             "source_kind": observation.get("source_kind"),
-            "source_record_key": evaluation_record_key,
+            "source_record_key": source_record_identifier(observation),
+            "evaluation_record_key": evaluation_record_key,
             "producer_source_record_key": observation.get("source_record_key"),
             "producer_locator": observation.get("source_locator"),
             "scope_payload": observation.get("scope_payload"),
@@ -2117,6 +2119,15 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                 "direction": factor.get("direction"),
             }
         )
+        definition_metadata = {
+            "goal_id": goal_id,
+            "definition_revision_id": definition_revision_id,
+            "factor_rule_id": factor.get("id"),
+            "metric_id": factor.get("metric_key"),
+            "enabled": factor.get("enabled", True),
+            "direction": factor.get("direction"),
+            "source_record_key": factor.get("id"),
+        }
         boundary_source_revision = definition_revision_id
         for field, label in (
             ("healthy_boundary", "healthy boundary"),
@@ -2148,8 +2159,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "metric_id": f"{factor.get('metric_key')}_{field}",
                     "entity_id": goal_id,
                     "metadata": {
-                        **metadata,
-                        "source_record_key": factor.get("id"),
+                        **definition_metadata,
                         "boundary_kind": field,
                     },
                 }
@@ -2190,6 +2200,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             query_timestamp=query_timestamp,
             metadata={
                 **metadata,
+                "source_record_key": source_record_identifier(assessment or {}),
                 "state_evaluator_version": evaluator_version,
                 "state_input_locators": [
                     actual_locator,
@@ -2474,9 +2485,13 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "entity_id": goal_id,
                     "metadata": {
                         **metadata,
+                        "source_record_key": source_record_identifier(
+                            assessment or {}
+                        ),
                         "producer_source_revision": observation.get(
                             "source_revision"
                         ),
+                        "scope_relation": "comparison",
                     },
                     "derivation": {
                         "expression": gap_expression,
@@ -2514,9 +2529,13 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "entity_id": goal_id,
                     "metadata": {
                         **metadata,
+                        "source_record_key": source_record_identifier(
+                            assessment or {}
+                        ),
                         "producer_source_revision": observation.get(
                             "source_revision"
                         ),
+                        "scope_relation": "comparison",
                     },
                     "derivation": {
                         "expression": margin_expression,
@@ -2630,7 +2649,8 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                 "factor_rule_id": factor_rule_id,
                 "metric_key": health_input.get("metric_key"),
                 "health_input_index": input_index,
-                "source_record_key": (
+                "source_record_key": source_record_identifier(health_input),
+                "assessment_input_record_key": (
                     f"goal:{goal_id}:factor:{factor_rule_id}:period:{period_id}"
                 ),
                 "producer_source_record_key": health_input.get(
@@ -2690,7 +2710,12 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         metadata = {
             "goal_id": goal_id,
             "definition_revision_id": definition_revision_id,
-            "source_record_key": f"goal:{goal_id}:assessment:period:{period_id}",
+            "source_record_key": (
+                source_record_identifier(assessment) or goal_id
+            ),
+            "assessment_record_key": (
+                f"goal:{goal_id}:assessment:period:{period_id}"
+            ),
             "producer_source_revision": source_revision,
             "scope_payload": assessment.get("scope_payload"),
             "scope_fingerprint": assessment.get("scope_fingerprint"),
@@ -2722,6 +2747,53 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             )
         return state_revision
 
+    raw_query_scope = payload.get("query_scope")
+    query_scope = raw_query_scope if isinstance(raw_query_scope, dict) else {}
+    query_scope_metadata = {
+        "scope_kind": "goal_query",
+        "scope_payload": canonical_scope_payload(query_scope),
+        "scope_fingerprint": query_scope.get("scope_fingerprint"),
+    }
+
+    raw_goals = payload.get("goals")
+    total = _coerce_decimal(payload.get("total"))
+    if isinstance(raw_goals, list) and total is not None:
+        rows.append(
+            {
+                "source": "ledger",
+                "kind": "metric",
+                "label": "Goal portfolio count",
+                "numeric_value": total,
+                "display_value": f"{total} Goals",
+                "unit": "count",
+                "locator": "total",
+                "scope": "user_financial",
+                "entity_scope": query_scope.get("entity_scope"),
+                "temporal_scope": query_scope.get("as_of"),
+                "measure": "goal_portfolio_count",
+                "metric_id": "goal_portfolio_count",
+                "metadata": {
+                    **query_scope_metadata,
+                    "count_source_locator": "goals",
+                    "count_source_identity": "id",
+                },
+            }
+        )
+
+    if payload.get("found") is False and payload.get("goal") is None:
+        goal_id = str(query_scope.get("goal_id") or "missing").strip()
+        append_state_literal(
+            label="Goal definition found",
+            lexical_value=False,
+            datatype="boolean",
+            field_id="goal_definition_found",
+            locator="found",
+            source_revision=None,
+            entity_id=f"goal:{goal_id}",
+            period_id=str(query_scope.get("as_of") or "").strip() or None,
+            metadata=query_scope_metadata,
+        )
+
     series = payload.get("series")
     if isinstance(series, list):
         for series_index, series_item in enumerate(series):
@@ -2729,6 +2801,38 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                 continue
             goal_id = str(series_item.get("goal_id") or "").strip()
             title = str(series_item.get("title") or "Goal").strip()
+            point_count = _coerce_decimal(series_item.get("point_count"))
+            if point_count is not None:
+                rows.append(
+                    {
+                        "source": "ledger",
+                        "kind": "metric",
+                        "label": f"{title} health-history point count",
+                        "numeric_value": point_count,
+                        "display_value": f"{point_count} periods",
+                        "unit": "count",
+                        "locator": f"series.{series_index}.point_count",
+                        "scope": "user_financial",
+                        "entity_scope": f"goal:{goal_id}",
+                        "temporal_scope": (
+                            f"{query_scope.get('start_date')}/"
+                            f"{query_scope.get('end_date')}"
+                        ),
+                        "measure": "goal_health_history_point_count",
+                        "metric_id": "goal_health_history_point_count",
+                        "metadata": {
+                            **query_scope_metadata,
+                            "goal_id": goal_id,
+                            "source_record_key": (
+                                source_record_identifier(series_item) or goal_id
+                            ),
+                            "count_source_locator": (
+                                f"series.{series_index}.points"
+                            ),
+                            "count_source_identity": "period_end",
+                        },
+                    }
+                )
             last_point: dict[str, Any] | None = None
             last_state_revision: str | None = None
             for point_index, point in enumerate(series_item.get("points") or []):
@@ -2753,7 +2857,9 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     metadata={
                         "goal_id": goal_id,
                         "definition_revision_id": revision_id,
-                        "source_record_key": revision_id,
+                        "source_record_key": (
+                            source_record_identifier(point) or revision_id
+                        ),
                     },
                     captured_at=point.get("captured_at"),
                 )
@@ -2805,6 +2911,9 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                         "source_revision"
                     ),
                     "source_record_key": (
+                        source_record_identifier(series_item) or goal_id
+                    ),
+                    "assessment_summary_record_key": (
                         f"goal:{goal_id}:assessment-current:period:"
                         f"{last_point.get('period_end')}"
                     ),
@@ -2841,7 +2950,6 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     )
         return _materialize_observations(rows)
 
-    raw_goals = payload.get("goals")
     if isinstance(raw_goals, list):
         goals = [(goal, f"goals.{index}") for index, goal in enumerate(raw_goals)]
     else:

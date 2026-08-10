@@ -62,8 +62,22 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
-import type { ButtonHTMLAttributes, ComponentProps, FormEvent, ReactElement, ReactNode } from 'react'
-import { cloneElement, forwardRef, isValidElement, useEffect, useMemo, useRef, useState } from 'react'
+import type {
+  ButtonHTMLAttributes,
+  ComponentProps,
+  FormEvent,
+  ReactElement,
+  ReactNode,
+} from 'react'
+import {
+  cloneElement,
+  forwardRef,
+  isValidElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
@@ -118,6 +132,12 @@ function normalizeInitialTag(tag: string | null | undefined): string {
   const normalized = tag?.trim() ?? ''
   if (!normalized || normalized === 'all' || normalized === '__untagged__') return ''
   return normalized
+}
+
+function mergeAccountOptions(accounts: AccountOption[], additional: AccountOption[]) {
+  const merged = new Map(accounts.map((account) => [account.id, account]))
+  for (const account of additional) merged.set(account.id, account)
+  return Array.from(merged.values())
 }
 
 function editableTransactionAmount(transaction: TransactionResponse): number {
@@ -659,6 +679,7 @@ function TransferAccountPicker({
   disabled,
   loading,
   placeholder,
+  readOnly = false,
 }: {
   variant: 'transaction' | 'assignment'
   label: string
@@ -669,6 +690,7 @@ function TransferAccountPicker({
   disabled?: boolean
   loading?: boolean
   placeholder: string
+  readOnly?: boolean
 }) {
   const selected = accounts.find((account) => account.id === value)
 
@@ -681,7 +703,7 @@ function TransferAccountPicker({
         account={selected ?? null}
         accounts={loading ? null : accounts}
         disabledAccountId={disabledAccountId}
-        disabled={disabled || loading}
+        disabled={disabled || loading || readOnly}
         onSelect={(option) => onValueChange(option.id)}
       />
     )
@@ -697,6 +719,7 @@ function TransferAccountPicker({
       disabled={disabled}
       loading={loading}
       placeholder={placeholder}
+      readOnly={readOnly}
     />
   )
 }
@@ -727,6 +750,7 @@ export function TransferMoneyPanel({
   canSwap,
   amountReadOnly = false,
   receivedAmountReadOnly = false,
+  sourceAccountLocked = false,
   destinationAccountLocked = false,
   accountPickerVariant = 'transaction',
 }: {
@@ -755,6 +779,7 @@ export function TransferMoneyPanel({
   canSwap: boolean
   amountReadOnly?: boolean
   receivedAmountReadOnly?: boolean
+  sourceAccountLocked?: boolean
   destinationAccountLocked?: boolean
   accountPickerVariant?: 'transaction' | 'assignment'
 }) {
@@ -787,6 +812,7 @@ export function TransferMoneyPanel({
             loading={accountsLoading}
             disabled={disabled}
             placeholder="Account"
+            readOnly={sourceAccountLocked}
           />
         </div>
         <div className="mt-4 flex min-w-0 items-center gap-4">
@@ -847,8 +873,9 @@ export function TransferMoneyPanel({
             onValueChange={onDestinationAccountChange}
             disabledAccountId={sourceAccountId || undefined}
             loading={accountsLoading}
-            disabled={disabled || !sourceAccountId || destinationAccountLocked}
+            disabled={disabled || !sourceAccountId}
             placeholder="Account"
+            readOnly={destinationAccountLocked}
           />
         </div>
         <div className="mt-4 flex min-w-0 items-center gap-4">
@@ -1203,6 +1230,13 @@ export interface AccountTransactionCreateFormProps {
   /** Preselect the type for a create draft; ignored when editing an existing row. */
   initialType?: TransactionType | null
   initialTag?: string | null
+  initialSourceAccountId?: string | null
+  initialDestinationAccountId?: string | null
+  initialDescription?: string | null
+  additionalAccounts?: AccountOption[]
+  lockType?: boolean
+  lockSourceAccount?: boolean
+  lockDestinationAccount?: boolean
   fxRates?: MarketQuote[]
   fxRatesLoading?: boolean
   onCancel: () => void
@@ -1222,6 +1256,13 @@ export function AccountTransactionCreateForm({
   initialCategoryId,
   initialType: requestedType,
   initialTag,
+  initialSourceAccountId,
+  initialDestinationAccountId,
+  initialDescription,
+  additionalAccounts = [],
+  lockType = false,
+  lockSourceAccount = false,
+  lockDestinationAccount = false,
   fxRates,
   fxRatesLoading = false,
   onCancel,
@@ -1266,11 +1307,15 @@ export function AccountTransactionCreateForm({
       : reportingCurrency || ''
   )
   const [currencyTouched, setCurrencyTouched] = useState(isEdit)
-  const [description, setDescription] = useState(() => transaction?.description ?? '')
+  const [description, setDescription] = useState(
+    () => transaction?.description ?? initialDescription ?? ''
+  )
   const [date, setDate] = useState(() => transaction?.date ?? getLocalDateKey(new Date(), timezone))
-  const [sourceAccountId, setSourceAccountId] = useState(() => transaction?.source_account_id ?? '')
+  const [sourceAccountId, setSourceAccountId] = useState(
+    () => transaction?.source_account_id ?? initialSourceAccountId ?? ''
+  )
   const [destinationAccountId, setDestinationAccountId] = useState(
-    () => transaction?.destination_account_id ?? ''
+    () => transaction?.destination_account_id ?? initialDestinationAccountId ?? ''
   )
   const [categoryId, setCategoryId] = useState(
     initialCategoryIsValid ? (startingCategoryId ?? '') : ''
@@ -1286,7 +1331,7 @@ export function AccountTransactionCreateForm({
   const [submitAttempted, setSubmitAttempted] = useState(false)
   const submittingRef = useRef(false)
   const amountRef = useRef<HTMLInputElement>(null)
-  const [sourceTouched, setSourceTouched] = useState(isEdit)
+  const [sourceTouched, setSourceTouched] = useState(isEdit || Boolean(initialSourceAccountId))
   const [categoryTouched, setCategoryTouched] = useState(initialCategoryIsValid)
   const [tagTouched, setTagTouched] = useState(Boolean(initialFormTag))
   const [titleSuggestionDismissedKey, setTitleSuggestionDismissedKey] = useState('')
@@ -1324,8 +1369,14 @@ export function AccountTransactionCreateForm({
     )
   }, [businessTagsData, formTag])
 
-  const sourceAccounts = accountsData?.source_accounts ?? []
-  const destinationAccounts = accountsData?.destination_accounts ?? []
+  const sourceAccounts = useMemo(
+    () => mergeAccountOptions(accountsData?.source_accounts ?? [], additionalAccounts),
+    [accountsData?.source_accounts, additionalAccounts]
+  )
+  const destinationAccounts = useMemo(
+    () => mergeAccountOptions(accountsData?.destination_accounts ?? [], additionalAccounts),
+    [accountsData?.destination_accounts, additionalAccounts]
+  )
   const selectedSourceAccount = sourceAccounts.find((account) => account.id === sourceAccountId)
   const selectedDestinationAccount = destinationAccounts.find(
     (account) => account.id === destinationAccountId
@@ -1399,7 +1450,9 @@ export function AccountTransactionCreateForm({
     Boolean(selectedSourceAccount && selectedDestinationAccount) &&
     sourceCurrency !== destinationCurrency
   const canSwapTransferAccounts = Boolean(
-    selectedSourceAccount &&
+    !lockSourceAccount &&
+      !lockDestinationAccount &&
+      selectedSourceAccount &&
       selectedDestinationAccount &&
       sourceAccounts.some((account) => account.id === selectedDestinationAccount.id) &&
       destinationAccounts.some((account) => account.id === selectedSourceAccount.id)
@@ -1675,7 +1728,11 @@ export function AccountTransactionCreateForm({
     <LayoutGroup id="transaction-details-chips">
       <div className="flex w-full flex-nowrap items-center gap-2" aria-label="Transaction details">
         <DetailsChipSlot prefersReducedMotion={prefersReducedMotion}>
-          <TypePicker value={type} onValueChange={selectType} disabled={transactionPending} />
+          <TypePicker
+            value={type}
+            onValueChange={selectType}
+            disabled={transactionPending || lockType}
+          />
         </DetailsChipSlot>
         <AnimatePresence initial={false} mode="popLayout">
           {type !== 'transfer' ? (
@@ -1917,6 +1974,8 @@ export function AccountTransactionCreateForm({
                 marketExchangeRate={marketExchangeRate}
                 fxRatesLoading={fxRatesLoading}
                 canSwap={canSwapTransferAccounts}
+                sourceAccountLocked={lockSourceAccount}
+                destinationAccountLocked={lockDestinationAccount}
                 onAmountChange={(value) => {
                   updateDecimalInput(value, setAmount)
                   setSubmitError(null)

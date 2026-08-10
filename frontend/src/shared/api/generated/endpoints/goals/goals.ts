@@ -23,6 +23,7 @@ import type {
 
 import type {
   GetGoalHealthSeriesBatchGoalsHealthSeriesGetParams,
+  GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetParams,
   GetGoalPortfolioGoalsPortfolioGetParams,
   GoalArchiveActionability,
   GoalArchivePreviewRequest,
@@ -40,6 +41,7 @@ import type {
   GoalFundsMutationResponse,
   GoalHealthSeriesBatchResponse,
   GoalLifecycleTransitionRequest,
+  GoalMetricSeriesResponse,
   GoalMutationResponse,
   GoalPortfolioResponse,
   GoalReleasePreviewRequest,
@@ -521,6 +523,190 @@ export function useGetGoalHealthSeriesBatchGoalsHealthSeriesGet<
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
   const queryOptions = getGetGoalHealthSeriesBatchGoalsHealthSeriesGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Get Goal Metric Series
+ */
+export const getGetGoalMetricSeriesGoalsGoalIdMetricSeriesGetUrl = (
+  goalId: string,
+  params?: GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/goals/${goalId}/metric-series?${stringifiedParams}`
+    : `/goals/${goalId}/metric-series`
+}
+
+export const getGoalMetricSeriesGoalsGoalIdMetricSeriesGet = async (
+  goalId: string,
+  params?: GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetParams,
+  options?: RequestInit
+): Promise<GoalMetricSeriesResponse> => {
+  return customFetch<GoalMetricSeriesResponse>(
+    getGetGoalMetricSeriesGoalsGoalIdMetricSeriesGetUrl(goalId, params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryKey = (
+  goalId?: string,
+  params?: GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetParams
+) => {
+  return [`/goals/${goalId}/metric-series`, ...(params ? [params] : [])] as const
+}
+
+export const getGetGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+  TError = HTTPValidationError,
+>(
+  goalId: string,
+  params?: GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryKey(goalId, params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>
+  > = () => getGoalMetricSeriesGoalsGoalIdMetricSeriesGet(goalId, params)
+
+  return { queryKey, queryFn, enabled: !!goalId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>
+>
+export type GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryError = HTTPValidationError
+
+export function useGetGoalMetricSeriesGoalsGoalIdMetricSeriesGet<
+  TData = Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+  TError = HTTPValidationError,
+>(
+  goalId: string,
+  params: undefined | GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+          TError,
+          Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetGoalMetricSeriesGoalsGoalIdMetricSeriesGet<
+  TData = Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+  TError = HTTPValidationError,
+>(
+  goalId: string,
+  params?: GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+          TError,
+          Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetGoalMetricSeriesGoalsGoalIdMetricSeriesGet<
+  TData = Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+  TError = HTTPValidationError,
+>(
+  goalId: string,
+  params?: GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Goal Metric Series
+ */
+
+export function useGetGoalMetricSeriesGoalsGoalIdMetricSeriesGet<
+  TData = Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+  TError = HTTPValidationError,
+>(
+  goalId: string,
+  params?: GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalMetricSeriesGoalsGoalIdMetricSeriesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryOptions(
+    goalId,
+    params,
+    options
+  )
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>

@@ -1022,6 +1022,15 @@ class Settings(BaseSettings):
         default="voyage-finance-2",
         description="Voyage embedding model.",
     )
+    voyage_timeout_seconds: float = Field(
+        default=15.0,
+        gt=0,
+        validation_alias=AliasChoices(
+            "voyage_timeout_seconds",
+            "VOYAGE_TIMEOUT_SECONDS",
+        ),
+        description="Total timeout for one Voyage embedding request.",
+    )
     voyage_provider_account_id: str = Field(
         default="voyage-platform-default",
         validation_alias=AliasChoices(

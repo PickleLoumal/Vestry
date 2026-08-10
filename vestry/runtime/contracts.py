@@ -586,7 +586,10 @@ class AssistantMessageStartedEvent(RuntimeEventBase):
 
     event: Literal["assistant_message_started"] = "assistant_message_started"
     item_id: str = Field(min_length=1)
-    phase: AssistantMessagePhase
+    # Codex keeps phase optional with a serde default because older rollouts
+    # and providers may omit it. Missing persisted metadata therefore restores
+    # as None instead of making the entire completed interaction unreadable.
+    phase: AssistantMessagePhase = None
     output_index: int = Field(ge=0)
 
 
@@ -595,7 +598,7 @@ class AssistantMessageDeltaEvent(RuntimeEventBase):
 
     event: Literal["assistant_message_delta"] = "assistant_message_delta"
     item_id: str = Field(min_length=1)
-    phase: AssistantMessagePhase
+    phase: AssistantMessagePhase = None
     output_index: int = Field(ge=0)
     delta: PreservedText
 
@@ -605,7 +608,7 @@ class AssistantMessageEvent(RuntimeEventBase):
 
     event: Literal["assistant_message"] = "assistant_message"
     item_id: str = Field(min_length=1)
-    phase: AssistantMessagePhase
+    phase: AssistantMessagePhase = None
     text: PreservedText = Field(min_length=1)
     output_index: int = Field(default=0, ge=0)
 

@@ -299,8 +299,7 @@ export function AskQuestionCard({
 
   if (shouldRenderAnsweredState) {
     return (
-      <div
-        role="region"
+      <section
         aria-label="Answers"
         className={cn('rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3', className)}
       >
@@ -333,7 +332,7 @@ export function AskQuestionCard({
             </div>
           ))}
         </div>
-      </div>
+      </section>
     )
   }
 
@@ -393,31 +392,29 @@ export function AskQuestionCard({
     })
   }
 
+  const resolvedAnswer = (item: AskQuestionItem): string | null => {
+    const answerKey = questionAnswerKey(item)
+    if (item.multiSelect) {
+      return (selections[answerKey] ?? '').trim() || null
+    }
+    const selection = selections[answerKey] ?? ''
+    if (!selection) {
+      return null
+    }
+    if (selection === OTHER_SENTINEL) {
+      return (otherText[answerKey] ?? '').trim() || null
+    }
+    return selection
+  }
+
   const buildAnswers = (): Record<string, string> | null => {
     const out: Record<string, string> = {}
     for (const item of questions) {
-      const qtext = questionAnswerKey(item)
-      if (item.multiSelect) {
-        const raw = (selections[qtext] ?? '').trim()
-        if (!raw) {
-          return null
-        }
-        out[qtext] = raw
-        continue
-      }
-      const sel = selections[qtext] ?? ''
-      if (!sel) {
+      const answer = resolvedAnswer(item)
+      if (!answer) {
         return null
       }
-      if (sel === OTHER_SENTINEL) {
-        const custom = (otherText[qtext] ?? '').trim()
-        if (!custom) {
-          return null
-        }
-        out[qtext] = custom
-      } else {
-        out[qtext] = sel
-      }
+      out[questionAnswerKey(item)] = answer
     }
     return out
   }
@@ -432,6 +429,34 @@ export function AskQuestionCard({
       await onSubmit(answers)
     } finally {
       setBusy(false)
+    }
+  }
+
+  const handleCustomAnswerKeyDown = (
+    event: KeyboardEvent<HTMLInputElement>,
+    item: AskQuestionItem,
+    itemIndex: number
+  ) => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || blocked) {
+      return
+    }
+    if (!resolvedAnswer(item)) {
+      return
+    }
+    event.preventDefault()
+    if (buildAnswers()) {
+      void handleSubmit()
+      return
+    }
+    const nextUnansweredIndex = questions.findIndex(
+      (candidate, index) => index > itemIndex && !resolvedAnswer(candidate)
+    )
+    const targetIndex =
+      nextUnansweredIndex >= 0
+        ? nextUnansweredIndex
+        : questions.findIndex((candidate, index) => index < itemIndex && !resolvedAnswer(candidate))
+    if (targetIndex >= 0) {
+      setActiveIndex(targetIndex)
     }
   }
 
@@ -470,8 +495,7 @@ export function AskQuestionCard({
   }
 
   return (
-    <div
-      role="region"
+    <section
       aria-label="questions"
       tabIndex={-1}
       className={cn(
@@ -577,27 +601,23 @@ export function AskQuestionCard({
                   '-mx-px flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-px py-1 transition-colors',
                   'hover:bg-zinc-50/80'
                 )}
-                onClick={(e) => {
-                  if (blocked) return
-                  e.preventDefault()
-                  const wasSelected = selections[activeSelectionKey] === opt.label
-                  toggleSingleOption(activeSelectionKey, opt.label)
-                  if (!wasSelected && safeIndex < total - 1) {
-                    goNext()
-                  }
-                }}
               >
                 <OptionLetterSlot>
                   <OptionLetterTile active={selected} letter={letter} />
                 </OptionLetterSlot>
                 <input
-                  type="radio"
-                  className="pointer-events-none sr-only"
+                  type="checkbox"
+                  role="radio"
+                  className="sr-only"
                   name={radioGroupName}
                   checked={selected}
-                  readOnly
-                  tabIndex={-1}
+                  disabled={blocked}
                   aria-checked={selected}
+                  onChange={() => {
+                    const wasSelected = selections[activeSelectionKey] === opt.label
+                    toggleSingleOption(activeSelectionKey, opt.label)
+                    if (!wasSelected && safeIndex < total - 1) goNext()
+                  }}
                 />
                 <span className="vestry-type-normal min-w-0 flex-1 text-[14px] leading-tight">
                   <OptionCaption opt={opt} />
@@ -622,6 +642,17 @@ export function AskQuestionCard({
                 toggleSingleOption(activeSelectionKey, OTHER_SENTINEL)
                 return
               }
+              document.getElementById(otherCustomInputId)?.focus()
+            }}
+            onKeyDown={(event) => {
+              if (
+                blocked ||
+                (event.key !== 'Enter' && event.key !== ' ') ||
+                (event.target as HTMLElement).tagName === 'INPUT'
+              ) {
+                return
+              }
+              event.preventDefault()
               document.getElementById(otherCustomInputId)?.focus()
             }}
           >
@@ -657,17 +688,7 @@ export function AskQuestionCard({
               onChange={(e) =>
                 setOtherText((prev) => ({ ...prev, [activeSelectionKey]: e.target.value }))
               }
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter' || e.nativeEvent.isComposing || blocked) {
-                  return
-                }
-                const answers = buildAnswers()
-                if (!answers) {
-                  return
-                }
-                e.preventDefault()
-                void handleSubmit()
-              }}
+              onKeyDown={(event) => handleCustomAnswerKeyDown(event, q, safeIndex)}
             />
           </div>
         </div>
@@ -703,6 +724,6 @@ export function AskQuestionCard({
           </span>
         </Button>
       </div>
-    </div>
+    </section>
   )
 }

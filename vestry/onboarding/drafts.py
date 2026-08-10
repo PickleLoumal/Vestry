@@ -41,7 +41,7 @@ from vestry.presentation.schemas.accounts import (
 from vestry.presentation.schemas.goals import (
     GoalCreateRequest,
     GoalFactorRuleInput,
-    GoalImportance,
+    GoalPriority,
 )
 
 
@@ -162,7 +162,7 @@ class ProfilePreferencesDraft(_DraftModel):
 class GoalDraft(_DraftModel):
     draft_id: str = Field(min_length=1, max_length=128)
     title: str = Field(min_length=1, max_length=255)
-    importance: GoalImportance = GoalImportance.STANDARD
+    priority: GoalPriority = GoalPriority.NONE
     factors: list[GoalFactorRuleInput] = Field(min_length=1, max_length=6)
     effective_from: date
     rationale: str | None = Field(default=None, max_length=2000)
@@ -187,7 +187,7 @@ class ProfileGoalsDraft(_DraftModel):
                 definition={
                     "title": goal.title,
                     "purpose": goal.rationale,
-                    "importance": goal.importance,
+                    "priority": goal.priority,
                     "effective_from": goal.effective_from,
                     "factors": goal.factors,
                 },

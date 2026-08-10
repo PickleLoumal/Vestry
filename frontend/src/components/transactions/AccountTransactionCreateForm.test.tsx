@@ -625,6 +625,47 @@ describe('AccountTransactionCreateForm', () => {
     expect(screen.getByRole('button', { name: 'Type: Income' })).toBeInTheDocument()
   })
 
+  it('submits a locked, prefilled Goal transfer through the shared composer without another confirmation', async () => {
+    const user = userEvent.setup()
+    renderForm({
+      initialType: 'transfer',
+      initialSourceAccountId: 'goal-account',
+      initialDescription: 'Release funds from Japan trip',
+      additionalAccounts: [
+        {
+          id: 'goal-account',
+          name: 'Japan trip account',
+          type: 'asset',
+          currency_code: 'HKD',
+          current_balance: 12500,
+        },
+      ],
+      lockType: true,
+      lockSourceAccount: true,
+    })
+
+    expect(screen.getByRole('button', { name: 'Type: Transfer' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'From account: Japan trip account' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue(
+      'Release funds from Japan trip'
+    )
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '500')
+    await choosePickerOption(/^To account:/, 'HSBC Checking')
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
+
+    await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))
+    expect(transactionApiMocks.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'transfer',
+        amount: 500,
+        source_account_id: 'goal-account',
+        destination_account_id: 'acc-hkd',
+      })
+    )
+    expect(screen.queryByText(/Confirm contribution|Confirm release|Review transfer/)).toBeNull()
+  })
+
   it('uses the left-icon Vestry selection rows for accounts (mark, name, last4)', async () => {
     const user = userEvent.setup()
     renderForm()

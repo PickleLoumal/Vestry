@@ -59,6 +59,51 @@ vi.mock('@/components/dev/PerformanceMonitor', () => ({
 }))
 
 describe('AppLayout desktop sidebar peek', () => {
+  it('places account identity, search, and Add transaction in the sidebar header', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/quant']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/quant" element={<div>Overview route</div>} />
+              <Route path="/settings/profile" element={<div>Profile route</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const header = container.querySelector('[data-sidebar-account-header]')
+    expect(header).not.toBeNull()
+    expect(header).toContainElement(
+      screen.getByRole('button', { name: 'Account menu (Vestry Demo)' })
+    )
+    expect(header).toContainElement(screen.getByRole('button', { name: 'Search Vestry' }))
+    const addTransaction = screen.getByRole('link', { name: 'Add transaction' })
+    expect(header).toContainElement(addTransaction)
+    expect(addTransaction).toHaveAttribute('href', '/transactions?new=1')
+    expect(addTransaction).toHaveClass('border', 'bg-white', 'shadow-[0_1px_2px_rgba(0,0,0,0.04)]')
+    expect(header).not.toContainElement(screen.getByRole('button', { name: 'Help' }))
+    const help = screen.getByRole('button', { name: 'Help' })
+    expect(help).toHaveClass('size-7', 'text-zinc-400/70')
+    expect(help).not.toHaveClass('hover:bg-zinc-200/30')
+    expect(help.parentElement).toHaveClass('absolute', 'right-2', 'bottom-2')
+    expect(help.parentElement).not.toHaveClass('min-h-11')
+    const newChat = screen.getByRole('link', { name: 'New chat' })
+    const automations = screen.getByRole('link', { name: 'Automations' })
+    expect(newChat).toHaveAttribute('href', '/chat?new=1')
+    expect(newChat.compareDocumentPosition(automations)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu (Vestry Demo)' }))
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+      'href',
+      '/settings/profile'
+    )
+  })
+
   it('keeps the collapsed sidebar closed when Cmd+K opens global search', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

@@ -491,7 +491,7 @@ export function CategoryPicker({
                   <CategoryLeafOption
                     key={category.id}
                     id={category.id}
-                    label={categoryLabel(category)}
+                    label={categoryLabel(category, true)}
                     selected={selectedIds.has(category.id)}
                     onSelectId={selectLeaf}
                     onHoverLeaf={clearCascade}

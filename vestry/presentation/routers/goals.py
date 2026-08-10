@@ -37,6 +37,7 @@ from vestry.presentation.schemas.goals import (
     GoalHealthSeriesBatchResponse,
     GoalLifecycleState,
     GoalLifecycleTransitionRequest,
+    GoalMetricSeriesResponse,
     GoalMutationResponse,
     GoalPortfolioResponse,
     GoalReleasePreviewRequest,
@@ -162,6 +163,40 @@ async def get_goal_health_series_batch(
         raise HTTPException(
             status_code=500,
             detail="Failed to read Goal health series",
+        ) from exc
+
+
+@router.get("/{goal_id}/metric-series", response_model=GoalMetricSeriesResponse)
+async def get_goal_metric_series(
+    goal_id: str,
+    factor_rule_ids: Annotated[list[str] | None, Query()] = None,
+    start_date: Annotated[date | None, Query()] = None,
+    end_date: Annotated[date | None, Query()] = None,
+    include_partial: Annotated[bool, Query()] = True,
+) -> GoalMetricSeriesResponse:
+    resolved_end = end_date or ledger_business_date()
+    resolved_start = start_date or (resolved_end - timedelta(days=365))
+    try:
+        result = await _get_assessment_service().metric_series(
+            goal_id,
+            factor_rule_ids=factor_rule_ids,
+            start_date=resolved_start,
+            end_date=resolved_end,
+            include_partial=include_partial,
+        )
+        return GoalMetricSeriesResponse.model_validate(result)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Goal not found: {exc.args[0]}",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("goal_metric_series_error", error=str(exc), goal_id=goal_id)
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to read Goal metric series",
         ) from exc
 
 

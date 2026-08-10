@@ -1,7 +1,7 @@
 import type { MonthlySnapshot } from '@/shared/api/generated/model/monthlySnapshot'
 import type { QuantOverviewMetricComparison } from '@/shared/api/generated/model/quantOverviewMetricComparison'
 import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
@@ -252,6 +252,33 @@ describe('Overview period panels', () => {
     expect(screen.getByLabelText('202,863.14 HKD')).toBeInTheDocument()
     expect(screen.getByText('Food')).toBeInTheDocument()
     expect(screen.getByText('1,000.6%')).toBeInTheDocument()
+  })
+
+  it('renders recent transactions as a card independent from current cycle spending', () => {
+    renderWithRouter(
+      <OverviewSpendingPanel
+        period={periodFixture()}
+        startDate="2026-01-30"
+        endDate="2026-07-30"
+        isLoading={false}
+        baseCurrency="HKD"
+      />
+    )
+
+    const spendingSection = screen
+      .getByRole('heading', { name: 'Current cycle spending' })
+      .closest('section')
+    const recentSection = screen
+      .getByRole('heading', { name: 'Recent transactions' })
+      .closest('section')
+
+    expect(spendingSection).not.toBeNull()
+    expect(recentSection).not.toBeNull()
+    expect(spendingSection).not.toBe(recentSection)
+    expect(within(spendingSection as HTMLElement).queryByText('No recent activity.')).toBeNull()
+    expect(
+      within(recentSection as HTMLElement).getByText('No recent activity.')
+    ).toBeInTheDocument()
   })
 
   it('uses the backend granularity without inferring it from month labels', () => {

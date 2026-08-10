@@ -11,17 +11,19 @@ def render_active_goals_fragment(inputs: SystemPromptInputs) -> str | None:
     lines = [
         "## Monitoring Goals",
         (
-            "Use Goal importance and factor health explicitly. Essential Goals "
-            "constrain recommendations; standard Goals require a stated tradeoff; "
-            "aspirational Goals are preferences. Unknown, partial, or unavailable "
-            "observations are uncertainty, "
+            "Use Goal priority and factor health explicitly. Urgent Goals need "
+            "immediate attention; high-priority Goals strongly constrain recommendations; "
+            "medium-priority Goals require a stated tradeoff; low-priority Goals are "
+            "preferences; Goals with no priority do not affect ordering. Priority never "
+            "overrides observed health or data availability. Unknown, partial, or "
+            "unavailable observations are uncertainty, "
             "not evidence that a Goal is healthy. The lifecycle field is "
             "authoritative: this context includes both active and paused Goals."
         ),
     ]
     for goal in goals:
         base = (
-            f"- {goal.title} | importance: {goal.importance} | lifecycle: "
+            f"- {goal.title} | priority: {goal.priority} | lifecycle: "
             f"{goal.lifecycle_state} | scope: {goal.scope} | as_of: {goal.as_of}"
         )
         if goal.factor_monitoring:

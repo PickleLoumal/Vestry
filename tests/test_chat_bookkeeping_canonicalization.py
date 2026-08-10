@@ -137,7 +137,7 @@ async def test_agent_turn_executor_injects_active_goals_into_prompt(
         return (
             ActiveGoalSummary(
                 title="Keep liquidity resilient",
-                importance="essential",
+                priority="high",
                 lifecycle_state="active",
                 health_status="at_risk",
                 availability="partial",
@@ -166,7 +166,7 @@ async def test_agent_turn_executor_injects_active_goals_into_prompt(
 
     active_goals = captured_prompt_kwargs["active_goals"]
     assert isinstance(active_goals, tuple)
-    assert active_goals[0].title == "Keep runway above 5 months"
+    assert active_goals[0].title == "Keep liquidity resilient"
 
 
 def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:

@@ -178,6 +178,27 @@ describe('AskQuestionCard', () => {
     })
   })
 
+  it('advances after pressing Enter on a custom answer before the final question', () => {
+    const onSubmit = vi.fn()
+
+    render(
+      <AskQuestionCard
+        permission={twoQuestionPermission()}
+        onSubmit={onSubmit}
+        onCancel={vi.fn()}
+      />
+    )
+
+    const otherField = screen.getByPlaceholderText(/Other/i)
+    fireEvent.focus(otherField)
+    fireEvent.change(otherField, { target: { value: 'Brokerage' } })
+    fireEvent.keyDown(otherField, { key: 'Enter', bubbles: true })
+
+    expect(screen.getByText('2 of 2')).toBeInTheDocument()
+    expect(screen.getByText('Which category?')).toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
   it('shows invalid payload message when questions are missing', () => {
     const bad: ToolPermissionState = {
       ...basePermission(),

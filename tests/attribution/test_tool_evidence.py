@@ -21,7 +21,6 @@ from vestry.attribution.contracts import (
 from vestry.attribution.run import (
     AttributionRun,
     DerivationResolutionError,
-    EvidenceIdentityConflict,
 )
 from vestry.attribution.scope import (
     canonical_scope_payload,
@@ -37,7 +36,10 @@ from vestry.attribution.tool_evidence import (
     source_revision_for_tool_result,
     tool_result_payload_hash,
 )
-from vestry.orchestrator.tool_contract import ToolEvidenceSpec
+from vestry.orchestrator.tool_contract import (
+    ToolEvidenceSpec,
+    ToolOutputContractError,
+)
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.evidence import (
@@ -1133,7 +1135,8 @@ async def test_formula_tool_rejects_partial_scope_before_publishing_evidence() -
 
     assert payload["results"][0]["ok"] is False
     assert payload["results"][0]["error_code"] == "formula_partial_scope"
-    assert "evidence" not in _attach_evidence("quant_eval_formula", payload)
+    with pytest.raises(ToolOutputContractError):
+        _attach_evidence("quant_eval_formula", payload)
 
 
 @pytest.mark.asyncio
@@ -1386,7 +1389,7 @@ def test_ledger_reads_keep_ledger_as_the_direct_evidence_source() -> None:
     )
 
 
-def test_unresolvable_observations_are_not_exposed_to_citations() -> None:
+def test_unresolvable_observations_fail_closed_before_citation() -> None:
     from vestry.orchestrator.tools import evidence as evidence_registry
 
     config = evidence_registry.ToolEvidenceConfig(
@@ -1414,18 +1417,16 @@ def test_unresolvable_observations_are_not_exposed_to_citations() -> None:
     previous = evidence_registry.TOOL_EVIDENCE_CONFIGS.get("__missing_proof__")
     evidence_registry.TOOL_EVIDENCE_CONFIGS["__missing_proof__"] = config
     try:
-        output = evidence_registry._attach_evidence(
-            "__missing_proof__",
-            {"metrics": {}},
-        )
+        with pytest.raises(ToolOutputContractError):
+            evidence_registry._attach_evidence(
+                "__missing_proof__",
+                {"metrics": {}},
+            )
     finally:
         if previous is None:
             evidence_registry.TOOL_EVIDENCE_CONFIGS.pop("__missing_proof__", None)
         else:
             evidence_registry.TOOL_EVIDENCE_CONFIGS["__missing_proof__"] = previous
-
-    assert "evidence" not in output
-
 
 def test_attachment_validates_scope_without_changing_source_hash() -> None:
     query_scope = {
@@ -1809,15 +1810,20 @@ async def test_same_call_identity_rejects_changed_evidence_on_retry() -> None:
             ]
         }
 
+    run = AttributionRun.open(run_id="run", session_id="session")
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={"balance": _handler},
-        attribution_run=AttributionRun.open(run_id="run", session_id="session"),
+        attribution_run=run,
     )
     await handlers["balance"]({}, call_id="same-call")
     revision = "revision-2"
 
-    with pytest.raises(EvidenceIdentityConflict):
-        await handlers["balance"]({}, call_id="same-call")
+    output = await handlers["balance"]({}, call_id="same-call")
+
+    assert output["error"] is True
+    assert output["error_stage"] == "evidence_materialization"
+    assert run.evidence_count == 1
+    assert run.freeze().evidence[0].source_revision == "revision-1"
 
 
 @pytest.mark.asyncio

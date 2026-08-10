@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Literal
 
@@ -41,6 +43,41 @@ class VoyageEmbeddingResult:
     provider_request_id: str
 
 
+VoyageEmbeddingCacheKey = tuple[
+    str,
+    str,
+    VoyageInputType,
+    tuple[str, ...],
+]
+_voyage_embedding_request_cache: ContextVar[
+    dict[VoyageEmbeddingCacheKey, asyncio.Task[VoyageEmbeddingResult]] | None
+] = ContextVar("voyage_embedding_request_cache", default=None)
+
+
+@asynccontextmanager
+async def voyage_embedding_request_scope() -> AsyncIterator[None]:
+    """Deduplicate identical Voyage calls within one retrieval request."""
+
+    existing_cache = _voyage_embedding_request_cache.get()
+    if existing_cache is not None:
+        yield
+        return
+
+    cache: dict[VoyageEmbeddingCacheKey, asyncio.Task[VoyageEmbeddingResult]] = {}
+    token = _voyage_embedding_request_cache.set(cache)
+    try:
+        yield
+    finally:
+        try:
+            pending = [task for task in cache.values() if not task.done()]
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+        finally:
+            _voyage_embedding_request_cache.reset(token)
+
+
 class VoyageEmbeddingFunction:
     """
     Strictly metered Voyage embedding adapter.
@@ -55,6 +92,7 @@ class VoyageEmbeddingFunction:
         self._deployment_api_key = settings.voyage_api_key
         self._provider_account_id = settings.voyage_provider_account_id
         self._model = model or settings.voyage_model
+        self._timeout_seconds = settings.voyage_timeout_seconds
 
         if self._credential() is None:
             logger.warning("voyage_embedding_missing_key")
@@ -79,7 +117,10 @@ class VoyageEmbeddingFunction:
     ) -> tuple[list[list[float]], int]:
         import voyageai
 
-        client = voyageai.Client(api_key=api_key)
+        client = voyageai.Client(
+            api_key=api_key,
+            timeout=self._timeout_seconds,
+        )
         response = client.embed(
             texts,
             model=self._model,
@@ -111,6 +152,50 @@ class VoyageEmbeddingFunction:
         credential = self._credential()
         if credential is None:
             raise RuntimeError("Voyage API key is not configured.")
+
+        cache = _voyage_embedding_request_cache.get()
+        if cache is None:
+            return await self._embed_uncached(
+                texts,
+                input_type=input_type,
+                user_id=user_id,
+                scenario=scenario,
+                metadata=metadata,
+                credential=credential,
+            )
+
+        cache_key: VoyageEmbeddingCacheKey = (
+            credential.provider_account_id,
+            self._model,
+            input_type,
+            tuple(texts),
+        )
+        task = cache.get(cache_key)
+        if task is None:
+            task = asyncio.create_task(
+                self._embed_uncached(
+                    texts,
+                    input_type=input_type,
+                    user_id=user_id,
+                    scenario=scenario,
+                    metadata=metadata,
+                    credential=credential,
+                ),
+                name="voyage-embedding-singleflight",
+            )
+            cache[cache_key] = task
+        return await asyncio.shield(task)
+
+    async def _embed_uncached(
+        self,
+        texts: list[str],
+        *,
+        input_type: VoyageInputType,
+        user_id: str | None,
+        scenario: str,
+        metadata: Mapping[str, str] | None,
+        credential: MeteredProviderCredential,
+    ) -> VoyageEmbeddingResult:
         usage_metadata = dict(metadata or {})
         usage_metadata.setdefault("usage_scenario", scenario)
         if user_id:

@@ -367,18 +367,20 @@ describe('rich evidence transport and render parity', () => {
       requestId: 'request-stage8-live',
       query: 'Compare the verified balance with the planning estimate.',
     })
+    let liveCanonicalSeq = 0
     for (const frame of frames) {
       if ('globalSeq' in frame) liveStore.ingestSidecarEnvelope(SESSION_ID, frame)
-      else liveStore.ingestCanonical(SESSION_ID, frame)
+      else liveStore.ingestCanonical(SESSION_ID, frame, ++liveCanonicalSeq)
     }
 
     const historyStore = new ChatTranscriptStore()
     historyStore.beginReplay(SESSION_ID)
+    let historyCanonicalSeq = 0
     for (const frame of frames) {
       if ('globalSeq' in frame) historyStore.ingestSidecarEnvelope(SESSION_ID, frame)
-      else historyStore.ingestCanonical(SESSION_ID, frame)
+      else historyStore.ingestCanonical(SESSION_ID, frame, ++historyCanonicalSeq)
     }
-    historyStore.completeReplay(SESSION_ID, 0)
+    historyStore.completeReplay(SESSION_ID, historyCanonicalSeq)
 
     const live = strategistMessage(liveStore)
     const hydrated = strategistMessage(historyStore)

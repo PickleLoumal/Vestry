@@ -258,12 +258,16 @@ class MemoryService:
             pass
         if self._schema_bootstrap_enabled:
             from vestry.infrastructure.rag.chat_hardcut_migration import (
+                migrate_canonical_replay_order,
                 migrate_legacy_chat_hardcut,
             )
 
             migrated = await migrate_legacy_chat_hardcut(self)
             if migrated:
                 logger.info("canonical_chat_hardcut_completed")
+            replay_repaired = await migrate_canonical_replay_order(self)
+            if replay_repaired:
+                logger.info("canonical_chat_replay_order_repaired")
         logger.info("memory_service_initialized", dsn=self._dsn.split("@")[-1])
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:

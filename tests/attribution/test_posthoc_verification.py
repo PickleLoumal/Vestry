@@ -19,8 +19,15 @@ from vestry.attribution.posthoc_verification import (
     required_tool_result_proof_refs,
     verify_answer_snapshot,
 )
-from vestry.attribution.scope import scope_fingerprint
-from vestry.attribution.source_locator import source_record_identifier
+from vestry.attribution.scope import (
+    canonical_scope_payload,
+    scope_fingerprint,
+    scope_payload_with_fingerprint,
+)
+from vestry.attribution.source_locator import (
+    resolve_source_locator_context,
+    source_record_identifier,
+)
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import tool_result_payload_hash
 from vestry.infrastructure.rag.memory import MemoryService
@@ -38,6 +45,227 @@ def test_source_record_identifier_prefers_exact_payment_occurrence() -> None:
         )
         == "subscription:sub-spotify:2026-08-10"
     )
+
+
+def test_source_record_identifier_recognizes_producer_record_keys() -> None:
+    assert (
+        source_record_identifier(
+            {
+                "source_record_key": "goal-observation:factor-1:2026-08-10",
+                "id": "nested-container-id",
+            }
+        )
+        == "goal-observation:factor-1:2026-08-10"
+    )
+    assert source_record_identifier(
+        {"scope_payload": {"ledger_id": "ledger-1"}}
+    ) is None
+    goal_scope = {
+        "scope_kind": "goal_factor_observation",
+        "goal_id": "goal-1",
+        "factor_rule_id": "factor-1",
+    }
+    assert source_record_identifier(goal_scope) is None
+    assert source_record_identifier(
+        {
+            "ledger_id": "ledger-1",
+            "goal_id": "goal-1",
+            "scope_fingerprint": "a" * 64,
+        }
+    ) is None
+
+    for container_name in ("query_scope", "derived_scope"):
+        scope_field = resolve_source_locator_context(
+            {
+                "transaction_id": "tx-1",
+                container_name: goal_scope,
+            },
+            f"{container_name}.goal_id",
+        )
+        assert scope_field.source_record is not None
+        assert source_record_identifier(scope_field.source_record) == "tx-1"
+
+    resolved = resolve_source_locator_context(
+        {
+            "records": [
+                {
+                    "transaction_id": "tx-1",
+                    "observation": {
+                        "scope_payload": {"ledger_id": "ledger-1"},
+                        "amount": "12.00",
+                    },
+                }
+            ]
+        },
+        "records.0.observation.amount",
+    )
+    assert resolved.source_record is not None
+    assert source_record_identifier(resolved.source_record) == "tx-1"
+
+    scope_field = resolve_source_locator_context(
+        {
+            "records": [
+                {
+                    "transaction_id": "tx-1",
+                    "scope_payload": {
+                        "scope_kind": "goal_factor_observation",
+                        "goal_id": "goal-1",
+                        "factor_rule_id": "factor-1",
+                    },
+                }
+            ]
+        },
+        "records.0.scope_payload.goal_id",
+    )
+    assert scope_field.source_record is not None
+    assert source_record_identifier(scope_field.source_record) == "tx-1"
+
+
+def test_posthoc_rejects_scope_owned_by_an_unrelated_record() -> None:
+    query_scope = scope_payload_with_fingerprint(
+        {
+            "scope_kind": "goal_factor_observation",
+            "ledger_id": "ledger-1",
+            "entity_scope": "ledger:ledger-1",
+            "factor_rule_id": "factor-A",
+        }
+    )
+    unrelated_scope = scope_payload_with_fingerprint(
+        {
+            "scope_kind": "goal_factor_observation",
+            "ledger_id": "ledger-1",
+            "entity_scope": "ledger:ledger-1",
+            "factor_rule_id": "factor-B",
+        }
+    )
+    payload = {
+        "query_scope": query_scope,
+        "record": {"factor_rule_id": "factor-A", "value": "20"},
+        "unrelated_factor": {
+            "factor_rule_id": "factor-B",
+            "scope_payload": canonical_scope_payload(unrelated_scope),
+            "scope_fingerprint": unrelated_scope["scope_fingerprint"],
+        },
+    }
+    run = AttributionRun.open(
+        run_id="run-cross-scope",
+        session_id="session-cross-scope",
+    )
+    handle = run.ingest_tool_result(
+        call_id="call-cross-scope",
+        tool_name="sample",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="observation",
+                label="Factor A boundary",
+                display_value="20",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("20"),
+                    dimension="scalar",
+                    canonical_unit="scalar",
+                ),
+                source_revision="revision-A",
+                locator="record.value",
+                metadata={
+                    "source_record_key": "factor-A",
+                    "scope_kind": "goal_factor_observation",
+                    "scope_payload": canonical_scope_payload(unrelated_scope),
+                    "scope_fingerprint": unrelated_scope["scope_fingerprint"],
+                    "source_content_hash": tool_result_payload_hash(
+                        tool_name="sample",
+                        payload=payload,
+                    ),
+                    "source_canonicalization_version": "tool-result-json-v1",
+                },
+            ),
+        ),
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Boundary [value:{handle.alias}].",
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-cross-scope",
+        user_id="user-cross-scope",
+        session_id="session-cross-scope",
+        run_id="run-cross-scope",
+        call_id="call-cross-scope",
+        tool_name="sample",
+        arguments={},
+        payload=payload,
+        ledger_id="ledger-1",
+    )
+
+    result = verify_answer_snapshot(
+        answer,
+        interaction_id="run-cross-scope",
+        source_snapshots=(snapshot,),
+    )
+
+    assert result.status == "failed"
+    assert "QUERY_SCOPE_MISMATCH" in result.evidence[0].reason_codes
+
+
+def test_empty_goal_portfolio_has_recomputable_generation_time_proof() -> None:
+    query_scope = scope_payload_with_fingerprint(
+        {
+            "scope_kind": "goal_portfolio",
+            "ledger_id": "ledger-goals",
+            "entity_scope": "ledger:ledger-goals",
+            "tool_name": "goal_portfolio_read",
+            "as_of": "2026-08-10",
+            "timezone": "Asia/Shanghai",
+            "reporting_currency": "HKD",
+            "arguments": {"lifecycle_states": ["active", "paused"]},
+        }
+    )
+    payload = {
+        "availability": "available",
+        "query_scope": query_scope,
+        "goals": [],
+        "total": 0,
+    }
+    attached = _attach_evidence("goal_portfolio_read", payload)
+    draft = EvidenceDraft.model_validate_json(
+        json.dumps(attached["evidence"][0])
+    )
+    run = AttributionRun.open(
+        run_id="run-empty-goals",
+        session_id="session-empty-goals",
+    )
+    handle = run.ingest_tool_result(
+        call_id="call-empty-goals",
+        tool_name="goal_portfolio_read",
+        drafts=(draft,),
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"The portfolio contains [value:{handle.alias}] Goals.",
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-empty-goals",
+        user_id="user-empty-goals",
+        session_id="session-empty-goals",
+        run_id="run-empty-goals",
+        call_id="call-empty-goals",
+        tool_name="goal_portfolio_read",
+        arguments={"lifecycle_states": ["active", "paused"]},
+        payload=attached,
+        ledger_id="ledger-goals",
+    )
+
+    result = verify_answer_snapshot(
+        answer,
+        interaction_id="run-empty-goals",
+        source_snapshots=(snapshot,),
+    )
+
+    assert result.status == "passed"
+    assert {check.code for check in result.evidence[0].checks} >= {
+        "COUNT_SOURCE_RECOMPUTED",
+        "QUERY_SCOPE_RECOMPUTED",
+    }
 
 
 def _answer(
@@ -961,6 +1189,10 @@ async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_const
                 "filters": {
                     "categories": [label],
                     "exclude_categories": None,
+                    "min_amount": None,
+                    "max_amount": None,
+                    "group_by": "category",
+                    "sort_by": "amount",
                     "category_match": "root",
                     "category_view": "root",
                     "exclude_from_ei": True,

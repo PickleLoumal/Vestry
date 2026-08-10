@@ -19,7 +19,7 @@ Environment must be fully exported *before* any ``vestry.*`` import —
 Stdout protocol (consumed by the Electron main process):
 
     VESTRY_DESKTOP_PG_READY port=<pg_port>
-    VESTRY_DESKTOP_READY port=<api_port>
+    VESTRY_DESKTOP_READY port=<api_port>  # emitted after FastAPI startup
 """
 
 from __future__ import annotations
@@ -579,7 +579,7 @@ def main(argv: list[str] | None = None) -> int:
     # ownership/replacement is handled by SidecarManager before this process
     # starts, so a bind conflict must fail visibly instead of changing ports.
     api_port = args.port
-    _announce("VESTRY_DESKTOP_READY", port=api_port)
+    os.environ["VESTRY_DESKTOP_API_PORT"] = str(api_port)
 
     dev_reload = os.environ.get("VESTRY_DESKTOP_DEV") == "1"
     uvicorn.run(

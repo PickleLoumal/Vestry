@@ -28,7 +28,7 @@ def _funding_only_goal(*, goal_id: str, lifecycle_state: str) -> dict:
             "revision_number": 1,
             "title": "Emergency fund",
             "purpose": None,
-            "importance": "essential",
+            "priority": "high",
             "effective_from": "2026-08-01",
             "factors": [],
             "funding_plan": {"currency": "HKD", "target_amount": "10000"},
@@ -118,10 +118,11 @@ async def test_goal_read_tools_are_one_canonical_surface(monkeypatch) -> None:
                     {
                         "goal_id": goal_id,
                         "title": "Resilience",
-                        "importance": "essential",
+                        "priority": "high",
                         "lifecycle_state": "active",
                         "current_or_last_health": None,
                         "weakest_factor_rule_id": None,
+                        "point_count": 0,
                         "points": [],
                     }
                     for goal_id in goal_ids
@@ -260,6 +261,64 @@ def test_legacy_quant_goal_reader_is_not_registered() -> None:
     assert "quant_get_goals" not in names
 
 
+@pytest.mark.parametrize(
+    ("tool_name", "payload", "expected_locator"),
+    (
+        (
+            "goal_portfolio_read",
+            {"availability": "available", "goals": [], "total": 0},
+            "total",
+        ),
+        (
+            "goal_definition_read",
+            {"availability": "unavailable", "found": False, "goal": None},
+            "found",
+        ),
+        (
+            "goal_health_series_read",
+            {
+                "availability": "available",
+                "series": [
+                    {
+                        "goal_id": "goal-1",
+                        "title": "Resilience",
+                        "point_count": 0,
+                        "points": [],
+                    }
+                ],
+            },
+            "series.0.point_count",
+        ),
+    ),
+)
+def test_goal_read_evidence_authors_explicit_empty_result_facts(
+    tool_name: str,
+    payload: dict,
+    expected_locator: str,
+) -> None:
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    output = _attach_evidence(tool_name, payload)
+
+    assert output.get("error") is not True
+    assert [item["locator"] for item in output["evidence"]] == [expected_locator]
+
+
+def test_goal_read_evidence_still_requires_evidence_for_nonempty_results() -> None:
+    from vestry.orchestrator.tool_contract import ToolOutputContractError
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    with pytest.raises(ToolOutputContractError):
+        _attach_evidence(
+            "goal_definition_read",
+            {
+                "availability": "available",
+                "found": True,
+                "goal": {"id": "goal-without-evidence"},
+            },
+        )
+
+
 def test_goal_read_evidence_fails_closed_on_a_broken_locator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -350,7 +409,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> N
                 "definition": {
                     "id": "revision-1",
                     "title": "Resilience",
-                    "importance": "essential",
+                    "priority": "high",
                     "effective_from": "2026-08-01",
                     "factors": [
                         {
@@ -465,7 +524,8 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> N
     )
 
     assert actual["source_revision"] == "goal-observation:obs-1@2"
-    assert actual["metadata"]["source_record_key"] == (
+    assert actual["metadata"]["source_record_key"] == "obs-1"
+    assert actual["metadata"]["evaluation_record_key"] == (
         "goal:goal-1:factor:factor-1:period:2026-08-07"
     )
     assert actual["metadata"]["producer_source_record_key"] == "obs-1"
@@ -492,6 +552,69 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> N
     assert goal_health["literal"]["lexical_value"] == "at_risk"
     assert goal_health["source_revision"].startswith("goal-assessment-state@2:")
 
+    from vestry.attribution import AnswerAttributor, AttributionRun
+    from vestry.attribution.contracts import EvidenceDraft
+    from vestry.attribution.posthoc_verification import verify_answer_snapshot
+    from vestry.attribution.source_snapshot import ToolResultSnapshot
+
+    run = AttributionRun.open(
+        run_id="run-goal-proof",
+        session_id="session-goal-proof",
+    )
+    drafts = tuple(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in enriched["evidence"]
+    )
+    handles = run.ingest_tool_result(
+        call_id="call-goal-proof",
+        tool_name="goal_portfolio_read",
+        drafts=drafts,
+    )
+    handles_by_locator = {
+        draft.locator: handle for draft, handle in zip(drafts, handles, strict=True)
+    }
+    aggregate_health = handles_by_locator["goals.0.assessment.health"].alias
+    factor_health = handles_by_locator[
+        "goals.0.assessment.factors.0.health"
+    ].alias
+    availability = handles_by_locator[
+        "goals.0.assessment.factors.0.observation.availability"
+    ].alias
+    healthy_boundary = handles_by_locator[
+        "goals.0.definition.factors.0.healthy_boundary"
+    ].alias
+    answer = AnswerAttributor.compile(
+        raw_markdown=(
+            f"The Goal is [value:{aggregate_health}], "
+            f"with factor state [value:{factor_health}] "
+            f"and observation availability [value:{availability}], "
+            f"with a healthy boundary of [value:{healthy_boundary}]."
+        ),
+        evidence=run.freeze(),
+    )
+    proof = ToolResultSnapshot.capture(
+        interaction_id="run-goal-proof",
+        user_id="user-goal-proof",
+        session_id="session-goal-proof",
+        run_id="run-goal-proof",
+        call_id="call-goal-proof",
+        tool_name="goal_portfolio_read",
+        arguments={},
+        payload=enriched,
+        ledger_id="ledger-1",
+    )
+
+    verification = verify_answer_snapshot(
+        answer,
+        interaction_id="run-goal-proof",
+        source_snapshots=(proof,),
+    )
+
+    assert verification.status == "passed", [
+        (item.evidence_id, item.reason_codes) for item in verification.evidence
+    ]
+    assert {item.status for item in verification.evidence} == {"passed"}
+
 
 def test_goal_model_projection_retains_state_and_only_referenced_quantities() -> None:
     from vestry.orchestrator.tools.model_projection import (
@@ -509,7 +632,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
             "definition": {
                 "id": "revision-1",
                 "title": "Resilience",
-                "importance": "essential",
+                "priority": "high",
                 "effective_from": "2026-08-01",
                 "factors": [
                     {
@@ -654,8 +777,10 @@ def test_goal_portfolio_projection_is_compact_without_losing_goal_identity() -> 
                 "definition": {
                     "id": f"revision-{goal_index}",
                     "title": f"Goal {goal_index}",
-                    "purpose": "A deliberately long purpose that belongs to definition read",
-                    "importance": "standard",
+                    "purpose": (
+                        "A deliberately long purpose that belongs to definition read"
+                    ),
+                    "priority": "medium",
                     "factors": factors,
                     "funding_plan": None,
                 },
@@ -724,6 +849,7 @@ def test_goal_special_state_is_literal_evidence_without_fake_infinity() -> None:
                     "title": "Survival",
                     "current_or_last_health": "healthy",
                     "weakest_factor_rule_id": "factor-1",
+                    "point_count": 1,
                     "points": [
                         {
                             "period_end": "2026-08-07",
@@ -824,13 +950,13 @@ def test_goal_special_state_is_literal_evidence_without_fake_infinity() -> None:
 
 
 def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
+    from vestry.attribution.contracts import EvidenceDraft
+    from vestry.attribution.run import AttributionRun
+    from vestry.attribution.tool_evidence import MaterializedToolEvidence
     from vestry.orchestrator.tools.evidence import _attach_evidence
     from vestry.orchestrator.tools.model_projection import (
         project_goal_result_for_model,
     )
-    from vestry.attribution.contracts import EvidenceDraft
-    from vestry.attribution.run import AttributionRun
-    from vestry.attribution.tool_evidence import MaterializedToolEvidence
 
     observation_scope = scope_payload_with_fingerprint(
         {
@@ -853,10 +979,11 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
             {
                 "goal_id": "goal-1",
                 "title": "Resilience",
-                "importance": "essential",
+                "priority": "high",
                 "lifecycle_state": "active",
                 "current_or_last_health": "critical",
                 "weakest_factor_rule_id": "factor-b",
+                "point_count": 1,
                 "points": [
                     {
                         "period_start": "2026-08-01",
@@ -1165,7 +1292,7 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
         "definition": {
             "id": "revision-1",
             "title": "Emergency fund",
-            "importance": "essential",
+            "priority": "high",
             "effective_from": "2026-08-01",
             "factors": [],
             "funding_plan": {
@@ -1202,6 +1329,73 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
     assert status.literal is not None
     assert status.literal.lexical_value == "below_target"
     assert status.source_revision == current.source_revision
+
+    from vestry.attribution import AnswerAttributor, AttributionRun
+    from vestry.attribution.contracts import EvidenceDraft
+    from vestry.attribution.posthoc_verification import verify_answer_snapshot
+    from vestry.attribution.source_snapshot import ToolResultSnapshot
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    query_scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-1",
+            "entity_scope": "ledger:ledger-1",
+            "tool_name": "goal_definition_read",
+            "as_of": "2026-08-07",
+        }
+    )
+    attached = _attach_evidence(
+        "goal_definition_read",
+        {"query_scope": query_scope, "goal": goal},
+    )
+    drafts = tuple(
+        EvidenceDraft.model_validate_json(json.dumps(item))
+        for item in attached["evidence"]
+    )
+    run = AttributionRun.open(
+        run_id="run-goal-funding-proof",
+        session_id="session-goal-funding-proof",
+    )
+    handles = run.ingest_tool_result(
+        call_id="call-goal-funding-proof",
+        tool_name="goal_definition_read",
+        drafts=drafts,
+    )
+    handles_by_locator = {
+        draft.locator: handle for draft, handle in zip(drafts, handles, strict=True)
+    }
+    funding_target = handles_by_locator[
+        "goal.definition.funding_plan.target_amount"
+    ].alias
+    current_savings = handles_by_locator["goal.funding.current_amount"].alias
+    answer = AnswerAttributor.compile(
+        raw_markdown=(
+            f"The funding target is [value:{funding_target}], "
+            f"with current savings of [value:{current_savings}]."
+        ),
+        evidence=run.freeze(),
+    )
+    proof = ToolResultSnapshot.capture(
+        interaction_id="run-goal-funding-proof",
+        user_id="user-goal-funding-proof",
+        session_id="session-goal-funding-proof",
+        run_id="run-goal-funding-proof",
+        call_id="call-goal-funding-proof",
+        tool_name="goal_definition_read",
+        arguments={"goal_id": "goal-1"},
+        payload=attached,
+        ledger_id="ledger-1",
+    )
+
+    verification = verify_answer_snapshot(
+        answer,
+        interaction_id="run-goal-funding-proof",
+        source_snapshots=(proof,),
+    )
+
+    assert verification.status == "passed", [
+        (item.evidence_id, item.reason_codes) for item in verification.evidence
+    ]
 
 
 def test_goal_gap_revision_binds_observation_and_definition_revisions() -> None:
@@ -1541,9 +1735,10 @@ def test_goal_health_series_contract_rejects_unrelated_producer_scope() -> None:
                 "goal_id": "goal-1",
                 "title": "Resilience",
                 "lifecycle_state": "active",
-                "importance": "essential",
+                "priority": "high",
                 "current_or_last_health": None,
                 "weakest_factor_rule_id": None,
+                "point_count": 0,
                 "points": [],
             }
         ],
@@ -1623,11 +1818,12 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
             {
                 "goal_id": "goal-1",
                 "title": "Resilience",
-                "importance": "essential",
+                "priority": "high",
                 "lifecycle_state": "active",
                 "current_or_last_health": "at_risk",
                 "weakest_factor_rule_id": "factor-1",
                 "grain": "month",
+                "point_count": 60,
                 "points": points,
             }
         ],
@@ -1717,11 +1913,12 @@ def test_goal_series_projection_keeps_same_metric_windows_distinct() -> None:
             {
                 "goal_id": "goal-1",
                 "title": "Expense resilience",
-                "importance": "essential",
+                "priority": "high",
                 "lifecycle_state": "active",
                 "current_or_last_health": "at_risk",
                 "weakest_factor_rule_id": "calendar-rule",
                 "grain": "month",
+                "point_count": 1,
                 "points": [
                     {
                         "period_start": "2026-07-01",
@@ -1779,7 +1976,7 @@ def test_goal_series_threshold_step_uses_definition_effective_date() -> None:
             {
                 "goal_id": "goal-1",
                 "title": "Expense resilience",
-                "importance": "essential",
+                "priority": "high",
                 "lifecycle_state": "active",
                 "points": [
                     {

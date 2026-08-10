@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, inspect, select
 
 from vestry.application.services.recurring_journal import (
     build_subscription_charge_payload,
@@ -801,6 +801,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         row: SubscriptionModel,
         as_of: date,
     ) -> dict[str, Any]:
+        await self._refresh_server_managed_fields(session=session, row=row)
         revisions, bindings, pauses = await load_subscription_schedule_state(
             session, row.id
         )
@@ -880,6 +881,17 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 for item in pauses
             ),
         }
+
+    @staticmethod
+    async def _refresh_server_managed_fields(
+        *,
+        session: Any,
+        row: SubscriptionModel,
+    ) -> None:
+        """Resolve async ORM expirations before synchronous serialization."""
+        expired = inspect(row).expired_attributes.intersection({"updated_at"})
+        if expired:
+            await session.refresh(row, attribute_names=sorted(expired))
 
     async def _replace_schedule(
         self,

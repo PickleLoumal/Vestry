@@ -77,6 +77,12 @@ For a union, keep source-specific fields on the correct variant. Do not flatten
 subscription cadence, installment payment number, statement settlement, and
 web URL semantics into a generic `payment` or `result` bag.
 
+Action tools use an action-discriminated union when variants accept different
+fields. A provider-visible branch must not advertise a field that its internal
+command model forbids. Validation failures return a bounded, value-free field
+path and stable error code so the model can repair the actual field without
+guessing from a contradictory generic message.
+
 Validate the same contract at REST and Chat/tool seams. A tool handler should
 not return a looser shape than the public response model merely because the
 model can consume JSON.
@@ -413,6 +419,10 @@ Do not:
 - copy a large source-specific evidence extractor;
 - return loosely typed dictionaries while generated clients claim a stricter
   schema;
+- publish one wide action schema whose optional fields are invalid on one or
+  more internal command variants;
+- discard validation field paths and stable reason codes while instructing the
+  model to retry against the same declared schema;
 - use a source lifecycle status as an occurrence status;
 - emit only the first occurrence inside a multi-cycle horizon;
 - use amount/date similarity instead of a real transaction or occurrence ID;

@@ -5,7 +5,6 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { ApiError, customFetch } from '@/shared/api'
-import type { SessionReadStateUpdate } from '@/shared/api/generated/model'
 import { ChatWsRequestError } from '@/shared/api/ws'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -217,7 +216,6 @@ export function useChatPageController({
   const latestAttentionGlobalSeq = snapshot.latestAttentionGlobalSeq
   const isSessionHistoryLoading = !historyReady
   const submittedReadCursorsRef = useRef(new Map<string, number>())
-  const lastReadStateTriggerRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!queuedEditDraft || queuedEditDraft.threadId === sessionId) return
@@ -532,37 +530,23 @@ export function useChatPageController({
     userId,
   ])
 
-  // Codex marks a conversation read when it becomes visible and again when a
-  // visible turn settles. Canonical attention sequences refine that operation
-  // for replayed terminal/permission records; they never come from the retired
-  // runtime-event cursor domain.
+  // Persist the exact sequence of the latest rendered attention record. The
+  // same cursor is produced by live ingest and replay, so read state cannot
+  // advance through a detached lifecycle or transport heuristic.
   useEffect(() => {
+    if (!historyReady) return
     const submitted = submittedReadCursorsRef.current.get(sessionId) ?? 0
-    const hasNewAttentionCursor = historyReady && latestAttentionGlobalSeq > submitted
-    const lifecycleTrigger = `${sessionId}:${isProcessing ? 'active' : (snapshot.lastRunOutcome ?? 'visible')}`
-    const shouldMarkLatest = lastReadStateTriggerRef.current !== lifecycleTrigger
-    if (!hasNewAttentionCursor && !shouldMarkLatest) return
+    if (latestAttentionGlobalSeq <= submitted) return
 
-    if (hasNewAttentionCursor) {
-      submittedReadCursorsRef.current.set(sessionId, latestAttentionGlobalSeq)
-    }
-    if (shouldMarkLatest) lastReadStateTriggerRef.current = lifecycleTrigger
-    const body: SessionReadStateUpdate = hasNewAttentionCursor
-      ? { through_global_seq: latestAttentionGlobalSeq }
-      : {}
+    submittedReadCursorsRef.current.set(sessionId, latestAttentionGlobalSeq)
+    const body = { through_global_seq: latestAttentionGlobalSeq }
     let cancelled = false
     let persisted = false
     let retryAttempt = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     const releaseSubmission = () => {
-      if (
-        hasNewAttentionCursor &&
-        submittedReadCursorsRef.current.get(sessionId) === latestAttentionGlobalSeq
-      ) {
+      if (submittedReadCursorsRef.current.get(sessionId) === latestAttentionGlobalSeq) {
         submittedReadCursorsRef.current.delete(sessionId)
-      }
-      if (lastReadStateTriggerRef.current === lifecycleTrigger) {
-        lastReadStateTriggerRef.current = null
       }
     }
 
@@ -593,7 +577,7 @@ export function useChatPageController({
       if (retryTimer !== undefined) clearTimeout(retryTimer)
       if (!persisted) releaseSubmission()
     }
-  }, [historyReady, isProcessing, latestAttentionGlobalSeq, sessionId, snapshot.lastRunOutcome])
+  }, [historyReady, latestAttentionGlobalSeq, sessionId])
 
   // Derive turn-started / settled side effects from the store's isProcessing
   // transitions (the run itself is driven by the resident ingest, not here).

@@ -466,7 +466,7 @@ def _goal_projection(
         "goal_id": goal.get("id"),
         "title": definition.get("title"),
         "purpose": definition.get("purpose"),
-        "importance": definition.get("importance"),
+        "priority": definition.get("priority"),
         "effective_from": definition.get("effective_from"),
         "definition_revision_id": definition.get("id"),
         "lifecycle_state": goal.get("lifecycle_state"),
@@ -601,7 +601,7 @@ def _goal_portfolio_projection(
         "goal_id": goal.get("id"),
         "definition_revision_id": definition.get("id"),
         "title": definition.get("title"),
-        "importance": definition.get("importance"),
+        "priority": definition.get("priority"),
         "lifecycle_state": goal.get("lifecycle_state"),
         "allowed_lifecycle_targets": goal.get("allowed_lifecycle_targets"),
         "factor_monitoring": bool(factors),
@@ -993,7 +993,7 @@ def project_goal_result_for_model(output: Any) -> Any:
                 {
                     "goal_id": series_item.get("goal_id"),
                     "title": series_item.get("title"),
-                    "importance": series_item.get("importance"),
+                    "priority": series_item.get("priority"),
                     "lifecycle_state": series_item.get("lifecycle_state"),
                     "current_or_last": {
                         "health": evidence_by_locator.get(

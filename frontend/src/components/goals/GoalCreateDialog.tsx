@@ -1,19 +1,19 @@
+import { GOAL_PRIORITY_OPTIONS } from '@/components/goals/GoalPriorityIcon'
 import {
   type GoalExpectedState,
   type GoalFactorCatalogItem,
   type GoalFactorRuleInput,
   type GoalFactorWindow,
   type GoalFundingMode,
-  type GoalImportance,
-  type GoalLifecycleState,
+  type GoalPriority,
   useBindGoalFunding,
   useCreateGoal,
   useGoalFactorCatalog,
   usePreviewGoalFundingBinding,
-  useTransitionGoalLifecycle,
 } from '@/components/goals/api'
 import { createGoalCommandIdempotencyKey, goalExpectedState } from '@/components/goals/goalCommand'
 import { compareGoalDecimals, normalizeGoalDecimalPrecision } from '@/components/goals/goalDecimal'
+import { goalFactorSetValidationError } from '@/components/goals/goalFactorValidation'
 import { goalCurrencyFractionDigits } from '@/components/goals/goalFundsMoney'
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/Select'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { VestryItemAlignedSelection } from '@/components/ui/vestry-selection-menu'
 import { WorkspaceFormDialog } from '@/components/ui/workspace-form-dialog'
 import currencyCodes from '@/shared/currency-codes.json'
 import { Add01Icon, Delete02Icon } from '@hugeicons/core-free-icons'
@@ -70,39 +71,10 @@ function newCreateWorkflowKeys() {
   return {
     create: createGoalCommandIdempotencyKey('create'),
     binding: createGoalCommandIdempotencyKey('bind'),
-    lifecycle: createGoalCommandIdempotencyKey('lifecycle'),
   }
 }
 
-export function goalFactorSetValidationError(factors: GoalFactorRuleInput[]) {
-  const enabledFactors = factors.filter((factor) => factor.enabled)
-  if (
-    enabledFactors.length > 0 &&
-    !enabledFactors.some((factor) => factor.health_effect === 'required')
-  ) {
-    return 'Factor-backed Goals require at least one required health factor.'
-  }
-  if (
-    enabledFactors.length > 0 &&
-    enabledFactors.filter((factor) => factor.presentation_role === 'primary').length !== 1
-  ) {
-    return 'Factor-backed Goals require exactly one enabled primary factor.'
-  }
-  const identities = new Set<string>()
-  for (const [index, factor] of factors.entries()) {
-    const identity = JSON.stringify([
-      factor.metric_key,
-      factor.scope?.type ?? 'ledger',
-      factor.window.kind,
-      factor.window.months ?? null,
-    ])
-    if (identities.has(identity)) {
-      return `Factor ${index + 1} repeats the same metric, scope, and window.`
-    }
-    identities.add(identity)
-  }
-  return null
-}
+export { goalFactorSetValidationError } from '@/components/goals/goalFactorValidation'
 
 export function GoalCreateDialog({
   open,
@@ -118,12 +90,10 @@ export function GoalCreateDialog({
   const createGoal = useCreateGoal()
   const bindGoalFunding = useBindGoalFunding()
   const previewGoalFunding = usePreviewGoalFundingBinding()
-  const transitionGoal = useTransitionGoalLifecycle()
   const catalogQuery = useGoalFactorCatalog()
   const [title, setTitle] = useState('')
   const [purpose, setPurpose] = useState('')
-  const [importance, setImportance] = useState<GoalImportance>('standard')
-  const [lifecycle, setLifecycle] = useState<GoalLifecycleState>('draft')
+  const [priority, setPriority] = useState<GoalPriority>('none')
   const [effectiveFrom, setEffectiveFrom] = useState(today())
   const [factors, setFactors] = useState<FactorDraft[]>([newFactor()])
   const [includeFunding, setIncludeFunding] = useState(false)
@@ -136,9 +106,7 @@ export function GoalCreateDialog({
   const [expectedState, setExpectedState] = useState<GoalExpectedState | null>(null)
   const [createAttempted, setCreateAttempted] = useState(false)
   const [fundingBound, setFundingBound] = useState(false)
-  const [workflowStep, setWorkflowStep] = useState<'creating' | 'binding' | 'transitioning' | null>(
-    null
-  )
+  const [workflowStep, setWorkflowStep] = useState<'creating' | 'binding' | null>(null)
   const commandKeysRef = useRef<ReturnType<typeof newCreateWorkflowKeys> | null>(null)
   if (commandKeysRef.current === null) commandKeysRef.current = newCreateWorkflowKeys()
   const accountsQuery = useAccountsForType('transfer', {
@@ -178,11 +146,9 @@ export function GoalCreateDialog({
     createGoal.reset()
     previewGoalFunding.reset()
     bindGoalFunding.reset()
-    transitionGoal.reset()
     setTitle('')
     setPurpose('')
-    setImportance('standard')
-    setLifecycle('draft')
+    setPriority('none')
     setEffectiveFrom(today())
     setFactors([newFactor()])
     setIncludeFunding(false)
@@ -292,7 +258,6 @@ export function GoalCreateDialog({
     createGoal.reset()
     previewGoalFunding.reset()
     bindGoalFunding.reset()
-    transitionGoal.reset()
     const commandKeys = commandKeysRef.current ?? newCreateWorkflowKeys()
     commandKeysRef.current = commandKeys
     try {
@@ -306,7 +271,7 @@ export function GoalCreateDialog({
           definition: {
             title: title.trim(),
             purpose: purpose.trim() || undefined,
-            importance,
+            priority,
             effective_from: effectiveFrom,
             factors: normalizedFactors,
             funding_plan: includeFunding
@@ -368,19 +333,6 @@ export function GoalCreateDialog({
         bindingComplete = true
         setFundingBound(true)
       }
-      if (lifecycle !== 'draft') {
-        if (!commandExpectedState) {
-          throw new Error('Created Goal state is unavailable for lifecycle transition.')
-        }
-        setWorkflowStep('transitioning')
-        await transitionGoal.mutateAsync({
-          goal_id: goalId,
-          idempotency_key: commandKeys.lifecycle,
-          expected_state: commandExpectedState,
-          to_state: lifecycle,
-          reason: 'Activated after Goal setup completed',
-        })
-      }
       reset()
       onOpenChange(false)
     } catch {
@@ -418,17 +370,13 @@ export function GoalCreateDialog({
           >
             {workflowPending
               ? workflowStep === 'creating'
-                ? 'Creating draft…'
-                : workflowStep === 'binding'
-                  ? 'Binding funding…'
-                  : 'Updating lifecycle…'
+                ? 'Creating goal…'
+                : 'Binding funding…'
               : createdGoalId && includeFunding && !fundingBound
                 ? 'Retry funding binding'
-                : createdGoalId && lifecycle !== 'draft'
-                  ? 'Retry lifecycle transition'
-                  : createAttempted
-                    ? 'Retry goal creation'
-                    : 'Create goal'}
+                : createAttempted
+                  ? 'Retry goal creation'
+                  : 'Create goal'}
           </Button>
         </>
       }
@@ -453,35 +401,13 @@ export function GoalCreateDialog({
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Importance</Label>
-              <Select
-                value={importance}
-                onValueChange={(value) => setImportance(value as GoalImportance)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="essential">Essential</SelectItem>
-                  <SelectItem value="standard">Standard</SelectItem>
-                  <SelectItem value="aspirational">Aspirational</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>After setup</Label>
-              <Select
-                value={lifecycle}
-                onValueChange={(value) => setLifecycle(value as GoalLifecycleState)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="draft">Draft</SelectItem>
-                  <SelectItem value="active">Active</SelectItem>
-                </SelectContent>
-              </Select>
+              <Label>Priority</Label>
+              <VestryItemAlignedSelection
+                ariaLabel="Goal priority"
+                value={priority}
+                onValueChange={(value) => setPriority(value as GoalPriority)}
+                options={GOAL_PRIORITY_OPTIONS}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="goal-effective">Effective from</Label>
@@ -777,11 +703,7 @@ export function GoalCreateDialog({
           ) : null}
         </section>
 
-        {error ||
-        createGoal.error ||
-        previewGoalFunding.error ||
-        bindGoalFunding.error ||
-        transitionGoal.error ? (
+        {error || createGoal.error || previewGoalFunding.error || bindGoalFunding.error ? (
           <p className="text-[13px] text-red-600" role="alert">
             {error ??
               (createGoal.error instanceof Error
@@ -790,14 +712,9 @@ export function GoalCreateDialog({
                   ? previewGoalFunding.error.message
                   : bindGoalFunding.error instanceof Error
                     ? bindGoalFunding.error.message
-                    : transitionGoal.error instanceof Error
-                      ? transitionGoal.error.message
-                      : String(
-                          createGoal.error ??
-                            previewGoalFunding.error ??
-                            bindGoalFunding.error ??
-                            transitionGoal.error
-                        ))}
+                    : String(
+                        createGoal.error ?? previewGoalFunding.error ?? bindGoalFunding.error
+                      ))}
           </p>
         ) : null}
       </div>

@@ -4119,7 +4119,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     'Aug 09, 2026',
     ['Chat UI', 'Goals', 'Transactions', 'Desktop'],
     'Canonical conversations, factor goals, and ledger-safe actions',
-    'Vestry 0.2.3 puts conversations, goals, transactions, and approval-gated financial actions on durable canonical records. Goals can now combine several measurable factors with real account funding, Chat can queue and steer follow-ups across windows without losing turn identity, account balances can be reconciled from Chat or Account detail, and selected CSV suggestions can be applied as one recoverable batch. The desktop app also gains a manual update check and safer sidecar recovery.',
+    'Financial work loses trust when a live conversation, a Goal definition, or a proposed ledger action can be reconstructed differently after a refresh, retry, or concurrent change. Conversations now persist through one canonical lifecycle, Goals combine measurable factor health with real account funding, and reconciliation and selected CSV fixes move through revision-locked, recoverable actions. Cross-window follow-ups, manual desktop update checks, and safer sidecar recovery extend that continuity beyond a single screen.',
     [
       group('Highlights', [
         item(
@@ -4305,6 +4305,121 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         item(
           'ID generation rejects the affected negative-size loop',
           'Frontend runtime and PostCSS tooling now resolve to patched Nano ID releases, removing the non-secure generator path that could loop indefinitely when given a negative size.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.2.4',
+    'Aug 10, 2026',
+    ['Goals', 'Chat UI', 'Overview', 'Desktop', 'Reliability'],
+    'Goal workspaces, replay-safe conversations, and bounded provider recovery',
+    'A financial workspace is dependable only when its history, calculations, and active state still agree after a reconnect, a slow provider, or an application restart. Vestry 0.2.4 gives each Goal an independent workspace with current-definition analytics and ledger-backed funding, repairs canonical Chat replay and unread state, bounds external provider work, and tightens Desktop startup around the services and migrations the installed app actually needs.',
+    [
+      group('Highlights', [
+        item(
+          'A library and workspace for every Goal',
+          'Goals now open from a focused library into their own detail workspace. Identity, priority, definition, lifecycle, funding, and analytics stay together without turning the index into a portfolio dashboard.'
+        ),
+        item(
+          'Current metrics across the period you choose',
+          'Goal analytics evaluates the currently enabled factor definitions across the selected ledger period. Each metric keeps its real unit, current value, healthy baseline, measurement window, and server-owned source scope.'
+        ),
+        item(
+          'Conversation state that survives the replay boundary',
+          'Reconnects, background completions, queued follow-ups, steering, interruptions, and unread markers now wait for one authoritative canonical replay. Historical tips and duplicated tail records cannot revive a turn that already ended.'
+        ),
+        item(
+          'External services cannot hold the workspace open indefinitely',
+          'FX, embeddings, retrieval, and provider control streams now use bounded calls, shared in-flight work, or explicit degraded results. One slow or malformed upstream response no longer has to consume duplicate capacity or corrupt the final answer.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Five-level Goal priority',
+          'Goals use No priority, Urgent, High, Medium, and Low consistently across manual editing, Chat actions, onboarding, prompts, storage, and generated API contracts.'
+        ),
+        item(
+          'Goal metric history',
+          'Each enabled Goal factor can plot closed monthly values and the current partial period over a bounded range. Money remains Decimal-safe and the healthy boundary appears as the chart baseline.'
+        ),
+        item(
+          'Goal funding through the transaction composer',
+          'Contribution and release actions open the shared transfer composer with the Goal account fixed on the correct side. The resulting movement remains an ordinary canonical ledger transfer rather than a separate funding write path.'
+        ),
+        item(
+          'Reusable date and multi-selection controls',
+          'Automations now use shared Vestry date and searchable multi-selection controls with business-date limits, selected-first ordering, bounded scrolling, loading, error, and retry behavior.'
+        ),
+        item(
+          'Composer-style account mentions',
+          'Account mentions use a compact command menu anchored to Chat. Account identity and balance stay visible in one keyboard-navigable list while pointer selection preserves composer focus.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'New Goals are active immediately',
+          'Creating a Goal now produces one active, revisioned record. Manual creation, onboarding, and Chat reuse the same exactly-once command instead of persisting an intermediate draft and issuing a second activation.'
+        ),
+        item(
+          'Goal evidence follows the current definition',
+          'Goal reads preserve factor identity, window, ledger scope, currency, availability, freshness, and empty-result proof. Same-metric factors with different windows remain distinct and unresolved observations cannot be cited as valid quantities.'
+        ),
+        item(
+          'Desktop navigation prioritizes everyday actions',
+          'Account identity, global search, and Add transaction now share the sidebar header. New Chat and Automations sit in primary navigation, profile settings open from the account avatar, and the sidebar can be resized or reset without re-rendering the active workspace.'
+        ),
+        item(
+          'Overview separates spending from transaction history',
+          'Quick actions lead into separate Current cycle spending and Recent transactions cards. The transaction card follows the selected period, while upcoming payments summarize recurrence without duplicating due-date and account detail.'
+        ),
+        item(
+          'Multi-step questions move with the conversation',
+          'Custom answers can advance with Enter, a selected option can be cleared, Skip remains explicit, and resolved history binds to stable question identity before falling back to legacy question text.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Terminal Chat turns cannot be revived by replay',
+          'A versioned migration repairs terminal and sidecar record order while preserving per-user read cursors. Live and replay folds now distinguish the historical tip from the server-owned active turn.'
+        ),
+        item(
+          'Unread cursors advance only over durable attention',
+          'Fresh empty sessions no longer write read state, and durable notifications must carry their envelope sequence before Chat or Automation review can advance the authenticated user cursor.'
+        ),
+        item(
+          'Slow FX and duplicate embeddings release capacity',
+          'Concurrent identical FX and Voyage requests share one provider call within their owning scope. FX timeouts return through the existing fallback boundary instead of exhausting database-backed request capacity.'
+        ),
+        item(
+          'Optional retrieval failure degrades locally',
+          'If one optional context source times out, successful memory, knowledge, or prior-case results can still supply the request instead of failing the complete retrieval fan-out.'
+        ),
+        item(
+          'DeepSeek control syntax never becomes answer prose',
+          'Malformed, incomplete, undeclared, or tool-free DSML blocks fail as provider protocol errors after usage is accounted for. They are not downgraded into visible final text.'
+        ),
+        item(
+          'Recurring tags use one business vocabulary',
+          'Legacy recurring contracts and transaction history are migrated to Fixed Expenses, Daily Expenses, and Unexpected Expenses while internal workflow markers stay out of user-facing transaction tags.'
+        ),
+        item(
+          'Subscription updates return the server timestamp',
+          'Subscription serialization explicitly refreshes an expired server-managed timestamp before building the response, avoiding hidden asynchronous database work and stale update metadata.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Tool admission and evidence share one contract',
+          'Catalog, playground, approval, and live execution use the same read/write capability semantics. Schema errors identify the actionable field, and final publication rejects unrelated records, unresolved observations, and mismatched source scopes.'
+        ),
+        item(
+          'Desktop startup proves service readiness',
+          'The installed sidecar announces readiness only after the ledger database and required Chat storage are available. Migration backups resolve the current Alembic heads before a pending schema change proceeds.'
+        ),
+        item(
+          'Unknown local processes remain untouched',
+          'Development and restart cleanup terminate only listeners that can be proven to belong to Vestry. Probe timeouts, multiple owners, and unrecognized commands fail closed without killing the process.'
         ),
       ]),
     ]

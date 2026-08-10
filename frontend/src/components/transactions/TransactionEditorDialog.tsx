@@ -5,14 +5,22 @@ import type { MarketQuote } from '@/shared/api/generated/model'
 import { useEffect, useState } from 'react'
 
 import { AccountTransactionCreateForm } from './AccountTransactionCreateForm'
-import type { TransactionResponse } from './types'
+import type { AccountOption, TransactionResponse, TransactionType } from './types'
 
 export interface TransactionEditorDialogProps {
   open: boolean
   transaction?: TransactionResponse | null
   categories: CategoryRecord[]
   initialCategoryId?: string | null
+  initialType?: TransactionType | null
   initialTag?: string | null
+  initialSourceAccountId?: string | null
+  initialDestinationAccountId?: string | null
+  initialDescription?: string | null
+  additionalAccounts?: AccountOption[]
+  lockType?: boolean
+  lockSourceAccount?: boolean
+  lockDestinationAccount?: boolean
   fxRates?: MarketQuote[]
   fxRatesLoading?: boolean
   onOpenChange: (open: boolean) => void
@@ -24,7 +32,15 @@ export function TransactionEditorDialog({
   transaction = null,
   categories,
   initialCategoryId = null,
+  initialType = null,
   initialTag = null,
+  initialSourceAccountId = null,
+  initialDestinationAccountId = null,
+  initialDescription = null,
+  additionalAccounts = [],
+  lockType = false,
+  lockSourceAccount = false,
+  lockDestinationAccount = false,
   fxRates,
   fxRatesLoading = false,
   onOpenChange,
@@ -62,7 +78,15 @@ export function TransactionEditorDialog({
             categories={categories}
             transaction={transaction}
             initialCategoryId={transaction ? null : initialCategoryId}
+            initialType={transaction ? null : initialType}
             initialTag={transaction ? null : initialTag}
+            initialSourceAccountId={transaction ? null : initialSourceAccountId}
+            initialDestinationAccountId={transaction ? null : initialDestinationAccountId}
+            initialDescription={transaction ? null : initialDescription}
+            additionalAccounts={transaction ? [] : additionalAccounts}
+            lockType={!transaction && lockType}
+            lockSourceAccount={!transaction && lockSourceAccount}
+            lockDestinationAccount={!transaction && lockDestinationAccount}
             fxRates={fxRates}
             fxRatesLoading={fxRatesLoading}
             onCancel={() => {

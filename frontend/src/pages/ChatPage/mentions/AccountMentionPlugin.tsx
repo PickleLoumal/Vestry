@@ -1,17 +1,16 @@
-import { AccountPreviewCard } from '@/components/accounts/AccountPreviewCard'
-import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
+import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import {
   accountPreviewQueryKey,
   fetchAccountPreview,
-  useAccountPreview,
 } from '@/components/accounts/accountPreviewApi'
 import {
-  VestrySelectionMenuCascade,
-  VestrySelectionMenuShell,
-} from '@/components/ui/vestry-selection-menu'
+  CodexCommandMenu,
+  CodexCommandMenuItem,
+  CodexCommandMenuList,
+} from '@/components/codex/CodexCommandMenu'
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { type AccountResponse, useListAccountsAccountsGet } from '@/shared/api'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { createDOMRange } from '@lexical/selection'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   $createTextNode,
@@ -23,7 +22,7 @@ import {
   KEY_DOWN_COMMAND,
   type NodeKey,
 } from 'lexical'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { $createAccountMentionNode } from './AccountMentionNode'
 import { type ChatMention, mentionFromAccount } from './types'
 
@@ -34,14 +33,8 @@ type TriggerState = {
   query: string
 }
 
-const MENTION_MENU_WIDTH_PX = 210
-const MENTION_LIST_LIMIT = 5
 /** Gap between caret line and the mention menu (matches former mt-2 / mb-2). */
 const MENTION_MENU_GAP_PX = 8
-/** Label-less shell uses `pt-1` (4px); must match Option row height below. */
-const CASCADE_TOP_PAD_PX = 4
-/** Icon option rows use `h-8` (see VestrySelectionMenuOption). */
-const CASCADE_OPTION_ROW_PX = 32
 export const ACCOUNT_MENTION_KEY_COMMAND_PRIORITY = COMMAND_PRIORITY_CRITICAL
 
 /** ISO date `YYYY-MM-DD`; missing activity sorts last. */
@@ -52,6 +45,67 @@ function compareLastActivityDesc(a: AccountResponse, b: AccountResponse): number
   if (da && !db) return -1
   if (!da && db) return 1
   return 0
+}
+
+function accountMenuIdentity(account: AccountResponse) {
+  const explicitLast4 = account.card_last4?.replace(/\D/g, '').slice(-4) ?? ''
+  const nameMatch = account.name.trim().match(/^(.*?)[\s(（]*([0-9]{4})[)）]?\s*$/)
+  const inferredLast4 = nameMatch?.[2] ?? ''
+  const last4 = explicitLast4.length === 4 ? explicitLast4 : inferredLast4
+  const name =
+    inferredLast4 && (!explicitLast4 || explicitLast4 === inferredLast4)
+      ? nameMatch?.[1]?.trim() || account.name
+      : account.name
+
+  return (
+    <>
+      {name}
+      {last4 ? (
+        <>
+          {' '}
+          <span className="font-light">····</span> {last4}
+        </>
+      ) : null}
+    </>
+  )
+}
+
+function handleMentionMenuKeyDown({
+  event,
+  candidates,
+  activeIndex,
+  setActiveIndex,
+  dismiss,
+  select,
+}: {
+  event: KeyboardEvent
+  candidates: AccountResponse[]
+  activeIndex: number
+  setActiveIndex: (update: (current: number) => number) => void
+  dismiss: () => void
+  select: (account: AccountResponse) => void
+}): boolean {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    dismiss()
+    return true
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const direction = event.key === 'ArrowDown' ? 1 : -1
+    setActiveIndex((current) => {
+      const start = current < 0 ? (direction > 0 ? -1 : 0) : current
+      return (start + direction + candidates.length) % candidates.length
+    })
+    return true
+  }
+  if (event.key !== 'Enter' || event.metaKey || event.ctrlKey || event.shiftKey) return false
+
+  event.preventDefault()
+  event.stopPropagation()
+  const selectedAccount = candidates[activeIndex >= 0 ? activeIndex : 0]
+  if (selectedAccount) select(selectedAccount)
+  return true
 }
 
 function findMentionTrigger(
@@ -110,11 +164,8 @@ export function AccountMentionPlugin({
     accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
   const [trigger, setTrigger] = useState<TriggerState | null>(null)
   const [activeIndex, setActiveIndex] = useState(-1)
-  /**
-   * Menu origin relative to Composer `relative` wrapper.
-   * `top` is the caret edge (above for dropUp via translateY(-100%), below otherwise).
-   */
-  const [menuPosition, setMenuPosition] = useState({ left: 0, top: 0 })
+  /** Menu bounds relative to the Lexical composer's `relative` wrapper. */
+  const [menuPosition, setMenuPosition] = useState({ left: 0, top: 0, width: 0 })
 
   const candidates = useMemo(() => {
     const needle = trigger?.query.trim().toLowerCase() ?? ''
@@ -124,99 +175,40 @@ export function AccountMentionPlugin({
         const byActivity = compareLastActivityDesc(a, b)
         if (byActivity !== 0) return byActivity
         const rank = (account: AccountResponse) =>
-          account.type === 'asset' ||
-          account.type === 'liability' ||
-          account.type === 'credit_card'
+          account.type === 'asset' || account.type === 'liability' || account.type === 'credit_card'
             ? 0
             : 1
         return rank(a) - rank(b) || a.name.localeCompare(b.name)
       })
-      .slice(0, MENTION_LIST_LIMIT)
   }, [accounts, trigger?.query])
-
-  const [hoverAccountId, setHoverAccountId] = useState<string | null>(null)
-  const hoverLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const previewTargetId = useMemo(() => {
-    if (candidates.length === 0) return null
-    if (hoverAccountId != null) return hoverAccountId
-    if (activeIndex >= 0 && activeIndex < candidates.length) {
-      return candidates[activeIndex]?.id ?? null
-    }
-    return null
-  }, [candidates, activeIndex, hoverAccountId])
-
-  const previewTargetLabel = useMemo(() => {
-    if (previewTargetId == null) return ''
-    return candidates.find((a) => a.id === previewTargetId)?.name ?? ''
-  }, [candidates, previewTargetId])
-
-  const previewRowIndex = useMemo(() => {
-    if (previewTargetId == null) return -1
-    return candidates.findIndex((account) => account.id === previewTargetId)
-  }, [candidates, previewTargetId])
-
-  const previewQuery = useAccountPreview(previewTargetId ?? '', Boolean(previewTargetId))
-
-  const cancelHoverLeaveTimer = useCallback(() => {
-    if (hoverLeaveTimerRef.current != null) {
-      clearTimeout(hoverLeaveTimerRef.current)
-      hoverLeaveTimerRef.current = null
-    }
-  }, [])
-
-  const scheduleHoverLeave = useCallback(() => {
-    cancelHoverLeaveTimer()
-    hoverLeaveTimerRef.current = setTimeout(() => {
-      hoverLeaveTimerRef.current = null
-      setHoverAccountId(null)
-    }, 140)
-  }, [cancelHoverLeaveTimer])
-
-  useEffect(() => {
-    return () => {
-      cancelHoverLeaveTimer()
-    }
-  }, [cancelHoverLeaveTimer])
-
-  useEffect(() => {
-    if (!trigger) {
-      setHoverAccountId(null)
-      setActiveIndex(-1)
-      cancelHoverLeaveTimer()
-    }
-  }, [trigger, cancelHoverLeaveTimer])
 
   useLayoutEffect(() => {
     if (!trigger || disabled) {
-      setMenuPosition({ left: 0, top: 0 })
+      setMenuPosition({ left: 0, top: 0, width: 0 })
       return
     }
 
     const measureMenuPosition = () => {
-      editor.getEditorState().read(() => {
-        const node = $getNodeByKey(trigger.nodeKey)
-        if (!$isTextNode(node)) return
-        const range = createDOMRange(editor, node, trigger.startOffset, node, trigger.startOffset)
-        if (!range) return
-        const rects = range.getClientRects()
-        const rect = rects.length > 0 ? rects[0] : range.getBoundingClientRect()
-        const root = editor.getRootElement()
-        const container = root?.parentElement
-        if (!container) return
-        const cs = container.getBoundingClientRect()
-        const maxLeft = Math.max(0, cs.width - MENTION_MENU_WIDTH_PX)
-        const nextLeft = Math.min(Math.max(0, rect.left - cs.left), maxLeft)
-        // dropUp: menu hangs above the caret line; else opens just below it.
-        const nextTop = dropUp
-          ? rect.top - cs.top - MENTION_MENU_GAP_PX
-          : rect.bottom - cs.top + MENTION_MENU_GAP_PX
-        setMenuPosition((current) =>
-          current.left === nextLeft && current.top === nextTop
-            ? current
-            : { left: nextLeft, top: nextTop }
-        )
-      })
+      const root = editor.getRootElement()
+      const container = root?.parentElement
+      const composerShell = container?.closest<HTMLElement>('[data-chat-input-mode]')
+      if (!container || !composerShell) return
+
+      const containerRect = container.getBoundingClientRect()
+      const shellRect = composerShell.getBoundingClientRect()
+      const next = {
+        left: shellRect.left - containerRect.left,
+        top:
+          (dropUp ? shellRect.top : shellRect.bottom) -
+          containerRect.top +
+          (dropUp ? -MENTION_MENU_GAP_PX : MENTION_MENU_GAP_PX),
+        width: shellRect.width,
+      }
+      setMenuPosition((current) =>
+        current.left === next.left && current.top === next.top && current.width === next.width
+          ? current
+          : next
+      )
     }
 
     measureMenuPosition()
@@ -259,7 +251,7 @@ export function AccountMentionPlugin({
           endOffset: anchor.offset,
           query: match.query,
         })
-        setActiveIndex(-1)
+        setActiveIndex(0)
       })
     })
   }, [disabled, editor])
@@ -285,112 +277,58 @@ export function AccountMentionPlugin({
       KEY_DOWN_COMMAND,
       (event) => {
         if (!trigger || candidates.length === 0) return false
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          setTrigger(null)
-          return true
-        }
-        if (event.key === 'ArrowDown') {
-          event.preventDefault()
-          setHoverAccountId(null)
-          setActiveIndex((current) =>
-            candidates.length === 0 ? -1 : current < 0 ? 0 : (current + 1) % candidates.length
-          )
-          return true
-        }
-        if (event.key === 'ArrowUp') {
-          event.preventDefault()
-          setHoverAccountId(null)
-          setActiveIndex((current) =>
-            candidates.length === 0
-              ? -1
-              : current < 0
-                ? candidates.length - 1
-                : (current - 1 + candidates.length) % candidates.length
-          )
-          return true
-        }
-        if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
-          event.preventDefault()
-          event.stopPropagation()
-          const id = hoverAccountId ?? (activeIndex >= 0 ? candidates[activeIndex]?.id : undefined)
-          const chosen = id ? candidates.find((a) => a.id === id) : undefined
-          insertAccount(chosen ?? candidates[0])
-          return true
-        }
-        return false
+        return handleMentionMenuKeyDown({
+          event,
+          candidates,
+          activeIndex,
+          setActiveIndex,
+          dismiss: () => setTrigger(null),
+          select: insertAccount,
+        })
       },
       ACCOUNT_MENTION_KEY_COMMAND_PRIORITY
     )
-  }, [activeIndex, candidates, editor, hoverAccountId, insertAccount, trigger])
+  }, [activeIndex, candidates, editor, insertAccount, trigger])
 
   if (!trigger || candidates.length === 0) return null
 
-  const previewFetching =
-    Boolean(previewTargetId) && previewQuery.isFetching && previewQuery.data == null
-
-  const cascadeTopPx = CASCADE_TOP_PAD_PX + Math.max(0, previewRowIndex) * CASCADE_OPTION_ROW_PX
-
   return (
-    <VestrySelectionMenuShell
-      role="listbox"
+    <CodexCommandMenu
       aria-label="Mention account"
-      onMouseEnter={cancelHoverLeaveTimer}
-      onMouseLeave={scheduleHoverLeave}
-      className="absolute z-50 w-[210px] overflow-visible pt-1 pb-1"
+      className="absolute z-50"
       style={{
         left: menuPosition.left,
         top: menuPosition.top,
-        width: MENTION_MENU_WIDTH_PX,
+        width: menuPosition.width || undefined,
         transform: dropUp ? 'translateY(-100%)' : undefined,
       }}
     >
-      <div className="relative flex flex-col">
+      <CodexCommandMenuList>
         {candidates.map((account, index) => {
-          const isActive =
-            hoverAccountId != null
-              ? account.id === hoverAccountId
-              : activeIndex >= 0 && index === activeIndex
+          const isActive = index === activeIndex
 
           return (
-            <AccountVestrySelectionOption
+            <CodexCommandMenuItem
               key={account.id}
-              account={account}
-              selected={false}
-              active={isActive}
-              showCheck={false}
-              data-mention-preview-row={account.id}
-              onMouseEnter={() => {
-                cancelHoverLeaveTimer()
-                setHoverAccountId(account.id)
-              }}
-              onMouseDown={(event) => {
-                event.preventDefault()
-                insertAccount(account)
-              }}
-              onSelect={() => insertAccount(account)}
+              icon={<AccountNetworkMark account={account} muted />}
+              title={accountMenuIdentity(account)}
+              description={
+                <MoneyParts
+                  amount={account.current_balance}
+                  currency={account.currency_code}
+                  options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                  className="text-current"
+                />
+              }
+              descriptionClassName="tracking-normal text-inherit"
+              selected={isActive}
+              data-mention-row={account.id}
+              onMouseEnter={() => setActiveIndex(index)}
+              onClick={() => insertAccount(account)}
             />
           )
         })}
-
-        {previewTargetId != null && previewRowIndex >= 0 ? (
-          <VestrySelectionMenuCascade
-            side="right"
-            style={{ top: cascadeTopPx }}
-            className="w-[280px] pt-1 pb-1"
-            aria-label={`${previewTargetLabel || 'Account'} preview`}
-            onMouseEnter={cancelHoverLeaveTimer}
-            onMouseLeave={scheduleHoverLeave}
-          >
-            <AccountPreviewCard
-              preview={previewQuery.data ?? undefined}
-              labelSnapshot={previewTargetLabel}
-              unavailable={previewQuery.isError && !previewQuery.data}
-              pending={previewFetching}
-            />
-          </VestrySelectionMenuCascade>
-        ) : null}
-      </div>
-    </VestrySelectionMenuShell>
+      </CodexCommandMenuList>
+    </CodexCommandMenu>
   )
 }

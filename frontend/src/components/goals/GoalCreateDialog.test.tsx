@@ -63,8 +63,8 @@ import { GoalCreateDialog, goalFactorSetValidationError } from './GoalCreateDial
 
 const createdGoal = {
   id: 'goal-created',
-  lifecycle_state: 'draft' as const,
-  allowed_lifecycle_targets: ['active', 'archived'] as const,
+  lifecycle_state: 'active' as const,
+  allowed_lifecycle_targets: ['paused', 'archived'] as const,
   definition: { id: 'definition-1' },
   funding: null,
 }
@@ -74,13 +74,9 @@ const boundGoal = {
   funding: { binding_revision: 1 },
 }
 
-async function configureFundingOnlyGoal({ active = false }: { active?: boolean } = {}) {
+async function configureFundingOnlyGoal() {
   const user = userEvent.setup()
   await user.type(screen.getByLabelText('Title'), 'Japan trip')
-  if (active) {
-    await user.click(screen.getAllByRole('combobox')[1])
-    await user.click(screen.getByRole('option', { name: 'Active' }))
-  }
   await user.click(screen.getByRole('button', { name: 'Remove factor' }))
   await user.click(screen.getByRole('button', { name: 'Add funding' }))
   return user
@@ -113,7 +109,7 @@ describe('GoalCreateDialog command sequence', () => {
         selected_account_id: null,
         expected_state: {
           definition_revision_id: 'definition-1',
-          lifecycle_state: 'draft',
+          lifecycle_state: 'active',
           funding_binding_revision: null,
         },
       }
@@ -150,7 +146,7 @@ describe('GoalCreateDialog command sequence', () => {
       definition: {
         title: 'Japan trip',
         purpose: undefined,
-        importance: 'standard',
+        priority: 'none',
         effective_from: expect.any(String),
         factors: [],
         funding_plan: { currency: 'HKD', target_amount: null },
@@ -163,17 +159,17 @@ describe('GoalCreateDialog command sequence', () => {
         idempotency_key: expect.any(String),
         expected_state: {
           definition_revision_id: 'definition-1',
-          lifecycle_state: 'draft',
+          lifecycle_state: 'active',
           funding_binding_revision: null,
         },
       },
     })
     expect(mocks.transition).not.toHaveBeenCalled()
     expect(onCreated).toHaveBeenCalledWith('goal-created')
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
-  it('retries from a failed binding without creating the Goal twice, then activates last', async () => {
+  it('retries from a failed binding without creating the Goal twice', async () => {
     mocks.bind.mockImplementationOnce(async () => {
       mocks.commands.push('bind-failed')
       mocks.bindError = new Error('Binding failed')
@@ -181,38 +177,27 @@ describe('GoalCreateDialog command sequence', () => {
     })
     const onOpenChange = vi.fn()
     render(<GoalCreateDialog open defaultCurrency="HKD" onOpenChange={onOpenChange} />)
-    const user = await configureFundingOnlyGoal({ active: true })
+    const user = await configureFundingOnlyGoal()
 
     await user.click(screen.getByRole('button', { name: 'Create goal' }))
     expect(await screen.findByRole('button', { name: 'Retry funding binding' })).toBeEnabled()
     expect(screen.getByText('Binding failed')).toBeInTheDocument()
-    expect(screen.getAllByRole('combobox')[2]).toBeEnabled()
+    expect(screen.getAllByRole('combobox')[1]).toBeEnabled()
 
     await user.click(screen.getByRole('button', { name: 'Retry funding binding' }))
 
-    await waitFor(() => expect(mocks.transition).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mocks.bind).toHaveBeenCalledTimes(2))
     expect(mocks.commands).toEqual([
       'create',
       'preview-bind',
       'bind-failed',
       'preview-bind',
       'bind',
-      'transition',
     ])
     expect(mocks.create).toHaveBeenCalledOnce()
     expect(mocks.bind).toHaveBeenCalledTimes(2)
-    expect(mocks.transition).toHaveBeenCalledWith({
-      goal_id: 'goal-created',
-      idempotency_key: expect.any(String),
-      expected_state: {
-        definition_revision_id: 'definition-1',
-        lifecycle_state: 'draft',
-        funding_binding_revision: 1,
-      },
-      to_state: 'active',
-      reason: 'Activated after Goal setup completed',
-    })
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(mocks.transition).not.toHaveBeenCalled()
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
   it('replays an unconfirmed create with the same idempotency key', async () => {

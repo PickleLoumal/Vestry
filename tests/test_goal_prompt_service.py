@@ -15,7 +15,7 @@ def _funding_goal(title: str) -> dict:
             "revision_number": 1,
             "title": title,
             "purpose": None,
-            "importance": "essential",
+            "priority": "high",
             "effective_from": "2026-08-07",
             "factors": [],
             "funding_plan": {"currency": "HKD", "target_amount": "100000"},
@@ -72,7 +72,7 @@ async def test_goal_prompt_summary_contains_state_names_but_no_numeric_boundarie
     summary = (await GoalPromptService(repository=Repo()).active_goal_summaries())[0]
 
     assert summary.title == "Emergency resilience"
-    assert summary.importance == "essential"
+    assert summary.priority == "high"
     assert summary.lifecycle_state == "active"
     assert summary.factor_monitoring is False
     assert summary.health_status is None

@@ -65,6 +65,7 @@ describe('ChatWsClient canonical notifications', () => {
 
     socket.emit({
       method: 'error',
+      seq: 1,
       params: {
         error: { message: 'temporary provider failure', code: 'provider_unavailable' },
         willRetry: true,
@@ -73,13 +74,16 @@ describe('ChatWsClient canonical notifications', () => {
       },
     })
 
-    expect(onCanonicalNotification).toHaveBeenCalledWith({
-      type: 'error',
-      error: { message: 'temporary provider failure', code: 'provider_unavailable' },
-      willRetry: true,
-      threadId: 'thread-1',
-      turnId: 'turn-1',
-    })
+    expect(onCanonicalNotification).toHaveBeenCalledWith(
+      {
+        type: 'error',
+        error: { message: 'temporary provider failure', code: 'provider_unavailable' },
+        willRetry: true,
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+      },
+      1
+    )
   })
 
   it('accepts non-user items and item-specific deltas through one canonical handler', async () => {
@@ -89,6 +93,7 @@ describe('ChatWsClient canonical notifications', () => {
 
     socket.emit({
       method: 'item/started',
+      seq: 1,
       params: {
         threadId: 'thread-1',
         turnId: 'turn-1',
@@ -98,6 +103,7 @@ describe('ChatWsClient canonical notifications', () => {
     })
     socket.emit({
       method: 'item/reasoning/textDelta',
+      seq: 2,
       params: {
         threadId: 'thread-1',
         turnId: 'turn-1',
@@ -120,6 +126,7 @@ describe('ChatWsClient canonical notifications', () => {
 
     socket.emit({
       method: 'item/reasoning/summaryPartAdded',
+      seq: 1,
       params: {
         threadId: 'thread-1',
         turnId: 'turn-1',
@@ -130,6 +137,32 @@ describe('ChatWsClient canonical notifications', () => {
     expect(onCanonicalNotification).not.toHaveBeenCalled()
   })
 
+  it('rejects a durable notification without its envelope sequence', async () => {
+    const onCanonicalNotification = vi.fn()
+    const client = new ChatWsClient({ onCanonicalNotification })
+    const socket = await drive(client)
+
+    socket.emit({
+      method: 'turn/completed',
+      params: {
+        threadId: 'thread-1',
+        turn: {
+          id: 'turn-1',
+          items: [],
+          itemsView: 'full',
+          error: null,
+          status: 'completed',
+          startedAt: 1,
+          completedAt: 2,
+          durationMs: 1,
+        },
+      },
+    })
+
+    expect(onCanonicalNotification).not.toHaveBeenCalled()
+    expect(client.getLastSeq()).toBe(0)
+  })
+
   it('decodes explicit product sidecars and advances their durable cursor', async () => {
     const onSidecarEnvelope = vi.fn()
     const client = new ChatWsClient({ onSidecarEnvelope })
@@ -137,8 +170,8 @@ describe('ChatWsClient canonical notifications', () => {
 
     socket.emit({
       method: 'vestry/work/update',
+      seq: 7,
       params: {
-        seq: 7,
         run_id: 'turn-1',
         sequence: 2,
         item_id: 'work-1',
@@ -152,8 +185,8 @@ describe('ChatWsClient canonical notifications', () => {
 
     socket.emit({
       method: 'vestry/tool/result',
+      seq: 8,
       params: {
-        seq: 8,
         run_id: 'turn-1',
         sequence: 3,
         call_id: 'call-proposal',

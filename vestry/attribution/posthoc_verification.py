@@ -23,13 +23,15 @@ from vestry.attribution.contracts import (
 from vestry.attribution.formula_constants import normalize_typed_formula_constant
 from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
 from vestry.attribution.source_locator import (
+    ResolvedSourceLocator,
     resolve_source_locator,
+    resolve_source_locator_context,
     source_record_identifier,
 )
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.validation import validate_attribution
 
-POSTHOC_ALGORITHM_VERSION = "snapshot-source-v11"
+POSTHOC_ALGORITHM_VERSION = "snapshot-source-v12"
 
 VerificationStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
 CheckStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
@@ -360,7 +362,20 @@ def _count_source_check(
                     "one source revision."
                 ),
             )
-    normalized_keys = [str(value).strip() for value in raw_values]
+    identity_field = str(item.metadata.get("count_source_identity") or "").strip()
+    normalized_keys: list[str] = []
+    for value in raw_values:
+        if isinstance(value, Mapping):
+            identity = (
+                value.get(identity_field)
+                if identity_field
+                else source_record_identifier(value)
+            )
+            normalized_keys.append(
+                "" if identity in (None, "") else str(identity).strip()
+            )
+        else:
+            normalized_keys.append(str(value).strip())
     aggregation = str(
         item.metadata.get("count_source_aggregation") or "records"
     ).strip()
@@ -395,7 +410,7 @@ def _scope_check(
     item: EvidenceItem,
     *,
     snapshot: ToolResultSnapshot | None,
-    source_record: Mapping[str, Any] | None,
+    resolved_source: ResolvedSourceLocator | None,
 ) -> PostHocVerificationCheck:
     scope_kind = str(item.metadata.get("scope_kind") or "").strip()
     if not scope_kind:
@@ -411,19 +426,13 @@ def _scope_check(
             "The query scope has no generation-time tool snapshot.",
         )
     stored_scope = item.metadata.get("scope_payload")
-    source_scope = (
-        source_record.get("derived_scope")
-        if scope_kind == "formula_derivation" and source_record is not None
-        else snapshot.canonical_payload.get("query_scope")
-    )
-    if not isinstance(stored_scope, Mapping) or not isinstance(source_scope, Mapping):
+    if not isinstance(stored_scope, Mapping):
         return _check(
             "SCOPE_PAYLOAD_MISSING",
             "failed",
             "The query scope payload is incomplete.",
         )
     try:
-        source_scope_payload = canonical_scope_payload(source_scope)
         stored_scope_payload = canonical_scope_payload(stored_scope)
     except (TypeError, ValueError):
         return _check(
@@ -431,8 +440,53 @@ def _scope_check(
             "failed",
             "The query scope is not canonical JSON.",
         )
+    field_parent = resolved_source.field_parent if resolved_source is not None else None
+    source_scope_owner: Mapping[str, Any] | None = None
+    if scope_kind == "formula_derivation" and field_parent is not None:
+        source_scope = field_parent.get("derived_scope")
+        source_scope_owner = field_parent
+    else:
+        nested_observation = (
+            field_parent.get("observation")
+            if field_parent is not None
+            and isinstance(field_parent.get("observation"), Mapping)
+            else None
+        )
+        if nested_observation is not None and isinstance(
+            nested_observation.get("scope_payload"), Mapping
+        ):
+            source_scope = nested_observation.get("scope_payload")
+            source_scope_owner = nested_observation
+        elif resolved_source is not None and resolved_source.scope_record is not None:
+            source_scope_owner = resolved_source.scope_record
+            source_scope = source_scope_owner.get("scope_payload")
+        else:
+            source_scope = snapshot.canonical_payload.get("query_scope")
+            source_scope_owner = (
+                source_scope if isinstance(source_scope, Mapping) else None
+            )
+
+    if not isinstance(source_scope, Mapping):
+        return _check(
+            "SCOPE_PAYLOAD_MISSING",
+            "failed",
+            "The query scope payload is incomplete.",
+        )
+    try:
+        source_scope_payload = canonical_scope_payload(source_scope)
+    except (TypeError, ValueError):
+        return _check(
+            "SCOPE_PAYLOAD_INVALID",
+            "failed",
+            "The query scope is not canonical JSON.",
+        )
     expected = str(
-        source_scope.get("scope_fingerprint")
+        (
+            source_scope_owner.get("scope_fingerprint")
+            if source_scope_owner is not None
+            else None
+        )
+        or source_scope.get("scope_fingerprint")
         or snapshot.canonical_payload.get("scope_fingerprint")
         or ""
     )
@@ -443,8 +497,8 @@ def _scope_check(
     )
     evidence_fingerprint = str(item.metadata.get("scope_fingerprint") or "")
     record_fingerprint = (
-        str(source_record.get("scope_fingerprint") or "")
-        if source_record is not None
+        str(source_scope_owner.get("scope_fingerprint") or "")
+        if source_scope_owner is not None
         else ""
     )
     query_entity_scope = str(
@@ -595,7 +649,7 @@ def _source_checks(
     expected_session_id: str,
     sources_by_id: Mapping[str, Any],
     spans_by_id: Mapping[str, Any],
-) -> tuple[list[PostHocVerificationCheck], Mapping[str, Any] | None]:
+) -> tuple[list[PostHocVerificationCheck], ResolvedSourceLocator | None]:
     if item.source == "user":
         return [
             _check(
@@ -671,7 +725,7 @@ def _source_checks(
         )
         return checks, None
     try:
-        raw_value, source_record = resolve_source_locator(
+        resolved_source = resolve_source_locator_context(
             snapshot.canonical_payload,
             span.locator,
         )
@@ -706,6 +760,9 @@ def _source_checks(
         )
         return checks, None
 
+    raw_value = resolved_source.value
+    field_parent = resolved_source.field_parent
+    source_record = resolved_source.source_record
     value_matches = _matches_canonical(raw_value, item)
     value_code = "QUANTITY" if item.quantity is not None else "VALUE"
     checks.append(
@@ -723,8 +780,8 @@ def _source_checks(
     expected_currency = item.quantity.currency if item.quantity is not None else None
     if expected_currency is not None:
         raw_currency = (
-            source_record.get("currency")
-            if source_record is not None
+            field_parent.get("currency")
+            if field_parent is not None
             else snapshot.canonical_payload.get("currency")
         )
         if raw_currency in (None, ""):
@@ -768,7 +825,7 @@ def _source_checks(
                 ),
             )
         )
-    return checks, source_record
+    return checks, resolved_source
 
 
 def _status_from_checks(
@@ -908,7 +965,7 @@ def verify_answer_snapshot(
                     ),
                 )
             )
-            source_record = None
+            resolved_source = None
             source_snapshot = None
         elif proof_ref in duplicate_snapshot_refs:
             checks.append(
@@ -921,11 +978,11 @@ def verify_answer_snapshot(
                     ),
                 )
             )
-            source_record = None
+            resolved_source = None
             source_snapshot = None
         else:
             source_snapshot = snapshots_by_ref.get(proof_ref)
-            source_checks, source_record = _source_checks(
+            source_checks, resolved_source = _source_checks(
                 item=item,
                 snapshot=source_snapshot,
                 expected_session_id=graph.session_id,
@@ -933,17 +990,23 @@ def verify_answer_snapshot(
                 spans_by_id=spans_by_id,
             )
             checks.extend(source_checks)
+        field_parent = (
+            resolved_source.field_parent if resolved_source is not None else None
+        )
+        source_record = (
+            resolved_source.source_record if resolved_source is not None else None
+        )
         checks.extend(
             (
                 _raw_fields_check(item, source_record=source_record),
                 _count_source_check(item, snapshot=source_snapshot),
-                _period_check(item, source_record=source_record),
+                _period_check(item, source_record=field_parent),
                 _scope_check(
                     item,
                     snapshot=source_snapshot,
-                    source_record=source_record,
+                    resolved_source=resolved_source,
                 ),
-                _formula_constant_check(item, source_record=source_record),
+                _formula_constant_check(item, source_record=field_parent),
             )
         )
 

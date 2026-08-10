@@ -1,4 +1,3 @@
-import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
@@ -25,7 +24,6 @@ import type {
 } from '@/shared/api/generated/model'
 import { RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { format, parseISO } from 'date-fns'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { OverviewSectionTitle } from './OverviewSectionTitle'
@@ -51,14 +49,6 @@ export function subscriptionsForDate(
     occurrences.filter((item) => item.due_date === dateKey).map((item) => item.subscription_id)
   )
   return items.filter((item) => ids.has(item.id)).sort((a, b) => a.name.localeCompare(b.name))
-}
-
-function formatSubscriptionDueDate(date: string): string {
-  try {
-    return format(parseISO(date), 'MMM d, yyyy')
-  } catch {
-    return date
-  }
 }
 
 function accountById(accounts: AccountOption[], accountId: string): AccountOption | null {
@@ -147,15 +137,10 @@ function EmptyPaymentPlaceholders() {
         <li key={key} className="border-t border-zinc-100 first:border-t-0" aria-hidden>
           <div className="flex w-full min-w-0 items-center gap-3 py-3">
             <span className="size-8 shrink-0 rounded-full bg-zinc-100" />
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 items-baseline justify-between gap-3">
-                <span className="h-3.5 w-24 rounded-sm bg-zinc-100" />
-                <span className="h-3.5 w-28 rounded-sm bg-zinc-100" />
-              </div>
-              <div className="mt-2 flex min-w-0 items-center justify-between gap-3">
-                <span className="h-3 w-14 rounded-sm bg-zinc-100" />
-                <span className="h-3 w-16 rounded-sm bg-zinc-100" />
-              </div>
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <span className="h-3.5 w-24 rounded-sm bg-zinc-100" />
+              <span className="h-3 w-14 rounded-sm bg-zinc-100" />
+              <span className="ms-auto h-3.5 w-28 rounded-sm bg-zinc-100" />
             </div>
           </div>
         </li>
@@ -222,8 +207,7 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
   const [previewing, setPreviewing] = useState<SubscriptionResponse | null>(null)
   const upcoming = useMemo(() => upcomingSubscriptions(subscriptionItems), [subscriptionItems])
   const selectedPayments = useMemo(
-    () =>
-      subscriptionsForDate(subscriptionItems, occurrenceData ?? [], selectedPaymentDateKey),
+    () => subscriptionsForDate(subscriptionItems, occurrenceData ?? [], selectedPaymentDateKey),
     [subscriptionItems, occurrenceData, selectedPaymentDateKey]
   )
   const visiblePayments = selectedPaymentDateKey ? selectedPayments : upcoming
@@ -287,7 +271,6 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
                   <EmptyPaymentPlaceholders />
                 ) : (
                   visiblePayments.map((s) => {
-                    const account = accountById(accounts, s.account_id)
                     const paymentDate = selectedPaymentDateKey ?? s.next_due_date ?? asOf
 
                     return (
@@ -309,12 +292,12 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
                             size="sm"
                             dimmed={!s.active}
                           />
-                          <div className="vestry-type-small min-w-0 flex-1">
-                            <div className="flex min-w-0 items-baseline justify-between gap-3">
+                          <div className="vestry-type-small flex min-w-0 flex-1 items-center gap-3">
+                            <div className="flex min-w-0 items-center gap-2">
                               <span className="min-w-0 truncate text-[13px] font-medium leading-tight text-foreground">
                                 {s.name}
                               </span>
-                              <span className="flex shrink-0 items-center gap-x-2 text-right text-muted-foreground">
+                              <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
                                 <HugeiconsIcon
                                   icon={RepeatIcon}
                                   size={12}
@@ -322,29 +305,15 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
                                   className="shrink-0 text-zinc-400"
                                   aria-hidden
                                 />
-                                <span>{formatSubscriptionDueDate(paymentDate)}</span>
-                                <span aria-hidden>·</span>
                                 <span className="capitalize">{s.schedule.frequency}</span>
                               </span>
                             </div>
-                            <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-muted-foreground">
+                            <div className="ms-auto shrink-0 text-muted-foreground">
                               <SubscriptionAmountStack
                                 subscription={s}
                                 baseCurrency={baseCurrency}
                                 fxRates={fxRates}
                               />
-                              {account ? (
-                                <AccountCardPill
-                                  value={account.name}
-                                  accountName={account.name}
-                                  cardLast4={account.card_last4}
-                                  network={account.card_network}
-                                  variant="account"
-                                  size="xs"
-                                  className="max-w-[7.5rem] border-transparent bg-zinc-50/80"
-                                  textClassName="max-w-[5.5rem]"
-                                />
-                              ) : null}
                             </div>
                           </div>
                         </button>

@@ -20,6 +20,7 @@ def test_goal_router_exposes_only_the_revisioned_contract() -> None:
     assert ("/factors/catalog", "GET") in routes
     assert ("/portfolio", "GET") in routes
     assert ("/health-series", "GET") in routes
+    assert ("/{goal_id}/metric-series", "GET") in routes
     assert ("/{goal_id}", "GET") in routes
     assert ("", "POST") in routes
     assert ("/{goal_id}/definition-revisions", "POST") in routes
@@ -109,9 +110,10 @@ async def test_batch_health_series_uses_one_service_request(monkeypatch) -> None
                         "goal_id": goal_id,
                         "title": f"Goal {goal_id}",
                         "lifecycle_state": "active",
-                        "importance": "standard",
+                        "priority": "medium",
                         "current_or_last_health": None,
                         "weakest_factor_rule_id": None,
+                        "point_count": 0,
                         "points": [],
                     }
                     for goal_id in goal_ids

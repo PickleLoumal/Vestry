@@ -1,36 +1,60 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { GoalCreateDialog } from '@/components/goals/GoalCreateDialog'
+import { GoalFundingActions } from '@/components/goals/GoalFundingActions'
+import {
+  type GoalFundingBindingAction,
+  GoalFundingBindingDialog,
+} from '@/components/goals/GoalFundingBindingDialog'
+import { GOAL_PRIORITY_OPTIONS } from '@/components/goals/GoalPriorityIcon'
+import { LinearGoalHealthStatus } from '@/components/goals/LinearGoalHealthStatus'
 import {
   type Goal,
-  type GoalHealth,
-  type GoalHealthSeries,
+  type GoalFactorCatalogItem,
+  type GoalFactorRule,
+  type GoalFactorRuleInput,
+  type GoalFactorWindow,
+  type GoalFunding,
   type GoalLifecycleState,
-  useGoalHealthSeriesBatch,
+  type GoalMetricSeries,
+  useGoal,
+  useGoalFactorCatalog,
+  useGoalMetricSeries,
   useGoals,
+  useReviseGoalDefinition,
+  useTransitionGoalLifecycle,
 } from '@/components/goals/api'
+import { createGoalCommandIdempotencyKey, goalExpectedState } from '@/components/goals/goalCommand'
 import {
-  addGoalDecimals,
   compareGoalDecimals,
-  divideGoalDecimals,
   goalDecimalToNumber,
-  multiplyGoalDecimals,
-  normalizeGoalDecimal,
+  normalizeGoalDecimalPrecision,
   roundGoalDecimal,
 } from '@/components/goals/goalDecimal'
+import { goalFactorSetValidationError } from '@/components/goals/goalFactorValidation'
+import { goalCurrencyFractionDigits } from '@/components/goals/goalFundsMoney'
+import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
+import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
+import { getPeriodDates } from '@/components/transactions/periodRange'
 import { Button } from '@/components/ui/Button'
-import { VestryCard } from '@/components/ui/VestryCard'
+import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
+import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
+import { VestryMultiSelection } from '@/components/ui/VestryMultiSelection'
+import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
 import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
-import { cn } from '@/lib/utils'
+import { VestryItemAlignedSelection } from '@/components/ui/vestry-selection-menu'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import {
   Add01Icon,
   Alert02Icon,
-  ChartLineData02Icon,
+  Cancel01Icon,
+  PauseIcon,
+  PlayIcon,
   PlusSignIcon,
-  Target02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useEffect, useMemo, useState } from 'react'
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 import {
   CartesianGrid,
   Line,
@@ -42,67 +66,424 @@ import {
   YAxis,
 } from 'recharts'
 
-function goalHealthLabel(health: GoalHealth) {
-  if (health === 'at_risk') return 'At risk'
-  return health.charAt(0).toUpperCase() + health.slice(1)
+const GOALS_WORKSPACE_LIFECYCLE_STATES = [
+  'active',
+  'paused',
+  'archived',
+] as const satisfies readonly GoalLifecycleState[]
+
+const CODEX_CHART_BLUE = '#2e9bf4'
+const METRIC_CHART_COLORS = [
+  CODEX_CHART_BLUE,
+  '#8b5cf6',
+  '#f59e0b',
+  '#14b8a6',
+  '#f97316',
+  '#6366f1',
+  '#ec4899',
+  '#84a12f',
+] as const
+const GOAL_MONEY_FORMAT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
+
+function formatUpdated(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date)
 }
 
-function goalHealthDot(health: GoalHealth) {
-  if (health === 'healthy') return 'bg-emerald-500'
-  if (health === 'at_risk') return 'bg-amber-500'
-  if (health === 'critical') return 'bg-rose-500'
+function defaultCurrency(goals: Goal[]) {
+  return (
+    goals.find((goal) => goal.definition.funding_plan)?.definition.funding_plan?.currency ?? 'HKD'
+  )
+}
+
+function GoalPageError({ retry }: { retry: () => void }) {
+  return (
+    <div
+      className="flex min-h-80 flex-col items-center justify-center gap-3 text-center"
+      role="alert"
+    >
+      <HugeiconsIcon icon={Alert02Icon} size={20} strokeWidth={1.6} className="text-amber-500" />
+      <p className="text-sm text-zinc-500">Unable to load goals</p>
+      <Button type="button" variant="outline" size="sm" onClick={retry}>
+        Retry
+      </Button>
+    </div>
+  )
+}
+
+function goalStatusDotClass(state: GoalLifecycleState) {
+  if (state === 'active') return 'bg-emerald-500'
+  if (state === 'paused') return 'bg-amber-500'
+  if (state === 'archived') return 'bg-zinc-300'
   return 'bg-zinc-400'
 }
 
-const GOALS_WORKSPACE_LIFECYCLE_STATES = [
-  'draft',
-  'active',
-  'paused',
-] as const satisfies readonly GoalLifecycleState[]
+function goalTrendDomain(points: MetricPoint[], baseline: number | null): [number, number] {
+  const values = points.flatMap((point) => (point.value === null ? [] : [point.value]))
+  if (baseline !== null) values.push(baseline)
+  const minimum = Math.min(...values)
+  const maximum = Math.max(...values)
+  if (!Number.isFinite(minimum) || !Number.isFinite(maximum)) return [0, 1]
+  if (minimum === maximum) {
+    const padding = Math.max(Math.abs(minimum) * 0.05, 1)
+    return [minimum - padding, maximum + padding]
+  }
+  return [minimum, maximum]
+}
 
-const MONEY_FORMAT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
-const INDEXED_SERIES_COLORS = [
-  '#18181b',
-  '#475569',
-  '#0369a1',
-  '#6d28d9',
-  '#a16207',
-  '#0f766e',
-  '#be123c',
-  '#4d7c0f',
-] as const
+function goalTrendGradientOffset(points: MetricPoint[], baseline: number | null): number | null {
+  if (baseline === null) return null
+  const values = points.flatMap((point) => (point.value === null ? [] : [point.value]))
+  const minimum = Math.min(...values)
+  const maximum = Math.max(...values)
+  if (!Number.isFinite(minimum) || !Number.isFinite(maximum)) return null
+  if (minimum === maximum) return minimum < baseline ? 0 : 100
+  return Math.min(100, Math.max(0, ((maximum - baseline) / (maximum - minimum)) * 100))
+}
 
-export type GoalBaselineRow = {
-  id: string
-  goalId: string
-  goalTitle: string
+function GoalMetricTrendLine({
+  points,
+  baseline,
+  color,
+  strokeWidth,
+  activeDot,
+  baselineLabel,
+}: {
+  points: MetricPoint[]
+  baseline: number | null
+  color: string
+  strokeWidth: number
+  activeDot: false | { r: number; fill: string; stroke: string; strokeWidth: number }
+  baselineLabel?: string
+}) {
+  const gradientId = `goal-trend-${useId().replace(/:/g, '')}`
+  const gradientOffset = goalTrendGradientOffset(points, baseline)
+  const stroke = gradientOffset === null ? color : `url(#${gradientId})`
+
+  return (
+    <>
+      {gradientOffset === null ? null : (
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset={`${gradientOffset}%`} stopColor={color} />
+            <stop offset={`${gradientOffset}%`} stopColor="#ef4444" />
+          </linearGradient>
+        </defs>
+      )}
+      <Line
+        type="monotone"
+        dataKey="value"
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        dot={false}
+        activeDot={activeDot}
+        connectNulls
+        isAnimationActive={false}
+      />
+      {baseline === null ? null : (
+        <ReferenceLine
+          y={baseline}
+          stroke={baselineLabel ? '#a1a1aa' : '#d4d4d8'}
+          strokeDasharray={baselineLabel ? '4 4' : '2 3'}
+          ifOverflow="extendDomain"
+          label={
+            baselineLabel
+              ? {
+                  value: baselineLabel,
+                  position: 'insideTopRight',
+                  fill: '#71717a',
+                  fontSize: 11,
+                }
+              : undefined
+          }
+        />
+      )}
+    </>
+  )
+}
+
+function GoalPrimarySparkline({ goal }: { goal: Goal }) {
+  const primary =
+    goal.definition.factors.find(
+      (factor) => factor.enabled && factor.presentation_role === 'primary'
+    ) ?? goal.definition.factors.find((factor) => factor.enabled)
+  const seriesQuery = useGoalMetricSeries(primary ? goal.id : null, {
+    factorRuleIds: primary ? [primary.id] : [],
+  })
+  const points = buildMetricSeries(seriesQuery.data, primary)
+  const baseline = goalDecimalToNumber(primary?.healthy_boundary)
+
+  if (seriesQuery.isLoading) {
+    return <span className="h-1.5 w-[88px] shrink-0 animate-pulse rounded-full bg-zinc-100" />
+  }
+  if (!primary || points.filter((point) => point.value !== null).length < 2) {
+    return (
+      <span
+        className="flex h-7 w-[88px] shrink-0 items-center justify-center text-xs text-zinc-300"
+        aria-label={primary ? `No ${primary.label} trend data` : 'No primary metric trend data'}
+      >
+        —
+      </span>
+    )
+  }
+  return (
+    <figure
+      className="h-7 w-[88px] shrink-0 overflow-visible"
+      role="img"
+      aria-label={`${primary.label} trend`}
+      data-baseline-value={baseline ?? undefined}
+    >
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={points} margin={{ top: 2, right: 2, bottom: 2, left: 2 }}>
+          <XAxis dataKey="date" hide />
+          <YAxis hide domain={goalTrendDomain(points, baseline)} />
+          <GoalMetricTrendLine
+            points={points}
+            baseline={baseline}
+            color={CODEX_CHART_BLUE}
+            strokeWidth={1.75}
+            activeDot={false}
+          />
+        </LineChart>
+      </ResponsiveContainer>
+    </figure>
+  )
+}
+
+function GoalStatusPill({ state }: { state: GoalLifecycleState }) {
+  return (
+    <VestryStatusPill
+      tone="muted"
+      icon={
+        <span
+          className={`size-1.5 shrink-0 rounded-full ${goalStatusDotClass(state)}`}
+          aria-hidden
+        />
+      }
+      className="h-5 shrink-0 gap-1.5 px-2 py-0 text-[11px] leading-none font-normal capitalize text-zinc-600"
+    >
+      {state}
+    </VestryStatusPill>
+  )
+}
+
+function GoalLibraryRow({ goal }: { goal: Goal }) {
+  return (
+    <Link
+      to={`/goals/${goal.id}`}
+      aria-label={`Open ${goal.definition.title}`}
+      data-appgen-row
+      className="group relative col-span-full grid min-h-12 min-w-0 grid-cols-subgrid items-center overflow-hidden rounded-xl px-3 py-2 hover:bg-zinc-100/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-inset"
+    >
+      <span className="pointer-events-none relative z-10 min-w-0 truncate text-sm leading-5 font-medium text-zinc-900">
+        {goal.definition.title}
+      </span>
+      <span className="pointer-events-none relative z-10 text-xs leading-[18px] text-zinc-500 tabular-nums">
+        {formatUpdated(goal.updated_at)}
+      </span>
+      <span className="pointer-events-none relative z-10 flex min-w-0 items-center">
+        <GoalPrimarySparkline goal={goal} />
+      </span>
+      <span className="relative z-10 flex min-w-0 items-center justify-end">
+        <GoalStatusPill state={goal.lifecycle_state} />
+      </span>
+    </Link>
+  )
+}
+
+type GoalLibraryFilter = 'all' | 'active' | 'paused' | 'archived'
+
+export default function GoalsPage() {
+  const portfolio = useGoals(GOALS_WORKSPACE_LIFECYCLE_STATES)
+  const goals = portfolio.data?.goals ?? []
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<GoalLibraryFilter>('all')
+  const [createOpen, setCreateOpen] = useState(false)
+  const navigate = useNavigate()
+  const filterOptions = useMemo(
+    () => [
+      { value: 'all' as const, label: 'All', count: goals.length },
+      {
+        value: 'active' as const,
+        label: 'Active',
+        count: goals.filter((goal) => goal.lifecycle_state === 'active').length,
+      },
+      {
+        value: 'paused' as const,
+        label: 'Paused',
+        count: goals.filter((goal) => goal.lifecycle_state === 'paused').length,
+      },
+      {
+        value: 'archived' as const,
+        label: 'Archived',
+        count: goals.filter((goal) => goal.lifecycle_state === 'archived').length,
+      },
+    ],
+    [goals]
+  )
+  const filtered = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase()
+    return goals.filter((goal) => {
+      if (filter !== 'all' && goal.lifecycle_state !== filter) return false
+      return !normalizedQuery || goal.definition.title.toLocaleLowerCase().includes(normalizedQuery)
+    })
+  }, [filter, goals, query])
+  const currentGoals = filtered.filter((goal) => goal.lifecycle_state !== 'archived')
+  const archivedGoals = filtered.filter((goal) => goal.lifecycle_state === 'archived')
+
+  return (
+    <div className="vestry-compact-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+      <AccountsWorkspaceHeader
+        breadcrumbs={[{ label: 'Goals' }]}
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="!text-[12px]"
+            onClick={() => setCreateOpen(true)}
+          >
+            <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={1.7} aria-hidden />
+            New goal
+          </Button>
+        }
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <main
+          className="vestry-page-container flex min-h-full w-full flex-col overflow-x-hidden p-4 select-none"
+          aria-label="Goals"
+        >
+          <h1 className="sr-only">Goals</h1>
+          <div className="mx-auto w-full max-w-[800px]">
+            <div className="flex items-center justify-between gap-3">
+              <fieldset className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0">
+                <legend className="sr-only">Filter goals</legend>
+                {filterOptions.map((option) => (
+                  <VestryFilterPill
+                    key={option.value}
+                    label={option.label}
+                    count={option.count}
+                    selected={filter === option.value}
+                    onClick={() => setFilter(option.value)}
+                  />
+                ))}
+              </fieldset>
+            </div>
+
+            <VestrySearchInput
+              label="Search goals"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search goals"
+              containerClassName="mt-5"
+            />
+
+            <div className="mt-7 grid grid-cols-[minmax(0,1fr)_92px_104px_104px] gap-x-4 @container">
+              {portfolio.isLoading ? (
+                <div
+                  className="col-span-full h-12 animate-pulse rounded-xl bg-zinc-50"
+                  aria-label="Loading goals"
+                />
+              ) : portfolio.error ? (
+                <div className="col-span-full">
+                  <GoalPageError retry={() => portfolio.refetch()} />
+                </div>
+              ) : filtered.length === 0 ? (
+                <div className="col-span-full flex min-h-72 flex-col items-center justify-center gap-3 text-sm text-zinc-500">
+                  <span>{goals.length === 0 ? 'No goals yet' : 'No matching goals'}</span>
+                  {goals.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setCreateOpen(true)}
+                      className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium hover:bg-zinc-100"
+                    >
+                      <HugeiconsIcon icon={PlusSignIcon} size={14} />
+                      New goal
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                <>
+                  {currentGoals.map((goal) => (
+                    <GoalLibraryRow key={goal.id} goal={goal} />
+                  ))}
+                  {archivedGoals.length > 0 ? (
+                    <div className="col-span-full mt-5 border-b border-zinc-200 px-3 py-2 text-xs leading-[18px] text-zinc-400">
+                      Archived
+                    </div>
+                  ) : null}
+                  {archivedGoals.map((goal) => (
+                    <GoalLibraryRow key={goal.id} goal={goal} />
+                  ))}
+                </>
+              )}
+            </div>
+          </div>
+        </main>
+      </div>
+      <GoalCreateDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        defaultCurrency={defaultCurrency(goals)}
+        onCreated={(goalId) => navigate(`/goals/${goalId}`)}
+      />
+    </div>
+  )
+}
+
+type MetricPoint = {
+  date: string
   label: string
-  unit: string
-  actual: string | null
-  critical: string
-  healthy: string
-  direction: 'at_least' | 'at_most'
-  health: GoalHealth
-  partial: boolean
-  kind: 'factor' | 'funding'
+  value: number | null
+  raw: string | null
+  health: string
+}
+
+export function buildMetricSeries(
+  response: GoalMetricSeries | undefined,
+  factor: GoalFactorRule | undefined
+): MetricPoint[] {
+  if (!response || !factor) return []
+  const series = response.series.find((item) => item.factor_rule_id === factor.id)
+  if (!series) return []
+  return series.points.map((point) => {
+    const raw =
+      point.observation.availability === 'unavailable'
+        ? null
+        : (point.observation.canonical_value ?? null)
+    return {
+      date: point.period_end,
+      label: new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(
+        new Date(`${point.period_end}T00:00:00`)
+      ),
+      value: raw == null ? null : goalDecimalToNumber(raw),
+      raw,
+      health: 'unknown',
+    }
+  })
+}
+
+function formatMetric(value: string | null | undefined, unit: string) {
+  if (value == null) return '—'
+  const rounded = roundGoalDecimal(value, 2) ?? value
+  return unit === 'percent'
+    ? `${rounded}%`
+    : unit === 'months'
+      ? `${rounded} months`
+      : unit
+        ? `${rounded} ${unit}`
+        : rounded
 }
 
 function isMoneyUnit(unit: string) {
   return /^[A-Z]{3}$/.test(unit)
 }
 
-export function formatTwoDecimalValue(value: string | null | undefined) {
-  if (value == null) return null
-  const rounded = roundGoalDecimal(value, 2)
-  if (rounded == null) return null
-  const negative = rounded.startsWith('-')
-  const unsigned = negative ? rounded.slice(1) : rounded
-  const [whole, fraction = ''] = unsigned.split('.')
-  const groupedWhole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-  return `${negative ? '-' : ''}${groupedWhole}.${fraction.padEnd(2, '0')}`
-}
-
-function GoalValue({
+function GoalMetricValue({
   value,
   unit,
   className,
@@ -111,746 +492,1247 @@ function GoalValue({
   unit: string
   className?: string
 }) {
-  const rounded = value == null ? null : roundGoalDecimal(value, 2)
-  if (rounded == null) return <span className={cn('text-zinc-400', className)}>Unavailable</span>
+  if (value == null) return <span className={className}>—</span>
+  const rounded = roundGoalDecimal(value, 2)
+  if (rounded == null) return <span className={className}>—</span>
   if (isMoneyUnit(unit)) {
     return (
-      <MoneyParts amount={rounded} currency={unit} options={MONEY_FORMAT} className={className} />
+      <MoneyParts
+        amount={rounded}
+        currency={unit}
+        options={GOAL_MONEY_FORMAT}
+        className={className}
+      />
     )
   }
-  const formatted = formatTwoDecimalValue(rounded)
+  return <span className={className}>{formatMetric(rounded, unit)}</span>
+}
+
+type GoalFactorDraft = {
+  key: string
+  persisted: boolean
+  metricKey: string
+  enabled: boolean
+  windowKind: GoalFactorWindow['kind']
+  windowMonths: string
+  presentationRole: 'primary' | 'supporting'
+  healthEffect: 'required' | 'informational'
+  direction: 'at_least' | 'at_most'
+  healthyBoundary: string
+  criticalBoundary: string
+}
+
+function factorBoundaryUnit(item: GoalFactorCatalogItem, reportingCurrency: string) {
+  if (item.unit_kind === 'reporting_currency') return reportingCurrency
+  return item.unit_kind === 'percent' ? '%' : 'months'
+}
+
+function factorBoundaryFractionDigits(unit: string) {
+  if (isMoneyUnit(unit)) return goalCurrencyFractionDigits(unit)
+  return unit === 'months' ? 1 : 2
+}
+
+function roundedFactorBoundary(value: string, unit: string) {
+  return roundGoalDecimal(value, factorBoundaryFractionDigits(unit)) ?? value
+}
+
+function GoalBoundaryInput({
+  label,
+  ariaLabel,
+  value,
+  unit,
+  disabled,
+  onChange,
+  onCommit,
+  compact = false,
+}: {
+  label: string
+  ariaLabel: string
+  value: string
+  unit: string
+  disabled: boolean
+  onChange: (value: string) => void
+  onCommit: () => void
+  compact?: boolean
+}) {
   return (
-    <span className={cn('whitespace-nowrap tabular-nums', className)}>
-      {formatted}
-      {unit === 'percent' ? '%' : unit === 'months' ? ' months' : unit ? ` ${unit}` : ''}
-    </span>
+    <label
+      className={
+        compact
+          ? 'relative block w-[132px] shrink-0'
+          : 'flex min-w-0 flex-col gap-1.5 text-xs text-zinc-500'
+      }
+    >
+      {compact ? null : label}
+      <span className="relative block min-w-0">
+        <input
+          aria-label={ariaLabel}
+          className={`h-8 w-full min-w-0 rounded-[9px] border border-zinc-200 bg-white py-0 ps-2.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400 ${unit.length > 3 ? 'pe-20' : 'pe-14'}`}
+          disabled={disabled}
+          inputMode="decimal"
+          value={value}
+          onBlur={onCommit}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 end-2.5 flex items-center text-[11px] text-zinc-400"
+        >
+          {unit}
+        </span>
+      </span>
+    </label>
   )
 }
 
-function fundingHealth(goal: Goal): GoalHealth {
-  const current = Number(goal.funding?.current_amount)
-  const target = Number(goal.definition.funding_plan?.target_amount)
-  if (!Number.isFinite(current) || !Number.isFinite(target) || target <= 0) return 'unknown'
-  if (current >= target) return 'healthy'
-  if (current <= 0) return 'critical'
-  return 'at_risk'
+function factorDraftFromRule(factor: GoalFactorRule): GoalFactorDraft {
+  return {
+    key: factor.id,
+    persisted: true,
+    metricKey: factor.metric_key,
+    enabled: factor.enabled,
+    windowKind: factor.window.kind,
+    windowMonths: factor.window.months?.toString() ?? '3',
+    presentationRole: factor.presentation_role,
+    healthEffect: factor.health_effect,
+    direction: factor.direction,
+    healthyBoundary: roundedFactorBoundary(factor.healthy_boundary, factor.unit),
+    criticalBoundary: roundedFactorBoundary(factor.critical_boundary, factor.unit),
+  }
 }
 
-export function buildGoalBaselineRows(goals: Goal[]): GoalBaselineRow[] {
-  return goals.flatMap((goal) => {
-    const assessments = new Map(
-      (goal.assessment?.factors ?? []).map((factor) => [factor.factor_rule_id, factor])
-    )
-    const factorRows = goal.definition.factors
-      .filter((factor) => factor.enabled)
-      .map<GoalBaselineRow>((factor) => {
-        const assessment = assessments.get(factor.id)
-        const row = {
-          id: `${goal.id}:${factor.id}`,
-          goalId: goal.id,
-          goalTitle: goal.definition.title,
-          label: factor.label,
-          unit: factor.unit,
-          actual:
-            assessment?.observation.availability === 'unavailable'
-              ? null
-              : (assessment?.observation.canonical_value ?? null),
-          critical: factor.critical_boundary,
-          healthy: factor.healthy_boundary,
-          direction: factor.direction,
-          health: assessment?.health ?? 'unknown',
-          partial: assessment?.observation.is_partial ?? false,
-          kind: 'factor' as const,
-        }
-        return row
-      })
+function newFactorDraft(item: GoalFactorCatalogItem): GoalFactorDraft {
+  return {
+    key: crypto.randomUUID(),
+    persisted: false,
+    metricKey: item.key,
+    enabled: true,
+    windowKind: item.supported_windows[0] ?? 'current_position',
+    windowMonths: '3',
+    presentationRole: 'supporting',
+    healthEffect: 'required',
+    direction: item.direction,
+    healthyBoundary: '',
+    criticalBoundary: '',
+  }
+}
 
-    const plan = goal.definition.funding_plan
-    if (!plan?.target_amount) return factorRows
-    const fundingRow = {
-      id: `${goal.id}:funding`,
-      goalId: goal.id,
-      goalTitle: goal.definition.title,
-      label: 'Funding',
-      unit: plan.currency,
-      actual: goal.funding?.current_amount ?? null,
-      critical: '0',
-      healthy: plan.target_amount,
-      direction: 'at_least' as const,
-      health: fundingHealth(goal),
-      partial: false,
-      kind: 'funding' as const,
-    }
-    return [...factorRows, fundingRow]
+function reconcilePrimaryFactor(drafts: GoalFactorDraft[]): GoalFactorDraft[] {
+  const enabled = drafts.filter((factor) => factor.enabled)
+  if (enabled.length === 0) return drafts
+  const primary = enabled.find((factor) => factor.presentationRole === 'primary') ?? enabled[0]
+  return drafts.map((factor) => ({
+    ...factor,
+    presentationRole:
+      factor.enabled && factor.key === primary.key ? ('primary' as const) : ('supporting' as const),
+  }))
+}
+
+function factorDraftsMatchGoal(drafts: GoalFactorDraft[], factors: GoalFactorRule[]) {
+  if (drafts.length !== factors.length) return false
+  return drafts.every((draft, index) => {
+    const factor = factors[index]
+    return (
+      factor !== undefined &&
+      draft.metricKey === factor.metric_key &&
+      draft.enabled === factor.enabled &&
+      draft.windowKind === factor.window.kind &&
+      draft.windowMonths === (factor.window.months?.toString() ?? '3') &&
+      draft.presentationRole === factor.presentation_role &&
+      draft.healthEffect === factor.health_effect &&
+      draft.direction === factor.direction &&
+      compareGoalDecimals(draft.healthyBoundary, factor.healthy_boundary) === 0 &&
+      compareGoalDecimals(draft.criticalBoundary, factor.critical_boundary) === 0
+    )
   })
 }
 
-type IndexedChartDatum = Record<string, string | number | null> & { date: string }
-
-export type IndexedGoalSeries = {
-  id: string
-  dataKey: string
-  rawKey: string
-  criticalKey: string
-  healthyKey: string
-  goalId: string
-  goalTitle: string
-  label: string
-  unit: string
-  color: string
-}
-
-export type IndexedGoalChartModel = {
-  rows: IndexedChartDatum[]
-  series: IndexedGoalSeries[]
-}
-
-function negateGoalDecimal(value: string) {
-  const normalized = normalizeGoalDecimal(value)
-  if (normalized == null || normalized === '0') return normalized
-  return normalized.startsWith('-') ? normalized.slice(1) : `-${normalized}`
-}
-
-function subtractGoalDecimals(left: string, right: string) {
-  const negativeRight = negateGoalDecimal(right)
-  return negativeRight == null ? null : addGoalDecimals(left, negativeRight)
-}
-
-export function normalizeGoalAttainment(
-  actual: string,
-  critical: string,
-  healthy: string,
-  direction: 'at_least' | 'at_most'
-) {
-  const numerator =
-    direction === 'at_least'
-      ? subtractGoalDecimals(actual, critical)
-      : subtractGoalDecimals(critical, actual)
-  const denominator =
-    direction === 'at_least'
-      ? subtractGoalDecimals(healthy, critical)
-      : subtractGoalDecimals(critical, healthy)
-  if (numerator == null || denominator == null || compareGoalDecimals(denominator, '0') !== 1) {
-    return null
+function normalizeFactorDrafts(
+  drafts: GoalFactorDraft[],
+  catalog: GoalFactorCatalogItem[]
+): { factors?: GoalFactorRuleInput[]; error?: string } {
+  const factors: GoalFactorRuleInput[] = []
+  for (const draft of reconcilePrimaryFactor(drafts)) {
+    const item = catalog.find((candidate) => candidate.key === draft.metricKey)
+    const healthy = normalizeGoalDecimalPrecision(draft.healthyBoundary, 6, 24)
+    const critical = normalizeGoalDecimalPrecision(draft.criticalBoundary, 6, 24)
+    if (!item || healthy === null || critical === null) {
+      return { error: `Complete the boundaries for ${item?.label ?? 'each metric'}.` }
+    }
+    const boundaryOrder = compareGoalDecimals(critical, healthy)
+    if (
+      (item.direction === 'at_least' && boundaryOrder !== null && boundaryOrder >= 0) ||
+      (item.direction === 'at_most' && boundaryOrder !== null && boundaryOrder <= 0)
+    ) {
+      return {
+        error:
+          item.direction === 'at_least'
+            ? `${item.label}: critical must be below healthy.`
+            : `${item.label}: critical must be above healthy.`,
+      }
+    }
+    if (!item.supported_windows.includes(draft.windowKind)) {
+      return { error: `${item.label}: choose a supported observation window.` }
+    }
+    const trailingMonths = Number(draft.windowMonths)
+    if (
+      draft.windowKind === 'trailing_months' &&
+      (!Number.isInteger(trailingMonths) || trailingMonths < 1 || trailingMonths > 24)
+    ) {
+      return { error: `${item.label}: trailing months must be a whole number from 1 to 24.` }
+    }
+    factors.push({
+      metric_key: item.key,
+      enabled: draft.enabled,
+      scope: { type: 'ledger' },
+      window: {
+        kind: draft.windowKind,
+        ...(draft.windowKind === 'trailing_months' ? { months: trailingMonths } : {}),
+      },
+      presentation_role: draft.presentationRole,
+      health_effect: draft.healthEffect,
+      direction: item.direction,
+      healthy_boundary: healthy,
+      critical_boundary: critical,
+    })
   }
-  const ratio = divideGoalDecimals(numerator, denominator, 8)
-  const percentage = ratio == null ? null : multiplyGoalDecimals(ratio, '100', 4)
-  return goalDecimalToNumber(percentage)
+  return { factors, error: goalFactorSetValidationError(factors) ?? undefined }
 }
 
-function factorSignature(rule: Goal['definition']['factors'][number]) {
-  return [
-    rule.metric_key,
-    rule.unit,
-    JSON.stringify(rule.scope ?? { type: 'ledger' }),
-    rule.window.kind,
-    rule.window.months ?? '',
-  ].join(':')
-}
-
-export function goalHistoryStartDate(asOf: string, months: number) {
-  const [year, month] = asOf.split('-').map(Number)
-  return new Date(Date.UTC(year, month - Math.max(1, Math.trunc(months)), 1))
-    .toISOString()
-    .slice(0, 10)
-}
-
-function shortDate(value: string) {
-  return new Intl.DateTimeFormat('en-US', { month: 'short', year: '2-digit' }).format(
-    new Date(`${value}T00:00:00`)
-  )
-}
-
-function createIndexedSeries({
-  id,
-  goal,
+export function GoalMetricTooltip({
+  active,
+  payload,
   label,
   unit,
-  index,
+  color = CODEX_CHART_BLUE,
 }: {
-  id: string
-  goal: Goal
+  active?: boolean
+  payload?: Array<{ payload: MetricPoint }>
   label: string
   unit: string
-  index: number
-}): IndexedGoalSeries {
-  return {
-    id,
-    dataKey: `index:${id}`,
-    rawKey: `raw:${id}`,
-    criticalKey: `criticalRaw:${id}`,
-    healthyKey: `healthyRaw:${id}`,
-    goalId: goal.id,
-    goalTitle: goal.definition.title,
-    label,
-    unit,
-    color: INDEXED_SERIES_COLORS[index % INDEXED_SERIES_COLORS.length],
-  }
-}
-
-function setIndexedPoint(
-  dates: Map<string, IndexedChartDatum>,
-  date: string,
-  series: IndexedGoalSeries,
-  actual: string | null,
-  critical: string,
-  healthy: string,
-  direction: 'at_least' | 'at_most'
-) {
-  if (actual == null) return false
-  const indexValue = normalizeGoalAttainment(actual, critical, healthy, direction)
-  if (indexValue == null) return false
-  const row = dates.get(date) ?? { date }
-  row[series.dataKey] = indexValue
-  row[series.rawKey] = actual
-  row[series.criticalKey] = critical
-  row[series.healthyKey] = healthy
-  dates.set(date, row)
-  return true
-}
-
-function addFactorIndexedSeries({
-  dates,
-  output,
-  goal,
-  rule,
-  history,
-  asOf,
-}: {
-  dates: Map<string, IndexedChartDatum>
-  output: IndexedGoalSeries[]
-  goal: Goal
-  rule: Goal['definition']['factors'][number]
-  history: GoalHealthSeries | undefined
-  asOf: string
+  color?: string
 }) {
-  const series = createIndexedSeries({
-    id: `${goal.id}:${rule.id}`,
-    goal,
-    label: rule.label,
-    unit: rule.unit,
-    index: output.length,
-  })
-  output.push(series)
-  const signature = factorSignature(rule)
-  let hasPoint = false
-  for (const point of history?.points ?? []) {
-    const pointRule = point.factor_rules.find(
-      (candidate) => candidate.enabled && factorSignature(candidate) === signature
-    )
-    if (!pointRule) continue
-    const assessment = point.factors.find((candidate) => candidate.factor_rule_id === pointRule.id)
-    const actual =
-      assessment?.observation.availability === 'unavailable'
-        ? null
-        : (assessment?.observation.canonical_value ?? null)
-    hasPoint =
-      setIndexedPoint(
-        dates,
-        point.period_end,
-        series,
-        actual,
-        pointRule.critical_boundary,
-        pointRule.healthy_boundary,
-        pointRule.direction
-      ) || hasPoint
-  }
-  if (hasPoint) return
-  const current = goal.assessment?.factors.find((item) => item.factor_rule_id === rule.id)
-  const actual =
-    current?.observation.availability === 'unavailable'
-      ? null
-      : (current?.observation.canonical_value ?? null)
-  setIndexedPoint(
-    dates,
-    asOf,
-    series,
-    actual,
-    rule.critical_boundary,
-    rule.healthy_boundary,
-    rule.direction
-  )
-}
-
-function addFundingIndexedSeries(
-  dates: Map<string, IndexedChartDatum>,
-  output: IndexedGoalSeries[],
-  goal: Goal,
-  asOf: string
-) {
-  const plan = goal.definition.funding_plan
-  if (!plan?.target_amount) return
-  const series = createIndexedSeries({
-    id: `${goal.id}:funding`,
-    goal,
-    label: 'Funding progress',
-    unit: plan.currency,
-    index: output.length,
-  })
-  output.push(series)
-  setIndexedPoint(
-    dates,
-    asOf,
-    series,
-    goal.funding?.current_amount ?? null,
-    '0',
-    plan.target_amount,
-    'at_least'
-  )
-}
-
-export function buildIndexedGoalChartModel(
-  goals: Goal[],
-  history: GoalHealthSeries[],
-  startDate: string,
-  asOf: string
-): IndexedGoalChartModel {
-  const dates = new Map<string, IndexedChartDatum>([
-    [startDate, { date: startDate }],
-    [asOf, { date: asOf }],
-  ])
-  const output: IndexedGoalSeries[] = []
-  const historyByGoal = new Map(history.map((item) => [item.goal_id, item] as const))
-  for (const goal of goals) {
-    for (const rule of goal.definition.factors.filter((factor) => factor.enabled)) {
-      addFactorIndexedSeries({
-        dates,
-        output,
-        goal,
-        rule,
-        history: historyByGoal.get(goal.id),
-        asOf,
-      })
-    }
-    addFundingIndexedSeries(dates, output, goal, asOf)
-  }
-  return {
-    rows: [...dates.values()].sort((left, right) => left.date.localeCompare(right.date)),
-    series: output,
-  }
-}
-
-function indexedSeriesStyle(goalId: string, selectedGoalId: string | null) {
-  if (selectedGoalId == null || selectedGoalId === goalId) return { opacity: 1, width: 2.2 }
-  return { opacity: 0.26, width: 1.4 }
-}
-
-function IndexedSeriesLegend({
-  series,
-  selectedGoalId,
-}: {
-  series: IndexedGoalSeries[]
-  selectedGoalId: string | null
-}) {
+  const point = payload?.[0]?.payload
+  if (!active || !point) return null
   return (
-    <div
-      className="flex flex-wrap gap-x-5 gap-y-2 border-t border-zinc-100 px-4 py-3"
-      aria-label="Metric series"
-    >
-      {series.map((item) => (
+    <div className="grid items-start gap-1.5 rounded-md bg-white px-3 py-2 text-xs leading-4 text-zinc-900 shadow-lg ring-1 ring-zinc-950/10">
+      <div className="flex w-full flex-wrap items-center gap-1.5">
         <span
-          key={item.id}
-          className={cn(
-            'inline-flex min-w-0 items-baseline gap-2 transition-opacity',
-            selectedGoalId && selectedGoalId !== item.goalId && 'opacity-35'
-          )}
-        >
-          <span
-            className="inline-block h-0.5 w-5 shrink-0 self-center"
-            style={{ backgroundColor: item.color }}
-            aria-hidden
-          />
-          <span className="text-xs font-medium text-zinc-800">{item.label}</span>
-          <span className="max-w-48 truncate text-[11px] text-zinc-400">{item.goalTitle}</span>
-        </span>
-      ))}
+          aria-hidden
+          className="size-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: color }}
+        />
+        <div className="flex flex-1 items-center justify-between gap-3">
+          <span className="text-zinc-500">{label}</span>
+          <GoalMetricValue value={point.raw} unit={unit} className="font-medium tabular-nums" />
+        </div>
+      </div>
     </div>
   )
 }
 
-function IndexedTooltipValue({
-  series,
-  datum,
-  indexValue,
-}: {
-  series: IndexedGoalSeries
-  datum: IndexedChartDatum
-  indexValue: string
-}) {
-  const raw = datum[series.rawKey]
-  const critical = datum[series.criticalKey]
-  const healthy = datum[series.healthyKey]
+function GoalDefinitionPanel({ goal }: { goal: Goal }) {
+  const navigate = useNavigate()
+  const revise = useReviseGoalDefinition(goal.id)
+  const transition = useTransitionGoalLifecycle()
+  const catalogQuery = useGoalFactorCatalog()
+  const catalog = catalogQuery.data?.factors ?? []
+  const [priority, setPriority] = useState(goal.definition.priority)
+  const [effectiveFrom, setEffectiveFrom] = useState(goal.definition.effective_from)
+  const [factorDrafts, setFactorDrafts] = useState<GoalFactorDraft[]>(() =>
+    goal.definition.factors.map(factorDraftFromRule)
+  )
+  const [factorSearch, setFactorSearch] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const busy = revise.isPending || transition.isPending
+  const enabledFactorDrafts = factorDrafts.filter((factor) => factor.enabled)
+  const selectedMetricKeys = Array.from(
+    new Set(enabledFactorDrafts.map((factor) => factor.metricKey))
+  )
+  const reportingCurrency =
+    goal.definition.factors.find((factor) => isMoneyUnit(factor.unit))?.unit ??
+    goal.assessment?.factors.find((factor) => factor.observation.scope_payload?.reporting_currency)
+      ?.observation.scope_payload.reporting_currency ??
+    goal.definition.funding_plan?.currency ??
+    'currency'
+  const dirty =
+    priority !== goal.definition.priority ||
+    effectiveFrom !== goal.definition.effective_from ||
+    !factorDraftsMatchGoal(factorDrafts, goal.definition.factors)
+
+  const updateFactorDraft = (key: string, patch: Partial<GoalFactorDraft>) => {
+    setFactorDrafts((current) =>
+      reconcilePrimaryFactor(
+        current.map((factor) => (factor.key === key ? { ...factor, ...patch } : factor))
+      )
+    )
+  }
+
+  const toggleMetric = (metricKey: string, selected: boolean) => {
+    setFactorDrafts((current) => {
+      const existing = current.find((factor) => factor.metricKey === metricKey)
+      if (existing) {
+        if (!selected && !existing.persisted) {
+          return reconcilePrimaryFactor(
+            current.filter((factor) => factor.metricKey !== metricKey || factor.persisted)
+          )
+        }
+        return reconcilePrimaryFactor(
+          current.map((factor) =>
+            factor.metricKey === metricKey ? { ...factor, enabled: selected } : factor
+          )
+        )
+      }
+      const item = catalog.find((candidate) => candidate.key === metricKey)
+      return item && selected ? reconcilePrimaryFactor([...current, newFactorDraft(item)]) : current
+    })
+  }
+
+  const replaceMetric = (draftKey: string, metricKey: string) => {
+    const item = catalog.find((candidate) => candidate.key === metricKey)
+    if (!item) return
+    setFactorDrafts((current) => {
+      if (current.some((factor) => factor.key !== draftKey && factor.metricKey === metricKey)) {
+        return current
+      }
+      return reconcilePrimaryFactor(
+        current.map((factor) => {
+          if (factor.key !== draftKey) return factor
+          return {
+            ...newFactorDraft(item),
+            key: factor.key,
+            persisted: factor.persisted,
+            presentationRole: factor.presentationRole,
+          }
+        })
+      )
+    })
+  }
+
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (enabledFactorDrafts.length === 0) {
+      setError('Select at least one metric')
+      return
+    }
+    const normalized = normalizeFactorDrafts(factorDrafts, catalog)
+    if (!normalized.factors || normalized.error) {
+      setError(normalized.error ?? 'Unable to prepare Goal metrics')
+      return
+    }
+    setError(null)
+    try {
+      const definitionChanged =
+        priority !== goal.definition.priority ||
+        effectiveFrom !== goal.definition.effective_from ||
+        !factorDraftsMatchGoal(factorDrafts, goal.definition.factors)
+      if (definitionChanged) {
+        await revise.mutateAsync({
+          idempotency_key: createGoalCommandIdempotencyKey('settings', goal.id),
+          expected_state: goalExpectedState(goal),
+          definition: {
+            title: goal.definition.title,
+            purpose: goal.definition.purpose ?? null,
+            priority,
+            effective_from: effectiveFrom,
+            factors: normalized.factors,
+            funding_plan: goal.definition.funding_plan ?? null,
+          },
+        })
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save goal settings')
+    }
+  }
+
+  const archive = async () => {
+    setError(null)
+    try {
+      await transition.mutateAsync({
+        goal_id: goal.id,
+        idempotency_key: createGoalCommandIdempotencyKey('archive', goal.id),
+        expected_state: goalExpectedState(goal),
+        to_state: 'archived',
+        reason: 'Archived from Goal settings',
+      })
+      navigate('/goals')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to archive goal')
+    }
+  }
+
   return (
-    <span className="inline-flex flex-col items-end gap-0.5">
-      <span className="inline-flex items-baseline gap-2">
-        <GoalValue value={typeof raw === 'string' ? raw : null} unit={series.unit} />
-        <span className="text-[10px] tabular-nums text-zinc-400">
-          Index {formatTwoDecimalValue(indexValue)}
-        </span>
-      </span>
-      <span className="text-[10px] text-zinc-400">
-        Critical{' '}
-        <GoalValue value={typeof critical === 'string' ? critical : null} unit={series.unit} /> ·
-        Healthy{' '}
-        <GoalValue value={typeof healthy === 'string' ? healthy : null} unit={series.unit} />
-      </span>
-    </span>
-  )
-}
-
-function indexedDomainMin(value: number) {
-  return Number.isFinite(value) ? Math.min(-25, Math.floor(value / 25) * 25) : -25
-}
-
-function indexedDomainMax(value: number) {
-  return Number.isFinite(value) ? Math.max(125, Math.ceil(value / 25) * 25) : 125
-}
-
-function GoalPerformanceChart({
-  goals,
-  asOf,
-  selectedGoalId,
-}: {
-  goals: Goal[]
-  asOf: string
-  selectedGoalId: string | null
-}) {
-  const monitored = useMemo(
-    () => goals.filter((goal) => goal.definition.factors.some((factor) => factor.enabled)),
-    [goals]
-  )
-  const startDate = goalHistoryStartDate(asOf, 12)
-  const seriesQuery = useGoalHealthSeriesBatch(
-    monitored.map((goal) => goal.id),
-    { startDate, endDate: asOf }
-  )
-  const model = useMemo(
-    () => buildIndexedGoalChartModel(goals, seriesQuery.data?.series ?? [], startDate, asOf),
-    [asOf, goals, seriesQuery.data?.series, startDate]
-  )
-  const seriesByDataKey = useMemo(
-    () => new Map(model.series.map((item) => [item.dataKey, item] as const)),
-    [model.series]
-  )
-
-  return (
-    <VestryCard className="w-full overflow-hidden" aria-label="Goal performance">
-      <div className="flex items-center justify-between gap-4 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <HugeiconsIcon icon={ChartLineData02Icon} size={15} strokeWidth={1.7} aria-hidden />
-          <h2 className="text-[13px] font-medium tracking-[-0.01em] text-zinc-900">
-            Goal performance
-          </h2>
-        </div>
-        <span className="text-[11px] tabular-nums text-zinc-400">Indexed · 12 months</span>
-      </div>
-      {seriesQuery.isLoading ? (
-        <div className="h-[430px] w-full animate-pulse border-t border-zinc-100 bg-zinc-50" />
-      ) : seriesQuery.isError ? (
-        <div
-          className="flex min-h-72 w-full items-center justify-center border-t border-zinc-100"
-          role="alert"
-        >
-          <VestryStatusPill
-            tone="warning"
-            icon={<HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden />}
-          >
-            Goal performance history could not be loaded.
-          </VestryStatusPill>
-        </div>
-      ) : model.series.length === 0 ? (
-        <output className="flex min-h-72 w-full items-center justify-center border-t border-zinc-100 text-[13px] text-zinc-500">
-          No measurable baselines yet.
-        </output>
-      ) : (
-        <figure
-          className="w-full border-t border-zinc-100"
-          aria-label="Goal performance index chart"
-        >
-          <IndexedSeriesLegend series={model.series} selectedGoalId={selectedGoalId} />
-          <div className="h-[360px] w-full px-2 pb-4 pt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={model.rows}
-                margin={{ top: 14, right: 24, bottom: 0, left: 8 }}
-                accessibilityLayer
-              >
-                <CartesianGrid vertical={false} stroke="#e4e4e7" strokeDasharray="2 4" />
-                <XAxis
-                  dataKey="date"
-                  tickFormatter={shortDate}
-                  tickLine={false}
-                  axisLine={false}
-                  fontSize={10}
-                  minTickGap={48}
-                />
-                <YAxis
-                  domain={[indexedDomainMin, indexedDomainMax]}
-                  tickFormatter={(value) => formatTwoDecimalValue(String(value)) ?? '—'}
-                  tickLine={false}
-                  axisLine={false}
-                  width={62}
-                  fontSize={10}
-                />
-                <ReferenceLine
-                  y={100}
-                  stroke="#16a34a"
-                  strokeWidth={1.2}
-                  strokeDasharray="7 5"
-                  ifOverflow="extendDomain"
-                  label={{
-                    value: 'Healthy 100.00',
-                    position: 'insideTopRight',
-                    fill: '#15803d',
-                    fontSize: 10,
-                  }}
-                />
-                <ReferenceLine
-                  y={0}
-                  stroke="#e11d48"
-                  strokeWidth={1.2}
-                  strokeDasharray="3 5"
-                  ifOverflow="extendDomain"
-                  label={{
-                    value: 'Critical 0.00',
-                    position: 'insideBottomRight',
-                    fill: '#be123c',
-                    fontSize: 10,
-                  }}
-                />
-                <Tooltip
-                  cursor={{ stroke: '#a1a1aa', strokeDasharray: '3 3' }}
-                  labelFormatter={(label) => shortDate(String(label))}
-                  formatter={(value, _name, item) => {
-                    const tooltipItem = item as {
-                      dataKey?: string
-                      payload?: IndexedChartDatum
-                    }
-                    const series = seriesByDataKey.get(tooltipItem.dataKey ?? '')
-                    if (!series || !tooltipItem.payload) return [String(value ?? ''), '']
-                    return [
-                      <IndexedTooltipValue
-                        key="value"
-                        series={series}
-                        datum={tooltipItem.payload}
-                        indexValue={String(value ?? '')}
-                      />,
-                      `${series.label} · ${series.goalTitle}`,
-                    ]
-                  }}
-                  contentStyle={{ borderRadius: 12, borderColor: '#e4e4e7', fontSize: 11 }}
-                />
-                {model.series.map((series) => {
-                  const style = indexedSeriesStyle(series.goalId, selectedGoalId)
-                  return (
-                    <Line
-                      key={series.id}
-                      type="monotone"
-                      dataKey={series.dataKey}
-                      name={series.label}
-                      stroke={series.color}
-                      strokeOpacity={style.opacity}
-                      strokeWidth={style.width}
-                      dot={{ r: 2.2, fill: series.color, strokeWidth: 0 }}
-                      activeDot={{ r: 4, fill: series.color, stroke: '#ffffff', strokeWidth: 2 }}
-                      connectNulls={false}
-                      isAnimationActive={false}
-                    />
-                  )
-                })}
-              </LineChart>
-            </ResponsiveContainer>
+    <form role="tabpanel" aria-label="Settings" className="flex flex-col gap-10" onSubmit={save}>
+      <section className="flex flex-col gap-3">
+        <header className="px-2">
+          <h2 className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900">General</h2>
+        </header>
+        <div className="overflow-hidden rounded-[16px] border border-zinc-200 bg-white px-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
+          <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-zinc-100 py-3">
+            <span className="text-sm font-medium text-zinc-900">Priority</span>
+            <VestryItemAlignedSelection
+              ariaLabel="Goal priority"
+              disabled={busy}
+              value={priority}
+              onValueChange={(value) => setPriority(value as Goal['definition']['priority'])}
+              options={GOAL_PRIORITY_OPTIONS}
+              triggerClassName="h-7 w-40 rounded-[8px] px-2 text-[14px]"
+              contentClassName="w-40"
+              itemClassName="text-[14px]"
+            />
           </div>
-        </figure>
-      )}
-    </VestryCard>
-  )
-}
+          <div className="flex min-h-[60px] items-center justify-between gap-6 py-3">
+            <span className="text-sm font-medium text-zinc-900">Effective from</span>
+            <VestryDatePicker
+              value={effectiveFrom}
+              onChange={setEffectiveFrom}
+              ariaLabel="Goal effective date"
+            />
+          </div>
+        </div>
+      </section>
 
-function primaryGoalRow(goal: Goal, rows: GoalBaselineRow[]) {
-  const primaryFactor = goal.definition.factors.find(
-    (factor) => factor.enabled && factor.presentation_role === 'primary'
-  )
-  return (
-    (primaryFactor
-      ? rows.find((row) => row.goalId === goal.id && row.id.endsWith(`:${primaryFactor.id}`))
-      : undefined) ??
-    rows.find((row) => row.goalId === goal.id && row.kind === 'factor') ??
-    rows.find((row) => row.goalId === goal.id)
-  )
-}
-
-function GoalList({
-  goals,
-  baselineRows,
-  selectedId,
-  onSelect,
-}: {
-  goals: Goal[]
-  baselineRows: GoalBaselineRow[]
-  selectedId: string | null
-  onSelect: (id: string) => void
-}) {
-  return (
-    <section aria-label="All goals">
-      <div className="mb-3 flex items-center justify-between px-1">
-        <h2 className="text-[13px] font-medium tracking-[-0.01em] text-zinc-900">Goals</h2>
-        <span className="text-xs tabular-nums text-zinc-400">{goals.length}</span>
-      </div>
-      <VestryCard className="overflow-hidden">
-        <div className="divide-y divide-zinc-100">
-          {goals.map((goal) => {
-            const selected = goal.id === selectedId
-            const summary = primaryGoalRow(goal, baselineRows)
-            const health = summary?.health ?? goal.assessment?.health ?? 'unknown'
+      <section className="flex flex-col gap-3" aria-labelledby="goal-metrics-heading">
+        <div className="flex items-center justify-between gap-3 px-2">
+          <div>
+            <h2
+              id="goal-metrics-heading"
+              className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+            >
+              Metrics
+            </h2>
+          </div>
+          <VestryMultiSelection
+            selectedValues={selectedMetricKeys}
+            options={catalog
+              .filter((item) =>
+                item.label.toLocaleLowerCase().includes(factorSearch.toLocaleLowerCase())
+              )
+              .map((item) => ({
+                value: item.key,
+                label: item.label,
+                badge: item.unit_kind === 'reporting_currency' ? reportingCurrency : item.unit_kind,
+                ariaLabel: item.label,
+              }))}
+            search={factorSearch}
+            onSearchChange={setFactorSearch}
+            onToggle={toggleMetric}
+            placeholder="Select metrics"
+            searchPlaceholder="Search metrics"
+            emptyText="No metrics found"
+            ariaLabel="Goal metrics"
+            loading={catalogQuery.isLoading}
+            error={catalogQuery.isError}
+            onRetry={() => catalogQuery.refetch()}
+            triggerVariant="add"
+          />
+        </div>
+        <div className="rounded-[16px] border border-zinc-200 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
+          {enabledFactorDrafts.map((draft) => {
+            const item = catalog.find((candidate) => candidate.key === draft.metricKey)
+            if (!item) return null
+            const boundaryUnit = factorBoundaryUnit(item, reportingCurrency)
+            const factorIndex = enabledFactorDrafts.findIndex((factor) => factor.key === draft.key)
+            const usesPeriodEndBalance =
+              draft.windowKind === 'current_position' && item.supported_windows.length === 1
             return (
-              <button
-                key={goal.id}
-                type="button"
-                onClick={() => onSelect(goal.id)}
-                aria-pressed={selected}
-                className={cn(
-                  'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-5 px-4 py-3.5 text-left transition-colors hover:bg-zinc-100/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-300',
-                  selected && 'bg-[#504B04]/[0.06] hover:bg-[#504B04]/[0.09]'
-                )}
+              <div
+                key={draft.key}
+                className={factorIndex > 0 ? 'mt-4 border-t border-zinc-200 pt-4' : ''}
+                aria-label={`${item.label} metric rule`}
               >
-                <span className="min-w-0">
-                  <span className="block truncate text-[13px] font-medium tracking-[-0.01em] text-zinc-900">
-                    {goal.definition.title}
-                  </span>
-                  <span className="mt-1 block truncate text-xs capitalize text-zinc-500">
-                    {goal.definition.importance} · {goal.lifecycle_state}
-                    {summary ? ` · ${summary.label}` : ''}
-                  </span>
-                </span>
-                <span className="flex items-center gap-4 text-right">
-                  {summary ? (
-                    <GoalValue
-                      value={summary.actual}
-                      unit={summary.unit}
-                      className="text-[13px] font-medium text-zinc-900"
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <VestryItemAlignedSelection
+                      ariaLabel={`${item.label} metric type`}
+                      disabled={busy}
+                      value={item.key}
+                      onValueChange={(value) => replaceMetric(draft.key, value)}
+                      options={catalog
+                        .filter(
+                          (candidate) =>
+                            candidate.key === item.key ||
+                            !selectedMetricKeys.includes(candidate.key)
+                        )
+                        .map((candidate) => ({ value: candidate.key, label: candidate.label }))}
+                      triggerClassName="h-8 w-44 rounded-[9px] px-2.5 text-[14px]"
+                      contentClassName="w-56"
+                      itemClassName="text-[14px]"
                     />
-                  ) : (
-                    <span className="text-xs text-zinc-400">No baseline</span>
-                  )}
-                  <span className="inline-flex min-w-[70px] items-center justify-end gap-2 text-xs text-zinc-500">
-                    <span className={cn('size-1.5 rounded-full', goalHealthDot(health))} />
-                    {goalHealthLabel(health)}
+                    <VestryItemAlignedSelection
+                      ariaLabel={`${item.label} health effect`}
+                      disabled={busy}
+                      value={draft.healthEffect}
+                      onValueChange={(value) =>
+                        updateFactorDraft(draft.key, {
+                          healthEffect: value as GoalFactorDraft['healthEffect'],
+                        })
+                      }
+                      options={[
+                        { value: 'required', label: 'Required' },
+                        { value: 'informational', label: 'Informational' },
+                      ]}
+                      triggerClassName="h-8 w-36 rounded-[9px] px-2.5 text-[14px]"
+                      itemClassName="text-[14px]"
+                    />
+                  </div>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span className="text-xs text-zinc-400">
+                      {draft.presentationRole === 'primary' ? 'Primary' : 'Supporting'}
+                    </span>
+                    {factorIndex > 0 ? (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${item.label} metric`}
+                        disabled={busy}
+                        className="flex size-7 items-center justify-center rounded-[8px] text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40"
+                        onClick={() => toggleMetric(item.key, false)}
+                      >
+                        <HugeiconsIcon
+                          icon={Cancel01Icon}
+                          size={14}
+                          strokeWidth={1.7}
+                          aria-hidden
+                        />
+                      </button>
+                    ) : null}
                   </span>
-                </span>
-              </button>
+                </div>
+                <div className="mt-1 flex min-w-0 items-start gap-3 ps-3">
+                  <span
+                    aria-hidden
+                    className="h-8 w-4 shrink-0 rounded-bl-[10px] border-b border-l border-zinc-200"
+                  />
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2 pt-4 text-[13px] text-zinc-600">
+                    {usesPeriodEndBalance ? null : (
+                      <>
+                        <span>Observe</span>
+                        <VestryItemAlignedSelection
+                          ariaLabel={`${item.label} window`}
+                          disabled={busy}
+                          value={draft.windowKind}
+                          onValueChange={(value) =>
+                            updateFactorDraft(draft.key, {
+                              windowKind: value as GoalFactorWindow['kind'],
+                            })
+                          }
+                          options={item.supported_windows.map((window) => ({
+                            value: window,
+                            label: window.replaceAll('_', ' '),
+                          }))}
+                          triggerClassName="h-8 w-40 rounded-[9px] px-2.5 text-[14px]"
+                          itemClassName="text-[14px]"
+                        />
+                      </>
+                    )}
+                    {draft.windowKind === 'trailing_months' ? (
+                      <>
+                        <span>over</span>
+                        <input
+                          aria-label={`${item.label} trailing months`}
+                          className="h-8 w-16 rounded-[9px] border border-zinc-200 bg-white px-2.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400"
+                          disabled={busy}
+                          type="number"
+                          min="1"
+                          max="24"
+                          value={draft.windowMonths}
+                          onChange={(event) =>
+                            updateFactorDraft(draft.key, { windowMonths: event.target.value })
+                          }
+                        />
+                        <span>months</span>
+                      </>
+                    ) : null}
+                    <span>{usesPeriodEndBalance ? 'Healthy at' : 'healthy at'}</span>
+                    <GoalBoundaryInput
+                      label="Healthy boundary"
+                      ariaLabel={`${item.label} healthy boundary`}
+                      value={draft.healthyBoundary}
+                      unit={boundaryUnit}
+                      disabled={busy}
+                      compact
+                      onChange={(value) => updateFactorDraft(draft.key, { healthyBoundary: value })}
+                      onCommit={() =>
+                        updateFactorDraft(draft.key, {
+                          healthyBoundary: roundedFactorBoundary(
+                            draft.healthyBoundary,
+                            boundaryUnit
+                          ),
+                        })
+                      }
+                    />
+                    <span>critical at</span>
+                    <GoalBoundaryInput
+                      label="Critical boundary"
+                      ariaLabel={`${item.label} critical boundary`}
+                      value={draft.criticalBoundary}
+                      unit={boundaryUnit}
+                      disabled={busy}
+                      compact
+                      onChange={(value) =>
+                        updateFactorDraft(draft.key, { criticalBoundary: value })
+                      }
+                      onCommit={() =>
+                        updateFactorDraft(draft.key, {
+                          criticalBoundary: roundedFactorBoundary(
+                            draft.criticalBoundary,
+                            boundaryUnit
+                          ),
+                        })
+                      }
+                    />
+                    {usesPeriodEndBalance ? <span>measured at each period end</span> : null}
+                  </div>
+                </div>
+              </div>
             )
           })}
         </div>
-      </VestryCard>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <header className="px-2">
+          <h2 className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900">Danger zone</h2>
+        </header>
+        <div className="rounded-[16px] border border-zinc-200 bg-white px-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
+          <div className="flex min-h-[60px] items-center justify-between gap-6 py-3">
+            <span className="text-sm font-medium text-zinc-900">Archive goal</span>
+            <Button type="button" variant="destructive" size="sm" disabled={busy} onClick={archive}>
+              Archive goal
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      <div className="flex items-center justify-between gap-4 px-4 py-3">
+        <p className="text-sm text-red-600" role={error ? 'alert' : undefined}>
+          {error}
+        </p>
+        <Button
+          className="ms-auto"
+          type="submit"
+          size="sm"
+          disabled={!dirty || busy || catalogQuery.isLoading || catalogQuery.isError}
+        >
+          {busy ? 'Saving…' : 'Save'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+function GoalFundingControls({
+  goal,
+  funding,
+  virtualFundsNeedRelease,
+  onBindingAction,
+}: {
+  goal: Goal
+  funding: GoalFunding | null
+  virtualFundsNeedRelease: boolean
+  onBindingAction: (action: GoalFundingBindingAction) => void
+}) {
+  if (!funding) {
+    return (
+      <Button type="button" size="sm" onClick={() => onBindingAction('bind')}>
+        Bind funding account
+      </Button>
+    )
+  }
+
+  return (
+    <>
+      <GoalFundingActions goal={{ ...goal, funding }} />
+      {virtualFundsNeedRelease ? (
+        <p className="w-full text-xs leading-5 text-zinc-500">
+          Release all funds before changing or removing this funding account.
+        </p>
+      ) : (
+        <>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onBindingAction('rebind')}
+          >
+            Change binding
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="text-zinc-500"
+            onClick={() => onBindingAction('unbind')}
+          >
+            Remove binding
+          </Button>
+        </>
+      )}
+    </>
+  )
+}
+
+function GoalFundingPanel({ goal }: { goal: Goal }) {
+  const [bindingAction, setBindingAction] = useState<GoalFundingBindingAction | null>(null)
+  const plan = goal.definition.funding_plan
+  const funding = goal.funding
+
+  if (!plan) return null
+
+  const virtualFundsNeedRelease =
+    funding?.funding_mode === 'virtual' && compareGoalDecimals(funding.current_amount, '0') === 1
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="goal-funding-heading">
+      <header className="px-2">
+        <h2
+          id="goal-funding-heading"
+          className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+        >
+          Funding
+        </h2>
+      </header>
+      <div className="rounded-[16px] border border-zinc-200 bg-white px-4 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
+        <div className="flex flex-wrap items-start justify-between gap-5">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-zinc-900">
+              {funding?.funding_account.name ?? 'No funding account bound'}
+            </p>
+          </div>
+          <div className="text-right">
+            <GoalMetricValue
+              value={funding?.current_amount ?? null}
+              unit={plan.currency}
+              className="block text-base font-medium tabular-nums text-zinc-900"
+            />
+            {plan.target_amount ? (
+              <p className="mt-1 text-xs text-zinc-500">
+                Target <GoalMetricValue value={plan.target_amount} unit={plan.currency} />
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        {goal.lifecycle_state !== 'archived' ? (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-4">
+            <GoalFundingControls
+              goal={goal}
+              funding={funding}
+              virtualFundsNeedRelease={virtualFundsNeedRelease}
+              onBindingAction={setBindingAction}
+            />
+          </div>
+        ) : null}
+      </div>
+      {bindingAction ? (
+        <GoalFundingBindingDialog
+          goal={goal}
+          action={bindingAction}
+          onClose={() => setBindingAction(null)}
+        />
+      ) : null}
     </section>
   )
 }
 
-export default function GoalsPage() {
-  const portfolio = useGoals(GOALS_WORKSPACE_LIFECYCLE_STATES)
-  const goals = portfolio.data?.goals ?? []
-  const asOf = portfolio.data?.as_of ?? new Date().toISOString().slice(0, 10)
-  const baselineRows = useMemo(() => buildGoalBaselineRows(goals), [goals])
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [createOpen, setCreateOpen] = useState(false)
+function GoalAnalyticsPanel({
+  goal,
+  series,
+  period,
+  startDate,
+  endDate,
+  timezone,
+  loading,
+  onPeriodChange,
+  onCustomRequest,
+}: {
+  goal: Goal
+  series: GoalMetricSeries | undefined
+  period: Period
+  startDate?: string
+  endDate?: string
+  timezone: string
+  loading: boolean
+  onPeriodChange: (period: Period) => void
+  onCustomRequest: () => void
+}) {
+  const enabledFactors = goal.definition.factors.filter((item) => item.enabled)
+  const defaultFactor =
+    enabledFactors.find((item) => item.presentation_role === 'primary') ?? enabledFactors[0]
+  const [selectedFactorId, setSelectedFactorId] = useState<string | null>(defaultFactor?.id ?? null)
+  const factor = enabledFactors.find((item) => item.id === selectedFactorId) ?? defaultFactor
+  const factorIndex = factor ? enabledFactors.findIndex((item) => item.id === factor.id) : 0
+  const chartColor = METRIC_CHART_COLORS[Math.max(factorIndex, 0) % METRIC_CHART_COLORS.length]
+  const allPoints = useMemo(() => buildMetricSeries(series, factor), [series, factor])
+  const visiblePoints = allPoints
+  const current = goal.assessment?.factors.find((item) => item.factor_rule_id === factor?.id)
+  const baseline = factor ? goalDecimalToNumber(factor.healthy_boundary) : null
+
+  return (
+    <div
+      id="goal-analytics-overview"
+      className="flex flex-col gap-6"
+      aria-label="Analytics"
+      role="tabpanel"
+    >
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="truncate text-xs text-zinc-500">Current value</div>
+          <div className="truncate text-base font-medium text-zinc-900">
+            <GoalMetricValue
+              value={current?.observation.canonical_value}
+              unit={factor?.unit ?? ''}
+            />
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="truncate text-xs text-zinc-500">Health</div>
+          <div className="flex min-h-6 items-center">
+            <LinearGoalHealthStatus health={current?.health} />
+          </div>
+        </div>
+        <PeriodSelector
+          value={period}
+          onChange={onPeriodChange}
+          onCustomRequest={onCustomRequest}
+          startDate={startDate}
+          endDate={endDate}
+          timezone={timezone}
+          className="ms-auto flex-nowrap"
+          aria-label="Goal analytics period"
+        />
+      </div>
+      <section
+        className="flex min-w-0 flex-col gap-4 rounded-xl border border-zinc-200 p-4"
+        aria-busy={loading}
+      >
+        <div className="flex min-h-5 items-center justify-between gap-4">
+          <h2 className="text-sm font-medium text-zinc-900">
+            {factor ? `${factor.label} over time` : 'Metric over time'}
+          </h2>
+          {loading ? (
+            <output className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+              <span
+                aria-hidden
+                className="size-3 animate-spin rounded-full border border-zinc-200 border-t-zinc-500"
+              />
+              Updating
+            </output>
+          ) : null}
+        </div>
+        {factor && visiblePoints.some((point) => point.value != null) ? (
+          <div
+            className={`flex flex-col gap-4 transition-opacity duration-200 ${loading ? 'opacity-55' : 'opacity-100'}`}
+          >
+            <figure className="h-72" aria-label={`${factor.label} over time chart`}>
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={visiblePoints} margin={{ top: 8, right: 20, bottom: 4, left: 0 }}>
+                  <CartesianGrid vertical={false} stroke="#e4e4e7" strokeDasharray="3 4" />
+                  <XAxis
+                    dataKey="label"
+                    axisLine={false}
+                    tickLine={false}
+                    tickMargin={8}
+                    fontSize={11}
+                    stroke="#71717a"
+                  />
+                  <YAxis
+                    axisLine={false}
+                    tickLine={false}
+                    width={44}
+                    fontSize={11}
+                    stroke="#71717a"
+                    domain={goalTrendDomain(visiblePoints, baseline)}
+                  />
+                  <Tooltip
+                    content={
+                      <GoalMetricTooltip
+                        label={factor.label}
+                        unit={factor.unit}
+                        color={chartColor}
+                      />
+                    }
+                    cursor={{ stroke: 'rgba(24, 24, 27, 0.1)', strokeWidth: 1 }}
+                    animationDuration={0}
+                    isAnimationActive={false}
+                    offset={6}
+                  />
+                  <GoalMetricTrendLine
+                    points={visiblePoints}
+                    baseline={baseline}
+                    color={chartColor}
+                    strokeWidth={2}
+                    activeDot={{
+                      r: 4,
+                      fill: chartColor,
+                      stroke: '#ffffff',
+                      strokeWidth: 2,
+                    }}
+                    baselineLabel={
+                      baseline === null
+                        ? undefined
+                        : `Baseline ${formatMetric(factor.healthy_boundary, factor.unit)}`
+                    }
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </figure>
+            <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-zinc-500">
+              <span className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full" style={{ backgroundColor: chartColor }} />
+                {factor.label}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="flex h-72 items-center justify-center text-sm text-zinc-400">
+            No metric history in this period
+          </div>
+        )}
+      </section>
+      <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-zinc-200 p-4">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[480px] border-collapse text-start text-sm">
+            <thead className="border-b border-zinc-200 text-zinc-900">
+              <tr>
+                <th className="w-7/12 py-3 pe-4 ps-3 text-start font-medium" scope="col">
+                  <h2 className="text-sm font-medium">Metric</h2>
+                </th>
+                <th className="px-4 py-3 text-end font-medium" scope="col">
+                  Current
+                </th>
+                <th className="py-3 pe-3 ps-4 text-end font-medium" scope="col">
+                  Baseline
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {enabledFactors.map((item) => {
+                const assessment = goal.assessment?.factors.find(
+                  (candidate) => candidate.factor_rule_id === item.id
+                )
+                const selected = item.id === factor?.id
+                return (
+                  <tr
+                    key={item.id}
+                    aria-selected={selected}
+                    className={`cursor-pointer border-b border-zinc-200 transition-colors last:border-b-0 hover:bg-zinc-50/70 focus-within:bg-zinc-50 ${selected ? 'bg-zinc-50' : ''}`}
+                  >
+                    <td className="max-w-0 text-zinc-900">
+                      <button
+                        type="button"
+                        aria-label={`Show ${item.label} analytics`}
+                        aria-pressed={selected}
+                        className={`block w-full truncate py-3 pe-4 ps-3 text-start outline-none ${selected ? 'font-medium' : ''}`}
+                        onClick={() => setSelectedFactorId(item.id)}
+                      >
+                        {item.label}
+                      </button>
+                    </td>
+                    <td className="text-end text-zinc-500 tabular-nums">
+                      <button
+                        type="button"
+                        aria-label={`Show ${item.label} analytics from current value`}
+                        aria-pressed={selected}
+                        className="block w-full px-4 py-3 text-end outline-none"
+                        onClick={() => setSelectedFactorId(item.id)}
+                      >
+                        <GoalMetricValue
+                          value={assessment?.observation.canonical_value}
+                          unit={item.unit}
+                        />
+                      </button>
+                    </td>
+                    <td className="text-end text-zinc-500 tabular-nums">
+                      <button
+                        type="button"
+                        aria-label={`Show ${item.label} analytics from baseline`}
+                        aria-pressed={selected}
+                        className="block w-full py-3 pe-3 ps-4 text-end outline-none"
+                        onClick={() => setSelectedFactorId(item.id)}
+                      >
+                        <span className="inline-flex items-baseline justify-end gap-1">
+                          <span>{item.direction === 'at_least' ? '≥' : '≤'}</span>
+                          <GoalMetricValue value={item.healthy_boundary} unit={item.unit} />
+                        </span>
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function GoalAnalyticsSkeleton() {
+  return (
+    <output className="flex flex-col gap-6" aria-label="Loading goal analytics">
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+        {['Current value', 'Health'].map((label) => (
+          <div key={label} className="flex min-w-0 flex-col gap-1.5">
+            <div className="text-xs text-zinc-500">{label}</div>
+            <div className="h-5 w-14 animate-pulse rounded-md bg-zinc-100" />
+          </div>
+        ))}
+        <div className="ms-auto h-8 w-72 animate-pulse rounded-lg bg-zinc-100" />
+      </div>
+      <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+        <div className="flex flex-col gap-1.5">
+          <h2 className="text-sm font-medium text-zinc-900">Performance over time</h2>
+          <div className="h-4 w-16 animate-pulse rounded-md bg-zinc-100" />
+        </div>
+        <div className="h-72 animate-pulse rounded-xl bg-zinc-100" />
+      </section>
+      <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+        <div className="overflow-hidden">
+          <div className="grid grid-cols-[minmax(0,1fr)_120px_120px] border-b border-zinc-200 py-3 text-sm font-medium text-zinc-900">
+            <span>History</span>
+            <span className="text-end">Value</span>
+            <span className="text-end">Health</span>
+          </div>
+          {[0, 1, 2, 3].map((row) => (
+            <div
+              key={row}
+              className="grid grid-cols-[minmax(0,1fr)_120px_120px] border-b border-zinc-200 py-3 last:border-b-0"
+            >
+              <span className="h-4 w-28 animate-pulse rounded-md bg-zinc-100" />
+              <span className="ms-auto h-4 w-12 animate-pulse rounded-md bg-zinc-100" />
+              <span className="ms-auto h-4 w-12 animate-pulse rounded-md bg-zinc-100" />
+            </div>
+          ))}
+        </div>
+      </section>
+    </output>
+  )
+}
+
+function GoalInlineIdentity({ goal }: { goal: Goal }) {
+  const revise = useReviseGoalDefinition(goal.id)
+  const [title, setTitle] = useState(goal.definition.title)
+  const [purpose, setPurpose] = useState(goal.definition.purpose ?? '')
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (goals.length === 0) {
-      setSelectedId(null)
+    setTitle(goal.definition.title)
+    setPurpose(goal.definition.purpose ?? '')
+  }, [goal.definition.purpose, goal.definition.title])
+
+  const save = async () => {
+    const nextTitle = title.trim()
+    const nextPurpose = purpose.trim()
+    if (!nextTitle) {
+      setTitle(goal.definition.title)
+      setError('Goal name is required')
       return
     }
-    if (!selectedId || !goals.some((goal) => goal.id === selectedId)) setSelectedId(goals[0].id)
-  }, [goals, selectedId])
+    if (nextTitle === goal.definition.title && nextPurpose === (goal.definition.purpose ?? '')) {
+      return
+    }
 
-  const defaultCurrency =
-    goals.find((goal) => goal.definition.funding_plan)?.definition.funding_plan?.currency ??
-    goals.flatMap((goal) => goal.definition.factors).find((factor) => isMoneyUnit(factor.unit))
-      ?.unit ??
-    'HKD'
+    setError(null)
+    try {
+      await revise.mutateAsync({
+        idempotency_key: createGoalCommandIdempotencyKey('identity', goal.id),
+        expected_state: goalExpectedState(goal),
+        definition: {
+          title: nextTitle,
+          purpose: nextPurpose || null,
+          priority: goal.definition.priority,
+          effective_from: goal.definition.effective_from,
+          factors: goal.definition.factors,
+          funding_plan: goal.definition.funding_plan ?? null,
+        },
+      })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save Goal details')
+    }
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      event.currentTarget.blur()
+    }
+    if (event.key === 'Escape') {
+      setTitle(goal.definition.title)
+      setPurpose(goal.definition.purpose ?? '')
+      event.currentTarget.blur()
+    }
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <input
+        aria-label="Goal name"
+        aria-invalid={Boolean(error)}
+        className="vestry-type-display -mx-1 w-full border-0 bg-transparent px-1 font-normal text-zinc-900 outline-none disabled:opacity-50"
+        disabled={revise.isPending}
+        maxLength={255}
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        onBlur={() => void save()}
+        onKeyDown={handleKeyDown}
+      />
+      <input
+        aria-label="Goal purpose"
+        className="-mx-1 mt-1.5 w-full border-0 bg-transparent px-1 text-xs text-zinc-500 outline-none placeholder:text-zinc-400 disabled:opacity-50"
+        disabled={revise.isPending}
+        placeholder="Why does this goal matter?"
+        value={purpose}
+        onChange={(event) => setPurpose(event.target.value)}
+        onBlur={() => void save()}
+        onKeyDown={handleKeyDown}
+      />
+      {error ? (
+        <p className="text-xs text-red-600" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+export function GoalDetailPage() {
+  const { goalId = '' } = useParams()
+  const timezone = useProfileTimezone()
+  const [period, setPeriod] = useState<Period>('3m')
+  const [customStartDate, setCustomStartDate] = useState('')
+  const [customEndDate, setCustomEndDate] = useState('')
+  const [customPickerOpen, setCustomPickerOpen] = useState(false)
+  const periodDates = useMemo(() => getPeriodDates(period, timezone), [period, timezone])
+  const startDate = period === 'custom' ? customStartDate : periodDates?.start
+  const endDate = period === 'custom' ? customEndDate : periodDates?.end
+  const goalQuery = useGoal(goalId || null)
+  const seriesQuery = useGoalMetricSeries(goalId || null, { startDate, endDate })
+  const lifecycleTransition = useTransitionGoalLifecycle()
+  const [tab, setTab] = useState<'settings' | 'analytics'>('analytics')
+  const [lifecycleError, setLifecycleError] = useState<string | null>(null)
+  const goal = goalQuery.data
+
+  const toggleLifecycle = async () => {
+    if (!goal || goal.lifecycle_state === 'archived') return
+    const toState = goal.lifecycle_state === 'active' ? 'paused' : 'active'
+    setLifecycleError(null)
+    try {
+      await lifecycleTransition.mutateAsync({
+        goal_id: goal.id,
+        idempotency_key: createGoalCommandIdempotencyKey('lifecycle', goal.id),
+        expected_state: goalExpectedState(goal),
+        to_state: toState,
+        reason: toState === 'active' ? 'Resumed from Goal details' : 'Paused from Goal details',
+      })
+    } catch (cause) {
+      setLifecycleError(cause instanceof Error ? cause.message : 'Unable to update Goal lifecycle')
+    }
+  }
 
   return (
     <div className="vestry-compact-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
       <AccountsWorkspaceHeader
-        breadcrumbs={[{ label: 'Goals' }]}
-        actions={
-          <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(true)}>
-            <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={1.7} aria-hidden />
-            New goal
-          </Button>
-        }
+        breadcrumbs={[
+          { label: 'Goals', to: '/goals' },
+          { label: goal?.definition.title ?? 'Goal' },
+        ]}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <main
-          className="vestry-page-container flex min-h-full w-full flex-col gap-6 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
-          aria-label="Goals"
+          className="mx-auto flex w-full max-w-3xl flex-col gap-6 pb-8"
+          aria-label="Goal detail"
         >
-          <h1 className="sr-only">Goals</h1>
-          {portfolio.isLoading ? (
-            <div className="flex flex-col gap-6" aria-label="Loading goals">
-              <div className="h-72 animate-pulse rounded-[18px] bg-zinc-100" />
-              <div className="border-t border-zinc-100" />
-              <div className="h-64 animate-pulse rounded-[18px] bg-zinc-100" />
-            </div>
-          ) : portfolio.error ? (
-            <div
-              className="flex min-h-80 flex-col items-center justify-center gap-3 text-center"
-              role="alert"
-            >
-              <VestryStatusPill
-                tone="warning"
-                icon={<HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden />}
-              >
-                Goal portfolio could not be loaded.
-              </VestryStatusPill>
-              <Button type="button" variant="outline" size="sm" onClick={() => portfolio.refetch()}>
-                Retry
-              </Button>
-            </div>
-          ) : goals.length === 0 ? (
-            <output className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
-              <HugeiconsIcon
-                icon={Target02Icon}
-                size={20}
-                strokeWidth={1.6}
-                className="text-zinc-500"
-                aria-hidden
-              />
-              <p className="!text-[13px] !tracking-[-0.01em] text-zinc-500">No goals yet</p>
-              <button
-                type="button"
-                onClick={() => setCreateOpen(true)}
-                className="vestry-type-small inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-              >
-                <HugeiconsIcon
-                  icon={PlusSignIcon}
-                  size={14}
-                  strokeWidth={1.8}
-                  className="shrink-0 text-zinc-500"
-                  aria-hidden
-                />
-                <span className="font-medium tracking-[-0.01em]">New goal</span>
-              </button>
-            </output>
+          {goalQuery.isLoading ? (
+            <div className="h-96 animate-pulse rounded-xl bg-zinc-100" aria-label="Loading goal" />
+          ) : goalQuery.error || !goal ? (
+            <GoalPageError retry={() => goalQuery.refetch()} />
           ) : (
             <>
-              <GoalPerformanceChart goals={goals} asOf={asOf} selectedGoalId={selectedId} />
-              <div className="border-t border-zinc-100" />
-              <GoalList
-                goals={goals}
-                baselineRows={baselineRows}
-                selectedId={selectedId}
-                onSelect={setSelectedId}
-              />
+              <div className="min-w-0 pt-4">
+                <GoalInlineIdentity goal={goal} />
+              </div>
+              <div className="border-b border-zinc-200 pb-6">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div
+                    role="tablist"
+                    aria-label="Goal details"
+                    className="flex min-w-0 items-center gap-0.5"
+                  >
+                    {(['settings', 'analytics'] as const).map((key) => (
+                      <div key={key} className="relative flex shrink-0 items-center">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={tab === key}
+                          aria-pressed={tab === key}
+                          onClick={() => setTab(key)}
+                          className={`flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium ${tab === key ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-500 hover:bg-zinc-100'}`}
+                        >
+                          {key === 'settings' ? 'Settings' : 'Analytics'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  {goal.lifecycle_state !== 'archived' ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="ms-auto size-8 rounded-lg text-zinc-500"
+                      aria-label={goal.lifecycle_state === 'active' ? 'Pause goal' : 'Resume goal'}
+                      title={goal.lifecycle_state === 'active' ? 'Pause goal' : 'Resume goal'}
+                      disabled={lifecycleTransition.isPending}
+                      onClick={() => void toggleLifecycle()}
+                    >
+                      <HugeiconsIcon
+                        icon={goal.lifecycle_state === 'active' ? PauseIcon : PlayIcon}
+                        size={15}
+                        strokeWidth={1.7}
+                        aria-hidden
+                      />
+                    </Button>
+                  ) : null}
+                </div>
+                {lifecycleError ? (
+                  <p className="mt-2 text-xs text-red-600" role="alert">
+                    {lifecycleError}
+                  </p>
+                ) : null}
+              </div>
+              <GoalFundingPanel goal={goal} />
+              {tab === 'settings' ? (
+                <GoalDefinitionPanel goal={goal} />
+              ) : seriesQuery.isLoading && !seriesQuery.data ? (
+                <GoalAnalyticsSkeleton />
+              ) : (
+                <GoalAnalyticsPanel
+                  goal={goal}
+                  series={seriesQuery.data}
+                  period={period}
+                  startDate={startDate}
+                  endDate={endDate}
+                  timezone={timezone}
+                  loading={seriesQuery.isFetching}
+                  onPeriodChange={setPeriod}
+                  onCustomRequest={() => setCustomPickerOpen(true)}
+                />
+              )}
             </>
           )}
         </main>
       </div>
-      <GoalCreateDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        defaultCurrency={defaultCurrency}
-        onCreated={setSelectedId}
+      <TransactionDateRangeDialog
+        open={customPickerOpen}
+        onOpenChange={setCustomPickerOpen}
+        startDate={customStartDate || startDate || ''}
+        endDate={customEndDate || endDate || ''}
+        onApply={(nextStart, nextEnd) => {
+          setCustomStartDate(nextStart)
+          setCustomEndDate(nextEnd)
+          setPeriod('custom')
+          setCustomPickerOpen(false)
+        }}
       />
     </div>
   )

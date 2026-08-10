@@ -433,6 +433,18 @@ def test_desktop_sidecar_protocol_matches_across_processes() -> None:
     assert 'http://127.0.0.1:${smoke_port}/ready' in smoke
 
 
+def test_desktop_ready_is_announced_only_after_required_startup() -> None:
+    launcher = (ROOT / "vestry/desktop/serve.py").read_text(encoding="utf-8")
+    app = (ROOT / "vestry/presentation/app.py").read_text(encoding="utf-8")
+
+    main = launcher.split("def main(", 1)[1]
+    assert '_announce("VESTRY_DESKTOP_READY"' not in main
+    assert 'os.environ["VESTRY_DESKTOP_API_PORT"]' in main
+    required = app.index("await initialize_required_rag_services()")
+    announced = app.index('print(f"VESTRY_DESKTOP_READY port={api_port}"')
+    assert required < announced
+
+
 def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
     config_builder = (
@@ -692,7 +704,7 @@ def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None
         "Requested Accepted recovery state was unavailable; refusing to rebuild or resubmit"
         in workflow
     )
-    assert "Build provenance: ${RELEASE_SOURCE_SHA}" in workflow
+    assert '--source-sha "$RELEASE_SOURCE_SHA"' in workflow
     assert 'git tag "$tag" "$RELEASE_SOURCE_SHA"' in workflow
     assert "Persisted Apple submission" in notarizer
     assert "archive SHA-256 mismatch" in notarizer
@@ -734,6 +746,37 @@ def test_release_feed_is_real_and_uses_an_explicit_beta_channel() -> None:
     assert "repo: Vestry-Releases" in builder
     assert "channel: beta" in builder
     assert "releaseType: prerelease" in builder
+
+
+def test_release_notes_are_rendered_from_the_product_changelog(tmp_path: Path) -> None:
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
+        encoding="utf-8"
+    )
+    notes_path = tmp_path / "release-notes.md"
+    source_sha = "a" * 40
+
+    subprocess.run(
+        [
+            "node",
+            str(ROOT / "desktop/scripts/render-changelog-release-notes.mjs"),
+            "--version",
+            "0.2.4",
+            "--source-sha",
+            source_sha,
+            "--output",
+            str(notes_path),
+        ],
+        check=True,
+        cwd=ROOT,
+    )
+
+    notes = notes_path.read_text(encoding="utf-8")
+    assert "## Highlights" in notes
+    assert "A library and workspace for every Goal" in notes
+    assert f"Build provenance: `{source_sha}`" in notes
+    assert "Signed and notarized Vestry" not in notes
+    assert "render-changelog-release-notes.mjs" in workflow
+    assert workflow.count('--notes-file "$notes_file"') == 3
 
 
 def test_release_lockfiles_use_only_the_official_npm_registry() -> None:

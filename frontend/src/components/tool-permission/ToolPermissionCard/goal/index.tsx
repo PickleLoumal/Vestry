@@ -66,7 +66,7 @@ function DefinitionCard({ model }: { model: DefinitionModel }) {
       <div>
         <h3 className="vestry-type-title text-zinc-900">{model.title}</h3>
         <div className="vestry-type-small mt-2 flex flex-wrap items-center gap-2 text-zinc-500">
-          {model.importance ? <span className="capitalize">{model.importance}</span> : null}
+          {model.priority ? <span className="capitalize">{model.priority}</span> : null}
           {model.effectiveFrom ? <span>Effective {model.effectiveFrom}</span> : null}
           {model.previewHealth ? <GoalBadge value={model.previewHealth} /> : null}
         </div>

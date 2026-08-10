@@ -27,7 +27,7 @@ PROFILE_PAYLOAD = {
             "definition": {
                 "title": "Emergency fund",
                 "purpose": "Maintain liquid coverage.",
-                "importance": "standard",
+                "priority": "medium",
                 "effective_from": "2026-08-07",
                 "factors": [
                     {
@@ -70,7 +70,7 @@ class _GoalRepository:
             raise RuntimeError("goal store failed")
         row = {
             "id": f"goal-entity-{self.create_calls}",
-            "lifecycle_state": "draft",
+            "lifecycle_state": "active",
             "definition": {
                 "id": f"goal-definition-{self.create_calls}",
                 **payload["definition"],
@@ -132,9 +132,7 @@ async def test_profile_confirmation_works_without_curated_memory() -> None:
 
     assert created == ["goal-entity-1"]
     assert goals.rows[0]["lifecycle_state"] == "active"
-    assert goals.transitions == [
-        ("goal-entity-1", "active", "Onboarding Goal confirmed")
-    ]
+    assert goals.transitions == []
 
 
 async def test_profile_goal_failure_compensates_new_curated_memory() -> None:

@@ -50,7 +50,7 @@ class GoalPromptService:
         )
         return ActiveGoalSummary(
             title=definition["title"],
-            importance=definition["importance"],
+            priority=definition["priority"],
             lifecycle_state=str(row["lifecycle_state"]),
             factor_monitoring=bool(enabled_factors),
             health_status=(

@@ -6,7 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { GoalLifecycleState } from './goalLifecycleState'
-import type { GoalImportance } from './goalImportance'
+import type { GoalPriority } from './goalPriority'
 import type { GoalHealthSeriesResponseCurrentOrLastHealth } from './goalHealthSeriesResponseCurrentOrLastHealth'
 import type { GoalHealthSeriesResponseWeakestFactorRuleId } from './goalHealthSeriesResponseWeakestFactorRuleId'
 import type { GoalHealthSeriesPoint } from './goalHealthSeriesPoint'
@@ -15,8 +15,10 @@ export interface GoalHealthSeriesResponse {
   goal_id: string
   title: string
   lifecycle_state: GoalLifecycleState
-  importance: GoalImportance
+  priority: GoalPriority
   current_or_last_health?: GoalHealthSeriesResponseCurrentOrLastHealth
   weakest_factor_rule_id?: GoalHealthSeriesResponseWeakestFactorRuleId
+  /** @minimum 0 */
+  point_count: number
   points: GoalHealthSeriesPoint[]
 }

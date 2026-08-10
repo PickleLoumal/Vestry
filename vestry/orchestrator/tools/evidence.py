@@ -6,7 +6,6 @@ by ``tools/__init__`` for ``ot._attach_evidence`` / ``ot.TOOL_EVIDENCE_CONFIGS``
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -39,7 +38,6 @@ from vestry.agents.quant.engine_evidence import (
     extract_macro_evidence,
     extract_market_evidence,
     extract_market_history_evidence,
-    extract_no_evidence,
     extract_portfolio_risk_evidence,
     extract_prepay_vs_invest_evidence,
     extract_runway_projection_evidence,
@@ -48,17 +46,16 @@ from vestry.agents.quant.engine_evidence import (
 from vestry.agents.quant.evidence import extract_goal_evidence, extract_quant_evidence
 from vestry.agents.scout.evidence import extract_scout_evidence
 from vestry.agents.travel.evidence import extract_travel_evidence
-from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
+    EvidenceEmptyResultPredicate,
+    EvidenceExtractor,
     EvidenceSource,
     ToolEvidenceSpec,
     ToolOutputContractError,
 )
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
-
-EvidenceExtractor = Callable[[dict[str, Any]], list[EvidenceObservation]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,7 +64,8 @@ class ToolEvidenceConfig:
     summary: str = ""
     source_override: EvidenceSource | None = None
     fail_on_unresolved_locator: bool = True
-    requires_nonempty: bool = True
+    requires_evidence: bool = True
+    is_empty_result: EvidenceEmptyResultPredicate | None = None
 
 
 TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
@@ -119,9 +117,9 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         fail_on_unresolved_locator=True,
     ),
     "quant_get_accounts": ToolEvidenceConfig(
-        extractors=(extract_no_evidence,),
+        extractors=(),
         summary="Account schema",
-        requires_nonempty=False,
+        requires_evidence=False,
     ),
     "quant_account_snapshot": ToolEvidenceConfig(
         extractors=(extract_account_snapshot_evidence,),
@@ -140,9 +138,9 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         fail_on_unresolved_locator=True,
     ),
     "goal_factor_catalog_read": ToolEvidenceConfig(
-        extractors=(extract_no_evidence,),
+        extractors=(),
         summary="Reading Goal factor catalog",
-        requires_nonempty=False,
+        requires_evidence=False,
     ),
     "goal_health_series_read": ToolEvidenceConfig(
         extractors=(extract_goal_evidence,),
@@ -300,24 +298,24 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         source_override="calc",
     ),
     "tool_result_fetch": ToolEvidenceConfig(
-        extractors=(extract_no_evidence,),
+        extractors=(),
         summary="Fetch persisted tool result",
-        requires_nonempty=False,
+        requires_evidence=False,
     ),
     "tool_search": ToolEvidenceConfig(
-        extractors=(extract_no_evidence,),
+        extractors=(),
         summary="Tool search",
-        requires_nonempty=False,
+        requires_evidence=False,
     ),
     ASK_USER_QUESTION_TOOL_NAME: ToolEvidenceConfig(
-        extractors=(extract_no_evidence,),
+        extractors=(),
         summary="Ask user question",
-        requires_nonempty=False,
+        requires_evidence=False,
     ),
     SKILL_TOOL_NAME: ToolEvidenceConfig(
-        extractors=(extract_no_evidence,),
+        extractors=(),
         summary="Learning skill",
-        requires_nonempty=False,
+        requires_evidence=False,
     ),
 }
 
@@ -341,7 +339,8 @@ def _attach_evidence(
                 source_override=config.source_override,
                 default_summary=config.summary,
                 fail_on_unresolved_locator=config.fail_on_unresolved_locator,
-                requires_nonempty=config.requires_nonempty,
+                requires_evidence=config.requires_evidence,
+                is_empty_result=config.is_empty_result,
             ),
         )
     except ToolOutputContractError:
@@ -372,5 +371,6 @@ def _evidence_spec_for_tool(tool_name: str) -> ToolEvidenceSpec:
         source_override=config.source_override,
         default_summary=config.summary,
         fail_on_unresolved_locator=config.fail_on_unresolved_locator,
-        requires_nonempty=config.requires_nonempty,
+        requires_evidence=config.requires_evidence,
+        is_empty_result=config.is_empty_result,
     )

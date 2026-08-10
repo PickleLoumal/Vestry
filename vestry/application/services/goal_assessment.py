@@ -99,6 +99,31 @@ def validate_goal_health_series_query(
     return normalized_goal_ids, normalized_factor_keys
 
 
+def validate_goal_metric_series_query(
+    *,
+    factor_rule_ids: Sequence[str] | None,
+    start_date: date,
+    end_date: date,
+) -> tuple[str, ...]:
+    """Validate the bounded metric-history query used by Goal analytics."""
+
+    if end_date < start_date:
+        raise ValueError("end_date must be on or after start_date")
+    if end_date > ledger_business_date():
+        raise ValueError("end_date cannot be after the ledger business date")
+    if _month_span(start_date, end_date) > GOAL_HEALTH_SERIES_MAX_MONTHS:
+        raise ValueError(
+            "Goal metric series supports at most "
+            f"{GOAL_HEALTH_SERIES_MAX_MONTHS} months"
+        )
+    normalized = tuple(
+        str(item).strip() for item in (factor_rule_ids or ()) if str(item).strip()
+    )
+    if len(set(normalized)) != len(normalized):
+        raise ValueError("factor_rule_ids must be unique")
+    return normalized
+
+
 class GoalAssessmentService:
     """Own Goal observations, closed snapshots, and bounded monthly projections."""
 
@@ -298,6 +323,163 @@ class GoalAssessmentService:
             ),
         }
 
+    async def metric_series(
+        self,
+        goal_id: str,
+        *,
+        factor_rule_ids: Sequence[str] | None,
+        start_date: date,
+        end_date: date,
+        include_partial: bool,
+    ) -> dict[str, Any]:
+        """Return current Goal metrics over a period, independent of Goal age.
+
+        Health history is revision-relative. Analytics instead answers how the
+        currently selected metrics moved over the requested ledger period, so
+        the current factor definitions are evaluated at every bounded month.
+        """
+
+        self._reset_read_context()
+        normalized_factor_ids = validate_goal_metric_series_query(
+            factor_rule_ids=factor_rule_ids,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        goal = await self._goals.get_by_id(str(goal_id).strip())
+        if goal is None:
+            raise KeyError(str(goal_id).strip())
+
+        enabled_factors = [
+            factor
+            for factor in goal["definition"]["factors"]
+            if factor.get("enabled", True)
+        ]
+        factors_by_id = {str(factor["id"]): factor for factor in enabled_factors}
+        if normalized_factor_ids:
+            missing = [
+                factor_id
+                for factor_id in normalized_factor_ids
+                if factor_id not in factors_by_id
+            ]
+            if missing:
+                raise ValueError(
+                    f"Unknown enabled Goal factor rules: {', '.join(missing)}"
+                )
+            selected_factors = [
+                factors_by_id[factor_id] for factor_id in normalized_factor_ids
+            ]
+        else:
+            selected_factors = enabled_factors
+
+        business_date = ledger_business_date()
+        current_month_start = _month_start(business_date)
+        closed_end = min(end_date, current_month_start - timedelta(days=1))
+        periods: list[tuple[date, str]] = []
+        cursor = _month_end(start_date)
+        while cursor <= closed_end:
+            periods.append((cursor, "closed"))
+            cursor = _month_end(cursor + timedelta(days=1))
+        if include_partial and end_date >= current_month_start:
+            periods.append((end_date, "current_partial"))
+
+        position_dates: set[date] = set()
+        flow_starts: list[date] = []
+        flow_ends: list[date] = []
+        for period_end, _period_state in periods:
+            for factor in selected_factors:
+                metric_key = str(factor["metric_key"])
+                if metric_key in {
+                    "net_worth",
+                    "liquid_assets",
+                    "liquidity_coverage_months",
+                    "survival_runway_months",
+                }:
+                    position_dates.add(period_end)
+                if metric_key in {"net_worth", "liquid_assets"}:
+                    continue
+                window = factor["window"]
+                if window["kind"] == "calendar_month":
+                    flow_start = _month_start(period_end)
+                else:
+                    flow_start = _shift_months(
+                        _month_start(period_end),
+                        -(int(window["months"]) - 1),
+                    )
+                flow_starts.append(flow_start)
+                flow_ends.append(period_end)
+
+        flow_start_date = min(flow_starts) if flow_starts else None
+        flow_end_date = max(flow_ends) if flow_ends else None
+        self._batch_basis = await self._analytics.get_goal_assessment_basis(
+            position_dates=tuple(sorted(position_dates)),
+            flow_start_date=flow_start_date,
+            flow_end_date=flow_end_date,
+            flow_buckets=(
+                _monthly_buckets(flow_start_date, flow_end_date)
+                if flow_start_date is not None and flow_end_date is not None
+                else ()
+            ),
+        )
+        self._reporting_currency_cache = str(
+            self._batch_basis["reporting_currency"]
+        ).upper()
+
+        ledger_id = str(goal.get("ledger_id") or "")
+        if not ledger_id:
+            raise RuntimeError("Goal metric series requires an explicit ledger scope")
+        query_scope = {
+            "scope_kind": "goal_metric_series",
+            "ledger_id": ledger_id,
+            "timezone": resolve_ledger_timezone().key,
+            "reporting_currency": self._reporting_currency_cache,
+            "goal_id": str(goal["id"]),
+            "factor_rule_ids": [str(factor["id"]) for factor in selected_factors],
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+            "as_of": end_date.isoformat(),
+            "include_partial": include_partial,
+            "grain": "month",
+            "evaluator_version": GOAL_ASSESSMENT_EVALUATOR_VERSION,
+        }
+        series: list[dict[str, Any]] = []
+        for factor in selected_factors:
+            points = []
+            for period_end, period_state in periods:
+                observation = await self._observe(
+                    factor,
+                    ledger_id=ledger_id,
+                    as_of=period_end,
+                    period_state=period_state,
+                )
+                points.append(
+                    {
+                        "period_end": period_end,
+                        "period_state": period_state,
+                        "observation": observation,
+                    }
+                )
+            series.append(
+                {
+                    "factor_rule_id": str(factor["id"]),
+                    "metric_key": str(factor["metric_key"]),
+                    "label": str(factor["label"]),
+                    "unit": str(factor["unit"]),
+                    "points": points,
+                }
+            )
+
+        captured_at = datetime.now(timezone.utc)
+        return {
+            "goal_id": str(goal["id"]),
+            "title": str(goal["definition"]["title"]),
+            "series": series,
+            "grain": "month",
+            "scope_payload": query_scope,
+            "scope_fingerprint": scope_fingerprint(query_scope),
+            "as_of": end_date,
+            "freshness": self._freshness(as_of=end_date, captured_at=captured_at),
+        }
+
     def _series_basis_requirements(
         self,
         *,
@@ -406,11 +588,12 @@ class GoalAssessmentService:
             "goal_id": str(goal["id"]),
             "title": str(goal["definition"]["title"]),
             "lifecycle_state": str(goal["lifecycle_state"]),
-            "importance": str(goal["definition"]["importance"]),
+            "priority": str(goal["definition"]["priority"]),
             "current_or_last_health": last["health"] if last else None,
             "weakest_factor_rule_id": (
                 last["weakest_factor_rule_id"] if last else None
             ),
+            "point_count": len(points),
             "points": points,
         }
 
@@ -1090,6 +1273,14 @@ class GoalAssessmentService:
                     f"{start.isoformat()}:{as_of.isoformat()}"
                 )
 
+        # Keep the hashed producer scope identical to its typed API shape.
+        # Pydantic materializes the optional ``months`` member as null for
+        # position/current-month windows; omitting it here would leave the
+        # original fingerprint attached to a different serialized object.
+        scope_window = {
+            "kind": window["kind"],
+            "months": window.get("months"),
+        }
         scope_payload = {
             "scope_kind": "goal_factor_observation",
             "ledger_id": ledger_id,
@@ -1097,7 +1288,7 @@ class GoalAssessmentService:
             "unit": observation_unit,
             "reporting_currency": reporting_currency,
             "scope": factor["scope"],
-            "window": window,
+            "window": scope_window,
             "window_start": start.isoformat(),
             "window_end": as_of.isoformat(),
             "period_state": period_state,
