@@ -1,7 +1,7 @@
 import type { Automation, AutomationRun } from '@/features/automations/types'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   OverviewAutomationPreviewView,
   OverviewExpertTeamView,
@@ -38,6 +38,25 @@ function expertFixture(
 }
 
 describe('OverviewAutomationPreviewView budget progress', () => {
+  it('opens profile settings from the profile avatar', () => {
+    const onOpenProfile = vi.fn()
+    render(
+      <OverviewAutomationPreviewView
+        automations={[]}
+        automation={null}
+        run={null}
+        preview={null}
+        avatarLabel="Jiajun"
+        onOpenProfile={onOpenProfile}
+        showExpertTeam={false}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open profile settings' }))
+
+    expect(onOpenProfile).toHaveBeenCalledOnce()
+  })
+
   it('shows the spent and total budget amounts beneath the percentage', () => {
     render(
       <OverviewAutomationPreviewView

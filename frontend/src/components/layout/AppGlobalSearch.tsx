@@ -166,7 +166,7 @@ function settingsSearchItems(query: string, showDesktopSettings: boolean): AppSe
     .filter((item) => item.searchText.includes(normalizedQuery))
     .sort((left, right) => right.score - left.score || left.title.localeCompare(right.title))
     .slice(0, 3)
-    .map(({ searchText: _searchText, ...item }) => item)
+    .map(({ searchText: SearchText, ...item }) => item)
 }
 
 async function fetchGlobalSearch(query: string, signal: AbortSignal) {
@@ -184,6 +184,7 @@ export interface AppGlobalSearchProps {
   marketData?: MarketDataResponse | null
   marketLoading?: boolean
   collapsed?: boolean
+  triggerAppearance?: 'field' | 'icon'
   onDialogOpenChange?: (open: boolean) => void
 }
 
@@ -191,6 +192,7 @@ function AppGlobalSearchContent({
   marketData,
   marketLoading = false,
   collapsed = false,
+  triggerAppearance = 'field',
   onDialogOpenChange,
 }: AppGlobalSearchProps) {
   const navigate = useNavigate()
@@ -314,14 +316,17 @@ function AppGlobalSearchContent({
         type="button"
         onClick={() => handleOpenChange(true)}
         className={cn(
-          'electron-no-drag pointer-events-auto flex h-8 items-center gap-2 rounded-full border border-zinc-200/80 bg-white text-left text-[13px] tracking-[-0.01em] text-zinc-400 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors duration-150 ease-out hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
-          collapsed ? 'w-8 justify-center px-0' : 'w-full px-3'
+          'electron-no-drag pointer-events-auto flex items-center text-left text-[13px] tracking-[-0.01em] transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+          triggerAppearance === 'icon'
+            ? 'size-7 justify-center rounded-[10px] bg-transparent text-zinc-500 hover:bg-zinc-200/40 hover:text-zinc-900'
+            : 'h-8 gap-2 rounded-full border border-zinc-200/80 bg-white text-zinc-400 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:text-zinc-600',
+          triggerAppearance === 'field' && (collapsed ? 'w-8 justify-center px-0' : 'w-full px-3')
         )}
         aria-label="Search Vestry"
         aria-keyshortcuts="Meta+K Control+K"
       >
         <HugeiconsIcon icon={Search01Icon} size={14} strokeWidth={1.7} aria-hidden />
-        {collapsed ? null : (
+        {collapsed || triggerAppearance === 'icon' ? null : (
           <>
             <span className="min-w-0 flex-1 truncate">Search Vestry</span>
             <kbd className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-sans text-[11px] leading-4 text-zinc-400">

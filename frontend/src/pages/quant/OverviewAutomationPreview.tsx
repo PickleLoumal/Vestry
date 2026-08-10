@@ -306,6 +306,7 @@ function BudgetProgressHero({
   criticalRisk,
   avatarUrl,
   avatarLabel,
+  onOpenProfile,
   isLoading,
   kpiRow,
 }: {
@@ -319,6 +320,7 @@ function BudgetProgressHero({
   criticalRisk?: boolean
   avatarUrl?: string | null
   avatarLabel: string
+  onOpenProfile?: () => void
   isLoading?: boolean
   kpiRow?: ReactNode
 }) {
@@ -492,18 +494,25 @@ function BudgetProgressHero({
                 ) : null}
               </>
             )}
-            <Avatar className="size-[108px] border border-white/80 bg-zinc-100 shadow-sm">
-              {avatarUrl ? (
-                <AvatarImage
-                  src={avatarUrl}
-                  alt={`${avatarLabel} avatar`}
-                  className="object-cover"
-                />
-              ) : null}
-              <AvatarFallback className="bg-zinc-100 text-[30px] font-medium text-zinc-600">
-                {initial}
-              </AvatarFallback>
-            </Avatar>
+            <button
+              type="button"
+              aria-label="Open profile settings"
+              onClick={onOpenProfile}
+              className="relative rounded-full outline-none transition-transform hover:scale-[1.015] focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2"
+            >
+              <Avatar className="size-[108px] border border-white/80 bg-zinc-100 shadow-sm">
+                {avatarUrl ? (
+                  <AvatarImage
+                    src={avatarUrl}
+                    alt={`${avatarLabel} avatar`}
+                    className="object-cover"
+                  />
+                ) : null}
+                <AvatarFallback className="bg-zinc-100 text-[30px] font-medium text-zinc-600">
+                  {initial}
+                </AvatarFallback>
+              </Avatar>
+            </button>
           </figure>
 
           <div className="min-w-0 text-center sm:text-left">
@@ -784,6 +793,7 @@ export type OverviewAutomationPreviewViewProps = {
   /** When false, only the budget hero / KPI row render (expert team is placed elsewhere). */
   showExpertTeam?: boolean
   onOpenExpert?: (item: OverviewAutomationExpert) => void
+  onOpenProfile?: () => void
 }
 
 export function OverviewAutomationPreviewView({
@@ -809,6 +819,7 @@ export function OverviewAutomationPreviewView({
   kpiRow,
   showExpertTeam = true,
   onOpenExpert,
+  onOpenProfile,
 }: OverviewAutomationPreviewViewProps) {
   const resolvedExperts =
     experts ??
@@ -844,6 +855,7 @@ export function OverviewAutomationPreviewView({
         criticalRisk={budgetCriticalRisk}
         avatarUrl={avatarUrl}
         avatarLabel={avatarLabel}
+        onOpenProfile={onOpenProfile}
         isLoading={isBudgetLoading}
         kpiRow={kpiRow}
       />
@@ -934,6 +946,7 @@ export function OverviewAutomationPreview({
   showExpertTeam?: boolean
 }) {
   const { me } = useUserAuth()
+  const navigate = useNavigate()
   const timezone = useProfileTimezone()
   const currentBudgetMonth = getCurrentBudgetMonthValue(timezone)
   const budgetPlanQuery = useBudgetPlan(currentBudgetMonth)
@@ -968,6 +981,7 @@ export function OverviewAutomationPreview({
       isBudgetLoading={budgetPlanQuery.isLoading}
       avatarUrl={me?.avatarUrl}
       avatarLabel={me?.displayName?.trim() || me?.username || 'User'}
+      onOpenProfile={() => navigate('/settings/profile')}
       className={className}
       kpiRow={kpiRow}
       showExpertTeam={showExpertTeam}

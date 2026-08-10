@@ -5,6 +5,7 @@ import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import { cn } from '@/lib/utils'
 import { Alert02Icon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { OverviewSectionTitle } from './OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
 const RECENT_ACTIVITY_LIMIT = 5
@@ -88,7 +89,13 @@ export function OverviewRecentActivity({
   }
 
   return (
-    <section aria-label="Recent activity" className={className}>
+    <section
+      aria-labelledby="overview-recent-transactions-heading"
+      className={cn('flex min-w-0 flex-col', className)}
+    >
+      <OverviewSectionTitle id="overview-recent-transactions-heading">
+        Recent transactions
+      </OverviewSectionTitle>
       <VestryCard padding="md" className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}>
         <RecentActivityBody startDate={startDate} endDate={endDate} />
       </VestryCard>

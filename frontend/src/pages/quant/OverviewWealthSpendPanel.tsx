@@ -448,8 +448,6 @@ function SpendingOverviewCard({
   isLoading,
   baseCurrency,
   currentPeriod,
-  startDate,
-  endDate,
   className,
 }: {
   spend: { total: number; categories: SpendOverviewCategory[] }
@@ -457,8 +455,6 @@ function SpendingOverviewCard({
   isLoading: boolean
   baseCurrency: string
   currentPeriod: string
-  startDate?: string
-  endDate?: string
   className?: string
 }) {
   const delta = comparison?.percentage_state === 'available' ? comparison.percentage_change : null
@@ -512,7 +508,6 @@ function SpendingOverviewCard({
         </div>
 
         <CategoryBreakdown categories={spend.categories} baseCurrency={baseCurrency} />
-        <OverviewRecentActivity embedded startDate={startDate} endDate={endDate} />
       </MetricCard>
     </section>
   )
@@ -553,16 +548,16 @@ export function OverviewSpendingPanel({
   const currentPeriod = formatPeriodRangeLabel(startDate, endDate)
 
   return (
-    <SpendingOverviewCard
-      spend={spend}
-      comparison={period?.expense ?? null}
-      isLoading={isLoading}
-      baseCurrency={baseCurrency}
-      currentPeriod={currentPeriod}
-      startDate={startDate}
-      endDate={endDate}
-      className={className}
-    />
+    <div className={cn('flex min-w-0 flex-col gap-4', className)}>
+      <SpendingOverviewCard
+        spend={spend}
+        comparison={period?.expense ?? null}
+        isLoading={isLoading}
+        baseCurrency={baseCurrency}
+        currentPeriod={currentPeriod}
+      />
+      <OverviewRecentActivity startDate={startDate} endDate={endDate} />
+    </div>
   )
 }
 

@@ -142,12 +142,7 @@ export function AccountsSummaryKpiRow({
       className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4"
     >
       <KpiCard label="Net worth" value={netValue} sub={momSubModel(momChange)} />
-      <KpiCard
-        label="Cash"
-        meta="Liquid"
-        value={cashValue}
-        sub={cashSubModel(liquidAssets, netWorth)}
-      />
+      <KpiCard label="Cash" value={cashValue} sub={cashSubModel(liquidAssets, netWorth)} />
       <KpiCard
         label="Liabilities"
         value={liabilitiesValue}

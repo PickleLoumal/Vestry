@@ -309,7 +309,7 @@ describe('aggregateGoalFundingKpi', () => {
       revision_number: 1,
       title: id,
       purpose: null,
-      importance: 'standard',
+      priority: 'medium',
       effective_from: '2026-07-16',
       factors: [],
       funding_plan: { currency, target_amount: targetAmount },

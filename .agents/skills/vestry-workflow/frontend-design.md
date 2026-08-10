@@ -185,9 +185,9 @@ Build Vestry as a quiet, dense, desktop financial workspace:
   `TransactionActivityTable` and reporting-currency amounts. Its transaction
   query uses the same resolved `startDate` / `endDate` as the page-level
   `PeriodSelector`; do not leave it on an unscoped latest-N query. Keep Search
-  and Filter on the full Transactions workspace; nest Recent activity within
-  the spending section and expose only a quiet `View transactions` route.
-  Place Quick actions above Recent activity rather than below the ledger rows.
+  and Filter on the full Transactions workspace. Render Recent transactions as
+  an independent sibling card below Current cycle spending; do not embed its
+  ledger rows inside the spending card. Keep Quick actions above both cards.
 - The trend card offers a Net worth / Expenses / Income metric toggle in the card
   header (`headerEnd`). Metric switching changes the plotted series only — the
   date range still comes from the page `PeriodSelector`. Expense view inverts the
@@ -224,6 +224,9 @@ Build Vestry as a quiet, dense, desktop financial workspace:
   opacity while loading. Render its loading body with the calendar and
   payment-row placeholder geometry, and mute only that body; never replace it
   with a single block skeleton or fade the card boundary, elevation, or title.
+- Upcoming payment rows expose recurrence as the scheduling cue (repeat icon +
+  cadence such as `Monthly`). Omit the exact due date and funding-account pill
+  from the Overview summary; those details remain available in the preview.
 
 ### Global search
 
@@ -252,24 +255,30 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 
 ### Goals workspace
 
-- A non-empty Goals page has exactly two primary regions: one full-width
-  all-Goal baseline chart, then a structural divider, then one full-width
-  selectable Goal list. Do not restore a KPI strip, narrow Goal rail, selected
-  Goal detail column, factor matrix, or funding-detail panel to the default
-  page.
-- Use one full-width indexed multi-series time-series chart. Each enabled Goal
-  factor is a series whose visible name is the factor label (`Savings rate`,
-  `Liquidity coverage`, and so on); Goal title is secondary ownership metadata,
-  not the series name or a chart title. Funding progress is its own series when
-  a funding target exists.
-- Normalize every series against its own direction-aware Critical→Healthy
-  interval so heterogeneous percentages, months, and currency share one honest
-  attainment index: Critical = `0`, Healthy = `100`. Render those two values as
-  shared threshold/reference lines. Raw values and units remain available in
-  the tooltip; never put raw heterogeneous values on one Y axis or split the
-  default chart into fixed half-width facets.
-- Keep all Goal series visible. List selection may emphasize the matching
-  series but must not filter other Goal series out.
+- The Goals index follows the source-traced Codex Sites library page, not a
+  Linear issue list or a portfolio dashboard. It contains title, subtitle,
+  search, and one source-shaped Goal library list; do not expose aggregate
+  charts, factors, health details, funding details, or a selected-Goal panel on
+  the index.
+- Keep the index content at `760px` maximum width. The list owns the recovered
+  three-column grid (`minmax(0,1fr)`, `minmax(120px,160px)`, `auto`); its header
+  and rows span the parent grid and inherit those tracks with `subgrid`. Never
+  attach `subgrid` rows to a non-grid parent or patch the resulting squeeze with
+  child offsets.
+- Each Goal opens its own `/goals/:goalId` workspace. The detail shell follows
+  the recovered Site detail layout: `max-w-3xl`, title/metadata and preview,
+  then the compact Settings / Analytics toolbar above a bordered separator.
+- Settings uses the recovered grouped form hierarchy: General, Goal definition,
+  Danger zone, and an end-aligned Save action. Preserve the real Goal mutation
+  and lifecycle contracts behind those controls.
+- Analytics is the only Goal surface that plots metric history. It uses the
+  shared page-level `PeriodSelector`, a `h-72` time-series card, and a compact
+  metric/current/baseline table. The chart consumes `/goals/{id}/metric-series`:
+  current enabled factor definitions are evaluated across the complete selected
+  ledger period, independently of when the Goal or revision was created. Do not
+  substitute revision-relative health history, browser interpolation, or the
+  former indexed all-Goal chart. Render the selected factor's healthy boundary
+  as the chart baseline and label the corresponding table column `Baseline`.
 - Round every displayed Goal number to two decimal places. Monetary values must
   render through the shared `MoneyParts` component, including chart tooltips and
   list values; do not hand-build currency typography.
@@ -2486,7 +2495,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Filtered journal empty uses `FilterMailIcon` dual-tone at `20px`; period empty uses `TransactionIcon`; both sit optically mid-column (not flush under the KPI strip).
 - [ ] Overview trend empty uses `Chart03Icon` dual-tone; trend header uses skeletons instead of “No change in this range”.
 - [ ] Overview date-aware KPIs, totals, comparisons, and trend series consume one `/quant/overview-period` response; stock values are not rebuilt from flows.
-- [ ] Overview Quick actions sit above Recent activity, which is nested in the spending section and uses the selected period.
+- [ ] Overview Quick actions sit above Current cycle spending and the independent Recent transactions card, which uses the selected period.
 - [ ] True empty, filtered empty, loading, and error are rendered as distinct states: true empty may include the first-action CTA, filtered empty does not, loading preserves the real card/header shell, and errors use `VestryStatusPill` rather than bare text.
 - [ ] Zero-row Goals, Subscriptions, and Installments omit KPI/filter/calendar/data chrome; Accounts, Overview, Memory, and Automations center their applicable empty content and CTA inside the remaining content region.
 - [ ] Global search uses one server-ranked actor-scoped request with client filtering disabled and no per-domain fanout.
