@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -9,7 +10,10 @@ import voyageai
 
 from vestry.infrastructure.credit_costs import ProviderUsageAttempt
 from vestry.infrastructure.rag import embeddings as embeddings_module
-from vestry.infrastructure.rag.embeddings import VoyageEmbeddingFunction
+from vestry.infrastructure.rag.embeddings import (
+    VoyageEmbeddingFunction,
+    voyage_embedding_request_scope,
+)
 from vestry.runtime.provider_credentials import MeteredProviderCredential
 
 
@@ -70,8 +74,9 @@ async def test_voyage_preserves_input_type_total_tokens_and_strict_receipt(
     receipt_calls: list[dict[str, Any]] = []
 
     class FakeClient:
-        def __init__(self, *, api_key: str) -> None:
+        def __init__(self, *, api_key: str, timeout: float) -> None:
             assert api_key == "voyage-test-key"
+            assert timeout > 0
 
         def embed(
             self,
@@ -131,14 +136,70 @@ async def test_voyage_preserves_input_type_total_tokens_and_strict_receipt(
 
 
 @pytest.mark.asyncio
+async def test_voyage_request_scope_deduplicates_identical_parallel_queries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider_calls: list[dict[str, Any]] = []
+    receipt_calls: list[dict[str, Any]] = []
+
+    class FakeClient:
+        def __init__(self, *, api_key: str, timeout: float) -> None:
+            assert api_key == "voyage-test-key"
+            assert timeout > 0
+
+        def embed(
+            self,
+            texts: list[str],
+            *,
+            model: str,
+            input_type: str,
+        ) -> SimpleNamespace:
+            provider_calls.append(
+                {"texts": texts, "model": model, "input_type": input_type}
+            )
+            return SimpleNamespace(embeddings=[[0.1, 0.2]], total_tokens=4)
+
+    async def record(**kwargs: Any) -> None:
+        receipt_calls.append(kwargs)
+
+    _install_accounting_mocks(monkeypatch)
+    monkeypatch.setattr(voyageai, "Client", FakeClient)
+    monkeypatch.setattr(embeddings_module, "record_ai_usage", record)
+
+    first = VoyageEmbeddingFunction(model="voyage-finance-2")
+    second = VoyageEmbeddingFunction(model="voyage-finance-2")
+    async with voyage_embedding_request_scope():
+        results = await asyncio.gather(
+            first.embed(["same query"], input_type="query", user_id="user-1"),
+            second.embed(["same query"], input_type="query", user_id="user-1"),
+            first.embed(["different query"], input_type="query", user_id="user-1"),
+            first.embed(["same query"], input_type="document", user_id="user-1"),
+        )
+
+    assert len(provider_calls) == 3
+    assert len(receipt_calls) == 3
+    assert results[0] == results[1]
+    assert results[2].input_type == "query"
+    assert results[3].input_type == "document"
+    assert {
+        (tuple(call["texts"]), call["input_type"])
+        for call in provider_calls
+    } == {
+        (("same query",), "query"),
+        (("different query",), "query"),
+        (("same query",), "document"),
+    }
+
+
+@pytest.mark.asyncio
 async def test_voyage_does_not_return_vectors_when_receipt_persistence_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     uncertain_calls: list[dict[str, Any]] = []
 
     class FakeClient:
-        def __init__(self, *, api_key: str) -> None:
-            pass
+        def __init__(self, *, api_key: str, timeout: float) -> None:
+            _ = (api_key, timeout)
 
         def embed(
             self,
@@ -176,8 +237,8 @@ async def test_voyage_rejects_incomplete_embedding_batches(
     receipt_calls: list[dict[str, Any]] = []
 
     class FakeClient:
-        def __init__(self, *, api_key: str) -> None:
-            pass
+        def __init__(self, *, api_key: str, timeout: float) -> None:
+            _ = (api_key, timeout)
 
         def embed(
             self,

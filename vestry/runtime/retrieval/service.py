@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.infrastructure.rag.collections import DEFAULT_COLLECTIONS
+from vestry.infrastructure.rag.embeddings import voyage_embedding_request_scope
 from vestry.infrastructure.rag.models import KnowledgeEntry, MemoryContext
+from vestry.logging import get_logger
 from vestry.runtime import RetrievalItem
 from vestry.runtime.json_types import thaw_json_object
 from vestry.runtime.loop.context import TurnContextSnapshot
@@ -37,6 +39,8 @@ from .types import (
     SourceRetrievalResult,
     SourceRetrievalSummary,
 )
+
+logger = get_logger(__name__)
 
 
 class MemoryRetrievalBackend(Protocol):
@@ -226,20 +230,33 @@ class ContextRetrievalService:
         request: RetrievalRequest,
     ) -> RetrievalServiceResult:
         started_at = self._perf_counter()
-        retrieval_results = await asyncio.gather(
-            self._retrieve_memory(request),
-            self._retrieve_knowledge(request),
-            self._retrieve_rag_collection(
-                request,
-                source="success_cases",
-                collection_name=DEFAULT_COLLECTIONS.success_cases,
-            ),
-            self._retrieve_rag_collection(
-                request,
-                source="domain_knowledge",
-                collection_name=DEFAULT_COLLECTIONS.domain_knowledge,
-            ),
-        )
+        async with voyage_embedding_request_scope():
+            retrieval_results = await asyncio.gather(
+                self._retrieve_optional_source(
+                    "memory",
+                    lambda: self._retrieve_memory(request),
+                ),
+                self._retrieve_optional_source(
+                    "knowledge",
+                    lambda: self._retrieve_knowledge(request),
+                ),
+                self._retrieve_optional_source(
+                    "success_cases",
+                    lambda: self._retrieve_rag_collection(
+                        request,
+                        source="success_cases",
+                        collection_name=DEFAULT_COLLECTIONS.success_cases,
+                    ),
+                ),
+                self._retrieve_optional_source(
+                    "domain_knowledge",
+                    lambda: self._retrieve_rag_collection(
+                        request,
+                        source="domain_knowledge",
+                        collection_name=DEFAULT_COLLECTIONS.domain_knowledge,
+                    ),
+                ),
+            )
         source_results = [result for result in retrieval_results if result is not None]
 
         retrieved_items = tuple(
@@ -263,6 +280,22 @@ class ContextRetrievalService:
             selected_context=selected_context,
             duration_ms=duration_ms,
         )
+
+    async def _retrieve_optional_source(
+        self,
+        source: str,
+        operation: Callable[[], Awaitable[SourceRetrievalResult | None]],
+    ) -> SourceRetrievalResult | None:
+        try:
+            return await operation()
+        except Exception as exc:
+            logger.warning(
+                "context_retrieval_source_unavailable",
+                source=source,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
+            return None
 
     async def _retrieve_memory(
         self,

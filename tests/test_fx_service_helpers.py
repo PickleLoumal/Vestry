@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from unittest.mock import AsyncMock
@@ -7,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+from vestry.agents.quant.engines import market_data as market_data_module
 from vestry.ledger.models import FxRateModel
 from vestry.ledger.repositories.fx import (
     LedgerFxService,
@@ -48,6 +50,83 @@ def test_resolve_rate_from_snapshot_supports_direct_inverse_and_via_base() -> No
         reporting_currency="USD",
         rate_snapshot=snapshot,
     ) == Decimal("0.0065384615")
+
+
+@pytest.mark.asyncio
+async def test_fx_provider_calls_are_singleflight_across_engine_instances() -> None:
+    calls = 0
+    release = asyncio.Event()
+
+    class _Scout:
+        async def snapshot(self, pairs):
+            nonlocal calls
+            calls += 1
+            await release.wait()
+            return {pairs[0]: type("Quote", (), {"price": 7.8})()}
+
+    first = market_data_module.MarketDataEngine(scout_sources=_Scout())
+    second = market_data_module.MarketDataEngine(scout_sources=_Scout())
+    task_one = asyncio.create_task(
+        first.get_fx_pair_rate("USD", "HKD", allow_fallback=False)
+    )
+    task_two = asyncio.create_task(
+        second.get_fx_pair_rate("USD", "HKD", allow_fallback=False)
+    )
+    await asyncio.sleep(0)
+    release.set()
+
+    assert await task_one == 7.8
+    assert await task_two == 7.8
+    assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_stalled_fx_provider_cannot_starve_database_capacity(monkeypatch) -> None:
+    """Provider latency is bounded before callers can exhaust a six-slot pool."""
+
+    calls = 0
+    never_returns = asyncio.Event()
+    database_slots = asyncio.Semaphore(6)
+    leased_slots = 0
+    pool_saturated = asyncio.Event()
+
+    class _Scout:
+        async def snapshot(self, _pairs):
+            nonlocal calls
+            calls += 1
+            await never_returns.wait()
+            return {}
+
+    monkeypatch.setattr(market_data_module, "_FX_PROVIDER_TIMEOUT_SECONDS", 0.02)
+    monkeypatch.setattr(market_data_module, "yf", None)
+
+    async def request_holding_a_database_session() -> float | None:
+        nonlocal leased_slots
+        async with database_slots:
+            leased_slots += 1
+            if leased_slots == 6:
+                pool_saturated.set()
+            engine = market_data_module.MarketDataEngine(scout_sources=_Scout())
+            try:
+                return await engine.get_fx_pair_rate(
+                    "USD", "HKD", allow_fallback=False
+                )
+            finally:
+                leased_slots -= 1
+
+    requests = [
+        asyncio.create_task(request_holding_a_database_session())
+        for _ in range(12)
+    ]
+    await asyncio.wait_for(pool_saturated.wait(), timeout=0.1)
+
+    # A scheduler tick uses the same capacity. It must acquire a slot well
+    # before the production pool's ten-second timeout even if FX is stalled.
+    await asyncio.wait_for(database_slots.acquire(), timeout=0.25)
+    database_slots.release()
+
+    assert await asyncio.gather(*requests) == [None] * 12
+    assert calls <= 2
 
 
 @pytest.mark.asyncio

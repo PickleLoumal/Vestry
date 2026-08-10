@@ -329,9 +329,6 @@ class _DSMLContentDecoder:
         *,
         eof: bool = False,
     ) -> tuple[list[str], list[_RecoveredToolCall]]:
-        if not self.allowed_tool_names:
-            return ([chunk] if chunk else []), []
-
         if self.candidate_started:
             self.buffer += chunk
             self.raw_candidate += chunk
@@ -392,14 +389,15 @@ class _DSMLContentDecoder:
             self.buffer = self.buffer[consumed:]
 
         if self.candidate_closed:
+            if not self.emitted_calls:
+                self.candidate_invalid = True
+                self.buffer = ""
+                return visible, recovered
             if self.buffer.strip():
                 if self.emitted_calls:
                     raise _DeepSeekOutputProtocolError(
                         "DeepSeek emitted trailing content after streamed DSML calls"
                     )
-                if eof:
-                    visible.append(self.raw_candidate)
-                    self.buffer = ""
             return visible, recovered
 
         if eof:
@@ -407,8 +405,12 @@ class _DSMLContentDecoder:
                 raise _DeepSeekOutputProtocolError(
                     "DeepSeek ended an incomplete DSML tool-call block"
                 )
-            if self.raw_candidate:
-                visible.append(self.raw_candidate)
+            # DSML is provider control syntax, including on a tool-free final
+            # synthesis turn. Once a candidate starts, never downgrade an
+            # undeclared, malformed, or incomplete invocation into answer
+            # prose. The caller records usage before raising the retryable
+            # protocol error below.
+            self.candidate_invalid = True
             self.buffer = ""
         return visible, recovered
 
@@ -2013,11 +2015,15 @@ class DeepSeekResponsesClient:
                 mirrored_count=mirrored_call_count,
             )
 
+        rejected_dsml_sources: list[str] = []
         for source, decoder in (
             ("content", content_decoder),
             ("reasoning_content", reasoning_decoder),
         ):
-            if decoder.saw_candidate and not decoder.candidate_closed:
+            if decoder.candidate_invalid or (
+                decoder.saw_candidate and not decoder.candidate_closed
+            ):
+                rejected_dsml_sources.append(source)
                 logger.warning(
                     "deepseek_dsml_candidate_rejected",
                     response_id=response_id,
@@ -2091,6 +2097,10 @@ class DeepSeekResponsesClient:
             provider_attempt=attempt,
             strict_credit_receipt=True,
         )
+        if rejected_dsml_sources:
+            raise _DeepSeekOutputProtocolError(
+                "DeepSeek emitted an invalid DSML tool-call block"
+            )
         if finish_reason == "tool_calls" and not assistant_tool_calls:
             raise _DeepSeekOutputProtocolError(
                 "DeepSeek finished with tool_calls without a complete valid tool call"

@@ -937,6 +937,40 @@ async def test_retrieval_fanout_runs_independent_sources_in_parallel() -> None:
     )
 
 
+@pytest.mark.asyncio
+async def test_retrieval_fanout_degrades_when_one_optional_source_fails() -> None:
+    class FailingKnowledgeStore:
+        async def search(
+            self,
+            *_args: object,
+            **_kwargs: object,
+        ) -> list[KnowledgeEntry]:
+            raise TimeoutError("embedding provider timed out")
+
+    rag_store = FakeRagStore(_build_rag_results())
+    service = ContextRetrievalService(
+        knowledge_store=FailingKnowledgeStore(),
+        rag_store=rag_store,
+    )
+
+    response = await service.retrieve(
+        RetrievalRequest(
+            query=RetrievalQuery(text="degraded retrieval"),
+            enabled_sources=EnabledRetrievalSources(
+                memory=False,
+                knowledge=True,
+                success_cases=True,
+                domain_knowledge=False,
+            ),
+        )
+    )
+
+    assert tuple(source.source for source in response.source_results) == (
+        "success_cases",
+    )
+    assert response.selected_context.items
+
+
 def test_provenance_map_from_entries_rejects_duplicate_provenance_ids() -> None:
     entry = ProvenanceMappingEntry(
         provenance_id="dup_prov",
