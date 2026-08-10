@@ -21,6 +21,7 @@ from vestry.attribution.contracts import (
 from vestry.attribution.quantity_parser import parse_visible_quantities
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
+    ToolResultProofPersistenceResult,
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
@@ -1058,13 +1059,19 @@ class AgentTurnExecutor:
                         "Durable intent lease was lost before contract sealing"
                     )
 
-        async def _persist_source_snapshot(snapshot: ToolResultSnapshot) -> None:
+        async def _persist_source_snapshot(
+            snapshot: ToolResultSnapshot,
+        ) -> ToolResultProofPersistenceResult:
             if self._memory_service is None:
-                return
+                return ToolResultProofPersistenceResult(
+                    status="missing",
+                    attempts=1,
+                    last_error_type="ProofStoreUnavailable",
+                )
             # Proof durability is separate from answer correctness. Every write
             # attempt is strictly time-bounded; exhausted retries become
             # ``missing`` instead of holding the tool frontier indefinitely.
-            await persist_tool_result_snapshot_with_retry(
+            return await persist_tool_result_snapshot_with_retry(
                 snapshot,
                 save_snapshot=self._memory_service.save_tool_result_snapshot,
             )
@@ -1078,9 +1085,7 @@ class AgentTurnExecutor:
             intent_session_id=turn_context.session_id,
             intent_run_id=run_id,
             intent_lease_id=intent_lease_id,
-            source_snapshot_sink=(
-                _persist_source_snapshot if self._memory_service is not None else None
-            ),
+            source_snapshot_sink=_persist_source_snapshot,
             snapshot_user_id=checkpoint_user_id,
             snapshot_ledger_id=turn_context.active_ledger_id,
         )

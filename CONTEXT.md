@@ -35,6 +35,19 @@ from income minus expense. Every Overview KPI, trend, and period total must
 consume this same read model so results from different date contracts cannot be
 combined.
 
+## Goal metric history
+
+Goal metric history is the canonical monthly read model for a Goal Analytics
+date range. It evaluates the Goal's currently enabled factor definitions over
+the complete requested ledger period, including dates before the Goal or its
+current revision was created. It is distinct from revision-relative Goal health
+history: health series answers how the Goal was assessed under definitions that
+were effective at each point, while metric history answers how the currently
+selected financial measures changed. Clients must not interpolate missing
+points or substitute health snapshots for this series. Each point preserves the
+canonical factor-observation scope, source revision, derivation, availability,
+and evaluator identity. The healthy boundary is the chart baseline.
+
 ## Global search
 
 Global search is one authenticated, actor-scoped read boundary across Ledger and

@@ -403,7 +403,7 @@ class SessionReadStateUpdate(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    through_global_seq: int | None = Field(default=None, ge=0)
+    through_global_seq: int = Field(..., ge=0)
 
 
 class SessionReadStateResponse(BaseModel):

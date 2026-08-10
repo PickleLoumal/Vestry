@@ -23,7 +23,7 @@ async def test_factual_tool_cannot_bypass_central_evidence_with_empty_list() -> 
         handler=_producer,
         evidence=ToolEvidenceSpec(
             extractors=(lambda _payload: [],),
-            requires_nonempty=True,
+            requires_evidence=True,
         ),
     )
     handler = build_runtime_tool_handlers(
@@ -96,40 +96,100 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
 
 
 @pytest.mark.asyncio
-async def test_runtime_tool_hides_pydantic_validation_trace_from_model_output() -> None:
-    from pydantic import BaseModel
+async def test_runtime_tool_returns_safe_actionable_pydantic_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic import BaseModel, ValidationError
 
     from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator import tool_runtime_handlers as runtime_handlers
+    from vestry.orchestrator.tool_contract import ToolInputContractError
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    warnings: list[tuple[str, dict[str, object]]] = []
+    monkeypatch.setattr(
+        runtime_handlers.logger,
+        "warning",
+        lambda event, **details: warnings.append((event, details)),
+    )
 
     class _Input(BaseModel):
         evidence_ref: str
 
     async def _invalid(arguments):
-        _Input.model_validate(arguments)
+        try:
+            _Input.model_validate(arguments)
+        except ValidationError as exc:
+            raise ToolInputContractError("structured_tool", cause=exc) from exc
         return {}
 
-    handler = build_runtime_tool_handlers(
-        custom_tool_handlers={"structured_tool": _invalid},
+    async def _invalid_internal(_arguments):
+        _Input.model_validate({"evidence_ref": 42})
+        return {}
+
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={
+            "structured_tool": _invalid,
+            "internally_invalid_tool": _invalid_internal,
+        },
         attribution_run=AttributionRun.open(
             run_id="run-validation",
             session_id="session-validation",
         ),
-    )["structured_tool"]
+    )
 
-    output = await handler({}, call_id="call-validation")
+    output = await handlers["structured_tool"]({}, call_id="call-validation")
 
     assert output == {
         "error": True,
         "error_type": "tool_contract_validation",
-        "error_message": "Tool input or output did not satisfy its contract.",
+        "error_message": "$.evidence_ref: missing",
+        "validation_path": "$.evidence_ref",
+        "validation_keyword": "missing",
+        "validation_issues": [
+            {
+                "path": "$.evidence_ref",
+                "code": "missing",
+            }
+        ],
         "summary": (
-            "Tool 'structured_tool' rejected invalid structured data. "
-            "Revise the tool arguments using its declared schema."
+            "Tool 'structured_tool' rejected invalid structured data at "
+            "$.evidence_ref (missing). Revise that field using the declared "
+            "schema."
         ),
     }
     assert "ValidationError" not in str(output)
     assert "pydantic.dev" not in str(output)
+
+    internal_output = await handlers["internally_invalid_tool"](
+        {"query": "valid-input"},
+        call_id="call-internal-validation",
+    )
+    assert internal_output == {
+        "error": True,
+        "error_type": "tool_execution_contract_validation",
+        "error_code": "tool_internal_contract_invalid",
+        "error_stage": "handler_execution",
+        "error_message": "Tool execution produced invalid internal data.",
+        "retryable": False,
+        "summary": (
+            "Tool 'internally_invalid_tool' encountered an internal contract "
+            "failure. Do not retry with different arguments; report this tool "
+            "as temporarily unavailable."
+        ),
+    }
+    internal_warning = next(
+        details
+        for event, details in warnings
+        if event == "tool_handler_contract_validation_failed"
+    )
+    assert internal_warning["validation_issues"] == [
+        {
+            "path": "$.evidence_ref",
+            "code": "string_type",
+        }
+    ]
+    assert "input" not in internal_warning
 
 
 @pytest.mark.asyncio
@@ -204,6 +264,78 @@ async def test_output_contract_failure_survives_evidence_only_projection() -> No
     assert projected["error_type"] == "tool_output_contract_validation"
     assert projected["retryable"] is False
     assert projected["summary_text"] == output["summary"]
+    assert len(store.completions) == 1
+    assert store.completions[0]["outcome"] == "error"
+    assert store.completions[0]["output"] == output
+
+
+@pytest.mark.asyncio
+async def test_durable_success_waits_for_atomic_evidence_materialization() -> None:
+    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.runtime.durable_intent import DurableToolExecutionDecision
+
+    async def _invalid_artifact(_arguments):
+        return {
+            "value": "42",
+            "evidence": [
+                EvidenceDraft(
+                    source="calc",
+                    kind="observation",
+                    label="Value",
+                    display_value="42",
+                    quantity=CanonicalQuantity(
+                        decimal_value=Decimal("42"),
+                        dimension="scalar",
+                        canonical_unit="scalar",
+                    ),
+                    source_revision="calc-v1",
+                    locator="value",
+                ).model_dump(mode="json")
+            ],
+            "_artifacts": [{"source_ids": ["src_unknown"]}],
+        }
+
+    class _RecordingStore:
+        def __init__(self) -> None:
+            self.completions = []
+
+        async def admit_tool_execution_attempt(self, **_kwargs):
+            return True
+
+        async def record_tool_execution_stage(self, **_kwargs):
+            return True
+
+        async def begin_tool_execution(self, **_kwargs):
+            return DurableToolExecutionDecision(
+                action="execute",
+                journal_call_id="journal-materialization",
+            )
+
+        async def complete_tool_execution(self, **kwargs):
+            self.completions.append(kwargs)
+            return True
+
+    store = _RecordingStore()
+    run = AttributionRun.open(
+        run_id="run-materialization",
+        session_id="session-materialization",
+    )
+    handler = build_runtime_tool_handlers(
+        custom_tool_handlers={"attributed_read": _invalid_artifact},
+        attribution_run=run,
+        intent_store=store,  # type: ignore[arg-type]
+        intent_user_id="user-materialization",
+        intent_session_id="session-materialization",
+        intent_run_id="run-materialization",
+        intent_lease_id="lease-materialization",
+    )["attributed_read"]
+
+    output = await handler({}, call_id="call-materialization")
+
+    assert output["error_stage"] == "evidence_materialization"
+    assert run.evidence_count == 0
     assert len(store.completions) == 1
     assert store.completions[0]["outcome"] == "error"
     assert store.completions[0]["output"] == output

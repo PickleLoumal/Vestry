@@ -206,6 +206,48 @@ async def test_thread_identity_comparison_uses_canonical_uuid() -> None:
     assert actor.submitted is True
 
 
+@pytest.mark.asyncio
+async def test_turn_start_accepts_durable_automation_attempt_session_id() -> None:
+    automation_thread_id = (
+        "automation:00000000-0000-4000-8000-000000000010:"
+        "run:00000000-0000-4000-8000-000000000020:attempt:1"
+    )
+    request = TurnStartRequestModel.model_validate(
+        {
+            "id": "automation-follow-up",
+            "method": "turn/start",
+            "params": {"threadId": automation_thread_id, "input": []},
+        }
+    )
+
+    class _Completed:
+        error = None
+
+        def __init__(self) -> None:
+            self.result: dict[str, object] = {}
+
+    class _Actor:
+        submitted = False
+
+        def submit(self, _op):
+            self.submitted = True
+
+            async def complete() -> _Completed:
+                return _Completed()
+
+            return complete()
+
+    actor = _Actor()
+    await _execute_ws_request(
+        actor,
+        request,
+        actor="user-1",
+        thread_id=automation_thread_id,
+    )
+
+    assert actor.submitted is True
+
+
 def test_ws_accepts_browser_first_agent_message_paint_observation() -> None:
     op = CLIENT_MESSAGE_ADAPTER.validate_python(
         {
@@ -250,6 +292,33 @@ def test_ws_subscribe_uses_json_rpc_request_envelope() -> None:
     )
 
     assert request.params.session_id == "session-1"
+
+
+def test_only_interrupt_may_bypass_websocket_replay_boundary() -> None:
+    from vestry.presentation.routers.agents import _ws_request_may_bypass_replay
+
+    start = CLIENT_MESSAGE_ADAPTER.validate_python(
+        {
+            "id": "start-1",
+            "method": "turn/start",
+            "params": {
+                "threadId": THREAD_ID,
+                "input": [{"type": "text", "text": "follow up"}],
+                "model": "glm-5.2",
+                "effort": "high",
+            },
+        }
+    )
+    interrupt = CLIENT_MESSAGE_ADAPTER.validate_python(
+        {
+            "id": "interrupt-1",
+            "method": "turn/interrupt",
+            "params": {"threadId": THREAD_ID, "turnId": "turn-1"},
+        }
+    )
+
+    assert _ws_request_may_bypass_replay(start) is False
+    assert _ws_request_may_bypass_replay(interrupt) is True
 
 
 def test_turn_start_accepts_codex_mention_shape() -> None:

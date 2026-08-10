@@ -120,6 +120,19 @@ class ToolResultSnapshot(AttributionModel):
     ) -> ToolResultSnapshot:
         canonical_arguments = _canonical_arguments(arguments)
         canonical_payload = canonical_tool_result_payload(payload)
+        query_scope = canonical_payload.get("query_scope")
+        payload_ledger_id = (
+            query_scope.get("ledger_id") if isinstance(query_scope, Mapping) else None
+        )
+        argument_ledger_id = canonical_arguments.get("ledger_id")
+        resolved_ledger_id = next(
+            (
+                str(candidate).strip()
+                for candidate in (ledger_id, argument_ledger_id, payload_ledger_id)
+                if candidate not in (None, "") and str(candidate).strip()
+            ),
+            None,
+        )
         arguments_hash = _arguments_hash(arguments)
         payload_hash = tool_result_payload_hash(tool_name=tool_name, payload=payload)
         return cls(
@@ -136,7 +149,7 @@ class ToolResultSnapshot(AttributionModel):
             run_id=run_id,
             call_id=call_id,
             tool_name=tool_name,
-            ledger_id=ledger_id,
+            ledger_id=resolved_ledger_id,
             arguments_hash=arguments_hash,
             payload_hash=payload_hash,
             canonical_arguments=canonical_arguments,

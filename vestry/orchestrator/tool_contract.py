@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, TypeAlias
 
@@ -19,6 +19,7 @@ DisplayFormatter: TypeAlias = Callable[[Any], str]
 ToolDescriptionBuilder: TypeAlias = Callable[[Any], str] | str
 ToolPromptBuilder: TypeAlias = Callable[[Any], str] | str
 EvidenceExtractor: TypeAlias = Callable[[dict[str, Any]], list[EvidenceObservation]]
+EvidenceEmptyResultPredicate: TypeAlias = Callable[[dict[str, Any]], bool]
 ModelOutputProjector: TypeAlias = Callable[[Any], Any]
 ToolResultValidator: TypeAlias = Callable[[Any], Any]
 EvidenceSource = Literal["quant", "calc", "scout", "ledger", "web", "user"]
@@ -37,6 +38,21 @@ ToolReadiness: TypeAlias = Literal["ready", "partial", "unavailable"]
 ResourceAccess: TypeAlias = Literal["read", "write"]
 
 
+def render_json_path(segments: Sequence[Any]) -> str:
+    """Render a value-free JSON path shared by public and internal validators."""
+
+    path = "$"
+    for segment in segments:
+        if isinstance(segment, int):
+            path += f"[{segment}]"
+        elif isinstance(segment, str) and segment.isidentifier():
+            path += f".{segment}"
+        else:
+            escaped = str(segment).replace("\\", "\\\\").replace('"', '\\"')
+            path += f'["{escaped}"]'
+    return path
+
+
 class ToolOutputContractError(ValueError):
     """A tool executed, but its result failed the owned output/evidence contract."""
 
@@ -50,6 +66,21 @@ class ToolOutputContractError(ValueError):
         super().__init__(f"{tool_name} output failed during {stage}")
         self.tool_name = tool_name
         self.stage = stage
+        self.cause_type = cause.__class__.__name__
+
+
+class ToolInputContractError(ValueError):
+    """A validated tool boundary rejected authored input arguments."""
+
+    def __init__(
+        self,
+        tool_name: str,
+        *,
+        cause: Exception,
+    ) -> None:
+        super().__init__(f"{tool_name} input failed contract validation")
+        self.tool_name = tool_name
+        self.cause = cause
         self.cause_type = cause.__class__.__name__
 
 
@@ -159,7 +190,8 @@ class ToolEvidenceSpec:
     source_override: EvidenceSource | None = None
     default_summary: str = ""
     fail_on_unresolved_locator: bool = True
-    requires_nonempty: bool = False
+    requires_evidence: bool = False
+    is_empty_result: EvidenceEmptyResultPredicate | None = None
 
 
 @dataclass(frozen=True, slots=True)

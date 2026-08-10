@@ -40,7 +40,7 @@ _SHA256_PATTERN = r"^[a-f0-9]{64}$"
 _DREAM_SNAPSHOT_EVIDENCE = ToolEvidenceSpec(
     extractors=(extract_dream_snapshot_evidence,),
     default_summary="Reviewed the current Dream profile and financial context",
-    requires_nonempty=True,
+    requires_evidence=True,
 )
 
 

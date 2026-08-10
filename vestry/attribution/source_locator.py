@@ -5,7 +5,20 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
+
+_SCOPE_CONTAINER_KEYS = frozenset({"scope_payload", "query_scope", "derived_scope"})
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedSourceLocator:
+    """One resolved field plus its distinct record and scope owners."""
+
+    value: Any
+    field_parent: Mapping[str, Any] | None
+    source_record: Mapping[str, Any] | None
+    scope_record: Mapping[str, Any] | None
 
 
 def source_record_identifier(value: Mapping[str, Any]) -> str | None:
@@ -15,8 +28,34 @@ def source_record_identifier(value: Mapping[str, Any]) -> str | None:
         "transaction_id",
         "occurrence_key",
         "statement_id",
+        "source_record_key",
+        "snapshot_id",
         "source_id",
         "id",
+    ):
+        candidate = value.get(key)
+        if candidate not in (None, ""):
+            return str(candidate)
+    looks_like_scope = "scope_kind" in value or (
+        "scope_fingerprint" in value
+        and any(
+            key in value
+            for key in (
+                "ledger_id",
+                "entity_scope",
+                "tool_name",
+                "as_of",
+                "start_date",
+                "end_date",
+            )
+        )
+    )
+    if looks_like_scope:
+        return None
+    for key in (
+        "factor_rule_id",
+        "definition_revision_id",
+        "goal_id",
         "account_id",
         "category_id",
         "tag",
@@ -40,22 +79,31 @@ def _locator_tokens(locator: str) -> list[str]:
     return [token for token in normalized.split(".") if token]
 
 
-def resolve_source_locator(
+def resolve_source_locator_context(
     payload: Mapping[str, Any],
     locator: str,
-) -> tuple[Any, Mapping[str, Any] | None]:
-    """Resolve a generation-time locator without consulting live state."""
+) -> ResolvedSourceLocator:
+    """Resolve field, record identity, and scope from generation-time state."""
 
     tokens = _locator_tokens(locator)
     if tokens[:1] == ["budget-plan"]:
         tokens = tokens[2:]
     current: Any = payload
-    parent_record: Mapping[str, Any] | None = payload
+    field_parent: Mapping[str, Any] | None = payload
+    source_record: Mapping[str, Any] | None = (
+        payload if source_record_identifier(payload) is not None else None
+    )
+    scope_record: Mapping[str, Any] | None = (
+        payload if isinstance(payload.get("scope_payload"), Mapping) else None
+    )
+    inside_scope_container = False
     for token in tokens:
         if isinstance(current, Mapping):
             if token not in current:
                 raise KeyError(token)
             current = current[token]
+            if token in _SCOPE_CONTAINER_KEYS:
+                inside_scope_container = True
         elif isinstance(current, list):
             if token.isdigit():
                 current = current[int(token)]
@@ -85,8 +133,35 @@ def resolve_source_locator(
         else:
             raise KeyError(token)
         if isinstance(current, Mapping):
-            parent_record = current
-    return current, parent_record
+            field_parent = current
+            if (
+                not inside_scope_container
+                and source_record_identifier(current) is not None
+            ):
+                source_record = current
+            if isinstance(current.get("scope_payload"), Mapping):
+                scope_record = current
+    return ResolvedSourceLocator(
+        value=current,
+        field_parent=field_parent,
+        source_record=source_record,
+        scope_record=scope_record,
+    )
 
 
-__all__ = ["resolve_source_locator", "source_record_identifier"]
+def resolve_source_locator(
+    payload: Mapping[str, Any],
+    locator: str,
+) -> tuple[Any, Mapping[str, Any] | None]:
+    """Resolve a generation-time locator without consulting live state."""
+
+    resolved = resolve_source_locator_context(payload, locator)
+    return resolved.value, resolved.field_parent
+
+
+__all__ = [
+    "ResolvedSourceLocator",
+    "resolve_source_locator",
+    "resolve_source_locator_context",
+    "source_record_identifier",
+]

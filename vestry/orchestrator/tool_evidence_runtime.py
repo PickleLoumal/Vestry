@@ -193,7 +193,12 @@ def attach_tool_evidence(
                 )
                 continue
             verifiable_observations.append(observation)
-        if not verifiable_observations and spec.requires_nonempty:
+        empty_result = (
+            spec.is_empty_result(enriched)
+            if spec.is_empty_result is not None
+            else False
+        )
+        if not verifiable_observations and spec.requires_evidence and not empty_result:
             raise ValueError(
                 f"Tool '{tool_name}' returned an available factual result "
                 "without verifiable evidence"

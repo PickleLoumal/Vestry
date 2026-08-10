@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -10,7 +11,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 
-from vestry.orchestrator.tool_contract import ToolDef
+from vestry.orchestrator.tool_contract import ToolDef, render_json_path
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     ToolRegistry,
@@ -148,17 +149,44 @@ def _normalize_schema_encoded_structures(
     return value
 
 
-def _schema_error_path(error: JsonSchemaValidationError) -> str:
-    """Return a value-free JSON path for a provider argument error."""
+def _schema_error_location(error: JsonSchemaValidationError) -> tuple[Any, ...]:
+    """Locate the authored field owned by a JSON Schema validation failure."""
 
-    path = "$"
-    for segment in error.absolute_path:
-        if isinstance(segment, int):
-            path += f"[{segment}]"
-        else:
-            escaped = str(segment).replace("\\", "\\\\").replace('"', '\\"')
-            path += f'["{escaped}"]'
-    return path
+    location = list(error.absolute_path)
+    if error.validator == "required" and isinstance(error.instance, Mapping):
+        required = error.validator_value
+        if isinstance(required, list):
+            missing = [
+                str(field) for field in required if field not in error.instance
+            ]
+            if missing:
+                location.append(missing[0])
+    elif error.validator == "additionalProperties" and isinstance(
+        error.instance, Mapping
+    ):
+        properties = error.schema.get("properties")
+        declared = set(properties) if isinstance(properties, Mapping) else set()
+        pattern_properties = error.schema.get("patternProperties")
+        patterns = (
+            tuple(str(pattern) for pattern in pattern_properties)
+            if isinstance(pattern_properties, Mapping)
+            else ()
+        )
+        undeclared = sorted(
+            str(field)
+            for field in error.instance
+            if field not in declared
+            and not any(re.search(pattern, str(field)) for pattern in patterns)
+        )
+        if undeclared:
+            location.append(undeclared[0])
+    return tuple(location)
+
+
+def _schema_error_path(error: JsonSchemaValidationError) -> str:
+    """Return the exact value-free JSON path for a provider argument error."""
+
+    return render_json_path(_schema_error_location(error))
 
 
 def _matching_discriminated_union_errors(
@@ -172,38 +200,85 @@ def _matching_discriminated_union_errors(
     if not isinstance(branches, list):
         return None
 
-    has_discriminator = False
-    matching_indices: set[int] = set()
-    for index, branch in enumerate(branches):
-        if not isinstance(branch, Mapping):
-            continue
-        properties = branch.get("properties")
+    branch_properties = [
+        branch.get("properties") if isinstance(branch, Mapping) else None
+        for branch in branches
+    ]
+    enum_signatures: dict[str, set[tuple[Any, ...] | None]] = {}
+    for properties in branch_properties:
         if not isinstance(properties, Mapping):
             continue
-        required = branch.get("required")
-        required_names = set(required) if isinstance(required, list) else set()
-        branch_has_discriminator = False
-        compatible = True
         for name, property_schema in properties.items():
             if not isinstance(property_schema, Mapping):
                 continue
             choices = property_schema.get("enum")
-            if not isinstance(choices, list) or not choices:
-                continue
-            branch_has_discriminator = True
-            has_discriminator = True
-            if name in error.instance:
-                if error.instance[name] not in choices:
-                    compatible = False
-                    break
-            elif name in required_names:
-                compatible = False
-                break
-        if branch_has_discriminator and compatible:
-            matching_indices.add(index)
+            if isinstance(choices, list) and choices:
+                enum_signatures.setdefault(str(name), set())
+    for name, signatures in enum_signatures.items():
+        for properties in branch_properties:
+            property_schema = (
+                properties.get(name) if isinstance(properties, Mapping) else None
+            )
+            choices = (
+                property_schema.get("enum")
+                if isinstance(property_schema, Mapping)
+                else None
+            )
+            signatures.add(tuple(choices) if isinstance(choices, list) else None)
 
-    if not has_discriminator:
+    discriminator_names = {
+        name for name, signatures in enum_signatures.items() if len(signatures) > 1
+    }
+    if not discriminator_names:
         return None
+
+    branch_scores: dict[int, tuple[int, int, int]] = {}
+    for index, properties in enumerate(branch_properties):
+        if not isinstance(properties, Mapping):
+            continue
+        matches = 0
+        mismatches = 0
+        authored_properties = 0
+        for name in error.instance:
+            if name in properties:
+                authored_properties += 1
+        for name in discriminator_names:
+            if name not in error.instance:
+                continue
+            property_schema = properties.get(name)
+            choices = (
+                property_schema.get("enum")
+                if isinstance(property_schema, Mapping)
+                else None
+            )
+            if isinstance(choices, list) and error.instance[name] in choices:
+                matches += 1
+            else:
+                mismatches += 1
+        branch_scores[index] = (mismatches, matches, authored_properties)
+    if not branch_scores:
+        return None
+    minimum_mismatches = min(score[0] for score in branch_scores.values())
+    maximum_matches = max(
+        score[1]
+        for score in branch_scores.values()
+        if score[0] == minimum_mismatches
+    )
+    maximum_authored_properties = max(
+        score[2]
+        for score in branch_scores.values()
+        if score[0] == minimum_mismatches and score[1] == maximum_matches
+    )
+    matching_indices = {
+        index
+        for index, score in branch_scores.items()
+        if score
+        == (
+            minimum_mismatches,
+            maximum_matches,
+            maximum_authored_properties,
+        )
+    }
     return [
         child
         for child in error.context
@@ -236,10 +311,13 @@ def _most_actionable_schema_error(
         return errors[0]
 
     validator_priority = {
-        "required": 0,
-        "type": 1,
-        "additionalProperties": 2,
-        "enum": 3,
+        # An authored invalid/extra field is more actionable than a different
+        # union branch's downstream missing field. Missing-field errors remain
+        # first-class when no authored field violates the selected branches.
+        "type": 0,
+        "additionalProperties": 0,
+        "enum": 0,
+        "required": 1,
     }
     return min(
         leaves,
@@ -322,6 +400,43 @@ class EffectiveToolCall:
     arguments: dict[str, Any]
     tool_def: ToolDef
     discovery_provenance: dict[str, Any] | None = None
+
+
+def validate_tool_arguments(
+    tool_def: ToolDef,
+    arguments: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Normalize and validate arguments against the canonical ToolDef schema."""
+
+    schema = tool_def.input_schema or {"type": "object", "properties": {}}
+    normalized = _normalize_schema_encoded_structures(dict(arguments), schema)
+    if tool_def.name == "quant_eval_formula":
+        normalized = _normalize_formula_tool_arguments(normalized)
+    errors = sorted(
+        Draft202012Validator(schema).iter_errors(normalized),
+        key=lambda item: list(item.path),
+    )
+    if errors:
+        first_error = _most_actionable_schema_error(errors)
+        raise ToolInvocationResolutionError(
+            "schema_validation_failed",
+            _schema_error_summary(
+                tool_ref=tool_def.tool_ref,
+                error=first_error,
+            ),
+            details={
+                "tool_ref": tool_def.tool_ref,
+                "validation_path": _schema_error_path(first_error),
+                "validation_keyword": str(first_error.validator or "schema"),
+            },
+        )
+    if not isinstance(normalized, dict):
+        raise ToolInvocationResolutionError(
+            "invalid_arguments_envelope",
+            f"Arguments for {tool_def.tool_ref} must be a JSON object.",
+            details={"tool_ref": tool_def.tool_ref},
+        )
+    return normalized
 
 
 def validated_discovery_grant(
@@ -528,28 +643,7 @@ def resolve_effective_tool_call(
             ),
             details={"tool_ref": tool_def.tool_ref},
         )
-    schema = tool_def.input_schema or {"type": "object", "properties": {}}
-    arguments = _normalize_schema_encoded_structures(arguments, schema)
-    if tool_def.name == "quant_eval_formula":
-        arguments = _normalize_formula_tool_arguments(arguments)
-    errors = sorted(
-        Draft202012Validator(schema).iter_errors(arguments),
-        key=lambda item: list(item.path),
-    )
-    if errors:
-        first_error = _most_actionable_schema_error(errors)
-        raise ToolInvocationResolutionError(
-            "schema_validation_failed",
-            _schema_error_summary(
-                tool_ref=tool_def.tool_ref,
-                error=first_error,
-            ),
-            details={
-                "tool_ref": tool_def.tool_ref,
-                "validation_path": _schema_error_path(first_error),
-                "validation_keyword": str(first_error.validator or "schema"),
-            },
-        )
+    arguments = validate_tool_arguments(tool_def, arguments)
     return EffectiveToolCall(
         call_id=call_id,
         wire_tool_name=wire_tool_name,
@@ -566,5 +660,6 @@ __all__ = [
     "EffectiveToolCall",
     "ToolInvocationResolutionError",
     "resolve_effective_tool_call",
+    "validate_tool_arguments",
     "validated_discovery_grant",
 ]

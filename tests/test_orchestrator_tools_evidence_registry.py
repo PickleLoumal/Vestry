@@ -28,7 +28,6 @@ from vestry.agents.quant.engine_evidence import (
     extract_macro_evidence,
     extract_market_evidence,
     extract_market_history_evidence,
-    extract_no_evidence,
     extract_portfolio_risk_evidence,
     extract_prepay_vs_invest_evidence,
     extract_runway_projection_evidence,
@@ -46,11 +45,12 @@ def _function_names_from_registry(tools: list[dict]) -> set[str]:
 
 @pytest.fixture
 def empty_registry():
+    from vestry.agents.ledger.tools import create_default_proposal_service
     from vestry.orchestrator import tools as ot
 
     return ot.create_all_tools(
         quant_agent=SimpleNamespace(),
-        proposal_service=None,
+        proposal_service=create_default_proposal_service(),
     )
 
 
@@ -64,7 +64,7 @@ def test_tool_evidence_configs_cover_all_function_tools(empty_registry) -> None:
     _, proposal_handlers = create_ledger_proposal_tools(
         create_default_proposal_service()
     )
-    proposal_names = set(proposal_handlers)
+    proposal_names = set(proposal_handlers) - {"bookkeeping_suggest_defaults"}
     function_names = {tool_def.name for tool_def in empty_registry.tool_defs}
     vestry_function_tools = function_names - proposal_names
     configured = set(TOOL_EVIDENCE_CONFIGS)
@@ -138,7 +138,10 @@ def test_attach_evidence_applies_configured_source_override() -> None:
     previous = ot.TOOL_EVIDENCE_CONFIGS.get("__override_test__")
     ot.TOOL_EVIDENCE_CONFIGS["__override_test__"] = cfg
     try:
-        out = ot._attach_evidence("__override_test__", {"ok": True})
+        out = ot._attach_evidence(
+            "__override_test__",
+            {"ok": True, "a": "1", "b": "2"},
+        )
     finally:
         if previous is None:
             ot.TOOL_EVIDENCE_CONFIGS.pop("__override_test__", None)
@@ -573,7 +576,6 @@ def test_direct_extractor_functions_smoke() -> None:
     assert extract_formula_evidence(
         {"results": [{"ok": True, "formula": "x", "computed": 1.0}]}
     )
-    assert extract_no_evidence({"x": 1}) == []
 
 
 def test_cashflow_projection_evidence_use_explicit_income_assumption_labels() -> None:

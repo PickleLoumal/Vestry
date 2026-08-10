@@ -38,6 +38,11 @@ from vestry.attribution.posthoc_verification import (
     PostHocVerificationRecord,
 )
 from vestry.attribution.run import AttributionRun
+from vestry.attribution.source_snapshot import (
+    ToolResultProofPersistenceResult,
+    ToolResultSnapshot,
+    persist_tool_result_snapshot_with_retry,
+)
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
@@ -45,8 +50,16 @@ from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_display import build_tool_result_display
+from vestry.orchestrator.tool_invocation import (
+    ToolInvocationResolutionError,
+    validate_tool_arguments,
+)
 from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
-from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    is_tool_admitted,
+)
 from vestry.orchestrator.tool_result_store import project_model_output
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.presentation.dependencies import (
@@ -184,52 +197,81 @@ def _resolve_provider_selection(
     )
 
 
-def _evaluate_tool_bool(
-    predicate: Any,
-    context: ToolPoolRequest,
-    *,
-    default: bool,
-) -> bool:
-    if predicate is None:
-        return default
+@dataclass(frozen=True, slots=True)
+class _ToolPlaygroundAdmission:
+    is_read_only: bool
+    is_destructive: bool
+    disabled_reason: str | None
+
+
+def _tool_playground_admission(tool_def: ToolDef) -> _ToolPlaygroundAdmission:
+    """Apply canonical runtime admission plus Playground-specific safety gates."""
+
     try:
-        return bool(predicate(context))
+        is_read_only = bool(tool_def.semantics.is_read_only(_TOOL_PLAYGROUND_REQUEST))
     except Exception:
-        return default
+        return _ToolPlaygroundAdmission(
+            is_read_only=False,
+            is_destructive=False,
+            disabled_reason="Read-only capability could not be evaluated.",
+        )
+    try:
+        destructive_predicate = tool_def.semantics.is_destructive
+        is_destructive = (
+            bool(destructive_predicate(_TOOL_PLAYGROUND_REQUEST))
+            if destructive_predicate is not None
+            else False
+        )
+    except Exception:
+        return _ToolPlaygroundAdmission(
+            is_read_only=is_read_only,
+            is_destructive=False,
+            disabled_reason="Destructive capability could not be evaluated.",
+        )
 
+    if tool_def.catalog.readiness != "ready":
+        return _ToolPlaygroundAdmission(
+            is_read_only=is_read_only,
+            is_destructive=is_destructive,
+            disabled_reason=(
+                f"Capability is currently {tool_def.catalog.readiness}."
+            ),
+        )
+    try:
+        admitted = is_tool_admitted(tool_def, _TOOL_PLAYGROUND_REQUEST)
+    except Exception:
+        return _ToolPlaygroundAdmission(
+            is_read_only=is_read_only,
+            is_destructive=is_destructive,
+            disabled_reason="Capability admission could not be evaluated.",
+        )
+    if not admitted:
+        return _ToolPlaygroundAdmission(
+            is_read_only=is_read_only,
+            is_destructive=is_destructive,
+            disabled_reason="Capability is not admitted for manual execution.",
+        )
 
-def _tool_is_read_only(tool_def: ToolDef) -> bool:
-    return _evaluate_tool_bool(
-        tool_def.semantics.is_read_only,
-        _TOOL_PLAYGROUND_REQUEST,
-        default=True,
-    )
-
-
-def _tool_is_destructive(tool_def: ToolDef) -> bool:
-    return _evaluate_tool_bool(
-        tool_def.semantics.is_destructive,
-        _TOOL_PLAYGROUND_REQUEST,
-        default=False,
-    )
-
-
-def _tool_disabled_reason(tool_def: ToolDef) -> str | None:
+    disabled_reason: str | None = None
     if tool_def.is_native:
-        return "Provider-native tools must run inside the model runtime."
-    if tool_def.custom_handler is None:
-        return "No local handler is registered for direct execution."
-    if tool_def.name == "tool_result_fetch":
-        return "Requires a live runtime session result reference."
-    if not _tool_is_read_only(tool_def):
-        return "This tool can write or mutate application state."
-    if _tool_is_destructive(tool_def):
-        return "This tool is marked destructive."
-    if tool_def.semantics.requires_user_interaction:
-        return "This tool requires an interactive chat resume flow."
-    if tool_def.display.interaction_kind in {"permission", "proposal", "question"}:
-        return "Approval/proposal tools must run through the proposal UI."
-    return None
+        disabled_reason = "Provider-native tools must run inside the model runtime."
+    elif tool_def.custom_handler is None:
+        disabled_reason = "No local handler is registered for direct execution."
+    elif tool_def.name == "tool_result_fetch":
+        disabled_reason = "Requires a live runtime session result reference."
+    elif not is_read_only:
+        disabled_reason = "This tool can write or mutate application state."
+    elif is_destructive:
+        disabled_reason = "This tool is marked destructive."
+    elif tool_def.semantics.requires_user_interaction:
+        disabled_reason = "This tool requires an interactive chat resume flow."
+    elif tool_def.display.interaction_kind in {"permission", "proposal", "question"}:
+        disabled_reason = "Approval/proposal tools must run through the proposal UI."
+    return _ToolPlaygroundAdmission(
+        is_read_only=is_read_only,
+        is_destructive=is_destructive,
+        disabled_reason=disabled_reason,
+    )
 
 
 def _tool_status(output: Any) -> str:
@@ -276,7 +318,7 @@ def _require_tool_playground_admin(current_user: CurrentUser) -> None:
 
 
 def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
-    disabled_reason = _tool_disabled_reason(tool_def)
+    admission = _tool_playground_admission(tool_def)
     capability_kind = tool_def.display.capability_kind
     if capability_kind is None:
         raise ValueError(f"tool {tool_def.name!r} is missing capability metadata")
@@ -296,8 +338,8 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
         collapse_kind=tool_def.display.collapse_kind,
         result_kind=tool_def.display.result_kind,
         is_native=tool_def.is_native,
-        is_read_only=_tool_is_read_only(tool_def),
-        is_destructive=_tool_is_destructive(tool_def),
+        is_read_only=admission.is_read_only,
+        is_destructive=admission.is_destructive,
         requires_user_interaction=tool_def.semantics.requires_user_interaction,
         tool_ref=tool_def.tool_ref,
         namespace=tool_def.catalog.namespace,
@@ -305,8 +347,8 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
         schema_digest=tool_def.schema_digest,
         exposure=tool_def.catalog.exposure,
         readiness=tool_def.catalog.readiness,
-        is_executable=disabled_reason is None,
-        disabled_reason=disabled_reason,
+        is_executable=admission.disabled_reason is None,
+        disabled_reason=admission.disabled_reason,
         result_metadata=_tool_result_metadata(tool_def),
     )
 
@@ -353,12 +395,6 @@ async def _ws_send_loop(
                 continue
             last_seq = seq
             await websocket.send_json(message.get("data"))
-            await websocket.send_json(
-                {
-                    "method": "vestry/cursor/advanced",
-                    "params": {"seq": seq},
-                }
-            )
             continue
         await websocket.send_json(message)
 
@@ -368,6 +404,7 @@ async def _build_ws_session_state(
     *,
     actor: str,
     active_tip_turn_id: str | None,
+    active_turn_id: str | None,
     visible_turn_ids: tuple[str, ...],
 ) -> dict[str, Any]:
     """Build the mutable ``session_state`` sidecar (VES-168 A).
@@ -420,6 +457,7 @@ async def _build_ws_session_state(
     return {
         "sessionId": session_id,
         "activeTipTurnId": active_tip_turn_id,
+        "activeTurnId": active_turn_id,
         "feedbackVotes": feedback_votes,
         "interactions": interactions,
     }
@@ -452,6 +490,7 @@ async def _bootstrap_ws_send_loop(
             session_id,
             actor=actor,
             active_tip_turn_id=await actor_handle.active_tip_turn_id(user_id=actor),
+            active_turn_id=await actor_handle.active_turn_id(user_id=actor),
             visible_turn_ids=await actor_handle.visible_turn_ids(user_id=actor),
         )
 
@@ -475,13 +514,16 @@ async def _bootstrap_ws_send_loop(
                     "data": notification,
                 }
             )
+        # Codex resumes with history and the authoritative active-turn snapshot
+        # in one listener-serialized response. Buffer session state before the
+        # replay boundary so the client publishes both as one hydrated state.
+        subscriber.put({"method": "vestry/session/state", "params": session_state})
         subscriber.put(
             {
                 "method": "vestry/replay/completed",
                 "params": {"seq": replay_max},
             }
         )
-        subscriber.put({"method": "vestry/session/state", "params": session_state})
         subscriber.put({"id": subscribe_request_id, "result": {}})
         for message in buffered_live:
             subscriber.put(message)
@@ -579,10 +621,9 @@ async def agents_ws(websocket: WebSocket) -> None:
             owner_user_id=actor,
         )
         subscriber = actor_handle.attach(actor=actor)
-        # Replay materialization is intentionally concurrent with request
-        # admission. Codex classifies turn/start, turn/steer and turn/interrupt
-        # as critical: they may not wait behind thread hydration. The one
-        # sender still emits replay before buffered live notifications.
+        # Attach before materializing the snapshot so no live event can fall
+        # through the replay/subscription boundary. Mutating requests wait for
+        # that boundary below; interrupt alone may bypass it.
         send_task = asyncio.create_task(
             _bootstrap_ws_send_loop(
                 websocket,
@@ -629,15 +670,7 @@ async def agents_ws(websocket: WebSocket) -> None:
                     }
                 )
                 continue
-            critical_turn_request = isinstance(
-                request,
-                (
-                    TurnStartRequestModel,
-                    TurnSteerRequestModel,
-                    TurnInterruptRequestModel,
-                ),
-            )
-            if not critical_turn_request:
+            if not _ws_request_may_bypass_replay(request):
                 await bootstrap_ready.wait()
                 if send_task.done() and (error := send_task.exception()) is not None:
                     raise error
@@ -657,6 +690,12 @@ async def agents_ws(websocket: WebSocket) -> None:
             send_task.cancel()
         if actor_handle is not None and subscriber is not None:
             actor_handle.detach(subscriber)
+
+
+def _ws_request_may_bypass_replay(request: Any) -> bool:
+    """Only stopping an existing turn may cross the resume boundary."""
+
+    return isinstance(request, TurnInterruptRequestModel)
 
 
 async def _process_ws_request(
@@ -802,9 +841,22 @@ async def _execute_ws_request(
     ):
         from uuid import UUID
 
+        from vestry.automation.session_identity import (
+            canonical_automation_attempt_session_id,
+        )
+
+        def canonical_thread_id(value: str) -> str:
+            try:
+                return str(UUID(value))
+            except (ValueError, AttributeError) as uuid_error:
+                automation_session_id = canonical_automation_attempt_session_id(value)
+                if automation_session_id is not None:
+                    return automation_session_id
+                raise uuid_error
+
         try:
-            requested_thread_id = str(UUID(request.params.thread_id))
-            subscribed_thread_id = str(UUID(thread_id))
+            requested_thread_id = canonical_thread_id(request.params.thread_id)
+            subscribed_thread_id = canonical_thread_id(thread_id)
         except (ValueError, AttributeError) as exc:
             raise _WsRequestError(
                 code=-32600,
@@ -1321,6 +1373,7 @@ async def execute_tool_playground(
     body: ToolExecuteRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     registry: Annotated[ToolRegistry, Depends(get_tool_definition_registry)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> ToolExecuteResponse:
     """Execute a registered read-only local tool outside the model runtime."""
 
@@ -1330,9 +1383,9 @@ async def execute_tool_playground(
     if tool_def is None:
         raise HTTPException(status_code=404, detail="Tool is not registered.")
 
-    disabled_reason = _tool_disabled_reason(tool_def)
-    if disabled_reason is not None:
-        raise HTTPException(status_code=403, detail=disabled_reason)
+    admission = _tool_playground_admission(tool_def)
+    if admission.disabled_reason is not None:
+        raise HTTPException(status_code=403, detail=admission.disabled_reason)
 
     handler = tool_def.custom_handler
     if handler is None:
@@ -1340,8 +1393,10 @@ async def execute_tool_playground(
             status_code=403,
             detail="No local handler is registered for direct execution.",
         )
-
-    arguments = dict(body.arguments)
+    try:
+        arguments = validate_tool_arguments(tool_def, body.arguments)
+    except ToolInvocationResolutionError as exc:
+        raise HTTPException(status_code=422, detail=exc.to_output()) from exc
     validator = tool_def.permissions.validate_input
     if validator is not None:
         try:
@@ -1390,9 +1445,27 @@ async def execute_tool_playground(
         run_id = previous_snapshot.run_id
         attribution_run = AttributionRun.from_snapshot(previous_snapshot)
     call_id = str(uuid.uuid4())
+
+    async def persist_source_snapshot(
+        snapshot: ToolResultSnapshot,
+    ) -> ToolResultProofPersistenceResult:
+        if memory_service is None:
+            return ToolResultProofPersistenceResult(
+                status="missing",
+                attempts=1,
+                last_error_type="ProofStoreUnavailable",
+            )
+        return await persist_tool_result_snapshot_with_retry(
+            snapshot,
+            save_snapshot=memory_service.save_tool_result_snapshot,
+        )
+
     runtime_handler = build_runtime_tool_handlers(
         custom_tool_handlers={tool_def.name: handler},
         attribution_run=attribution_run,
+        tool_defs=(tool_def,),
+        source_snapshot_sink=persist_source_snapshot,
+        snapshot_user_id=current_user.actor,
     )[tool_def.name]
 
     started_at = time.perf_counter()

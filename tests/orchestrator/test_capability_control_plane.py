@@ -386,12 +386,12 @@ def test_schema_validation_failure_does_not_echo_unrecoverable_model_arguments(
     assert error.code == "schema_validation_failed"
     assert error.details == {
         "tool_ref": "structured_report@5",
-        "validation_path": '$["blocks"]',
+        "validation_path": "$.blocks",
         "validation_keyword": "type",
     }
     assert output["summary"] == (
         "Arguments for structured_report@5 do not satisfy the declared "
-        'schema at $["blocks"]: expected type array. Revise that field and retry.'
+        "schema at $.blocks: expected type array. Revise that field and retry."
     )
     assert invalid_model_value not in str(output)
     assert "private model-authored answer" not in str(output)
@@ -510,9 +510,7 @@ def test_schema_directed_normalization_recurses_without_scalar_coercion() -> Non
         )
 
     assert raised.value.code == "schema_validation_failed"
-    assert raised.value.details["validation_path"] == (
-        '$["payload"]["rows"][0]["count"]'
-    )
+    assert raised.value.details["validation_path"] == "$.payload.rows[0].count"
 
 
 @pytest.mark.parametrize(
