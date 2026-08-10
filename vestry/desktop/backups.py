@@ -35,6 +35,9 @@ DEFAULT_BACKUP_RETENTION = 5
 MAX_ARCHIVE_MEMBERS = 100_000
 MAX_ARCHIVE_BYTES = 20 * 1024 * 1024 * 1024
 DATABASES = ("vestry_ledger", "vestry_rag")
+REQUIRED_RAG_DATA_MIGRATIONS = (
+    "20260810-canonical-replay-terminal-order-v1",
+)
 
 _MAGIC = b"VESTRY-BACKUP\x00\x01"
 _SALT_BYTES = 16
@@ -637,6 +640,26 @@ def _current_migration_heads(
     return {line.strip() for line in raw.splitlines() if line.strip()}
 
 
+def _pending_rag_data_migrations(
+    postgres: EmbeddedPostgres,
+    runtime: PostgresRuntime,
+) -> bool:
+    table = postgres.execute_sql(
+        runtime,
+        "vestry_rag",
+        "SELECT to_regclass('public.chat_schema_migrations')",
+    )
+    if not table:
+        return True
+    installed = postgres.execute_sql(
+        runtime,
+        "vestry_rag",
+        "SELECT name FROM public.chat_schema_migrations ORDER BY name",
+    )
+    installed_names = {line.strip() for line in installed.splitlines() if line.strip()}
+    return not set(REQUIRED_RAG_DATA_MIGRATIONS).issubset(installed_names)
+
+
 def prune_local_snapshots(home: Path, *, keep: int = DEFAULT_BACKUP_RETENTION) -> None:
     backup_root = home / "backups"
     if not backup_root.exists():
@@ -661,7 +684,10 @@ def backup_before_pending_migrations(
 ) -> Path | None:
     if not existing_installation:
         return None
-    if _current_migration_heads(postgres, runtime) == _target_migration_heads(root):
+    ledger_current = _current_migration_heads(
+        postgres, runtime
+    ) == _target_migration_heads(root)
+    if ledger_current and not _pending_rag_data_migrations(postgres, runtime):
         return None
     snapshot = create_snapshot(
         home,

@@ -195,15 +195,24 @@ def test_restore_rejects_backup_created_by_newer_application(tmp_path: Path) -> 
 
 
 class _MigrationProbe:
-    def __init__(self, current: str) -> None:
+    def __init__(self, current: str, *, rag_migrated: bool = True) -> None:
         self.current = current
+        self.rag_migrated = rag_migrated
 
     def execute_sql(
         self,
         _runtime: PostgresRuntime,
-        _database: str,
+        database: str,
         sql: str,
     ) -> str:
+        if database == "vestry_rag":
+            if "to_regclass" in sql:
+                return "chat_schema_migrations" if self.rag_migrated else ""
+            return (
+                "20260810-canonical-replay-terminal-order-v1"
+                if self.rag_migrated
+                else ""
+            )
         if "to_regclass" in sql:
             return "alembic_version"
         return self.current
@@ -244,6 +253,18 @@ def test_migration_backup_only_runs_when_an_existing_install_is_behind(
             existing_installation=True,
         )
         is None
+    )
+
+    assert (
+        backups.backup_before_pending_migrations(
+            tmp_path,
+            _MigrationProbe("head-b", rag_migrated=False),  # type: ignore[arg-type]
+            runtime,
+            tmp_path,
+            app_version="1.2.3",
+            existing_installation=True,
+        )
+        == created
     )
 def test_local_snapshot_retention_keeps_the_newest_files(tmp_path: Path) -> None:
     backup_root = tmp_path / "backups"

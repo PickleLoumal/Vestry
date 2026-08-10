@@ -6,6 +6,7 @@ DESKTOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$DESKTOP_DIR/.." && pwd)"
 
 API_PORT="${VESTRY_DESKTOP_API_PORT:-8642}"
+DATA_HOME="${HOME}/Library/Application Support/Vestry-Dev"
 RENDERER_HOST="${VESTRY_DESKTOP_RENDERER_HOST:-localhost}"
 REQUESTED_RENDERER_PORT="${VESTRY_DESKTOP_RENDERER_PORT:-5173}"
 RENDERER_PATH="${VESTRY_DESKTOP_RENDERER_PATH:-/quant}"
@@ -27,12 +28,28 @@ kill_api_port_listeners() {
   fi
 }
 
+kill_detached_sidecars() {
+  # A Uvicorn reload supervisor can remain alive after its worker dies. In
+  # that state it no longer appears as a listening PID, so identify only the
+  # sidecar owned by this dev home/port and terminate its detached group.
+  local pids
+  pids="$(pgrep -f -- "-m vestry.desktop.serve --home ${DATA_HOME} --port ${API_PORT}" 2>/dev/null || true)"
+  if [[ -n "$pids" ]]; then
+    local pid
+    while IFS= read -r pid; do
+      [[ -z "$pid" ]] && continue
+      kill -TERM -- "-${pid}" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    done <<< "$pids"
+  fi
+}
+
 cleanup() {
   if [[ -n "$vite_pid" ]] && kill -0 "$vite_pid" 2>/dev/null; then
     kill "$vite_pid" 2>/dev/null || true
     wait "$vite_pid" 2>/dev/null || true
   fi
   kill_api_port_listeners
+  kill_detached_sidecars
 }
 
 trap cleanup EXIT INT TERM

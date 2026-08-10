@@ -96,6 +96,7 @@ interface BackupHelperResult {
 
 export class SidecarManager {
   private child: ChildProcess | null = null
+  private childDetached = false
   /** True only when this manager spawned the child and should reap it. */
   private ownsChild = false
   private status: SidecarStatus = {
@@ -184,12 +185,21 @@ export class SidecarManager {
       }
     }
     const preferredPortOccupied = await isPortListening(apiPort)
+    const managedSidecarPids = await findManagedSidecarPids(
+      apiPort,
+      this.dataHome
+    )
+    const managedSidecarProcessPresent = managedSidecarPids.length > 0
     const managedSidecarListener =
       preferredPortOccupied &&
       !probe.isVestry &&
       (await hasOnlyManagedSidecarListeners(apiPort, this.dataHome))
-    if (probe.reachable || preferredPortOccupied) {
-      if (!probe.isVestry && !managedSidecarListener) {
+    if (probe.reachable || preferredPortOccupied || managedSidecarProcessPresent) {
+      if (
+        !probe.isVestry &&
+        !managedSidecarListener &&
+        !managedSidecarProcessPresent
+      ) {
         throw new Error(`Port ${apiPort} is occupied by a non-Vestry service`)
       }
       if (!this.allowSidecarReplacement) {
@@ -200,9 +210,17 @@ export class SidecarManager {
           ` protocol=${probe.protocol ?? 'missing'}` +
           ` build=${probe.buildId ?? 'missing'}` +
           ` routes=${probe.apiRouteHash ?? 'missing'}` +
-          ` identity=${managedSidecarListener ? 'managed-process' : 'health-probe'} ---\n`
+          ` identity=${
+            managedSidecarProcessPresent || managedSidecarListener
+              ? 'managed-process'
+              : 'health-probe'
+          } ---\n`
       )
-      await killListenersOnPort(apiPort)
+      if (managedSidecarProcessPresent) {
+        await terminateProcessTrees(managedSidecarPids, apiPort)
+      } else {
+        await killListenersOnPort(apiPort)
+      }
     }
     this.start(secretsEnv)
   }
@@ -293,6 +311,7 @@ export class SidecarManager {
       detached: detachChild,
     })
     this.child = child
+    this.childDetached = detachChild
     this.transition({ pid: child.pid ?? null })
 
     const stdout = readline.createInterface({ input: child.stdout! })
@@ -314,6 +333,7 @@ export class SidecarManager {
       logStream.write(`--- sidecar exit code=${code} signal=${signal} ---\n`)
       logStream.end()
       this.child = null
+      this.childDetached = false
       this.ownsChild = false
       if (this.status.state !== 'failed') {
         const state = this.stopRequested ? 'stopped' : 'failed'
@@ -339,10 +359,10 @@ export class SidecarManager {
       return
     }
     this.stopRequested = true
-    child.kill('SIGTERM')
+    signalOwnedChild(child, this.childDetached, 'SIGTERM')
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
-        child.kill('SIGKILL')
+        signalOwnedChild(child, this.childDetached, 'SIGKILL')
         resolve()
       }, timeoutMs)
       child.once('exit', () => {
@@ -674,23 +694,134 @@ function apiRouteHash(schema: unknown): string | null {
 async function killListenersOnPort(port: number): Promise<void> {
   if (!Number.isInteger(port) || port <= 0) return
   const pids = await listenerPidsOnPort(port)
+  await terminateProcessTrees(pids, port)
+}
+
+async function terminateProcessTrees(pids: number[], port: number): Promise<void> {
+  if (pids.length === 0) return
   for (const pid of pids) {
-    try {
-      process.kill(pid, 'SIGTERM')
-    } catch {
-      // Already gone.
-    }
+    await signalProcessTree(pid, 'SIGTERM')
   }
-  if (await waitForPortToClose(port, 8_000)) return
+  if (
+    (await waitForProcessesToExit(pids, 8_000)) &&
+    (await waitForPortToClose(port, 1_000))
+  ) {
+    return
+  }
   for (const pid of pids) {
-    try {
-      process.kill(pid, 'SIGKILL')
-    } catch {
-      // Already gone.
-    }
+    await signalProcessTree(pid, 'SIGKILL')
   }
-  if (!(await waitForPortToClose(port, 2_000))) {
+  if (
+    !(await waitForProcessesToExit(pids, 2_000)) ||
+    !(await waitForPortToClose(port, 2_000))
+  ) {
     throw new Error(`Could not replace the outdated sidecar on port ${port}`)
+  }
+}
+
+async function signalProcessTree(
+  pid: number,
+  signal: NodeJS.Signals
+): Promise<void> {
+  const processGroupId = await readProcessGroupId(pid)
+  const target =
+    process.platform !== 'win32' && processGroupId === pid ? -processGroupId : pid
+  try {
+    process.kill(target, signal)
+  } catch {
+    // Already gone.
+  }
+}
+
+function signalOwnedChild(
+  child: ChildProcess,
+  detached: boolean,
+  signal: NodeJS.Signals
+): void {
+  const pid = child.pid
+  if (detached && process.platform !== 'win32' && pid) {
+    try {
+      process.kill(-pid, signal)
+      return
+    } catch {
+      // The process group may already be gone; fall back to the direct child.
+    }
+  }
+  try {
+    child.kill(signal)
+  } catch {
+    // Already gone.
+  }
+}
+
+async function findManagedSidecarPids(
+  port: number,
+  dataHome: string
+): Promise<number[]> {
+  const processes = await readProcessTable()
+  return processes
+    .filter(({ command }) => isManagedSidecarCommand(command, dataHome, port))
+    .map(({ pid }) => pid)
+}
+
+function readProcessTable(): Promise<Array<{ pid: number; command: string }>> {
+  return new Promise((resolve) => {
+    const probe = spawn('ps', ['-ww', '-axo', 'pid=,command='], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    let stdout = ''
+    probe.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8')
+    })
+    probe.on('close', () => {
+      resolve(
+        stdout
+          .split('\n')
+          .map((line) => line.match(/^\s*(\d+)\s+(.+)$/))
+          .filter((match): match is RegExpMatchArray => match !== null)
+          .map((match) => ({ pid: Number(match[1]), command: match[2] }))
+          .filter(({ pid }) => Number.isInteger(pid) && pid > 0)
+      )
+    })
+    probe.on('error', () => resolve([]))
+  })
+}
+
+function readProcessGroupId(pid: number): Promise<number | null> {
+  return new Promise((resolve) => {
+    const probe = spawn('ps', ['-o', 'pgid=', '-p', String(pid)], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+    let stdout = ''
+    probe.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8')
+    })
+    probe.on('close', (code) => {
+      const value = Number(stdout.trim())
+      resolve(code === 0 && Number.isInteger(value) && value > 0 ? value : null)
+    })
+    probe.on('error', () => resolve(null))
+  })
+}
+
+async function waitForProcessesToExit(
+  pids: number[],
+  timeoutMs: number
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (pids.every((pid) => !processExists(pid))) return true
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  return pids.every((pid) => !processExists(pid))
+}
+
+function processExists(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
   }
 }
 
