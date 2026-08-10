@@ -752,6 +752,9 @@ def test_release_notes_are_rendered_from_the_product_changelog(tmp_path: Path) -
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
         encoding="utf-8"
     )
+    renderer = (
+        ROOT / "desktop/scripts/render-changelog-release-notes.mjs"
+    ).read_text(encoding="utf-8")
     notes_path = tmp_path / "release-notes.md"
     source_sha = "a" * 40
 
@@ -777,6 +780,34 @@ def test_release_notes_are_rendered_from_the_product_changelog(tmp_path: Path) -
     assert "Signed and notarized Vestry" not in notes
     assert "render-changelog-release-notes.mjs" in workflow
     assert workflow.count('--notes-file "$notes_file"') == 3
+    assert "node_modules" not in renderer
+    assert "createRequire" not in renderer
+
+
+def test_release_notes_renderer_rejects_dynamic_changelog_expressions() -> None:
+    renderer_url = json.dumps(
+        (ROOT / "desktop/scripts/render-changelog-release-notes.mjs").as_uri()
+    )
+    program = f"""
+      import {{ parseStaticChangelog }} from {renderer_url}
+      const dynamic = `export const CHANGELOG_DATA = [
+        release('1.0.0', 'Aug 10, 2026', [], 'Title', process.env.SECRET, [])
+      ]`
+      try {{
+        parseStaticChangelog(dynamic)
+        process.exitCode = 1
+      }} catch (error) {{
+        if (!String(error.message).includes('Only static function calls are allowed')) {{
+          throw error
+        }}
+      }}
+    """
+
+    subprocess.run(
+        ["node", "--input-type=module", "--eval", program],
+        check=True,
+        cwd=ROOT,
+    )
 
 
 def test_release_lockfiles_use_only_the_official_npm_registry() -> None:
