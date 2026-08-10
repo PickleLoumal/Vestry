@@ -780,6 +780,8 @@ def test_release_notes_are_rendered_from_the_product_changelog(tmp_path: Path) -
     assert "Signed and notarized Vestry" not in notes
     assert "render-changelog-release-notes.mjs" in workflow
     assert workflow.count('--notes-file "$notes_file"') == 3
+    assert workflow.count("gh release edit") == 2
+    assert workflow.count("--draft=false") == 2
     assert "node_modules" not in renderer
     assert "createRequire" not in renderer
 
