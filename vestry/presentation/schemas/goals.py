@@ -36,10 +36,12 @@ class GoalLifecycleState(StrEnum):
     ARCHIVED = "archived"
 
 
-class GoalImportance(StrEnum):
-    ESSENTIAL = "essential"
-    STANDARD = "standard"
-    ASPIRATIONAL = "aspirational"
+class GoalPriority(StrEnum):
+    NONE = "none"
+    URGENT = "urgent"
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
 
 
 class GoalFactorDirection(StrEnum):
@@ -278,7 +280,7 @@ class GoalDefinitionInput(BaseModel):
 
     title: str = Field(min_length=1, max_length=255)
     purpose: str | None = Field(default=None, max_length=2000)
-    importance: GoalImportance = GoalImportance.STANDARD
+    priority: GoalPriority = GoalPriority.NONE
     effective_from: date
     factors: list[GoalFactorRuleInput] = Field(default_factory=list, max_length=12)
     funding_plan: GoalFundingPlanInput | None = None
@@ -353,7 +355,7 @@ class GoalDefinitionResponse(BaseModel):
     revision_number: int
     title: str
     purpose: str | None = None
-    importance: GoalImportance
+    priority: GoalPriority
     effective_from: date
     factors: list[GoalFactorRuleResponse]
     funding_plan: GoalFundingPlanInput | None = None
@@ -420,6 +422,23 @@ class GoalHealthSeriesScopePayload(BaseModel):
     reporting_currency: str
     goal_ids: list[str]
     factor_keys: list[str]
+    start_date: date
+    end_date: date
+    as_of: date
+    include_partial: bool
+    grain: Literal["month"]
+    evaluator_version: str
+
+
+class GoalMetricSeriesScopePayload(BaseModel):
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    scope_kind: Literal["goal_metric_series"]
+    ledger_id: str
+    timezone: str
+    reporting_currency: str
+    goal_id: str
+    factor_rule_ids: list[str]
     start_date: date
     end_date: date
     as_of: date
@@ -776,10 +795,17 @@ class GoalHealthSeriesResponse(BaseModel):
     goal_id: str
     title: str
     lifecycle_state: GoalLifecycleState
-    importance: GoalImportance
+    priority: GoalPriority
     current_or_last_health: GoalHealth | None = None
     weakest_factor_rule_id: str | None = None
+    point_count: int = Field(ge=0)
     points: list[GoalHealthSeriesPoint]
+
+    @model_validator(mode="after")
+    def _validate_point_count(self) -> Self:
+        if self.point_count != len(self.points):
+            raise ValueError("Goal health-series point count does not match points")
+        return self
 
 
 class GoalHealthSeriesBatchResponse(BaseModel):
@@ -788,6 +814,37 @@ class GoalHealthSeriesBatchResponse(BaseModel):
     series: list[GoalHealthSeriesResponse]
     grain: Literal["month"]
     scope_payload: GoalHealthSeriesScopePayload
+    scope_fingerprint: str
+    as_of: date
+    freshness: GoalFreshness
+
+
+class GoalMetricSeriesPoint(BaseModel):
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    period_end: date
+    period_state: GoalPeriodState
+    observation: GoalFactorObservationResponse
+
+
+class GoalMetricFactorSeries(BaseModel):
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    factor_rule_id: str
+    metric_key: str
+    label: str
+    unit: str
+    points: list[GoalMetricSeriesPoint]
+
+
+class GoalMetricSeriesResponse(BaseModel):
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    goal_id: str
+    title: str
+    series: list[GoalMetricFactorSeries]
+    grain: Literal["month"]
+    scope_payload: GoalMetricSeriesScopePayload
     scope_fingerprint: str
     as_of: date
     freshness: GoalFreshness

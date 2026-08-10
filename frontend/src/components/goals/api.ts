@@ -5,7 +5,9 @@ import {
   createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost,
   createGoalGoalsPost,
   getGoalFactorCatalogGoalsFactorsCatalogGet,
+  getGoalGoalsGoalIdGet,
   getGoalHealthSeriesBatchGoalsHealthSeriesGet,
+  getGoalMetricSeriesGoalsGoalIdMetricSeriesGet,
   getGoalPortfolioGoalsPortfolioGet,
   previewFundedGoalArchiveGoalsGoalIdArchivePreviewPost,
   previewGoalContributionGoalsGoalIdContributionsPreviewPost,
@@ -23,64 +25,64 @@ import type {
   GoalArchivePreviewRequest as GeneratedGoalArchivePreviewRequest,
   GoalArchiveRequest as GeneratedGoalArchiveRequest,
   GoalArchiveReturnLeg as GeneratedGoalArchiveReturnLeg,
-  GoalArchiveWriteCommand,
-  GoalAssessmentResponse,
   GoalAssessmentScopePayload as GeneratedGoalAssessmentScopePayload,
   GoalCompleteness as GeneratedGoalCompleteness,
-  GoalContributionRequest,
   GoalCreateRequest as GeneratedGoalCreateRequest,
   GoalDataAvailability as GeneratedGoalDataAvailability,
   GoalDefinitionInput as GeneratedGoalDefinitionInput,
-  GoalDefinitionResponse,
-  GoalExpectedOperationalState,
-  GoalFactorAssessmentResponse,
   GoalFactorCatalogItem as GeneratedGoalFactorCatalogItem,
   GoalFactorCatalogResponse as GeneratedGoalFactorCatalogResponse,
   GoalFactorDirection as GeneratedGoalFactorDirection,
-  GoalFactorObservationResponse,
   GoalFactorRole as GeneratedGoalFactorRole,
   GoalFactorRuleInput as GeneratedGoalFactorRuleInput,
-  GoalFactorRuleResponse,
   GoalFactorScope as GeneratedGoalFactorScope,
   GoalFactorWindow as GeneratedGoalFactorWindow,
   GoalFreshness as GeneratedGoalFreshness,
-  GoalFundingAccountResponse,
-  GoalFundingBindRequest,
   GoalFundingBindingActionability as GeneratedGoalFundingBindingActionability,
-  GoalFundingBindingPreviewRequest,
   GoalFundingMode as GeneratedGoalFundingMode,
-  GoalFundingPlanInput,
   GoalFundingProgressScopePayload as GeneratedGoalFundingProgressScopePayload,
-  GoalFundingRebindRequest,
-  GoalFundingResponse,
-  GoalFundingSourceResponse,
-  GoalFundingStatus,
-  GoalFundingUnbindRequest,
   GoalFundsMutationResponse as GeneratedGoalFundsMutationResponse,
   GoalHealth as GeneratedGoalHealth,
   GoalHealthEffect as GeneratedGoalHealthEffect,
-  GoalHealthInputResponse,
-  GoalHealthSeriesBatchResponse,
   GoalHealthSeriesPoint as GeneratedGoalHealthSeriesPoint,
-  GoalHealthSeriesResponse,
   GoalHealthSeriesScopePayload as GeneratedGoalHealthSeriesScopePayload,
-  GoalImportance as GeneratedGoalImportance,
   GoalLifecycleState as GeneratedGoalLifecycleState,
-  GoalLifecycleTransitionRequest,
+  GoalMetricSeriesResponse as GeneratedGoalMetricSeriesResponse,
   GoalMutationResponse as GeneratedGoalMutationResponse,
   GoalObservationScopePayload as GeneratedGoalObservationScopePayload,
   GoalPeriodState as GeneratedGoalPeriodState,
   GoalPortfolioResponse as GeneratedGoalPortfolioResponse,
-  GoalReleaseRequest,
-  GoalResponse,
+  GoalPriority as GeneratedGoalPriority,
   GoalTransferPreview as GeneratedGoalTransferPreview,
   GoalTransferQuote as GeneratedGoalTransferQuote,
+  GoalArchiveWriteCommand,
+  GoalAssessmentResponse,
+  GoalContributionRequest,
+  GoalDefinitionResponse,
+  GoalExpectedOperationalState,
+  GoalFactorAssessmentResponse,
+  GoalFactorObservationResponse,
+  GoalFactorRuleResponse,
+  GoalFundingAccountResponse,
+  GoalFundingBindRequest,
+  GoalFundingBindingPreviewRequest,
+  GoalFundingPlanInput,
+  GoalFundingRebindRequest,
+  GoalFundingResponse,
+  GoalFundingSourceResponse,
+  GoalFundingUnbindRequest,
+  GoalHealthInputResponse,
+  GoalHealthSeriesBatchResponse,
+  GoalHealthSeriesResponse,
+  GoalLifecycleTransitionRequest,
+  GoalReleaseRequest,
+  GoalResponse,
   GoalTransferWriteCommand,
 } from '@/shared/api/generated/model'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export type GoalLifecycleState = GeneratedGoalLifecycleState
-export type GoalImportance = GeneratedGoalImportance
+export type GoalPriority = GeneratedGoalPriority
 export type GoalHealth = GeneratedGoalHealth
 export type GoalCompleteness = GeneratedGoalCompleteness
 export type GoalFactorDirection = GeneratedGoalFactorDirection
@@ -114,6 +116,7 @@ export type GoalHealthSeriesPoint = GeneratedGoalHealthSeriesPoint
 export type GoalHealthSeries = GoalHealthSeriesResponse
 export type GoalHealthSeriesScopePayload = GeneratedGoalHealthSeriesScopePayload
 export type GoalHealthSeriesBatch = GoalHealthSeriesBatchResponse
+export type GoalMetricSeries = GeneratedGoalMetricSeriesResponse
 export type GoalFactorCatalogItem = GeneratedGoalFactorCatalogItem
 export type GoalFactorCatalogResponse = GeneratedGoalFactorCatalogResponse
 export type GoalDefinitionInput = GeneratedGoalDefinitionInput
@@ -153,6 +156,12 @@ export const goalKeys = {
   definition: (goalId: string) => [...goalKeys.all, 'definition', goalId] as const,
   healthSeriesBatch: (goalIds: string[], startDate?: string, endDate?: string) =>
     [...goalKeys.all, 'health-series-batch', ...goalIds, startDate, endDate] as const,
+  metricSeries: (
+    goalId: string,
+    startDate?: string,
+    endDate?: string,
+    factorRuleIds?: readonly string[]
+  ) => [...goalKeys.all, 'metric-series', goalId, startDate, endDate, factorRuleIds] as const,
   factorCatalog: [...['goals'], 'factor-catalog'] as const,
 }
 
@@ -169,6 +178,14 @@ export function useGoals(
     queryFn: () => getGoalPortfolioGoalsPortfolioGet({ lifecycle_states: [...lifecycleStates] }),
     staleTime: 0,
     refetchOnMount: 'always',
+  })
+}
+
+export function useGoal(goalId: string | null) {
+  return useQuery({
+    queryKey: goalKeys.definition(goalId ?? ''),
+    queryFn: () => getGoalGoalsGoalIdGet(goalId ?? ''),
+    enabled: Boolean(goalId),
   })
 }
 
@@ -197,6 +214,29 @@ export function useGoalHealthSeriesBatch(
         include_partial: true,
       }),
     enabled: goalIds.length > 0,
+  })
+}
+
+export function useGoalMetricSeries(
+  goalId: string | null,
+  range?: { startDate?: string; endDate?: string; factorRuleIds?: string[] }
+) {
+  return useQuery({
+    queryKey: goalKeys.metricSeries(
+      goalId ?? '',
+      range?.startDate,
+      range?.endDate,
+      range?.factorRuleIds
+    ),
+    queryFn: () =>
+      getGoalMetricSeriesGoalsGoalIdMetricSeriesGet(goalId ?? '', {
+        factor_rule_ids: range?.factorRuleIds,
+        start_date: range?.startDate,
+        end_date: range?.endDate,
+        include_partial: true,
+      }),
+    enabled: Boolean(goalId),
+    placeholderData: (previousData) => previousData,
   })
 }
 

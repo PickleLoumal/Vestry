@@ -27,7 +27,7 @@ def definition(**overrides) -> dict:
     value = {
         "title": "Emergency resilience",
         "purpose": "Keep household liquidity resilient.",
-        "importance": "standard",
+        "priority": "medium",
         "effective_from": date(2026, 8, 7).isoformat(),
         "factors": [factor()],
     }
@@ -44,10 +44,10 @@ def create_request_payload(**overrides) -> dict:
     return payload
 
 
-def test_goal_create_is_always_draft_and_accepts_no_lifecycle_input() -> None:
+def test_goal_create_keeps_lifecycle_server_owned() -> None:
     request = GoalCreateRequest.model_validate(create_request_payload())
     assert "lifecycle_state" not in type(request).model_fields
-    assert request.definition.importance.value == "standard"
+    assert request.definition.priority.value == "medium"
     assert request.definition.factors[0].healthy_boundary == 6
 
     with pytest.raises(ValidationError, match="lifecycle_state"):
@@ -69,9 +69,7 @@ def test_definition_rejects_duplicate_factor_window() -> None:
     with pytest.raises(ValidationError, match="cannot repeat"):
         GoalCreateRequest.model_validate(
             create_request_payload(
-                definition=definition(
-                    factors=[factor(), factor(role="supporting")]
-                ),
+                definition=definition(factors=[factor(), factor(role="supporting")]),
             )
         )
 

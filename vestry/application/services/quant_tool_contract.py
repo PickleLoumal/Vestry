@@ -359,11 +359,45 @@ class QuantAccountSnapshot(_StrictQuantModel):
     last_activity_date: str | None = None
 
 
-class QuantFormulaInput(_StrictQuantModel):
+class QuantFormulaEvidenceInput(_StrictQuantModel):
     name: str
     value: str
-    evidence_alias: str | None = None
-    quantity_identity: dict[str, Any] | None = None
+    source: Literal["evidence"]
+    evidence_alias: str
+    unit: str
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    quantity_identity: dict[str, Any]
+
+
+class QuantFormulaAnalysisHorizonInput(_StrictQuantModel):
+    name: str
+    value: str
+    source: Literal["constant"]
+    unit: Literal["day"]
+    dimension: Literal["day"]
+    provenance: Literal["analysis_horizon"]
+    start_date: str
+    end_date: str
+    day_count: Literal["inclusive", "exclusive_start"]
+    quantity_identity: dict[str, Any]
+
+
+class QuantFormulaUnitConversionInput(_StrictQuantModel):
+    name: str
+    value: str
+    source: Literal["constant"]
+    unit: Literal["scalar", "month"]
+    dimension: Literal["scalar", "month"]
+    provenance: Literal["unit_conversion"]
+    conversion: Literal["ratio_to_percentage", "months_per_year"]
+    quantity_identity: dict[str, Any]
+
+
+QuantFormulaInput = (
+    QuantFormulaEvidenceInput
+    | QuantFormulaAnalysisHorizonInput
+    | QuantFormulaUnitConversionInput
+)
 
 
 class QuantFormulaResult(_StrictQuantModel):

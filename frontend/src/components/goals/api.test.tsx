@@ -35,6 +35,7 @@ import {
   useGoalFactorCatalog,
   useGoalHealthSeries,
   useGoalHealthSeriesBatch,
+  useGoalMetricSeries,
   useGoals,
   useMoveGoalFunds,
   usePreviewGoalArchive,
@@ -113,7 +114,7 @@ describe('Goal API', () => {
           goal_id: 'goal-one',
           title: 'Goal one',
           lifecycle_state: 'active',
-          importance: 'standard',
+          priority: 'medium',
           current_or_last_health: null,
           weakest_factor_rule_id: null,
           points: [],
@@ -133,6 +134,25 @@ describe('Goal API', () => {
     await waitFor(() => expect(series.result.current.data?.goal_id).toBe('goal-one'))
     expect(mocks.customFetch).toHaveBeenCalledWith(
       '/goals/health-series?goal_ids=goal-one&include_partial=true',
+      { method: 'GET' }
+    )
+  })
+
+  it('reads Goal analytics from metric history instead of revision health history', async () => {
+    mocks.customFetch.mockResolvedValue({ goal_id: 'goal-one', series: [] })
+
+    renderHook(
+      () =>
+        useGoalMetricSeries('goal-one', {
+          startDate: '2026-05-07',
+          endDate: '2026-08-07',
+        }),
+      { wrapper: createWrapper() }
+    )
+
+    await waitFor(() => expect(mocks.customFetch).toHaveBeenCalledOnce())
+    expect(mocks.customFetch).toHaveBeenCalledWith(
+      '/goals/goal-one/metric-series?start_date=2026-05-07&end_date=2026-08-07&include_partial=true',
       { method: 'GET' }
     )
   })

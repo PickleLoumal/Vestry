@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import inspect
 
+from vestry.ledger.models import SubscriptionModel
 from vestry.ledger.repositories.subscription import (
     InvalidSubscriptionMoneyError,
     LedgerSubscriptionRepository,
@@ -41,6 +43,33 @@ class _AutoPostSession:
     async def begin_nested(self):
         raise AssertionError("invalid money must fail before posting")
         yield
+
+
+@pytest.mark.asyncio
+async def test_subscription_serializer_refreshes_server_updated_timestamp() -> None:
+    updated_at = datetime(2026, 8, 10, tzinfo=timezone.utc)
+    row = SubscriptionModel(
+        name="Linear",
+        amount=Decimal("36"),
+        currency="USD",
+        account_id=uuid4(),
+        tags=[],
+        updated_at=updated_at,
+    )
+    state = inspect(row)
+    state.expired_attributes.add("updated_at")
+    row.__dict__.pop("updated_at", None)
+    session = SimpleNamespace(refresh=AsyncMock())
+
+    await LedgerSubscriptionRepository._refresh_server_managed_fields(
+        session=session,
+        row=row,
+    )
+
+    session.refresh.assert_awaited_once_with(
+        row,
+        attribute_names=["updated_at"],
+    )
 
 
 @pytest.mark.parametrize(

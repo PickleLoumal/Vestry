@@ -16,8 +16,16 @@ from vestry.application.services.goal_funding_actions import (
     GoalTransferQuote,
     GoalTransferWriteCommand,
 )
+from vestry.application.services.goal_tool_contract import (
+    goal_proposal_input_schema,
+)
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.proposals_store import InMemoryProposalStore
+from vestry.orchestrator.tool_contract import ToolDef
+from vestry.orchestrator.tool_invocation import (
+    ToolInvocationResolutionError,
+    validate_tool_arguments,
+)
 
 
 def _receipt(*, key: str, kind: str) -> dict[str, Any]:
@@ -51,7 +59,7 @@ def _goal_row(
             "revision_number": 1,
             "title": "Emergency fund",
             "purpose": "Keep liquid reserves available.",
-            "importance": "essential",
+            "priority": "high",
             "effective_from": "2026-08-07",
             "factors": [],
             "funding_plan": {"currency": "HKD", "target_amount": "10000"},
@@ -207,6 +215,7 @@ async def test_goal_binding_proposal_uses_shared_typed_actionability(
     assert details["goal_title"] == "Emergency fund"
     assert details["plan_currency"] == "HKD"
     assert details["current_funding_amount"] == "0.00"
+    assert ("reason" in payload) is (action != "bind")
     assert "before_binding" not in details
     assert "after_binding" not in details
     assert calls == [
@@ -219,6 +228,149 @@ async def test_goal_binding_proposal_uses_shared_typed_actionability(
             ),
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_bind_reason_is_rejected_with_the_exact_runtime_field_path() -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    proposal_service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={},
+    )
+    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(
+        proposal_service
+    )
+    raw_handler = handlers["propose_goal_funding_binding_change"]
+    runtime_handler = build_runtime_tool_handlers(
+        custom_tool_handlers={
+            "propose_goal_funding_binding_change": raw_handler,
+        },
+        attribution_run=AttributionRun.open(
+            run_id="run-bind-reason-contract",
+            session_id="session-bind-reason-contract",
+        ),
+    )["propose_goal_funding_binding_change"]
+
+    output = await runtime_handler(
+        {
+            "action": "bind",
+            "goal_id": "goal-1",
+            "funding_mode": "virtual",
+            "reason": "This field belongs only to rebind or unbind.",
+        },
+        call_id="call-bind-reason-contract",
+    )
+
+    assert output["error_type"] == "tool_contract_validation"
+    assert output["validation_path"] == "$.reason"
+    assert output["validation_keyword"] == "extra_forbidden"
+    assert output["validation_issues"] == [
+        {
+            "path": "$.reason",
+            "code": "extra_forbidden",
+        }
+    ]
+
+
+def test_bind_reason_is_rejected_by_the_public_tool_schema_at_reason() -> None:
+    tool_def = ToolDef(
+        name="propose_goal_funding_binding_change",
+        input_schema=goal_proposal_input_schema(
+            "propose_goal_funding_binding_change"
+        ),
+        handler=None,
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        validate_tool_arguments(
+            tool_def,
+            {
+                "action": "bind",
+                "goal_id": "goal-1",
+                "funding_mode": "virtual",
+                "reason": "Only rebind and unbind accept this field.",
+            },
+        )
+
+    assert raised.value.code == "schema_validation_failed"
+    assert raised.value.details == {
+        "tool_ref": "propose_goal_funding_binding_change@1",
+        "validation_path": "$.reason",
+        "validation_keyword": "additionalProperties",
+    }
+
+
+@pytest.mark.parametrize(
+    ("arguments", "path", "keyword"),
+    (
+        (
+            {"action": "bind", "goal_id": "goal-1"},
+            "$.funding_mode",
+            "required",
+        ),
+        (
+            {
+                "action": "bind",
+                "goal_id": "goal-1",
+                "funding_mode": "existing",
+            },
+            "$.existing_account_id",
+            "required",
+        ),
+        (
+            {
+                "action": "bind",
+                "goal_id": "goal-1",
+                "funding_mode": "cash",
+            },
+            "$.funding_mode",
+            "enum",
+        ),
+    ),
+)
+def test_goal_funding_public_union_reports_the_owned_field(
+    arguments: dict[str, Any],
+    path: str,
+    keyword: str,
+) -> None:
+    tool_def = ToolDef(
+        name="propose_goal_funding_binding_change",
+        input_schema=goal_proposal_input_schema(
+            "propose_goal_funding_binding_change"
+        ),
+        handler=None,
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        validate_tool_arguments(tool_def, arguments)
+
+    assert raised.value.details["validation_path"] == path
+    assert raised.value.details["validation_keyword"] == keyword
+
+
+def test_goal_transfer_public_union_reports_the_missing_fee_pair_field() -> None:
+    tool_def = ToolDef(
+        name="propose_goal_funds_transfer",
+        input_schema=goal_proposal_input_schema("propose_goal_funds_transfer"),
+        handler=None,
+    )
+
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        validate_tool_arguments(
+            tool_def,
+            {
+                "action": "contribute",
+                "goal_id": "goal-1",
+                "source_account_id": "source-account",
+                "amount": "1000.00",
+                "fx_fee_amount": "10.00",
+            },
+        )
+
+    assert raised.value.details["validation_path"] == "$.fx_fee_currency"
+    assert raised.value.details["validation_keyword"] == "required"
 
 
 @pytest.mark.asyncio
@@ -329,10 +481,12 @@ async def test_goal_create_revision_rotates_key_once_and_retry_reuses_it(
     class Goals:
         async def create(self, payload: dict[str, Any]) -> dict[str, Any]:
             created_payloads.append(payload)
-            return _goal_row(
+            row = _goal_row(
                 receipt_key=str(payload["idempotency_key"]),
                 receipt_kind="create",
             )
+            row["ledger_id"] = "ledger-1"
+            return row
 
     monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
     monkeypatch.setattr(ledger_tools, "LedgerGoalRepository", Goals)
@@ -341,7 +495,7 @@ async def test_goal_create_revision_rotates_key_once_and_retry_reuses_it(
     definition = {
         "title": "Emergency fund",
         "purpose": "Keep liquid reserves available.",
-        "importance": "essential",
+        "priority": "high",
         "effective_from": "2026-08-07",
         "factors": [],
         "funding_plan": {"currency": "HKD", "target_amount": "10000"},
@@ -382,6 +536,7 @@ async def test_goal_create_revision_rotates_key_once_and_retry_reuses_it(
     assert approved.status == replay.status == "approved"
     assert len(created_payloads) == 1
     assert created_payloads[0]["idempotency_key"] == edited_key
+    assert set(created_payloads[0]) == {"idempotency_key", "definition"}
     execution = approved.items[0].execution_result
     assert execution is not None
     assert execution["command_receipt"]["idempotency_key"] == edited_key

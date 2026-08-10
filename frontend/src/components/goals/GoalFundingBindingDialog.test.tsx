@@ -43,7 +43,7 @@ const goal: Goal = {
     revision_number: 1,
     title: 'Japan trip',
     purpose: null,
-    importance: 'standard',
+    priority: 'medium',
     effective_from: '2026-08-07',
     factors: [],
     funding_plan: { currency: 'JPY', target_amount: '500000' },

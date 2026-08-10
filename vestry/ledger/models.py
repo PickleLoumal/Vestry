@@ -123,9 +123,7 @@ class LedgerModel(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     reporting_currency: Mapped[str] = mapped_column(String(3), nullable=False)
-    owner_user_id: Mapped[str | None] = mapped_column(
-        String(64), nullable=True
-    )
+    owner_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -600,6 +598,8 @@ class CategoryModel(Base):
         backref=backref("children", viewonly=True),
         viewonly=True,
     )
+
+
 class JournalEntryModel(Base):
     __tablename__ = "journal_entries"
     __table_args__ = (
@@ -1530,15 +1530,11 @@ class InstallmentModel(Base):
         String(32), nullable=False, default="repayment_total"
     )
     input_amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
-    fee_basis: Mapped[str] = mapped_column(
-        String(24), nullable=False, default="none"
-    )
+    fee_basis: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
     fee_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
     contract_version: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
     repair_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    origin: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="manual"
-    )
+    origin: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
     origin_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     progress_basis: Mapped[str] = mapped_column(
         String(32), nullable=False, default="posted_transactions"
@@ -1574,9 +1570,7 @@ class InstallmentModel(Base):
         default=False,
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    idempotency_key: Mapped[str | None] = mapped_column(
-        String(255), nullable=True
-    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -1692,7 +1686,11 @@ class GoalModel(Base):
         index=True,
     )
     lifecycle_state: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="draft", server_default="draft", index=True
+        String(32),
+        nullable=False,
+        default="active",
+        server_default="active",
+        index=True,
     )
     current_definition_revision_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -1733,8 +1731,8 @@ class GoalDefinitionRevisionModel(Base):
             name="uq_goal_definition_revisions_goal_number",
         ),
         CheckConstraint(
-            "importance IN ('essential', 'standard', 'aspirational')",
-            name="ck_goal_definition_revisions_importance_valid",
+            "priority IN ('none', 'urgent', 'high', 'medium', 'low')",
+            name="ck_goal_definition_revisions_priority_valid",
         ),
         CheckConstraint(
             "revision_number > 0",
@@ -1746,15 +1744,15 @@ class GoalDefinitionRevisionModel(Base):
             name="fk_goal_definition_revisions_goal_ledger",
             ondelete="CASCADE",
         ),
-        Index("ix_goal_definition_revisions_goal_effective", "goal_id", "effective_from"),
+        Index(
+            "ix_goal_definition_revisions_goal_effective", "goal_id", "effective_from"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    goal_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
-    )
+    goal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     ledger_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         nullable=False,
@@ -1763,8 +1761,8 @@ class GoalDefinitionRevisionModel(Base):
     revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     purpose: Mapped[str | None] = mapped_column(Text, nullable=True)
-    importance: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="standard", server_default="standard"
+    priority: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="none", server_default="none"
     )
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
     metadata_json: Mapped[dict] = mapped_column(
@@ -1804,12 +1802,8 @@ class GoalLifecycleEventModel(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    goal_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
-    )
-    ledger_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
-    )
+    goal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    ledger_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     from_state: Mapped[str | None] = mapped_column(String(32), nullable=True)
     to_state: Mapped[str] = mapped_column(String(32), nullable=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1844,7 +1838,7 @@ class GoalFactorRuleModel(Base):
             name="ck_goal_factor_rules_metric_catalog_valid",
         ),
         CheckConstraint(
-            "scope = '{\"type\":\"ledger\"}'::jsonb",
+            'scope = \'{"type":"ledger"}\'::jsonb',
             name="ck_goal_factor_rules_scope_canonical",
         ),
         CheckConstraint(
@@ -1881,9 +1875,7 @@ class GoalFactorRuleModel(Base):
             "ux_goal_factor_rules_revision_primary",
             "definition_revision_id",
             unique=True,
-            postgresql_where=text(
-                "enabled = true AND presentation_role = 'primary'"
-            ),
+            postgresql_where=text("enabled = true AND presentation_role = 'primary'"),
         ),
     )
 
@@ -1895,9 +1887,7 @@ class GoalFactorRuleModel(Base):
         nullable=False,
         index=True,
     )
-    ledger_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
-    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     metric_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     identity_key: Mapped[str] = mapped_column(String(160), nullable=False)
     enabled: Mapped[bool] = mapped_column(
@@ -1909,7 +1899,11 @@ class GoalFactorRuleModel(Base):
         "scope", JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
     window_json: Mapped[dict] = mapped_column(
-        "window", JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+        "window",
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
     )
     presentation_role: Mapped[str] = mapped_column(String(32), nullable=False)
     health_effect: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -1964,9 +1958,7 @@ class GoalFundingBindingModel(Base):
         ),
     )
 
-    goal_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True
-    )
+    goal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     ledger_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), nullable=False, index=True
     )
@@ -1978,9 +1970,15 @@ class GoalFundingBindingModel(Base):
     revision_number: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
     )
-    active_binding: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
-    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    active_binding: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -2086,9 +2084,7 @@ class GoalCommandReceiptModel(Base):
     command_kind: Mapped[str] = mapped_column(String(64), nullable=False)
     payload_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     goal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    result_json: Mapped[dict | None] = mapped_column(
-        "result", JSONB, nullable=True
-    )
+    result_json: Mapped[dict | None] = mapped_column("result", JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -2127,7 +2123,9 @@ class GoalFundingRuleModel(Base):
     )
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     target_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class GoalAssessmentSnapshotModel(Base):
@@ -2198,9 +2196,7 @@ class GoalAssessmentSnapshotModel(Base):
         "source_identity", JSONB, nullable=False
     )
     availability: Mapped[str] = mapped_column(String(32), nullable=False)
-    assessment_json: Mapped[dict] = mapped_column(
-        "assessment", JSONB, nullable=False
-    )
+    assessment_json: Mapped[dict] = mapped_column("assessment", JSONB, nullable=False)
     captured_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

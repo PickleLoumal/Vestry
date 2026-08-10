@@ -329,9 +329,9 @@ _PROFILE_GOALS_DRAFT_SCHEMA = _draft_object_schema(
                 {
                     "draft_id": {"type": "string"},
                     "title": {"type": "string"},
-                    "importance": {
+                    "priority": {
                         "type": "string",
-                        "enum": ["essential", "standard", "aspirational"],
+                        "enum": ["none", "urgent", "high", "medium", "low"],
                     },
                     "factors": {
                         "type": "array",
@@ -351,7 +351,7 @@ _PROFILE_GOALS_DRAFT_SCHEMA = _draft_object_schema(
                 required=(
                     "draft_id",
                     "title",
-                    "importance",
+                    "priority",
                     "factors",
                     "effective_from",
                 ),

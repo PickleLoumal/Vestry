@@ -7,7 +7,12 @@ from decimal import Decimal
 import pytest
 
 from vestry.application.services.goal_assessment import GoalAssessmentService
+from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
 from vestry.ledger.repositories.fx import MissingFxRatesError
+from vestry.presentation.schemas.goals import (
+    GoalMetricSeriesResponse,
+    GoalObservationScopePayload,
+)
 
 
 def _factor(
@@ -52,7 +57,7 @@ def _revision(revision_id: str, effective_from: date, factor: dict) -> dict:
         "revision_number": int(revision_id.removeprefix("revision-")),
         "title": "Net worth target",
         "purpose": None,
-        "importance": "standard",
+        "priority": "medium",
         "effective_from": effective_from,
         "factors": [factor],
         "funding_plan": None,
@@ -203,6 +208,40 @@ class AnalyticsRepo:
 
 
 @pytest.mark.asyncio
+async def test_metric_series_uses_current_definition_across_the_requested_history() -> (
+    None
+):
+    """Goal analytics describes the metric, not only post-creation health."""
+
+    revision = _revision("revision-1", date(2026, 6, 1), _factor("factor-1"))
+    service = GoalAssessmentService(
+        goal_repository=GoalRepo([_goal("goal-1", revision)], {"goal-1": [revision]}),
+        analytics_repository=AnalyticsRepo(),
+    )
+
+    result = await service.metric_series(
+        "goal-1",
+        factor_rule_ids=("factor-1",),
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 7, 31),
+        include_partial=False,
+    )
+
+    assert result["goal_id"] == "goal-1"
+    assert [point["period_end"] for point in result["series"][0]["points"]] == [
+        date(2026, 5, 31),
+        date(2026, 6, 30),
+        date(2026, 7, 31),
+    ]
+    assert [
+        point["observation"]["canonical_value"]
+        for point in result["series"][0]["points"]
+    ] == [Decimal("100"), Decimal("100"), Decimal("100")]
+    validated = GoalMetricSeriesResponse.model_validate(result)
+    assert validated.scope_payload.factor_rule_ids == ["factor-1"]
+
+
+@pytest.mark.asyncio
 async def test_current_portfolio_uses_signed_gap_and_source_identity() -> None:
     revision = _revision("revision-1", date(2026, 6, 1), _factor("factor-1"))
     analytics = AnalyticsRepo()
@@ -222,6 +261,12 @@ async def test_current_portfolio_uses_signed_gap_and_source_identity() -> None:
         "ledger-goal-observation@2:"
     )
     assert len(factor["observation"]["scope_fingerprint"]) == 64
+    typed_scope = GoalObservationScopePayload.model_validate(
+        factor["observation"]["scope_payload"]
+    ).model_dump(mode="json")
+    assert factor["observation"]["scope_fingerprint"] == scope_fingerprint(
+        canonical_scope_payload(typed_scope)
+    )
 
 
 @pytest.mark.asyncio

@@ -27,7 +27,7 @@ class SessionEnvironment:
 @dataclass(frozen=True, slots=True)
 class ActiveGoalSummary:
     title: str
-    importance: str
+    priority: str
     lifecycle_state: str
     factor_monitoring: bool = True
     health_status: str | None = None

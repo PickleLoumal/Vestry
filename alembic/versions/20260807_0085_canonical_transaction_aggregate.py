@@ -2429,6 +2429,82 @@ def _capture_old_semantics() -> None:
 
     _execute_sql_batch(
         """
+        -- Legacy edits could update the transaction projection without
+        -- appending a Journal revision. Preserve the current user-visible
+        -- description in the Journal that becomes the sole read model.
+        UPDATE journal_entries AS journal
+        SET description = transaction.description
+        FROM transactions AS transaction
+        WHERE transaction.journal_entry_id = journal.id
+          AND journal.description IS DISTINCT FROM transaction.description;
+
+        -- The hard cut intentionally canonicalizes the legacy business-tag
+        -- vocabulary. Normalize the legacy projection before taking the
+        -- semantic snapshot so the final verifier compares canonical API
+        -- semantics with canonical API semantics rather than treating the
+        -- planned vocabulary conversion as data loss.
+        WITH expanded AS (
+            SELECT transaction.id,
+                   tag.ordinality,
+                   CASE tag.value
+                       WHEN 'fixed' THEN 'Fixed Expenses'
+                       WHEN 'Fixed' THEN 'Fixed Expenses'
+                       WHEN 'fixed expenses' THEN 'Fixed Expenses'
+                       WHEN '固定' THEN 'Fixed Expenses'
+                       WHEN '固定支出' THEN 'Fixed Expenses'
+                       WHEN 'daily' THEN 'Daily Expenses'
+                       WHEN 'Daily' THEN 'Daily Expenses'
+                       WHEN 'daily expenses' THEN 'Daily Expenses'
+                       WHEN '日常' THEN 'Daily Expenses'
+                       WHEN '日常开支' THEN 'Daily Expenses'
+                       WHEN 'exceptional' THEN 'Unexpected Expenses'
+                       WHEN 'Exceptional' THEN 'Unexpected Expenses'
+                       WHEN 'unexpected' THEN 'Unexpected Expenses'
+                       WHEN 'Unexpected' THEN 'Unexpected Expenses'
+                       WHEN 'unexpected expenses' THEN 'Unexpected Expenses'
+                       WHEN '意外' THEN 'Unexpected Expenses'
+                       WHEN '意外支出' THEN 'Unexpected Expenses'
+                       WHEN 'subscription' THEN NULL
+                       WHEN 'auto_post' THEN NULL
+                       WHEN 'installment' THEN NULL
+                       WHEN 'settle' THEN NULL
+                       WHEN 'credit-card-payment' THEN NULL
+                       WHEN '默认' THEN NULL
+                       WHEN 'cookie_balance_update' THEN NULL
+                       ELSE CASE
+                           WHEN tag.value LIKE 'cookie_refund_of:%' THEN NULL
+                           ELSE tag.value
+                       END
+                   END AS normalized
+            FROM transactions AS transaction
+            CROSS JOIN LATERAL jsonb_array_elements_text(transaction.tags)
+                WITH ORDINALITY AS tag(value, ordinality)
+        ), deduplicated AS (
+            SELECT id, normalized, min(ordinality) AS first_ordinality
+            FROM expanded
+            WHERE normalized IS NOT NULL
+            GROUP BY id, normalized
+        ), normalized AS (
+            SELECT transaction.id,
+                   COALESCE(
+                       jsonb_agg(
+                           deduplicated.normalized
+                           ORDER BY deduplicated.first_ordinality
+                       ) FILTER (
+                           WHERE deduplicated.normalized IS NOT NULL
+                       ),
+                       '[]'::jsonb
+                   ) AS tags
+            FROM transactions AS transaction
+            LEFT JOIN deduplicated ON deduplicated.id = transaction.id
+            GROUP BY transaction.id
+        )
+        UPDATE transactions AS transaction
+        SET tags = normalized.tags
+        FROM normalized
+        WHERE normalized.id = transaction.id
+          AND transaction.tags IS DISTINCT FROM normalized.tags;
+
         CREATE TEMP TABLE _vestry_transaction_semantic_before
         ON COMMIT DROP AS
         SELECT

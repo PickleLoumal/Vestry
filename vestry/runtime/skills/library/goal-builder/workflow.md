@@ -6,8 +6,8 @@ Call `goal_portfolio_read`. For a definition change, also call `goal_factor_cata
 
 ## 2. Classify the requested state change
 
-- Meaning, purpose, importance, factors, boundaries, windows, or funding target → definition change.
-- Draft/active/paused/archived → lifecycle transition.
+- Meaning, purpose, priority, factors, boundaries, windows, or funding target → definition change.
+- Active/paused/archived → lifecycle transition.
 - Bind/rebind/unbind a funding account → funding binding change.
 - Money entering or leaving an existing funding account → funds transfer.
 - Archive a Goal that has a funding binding → atomic archive.
@@ -18,9 +18,11 @@ Do not combine these into one generic change proposal. If the request genuinely 
 
 Use `ask_user_question` only for choices that change the definition or money movement. Derive a concise title when intent is clear. Never ask the user to choose a metric key the factor catalog or stated intent resolves.
 
+When the user explicitly asks to connect or bind a selected Goal to exactly one resolved `@account`, the material binding choices are already supplied. Resolve that account's authoritative id and currency, then call `propose_goal_funding_binding_change` with `action=bind`, `funding_mode=existing`, and `existing_account_id`. Do not ask the user to confirm the same Goal or account again, and do not call a balance tool as a prerequisite to binding.
+
 For a definition, establish:
 
-1. purpose and importance (`essential | standard | aspirational`);
+1. purpose and priority (`none | urgent | high | medium | low`);
 2. effective date;
 3. factors and observation windows;
 4. exactly one presentation-primary factor;
@@ -30,7 +32,9 @@ For a definition, establish:
 
 ## 4. Validate funding
 
-An existing binding uses the whole live balance of a dedicated real asset account. A virtual binding starts at zero and moves only through Goal funding operations. Its currency must match the current funding plan. An active binding prevents removing or changing the plan currency. For a currency change, release virtual funds, unbind, revise the definition, then bind again; do not describe this as one cross-currency rebind. For a contribution, verify source account, available balance, currency, settlement, and fee pair. Preserve source provenance.
+An existing binding uses the whole live balance of a dedicated real asset account. A virtual binding starts at zero and moves only through Goal funding operations. Its currency must match the current funding plan. An active binding prevents removing or changing the plan currency. For a currency change, release virtual funds, unbind, revise the definition, then bind again; do not describe this as one cross-currency rebind.
+
+Before any contribution or release proposal, the authoritative Goal read must show the active funding binding. If no binding exists, do not call `propose_goal_funds_transfer`: prepare the binding proposal first when the user supplied a resolvable account, and state that the requested transfer remains a separate action after binding approval. Only after a binding exists, verify the transfer account, available balance, currency, settlement, and fee pair. Preserve source provenance.
 
 ## 5. Propose once
 

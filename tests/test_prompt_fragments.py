@@ -56,7 +56,7 @@ def test_active_goals_fragment_renders_compact_factor_health():
             active_goals=(
                 ActiveGoalSummary(
                     title="Keep liquidity resilient",
-                    importance="essential",
+                    priority="high",
                     lifecycle_state="paused",
                     health_status="at_risk",
                     availability="partial",
@@ -76,7 +76,7 @@ def test_active_goals_fragment_renders_compact_factor_health():
     assert "## Monitoring Goals" in s
     assert "both active and paused Goals" in s
     assert "Keep liquidity resilient" in s
-    assert "importance: essential" in s
+    assert "priority: high" in s
     assert "lifecycle: paused" in s
     assert "health: at_risk" in s
     assert "availability: partial" in s
@@ -96,7 +96,7 @@ def test_active_goals_fragment_does_not_invent_health_for_funding_only_goal():
             active_goals=(
                 ActiveGoalSummary(
                     title="Emergency fund",
-                    importance="essential",
+                    priority="high",
                     lifecycle_state="active",
                     factor_monitoring=False,
                     funding_status="below_target",
@@ -119,7 +119,7 @@ def test_active_goals_fragment_keeps_funding_status_for_combined_goal():
             active_goals=(
                 ActiveGoalSummary(
                     title="Emergency resilience",
-                    importance="essential",
+                    priority="high",
                     lifecycle_state="active",
                     factor_monitoring=True,
                     health_status="healthy",

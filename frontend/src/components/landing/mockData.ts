@@ -945,9 +945,9 @@ export const DEMO_GOAL_CREATE_GROUP: ProposalGroupView = {
           goal_id: null,
           title: 'Build a six-month safety net',
           purpose: 'Maintain enough liquid assets to cover household expenses.',
-          importance: 'essential',
+          priority: 'high',
           effective_from: '2026-06-09',
-          lifecycle_state: 'draft',
+          lifecycle_state: 'active',
           factors: [
             {
               metric_key: 'liquidity_coverage_months',
@@ -987,7 +987,7 @@ export const DEMO_GOAL_CREATE_GROUP: ProposalGroupView = {
           },
         },
         impact_snapshot: {
-          importance: 'essential',
+          priority: 'high',
           factor_count: 1,
           target_amount: '150000',
           currency: 'HKD',
@@ -998,7 +998,7 @@ export const DEMO_GOAL_CREATE_GROUP: ProposalGroupView = {
           definition: {
             title: 'Build a six-month safety net',
             purpose: 'Maintain enough liquid assets to cover household expenses.',
-            importance: 'essential',
+            priority: 'high',
             effective_from: '2026-06-09',
             factors: [
               {
@@ -1050,7 +1050,7 @@ export const DEMO_GOAL_UPDATE_GROUP: ProposalGroupView = {
           goal_id: 'demo-goal-safety-net',
           title: 'Build an eight-month safety net',
           purpose: 'Maintain enough liquid assets to cover household expenses.',
-          importance: 'essential',
+          priority: 'high',
           effective_from: '2026-06-09',
           lifecycle_state: 'active',
           factors: [
@@ -1092,7 +1092,7 @@ export const DEMO_GOAL_UPDATE_GROUP: ProposalGroupView = {
           },
         },
         impact_snapshot: {
-          importance: 'essential',
+          priority: 'high',
           factor_count: 1,
           target_amount: '200000',
           currency: 'HKD',
@@ -1109,7 +1109,7 @@ export const DEMO_GOAL_UPDATE_GROUP: ProposalGroupView = {
           definition: {
             title: 'Build an eight-month safety net',
             purpose: 'Maintain enough liquid assets to cover household expenses.',
-            importance: 'essential',
+            priority: 'high',
             effective_from: '2026-06-09',
             factors: [
               {

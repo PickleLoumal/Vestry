@@ -19,7 +19,7 @@ def _definition(*, target_amount: object = "100000") -> dict[str, object]:
     return {
         "title": "Emergency fund",
         "purpose": "Maintain liquid reserves.",
-        "importance": "standard",
+        "priority": "medium",
         "effective_from": "2026-08-07",
         "factors": [],
         "funding_plan": {

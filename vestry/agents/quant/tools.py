@@ -1557,6 +1557,7 @@ async def quant_eval_formula_impl(
                 continue
             context[key] = supplied
             input_metadata[key] = {
+                "source": "evidence",
                 "evidence_alias": alias.strip(),
                 "unit": canonical_quantity.canonical_unit,
                 "currency": canonical_quantity.currency,

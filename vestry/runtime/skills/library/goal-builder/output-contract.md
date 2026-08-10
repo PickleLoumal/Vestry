@@ -6,7 +6,7 @@ Use `ask_user_question`, normally one atomic decision per question. Put the ledg
 
 ## Definition proposal
 
-`propose_goal_definition_change` accepts `action: create | revise`, an optional `goal_id` for revise, and one closed, complete `definition` containing title, purpose, importance, effective date, factor rules, and optional `funding_plan`. Creation always produces a draft Goal; lifecycle is not an input to this tool. Importance is exactly `essential | standard | aspirational`. A funding plan carries required ISO currency plus an optional positive target amount; it never binds an account or moves money. A revision replaces the whole definition; it is not a patch. Arbitrary metadata is not an AI-authored definition field.
+`propose_goal_definition_change` accepts `action: create | revise`, an optional `goal_id` for revise, and one closed, complete `definition` containing title, purpose, priority, effective date, factor rules, and optional `funding_plan`. Creation always produces an active Goal; lifecycle is not an input to this tool. Priority is exactly `none | urgent | high | medium | low`; it orders attention but never overrides factor health or data availability. A funding plan carries required ISO currency plus an optional positive target amount; it never binds an account or moves money. A revision replaces the whole definition; it is not a patch. Arbitrary metadata is not an AI-authored definition field.
 
 A definition has exactly one of three legitimate shapes: factor-only, funding-only, or combined factor-and-funding. Funding-only has no factor health; combined preserves factor health and funding progress as separate dimensions.
 
@@ -14,7 +14,7 @@ Every factor supplies `metric_key`, revisioned `enabled`, ledger scope, window, 
 
 ## Lifecycle proposal
 
-`propose_goal_lifecycle_transition` accepts `goal_id`, `to_state`, and optional reason. It never changes health or funding status, never transitions back to draft, and cannot archive a Goal with a funding binding.
+`propose_goal_lifecycle_transition` accepts `goal_id`, `to_state`, and optional reason. It changes only between active, paused, and archived; it never changes health or funding status and cannot archive a Goal with a funding binding.
 
 ## Funding binding proposal
 

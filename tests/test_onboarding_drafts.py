@@ -61,7 +61,7 @@ def test_profile_confirm_tolerates_forward_compatible_draft_fields() -> None:
                 {
                     "draft_id": "goal-1",
                     "title": "Emergency fund",
-                    "importance": "standard",
+                    "priority": "medium",
                     "effective_from": "2026-08-07",
                     "factors": [
                         {

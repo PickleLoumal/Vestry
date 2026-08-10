@@ -1534,13 +1534,6 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
     return _materialize_observations(rows)
 
 
-# no-evidence extractors for tools that return non-numeric or structural data
-
-
-def extract_no_evidence(_payload: dict[str, Any]) -> list[EvidenceObservation]:
-    return []
-
-
 __all__ = [
     "extract_allocation_evidence",
     "extract_anomaly_evidence",
@@ -1557,7 +1550,6 @@ __all__ = [
     "extract_macro_evidence",
     "extract_market_evidence",
     "extract_market_history_evidence",
-    "extract_no_evidence",
     "extract_portfolio_risk_evidence",
     "extract_prepay_vs_invest_evidence",
     "extract_runway_projection_evidence",

@@ -10,9 +10,11 @@ import pytest
 
 from vestry.domain.goals import GoalCommandStateConflictError
 from vestry.ledger.models import (
+    AccountModel,
     GoalDefinitionRevisionModel,
     GoalFactorRuleModel,
     GoalFundingBindingModel,
+    GoalFundingRuleModel,
     GoalLifecycleEventModel,
     GoalModel,
 )
@@ -39,7 +41,7 @@ def _rows():
         revision_number=2,
         title="Emergency resilience",
         purpose="Maintain liquid coverage.",
-        importance="standard",
+        priority="medium",
         effective_from=date(2026, 8, 1),
         metadata_json={},
         recorded_at=now,
@@ -93,6 +95,82 @@ def test_goal_projection_excludes_funded_archive_from_ordinary_targets() -> None
     )
 
     assert funded["allowed_lifecycle_targets"] == ["paused"]
+
+
+@pytest.mark.asyncio
+async def test_funding_scope_serializes_business_date_before_fingerprinting(
+    monkeypatch,
+) -> None:
+    ledger_id, goal, revision, _ = _rows()
+    account = AccountModel(
+        id=uuid4(),
+        ledger_id=ledger_id,
+        name="Emergency fund",
+        type="asset",
+        currency="HKD",
+        opening_balance=Decimal("0"),
+    )
+    binding = GoalFundingBindingModel(
+        goal_id=goal.id,
+        ledger_id=ledger_id,
+        funding_account_id=account.id,
+        funding_mode="existing",
+        currency="HKD",
+        revision_number=1,
+        active_binding=True,
+    )
+    funding_rule = GoalFundingRuleModel(
+        definition_revision_id=revision.id,
+        ledger_id=ledger_id,
+        currency="HKD",
+        target_amount=Decimal("10000"),
+    )
+
+    class QueryResult:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._rows
+
+    class Session:
+        def __init__(self):
+            self._results = iter(
+                (
+                    QueryResult([binding]),
+                    QueryResult([account]),
+                    QueryResult([]),
+                    QueryResult([funding_rule]),
+                )
+            )
+
+        async def execute(self, _query):
+            return next(self._results)
+
+    async def balances(**_kwargs):
+        return {account.id: Decimal("2500")}
+
+    business_date = date(2026, 8, 10)
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.goal.compute_account_balances",
+        balances,
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.goal.ledger_business_date",
+        lambda: business_date,
+    )
+
+    result = await LedgerGoalRepository()._funding_by_goal_id(
+        Session(), ledger_id, [goal]
+    )
+
+    funding = result[str(goal.id)]
+    assert funding["as_of"] == business_date
+    assert funding["scope_payload"]["as_of"] == business_date.isoformat()
+    assert funding["scope_fingerprint"]
 
 
 @pytest.mark.asyncio

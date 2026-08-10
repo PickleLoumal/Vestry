@@ -113,12 +113,23 @@ def test_goal_ai_write_surface_is_split_by_state_machine() -> None:
     assert "propose_goal_change" not in handlers
     definition = schema_by_name["propose_goal_definition_change"]
     lifecycle = schema_by_name["propose_goal_lifecycle_transition"]
-    assert set(definition["parameters"]["properties"]) >= {
-        "action",
-        "goal_id",
-        "definition",
-    }
-    assert "status" not in definition["parameters"]["properties"]
+    definition_variants = definition["parameters"]["anyOf"]
+    assert {
+        variant["properties"]["action"]["enum"][0]
+        for variant in definition_variants
+    } == {"create", "revise"}
+    assert all("definition" in variant["properties"] for variant in definition_variants)
+    assert all("status" not in variant["properties"] for variant in definition_variants)
+    assert "goal_id" not in next(
+        variant["properties"]
+        for variant in definition_variants
+        if variant["properties"]["action"]["enum"] == ["create"]
+    )
+    assert "goal_id" in next(
+        variant["properties"]
+        for variant in definition_variants
+        if variant["properties"]["action"]["enum"] == ["revise"]
+    )
     assert set(lifecycle["parameters"]["properties"]) >= {
         "goal_id",
         "to_state",
@@ -129,16 +140,16 @@ def test_goal_ai_write_surface_is_split_by_state_machine() -> None:
         "paused",
         "archived",
     ]
-    binding_properties = schema_by_name[
+    binding_variants = schema_by_name[
         "propose_goal_funding_binding_change"
-    ]["parameters"]["properties"]
-    assert "currency" not in binding_properties
+    ]["parameters"]["anyOf"]
+    assert all("currency" not in variant["properties"] for variant in binding_variants)
     assert "factor-only, funding-only, or combined factor-and-funding Goal" in (
         definition["description"]
     )
     assert "generation-time ledger assessment" in definition["description"]
     assert "Funding-only proposals have no factor health" in definition["description"]
-    definition_properties = definition["parameters"]["properties"]["definition"][
+    definition_properties = definition_variants[0]["properties"]["definition"][
         "properties"
     ]
     assert "funding_plan" in definition_properties
@@ -150,16 +161,28 @@ def test_goal_ai_write_surface_is_split_by_state_machine() -> None:
     assert definition_properties["funding_plan"]["properties"]["target_amount"][
         "type"
     ] == "string"
-    transfer_properties = schema_by_name["propose_goal_funds_transfer"][
+    transfer_variants = schema_by_name["propose_goal_funds_transfer"][
         "parameters"
-    ]["properties"]
+    ]["anyOf"]
     for field in (
         "amount",
         "settled_amount",
         "executed_fx_rate",
-        "fx_fee_amount",
     ):
-        assert transfer_properties[field]["type"] == "string"
+        assert all(
+            variant["properties"][field]["type"] == "string"
+            for variant in transfer_variants
+        )
+    fee_variants = [
+        variant
+        for variant in transfer_variants
+        if "fx_fee_amount" in variant["properties"]
+    ]
+    assert len(fee_variants) == 2
+    assert all(
+        variant["properties"]["fx_fee_amount"]["type"] == "string"
+        for variant in fee_variants
+    )
     archive_properties = schema_by_name["propose_goal_archive"]["parameters"][
         "properties"
     ]
@@ -302,8 +325,67 @@ def test_goal_proposal_input_schema_and_runtime_use_one_closed_contract() -> Non
         serialized = json.dumps(schema, sort_keys=True)
         assert '"$defs"' not in serialized
         assert '"$ref"' not in serialized
-        assert '"anyOf"' not in serialized
-        assert schema["additionalProperties"] is False
+        if "anyOf" in schema:
+            assert "additionalProperties" not in schema
+            assert all(
+                variant["additionalProperties"] is False
+                for variant in schema["anyOf"]
+            )
+        else:
+            assert schema["additionalProperties"] is False
+
+    funding_schema = goal_schemas["propose_goal_funding_binding_change"]
+    funding_variants = funding_schema["anyOf"]
+    variants_by_action = {
+        action: [
+            variant
+            for variant in funding_variants
+            if variant["properties"]["action"]["enum"] == [action]
+        ]
+        for action in ("bind", "rebind", "unbind")
+    }
+    assert [len(variants_by_action[action]) for action in variants_by_action] == [
+        2,
+        2,
+        1,
+    ]
+    assert all(
+        "reason" not in variant["properties"]
+        for variant in variants_by_action["bind"]
+    )
+    assert all(
+        "memo" in variant["properties"]
+        for variant in variants_by_action["bind"]
+    )
+    assert all(
+        "reason" in variant["properties"]
+        for variant in variants_by_action["rebind"]
+    )
+    assert "reason" in variants_by_action["unbind"][0]["properties"]
+    assert "funding_mode" not in variants_by_action["unbind"][0]["properties"]
+    valid_funding_arguments = (
+        {
+            "action": "bind",
+            "goal_id": "goal-1",
+            "funding_mode": "virtual",
+        },
+        {
+            "action": "rebind",
+            "goal_id": "goal-1",
+            "funding_mode": "existing",
+            "existing_account_id": "account-1",
+            "reason": "Move the funding relationship.",
+        },
+        {
+            "action": "unbind",
+            "goal_id": "goal-1",
+            "reason": "Close the funding relationship.",
+        },
+    )
+    from jsonschema import Draft202012Validator
+
+    for arguments in valid_funding_arguments:
+        assert list(Draft202012Validator(funding_schema).iter_errors(arguments)) == []
 
     funding_only = validate_goal_proposal_arguments(
         "propose_goal_definition_change",
@@ -319,8 +401,8 @@ def test_goal_proposal_input_schema_and_runtime_use_one_closed_contract() -> Non
             },
         },
     )
-    assert funding_only.definition.factors == []
-    assert funding_only.definition.funding_plan is not None
+    assert funding_only.root.definition.factors == []
+    assert funding_only.root.definition.funding_plan is not None
 
     invalid_arguments = (
         (
@@ -438,7 +520,7 @@ def test_use_tool_accepts_valid_factor_goal_from_discovered_schema() -> None:
         "memo": "Track the three-month savings rate.",
         "definition": {
             "title": "Savings rate goal",
-            "importance": "standard",
+            "priority": "medium",
             "effective_from": "2026-08-09",
             "factors": [
                 {
