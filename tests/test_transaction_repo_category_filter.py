@@ -1,13 +1,19 @@
-"""Category filtering tests for LedgerTransactionRepository (matrix drill-down)."""
+"""Canonical read-projection tests for LedgerTransactionRepository."""
 
+from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 
-from vestry.ledger.models import CurrentTransactionModel, SubscriptionModel
+from vestry.ledger.models import (
+    CurrentTransactionModel,
+    LedgerModel,
+    SubscriptionModel,
+)
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.ledger.transaction_query import LedgerTransactionQueryRequest
 
 
 class _Result:
@@ -16,6 +22,9 @@ class _Result:
 
     def all(self):
         return self._rows
+
+    def scalars(self):
+        return self
 
 
 class _DummySession:
@@ -41,6 +50,90 @@ class _SourceSession:
 
     async def scalar(self, _stmt):
         return None
+
+
+class _TransactionQuerySession:
+    def __init__(self, *, ledger: LedgerModel, rows: list[CurrentTransactionModel]):
+        self._ledger = ledger
+        self._rows = rows
+        self._execute_count = 0
+
+    async def execute(self, _stmt):
+        self._execute_count += 1
+        if self._execute_count == 1:
+            return _Result([self._ledger])
+        if self._execute_count == 2:
+            return _Result(self._rows)
+        raise AssertionError("an empty match page must not hydrate transaction rows")
+
+    async def scalar(self, _stmt):
+        return None
+
+
+@pytest.mark.asyncio
+async def test_query_transactions_reads_nonmatching_canonical_projection_rows(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    owner_user_id = "transaction-query-owner"
+    ledger = LedgerModel(
+        id=ledger_id,
+        owner_user_id=owner_user_id,
+        name="Primary Ledger",
+        reporting_currency="HKD",
+    )
+    row = CurrentTransactionModel(
+        id=uuid4(),
+        ledger_id=ledger_id,
+        account_id=uuid4(),
+        journal_entry_id=uuid4(),
+        entry_kind="expense",
+        amount=Decimal("42.00"),
+        currency="HKD",
+        type="expense",
+        date=date(2026, 8, 1),
+        description="Coffee",
+        tags=[],
+        source_type="manual",
+        source_id="manual:test",
+        exclude_from_budget=False,
+        exclude_from_ei=False,
+    )
+    session = _TransactionQuerySession(ledger=ledger, rows=[row])
+
+    @asynccontextmanager
+    async def _session_scope():
+        yield session
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.transaction.session_scope",
+        _session_scope,
+    )
+    page = await LedgerTransactionRepository(
+        owner_user_id=owner_user_id
+    ).query_transactions(
+        LedgerTransactionQueryRequest(
+            start_date=None,
+            end_date=date(2026, 8, 11),
+            transaction_types=("expense",),
+            text_query="Kyoto",
+            text_match="contains",
+            account_ids_any=(),
+            category_ids_any=(),
+            tags_any=(),
+            currencies_any=(),
+            amount_min=None,
+            amount_max=None,
+            sort_by="transaction_date",
+            sort_direction="desc",
+            after_transaction_id=None,
+            expected_source_revision=None,
+            limit=50,
+        )
+    )
+
+    assert page.rows == ()
+    assert page.record_keys == ()
 
 
 @pytest.mark.asyncio
@@ -145,7 +238,9 @@ def test_build_conditions_ors_multiple_tags_with_date_and_category_filters():
     assert len(conditions) == 5
     assert any("current_transactions.date >=" in condition for condition in rendered)
     assert any("current_transactions.date <=" in condition for condition in rendered)
-    assert any("current_transactions.category_id IN" in condition for condition in rendered)
+    assert any(
+        "current_transactions.category_id IN" in condition for condition in rendered
+    )
     tag_condition = rendered[-1]
     assert "current_transactions.tags" in tag_condition
     assert " OR " in tag_condition

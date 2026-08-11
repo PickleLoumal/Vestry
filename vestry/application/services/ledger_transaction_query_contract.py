@@ -223,6 +223,8 @@ class LedgerTransactionQueryItem(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     transaction_id: str = Field(min_length=1)
+    journal_entry_id: str | None = Field(default=None, min_length=1)
+    entry_kind: str | None = Field(default=None, min_length=1)
     transaction_type: TransactionTypeValue
     amount: str
     currency: str = Field(pattern=r"^[A-Z]{3}$")
@@ -301,7 +303,10 @@ class LedgerTransactionMatchFrontier(BaseModel):
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    algorithm: Literal["ledger-transaction-frontier-v1"]
+    algorithm: Literal[
+        "ledger-transaction-frontier-v1",
+        "ledger-transaction-frontier-v2",
+    ]
     source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
     record_keys: list[str]
     record_dates: list[str]
@@ -363,6 +368,13 @@ class LedgerTransactionsQueryResponse(BaseModel):
     def validate_result(self) -> LedgerTransactionsQueryResponse:
         if self.scope_fingerprint != self.query_scope.scope_fingerprint:
             raise ValueError("transaction query result scope mismatch")
+        if self.match_frontier.algorithm == "ledger-transaction-frontier-v2" and any(
+            item.journal_entry_id is None or item.entry_kind is None
+            for item in self.items
+        ):
+            raise ValueError(
+                "transaction frontier v2 items require current journal identity"
+            )
         if self.returned_count != len(self.items):
             raise ValueError("transaction query returned_count mismatch")
         expected_period_totals: dict[tuple[str, str], tuple[Decimal, int]] = {}

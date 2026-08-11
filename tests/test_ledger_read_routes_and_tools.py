@@ -698,7 +698,7 @@ async def test_transaction_query_replaces_unsafe_cross_currency_amount_sort(
                 "scope_fingerprint": scope["scope_fingerprint"],
                 "source_revision": "a" * 64,
                 "match_frontier": {
-                    "algorithm": "ledger-transaction-frontier-v1",
+                    "algorithm": "ledger-transaction-frontier-v2",
                     "source_revision": "a" * 64,
                     "record_keys": [],
                     "record_dates": [],
@@ -1064,6 +1064,8 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 "items": [
                     {
                         "transaction_id": "tx-1",
+                        "journal_entry_id": "journal-tx-1",
+                        "entry_kind": "expense",
                         "transaction_type": "expense",
                         "amount": "42.5",
                         "currency": "HKD",
@@ -1088,7 +1090,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 "scope_fingerprint": scope["scope_fingerprint"],
                 "source_revision": "a" * 64,
                 "match_frontier": {
-                    "algorithm": "ledger-transaction-frontier-v1",
+                    "algorithm": "ledger-transaction-frontier-v2",
                     "source_revision": "a" * 64,
                     "record_keys": ["tx-1"],
                     "record_dates": ["2026-06-10"],

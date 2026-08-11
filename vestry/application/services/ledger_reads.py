@@ -73,7 +73,10 @@ from vestry.ledger.tag_query import (
     normalize_tags_for_api,
     normalize_transaction_tags_for_write,
 )
-from vestry.ledger.transaction_query import LedgerTransactionQueryRequest
+from vestry.ledger.transaction_query import (
+    TRANSACTION_FRONTIER_ALGORITHM,
+    LedgerTransactionQueryRequest,
+)
 
 SpendingPeriod = Literal["this_week", "recent"]
 
@@ -782,7 +785,7 @@ class LedgerReadService:
             "scope_fingerprint": query_scope["scope_fingerprint"],
             "source_revision": page.source_revision,
             "match_frontier": {
-                "algorithm": "ledger-transaction-frontier-v1",
+                "algorithm": TRANSACTION_FRONTIER_ALGORITHM,
                 "source_revision": page.source_revision,
                 "record_keys": list(page.record_keys),
                 "record_dates": list(page.record_dates),
@@ -908,6 +911,8 @@ class LedgerReadService:
         payload = cls._transaction_payload(tx, account_by_id=account_by_id)
         return {
             "transaction_id": str(tx.id),
+            "journal_entry_id": tx.journal_entry_id,
+            "entry_kind": tx.entry_kind,
             "transaction_type": tx.transaction_type.value,
             "amount": format(tx.amount, "f"),
             "currency": tx.currency.upper(),

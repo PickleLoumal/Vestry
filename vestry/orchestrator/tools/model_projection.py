@@ -1732,6 +1732,8 @@ def project_transactions_query_for_model(output: Any) -> Any:
         "items": [
             {
                 "transaction_id": item.get("transaction_id"),
+                "journal_entry_id": item.get("journal_entry_id"),
+                "entry_kind": item.get("entry_kind"),
                 "transaction_type": item.get("transaction_type"),
                 "record": records.get(record_key_by_position.get(position, "")),
                 "currency": item.get("currency"),

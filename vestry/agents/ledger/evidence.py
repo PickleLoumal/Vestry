@@ -627,6 +627,17 @@ def extract_transactions_query_evidence(
     query_entity_id = (
         f"transaction_query:{payload.get('scope_fingerprint') or 'unscoped'}"
     )
+    match_frontier = payload.get("match_frontier")
+    frontier_algorithm = (
+        str(match_frontier.get("algorithm") or "").strip()
+        if isinstance(match_frontier, dict)
+        else ""
+    )
+    authoring_schema_id = (
+        "ledger.transaction.v2"
+        if frontier_algorithm == "ledger-transaction-frontier-v2"
+        else "ledger.transaction.v1"
+    )
     for date_idx, activity_date in enumerate(
         payload.get("distinct_transaction_dates") or []
     ):
@@ -671,6 +682,8 @@ def extract_transactions_query_evidence(
         metadata = _metadata_with_account_identity(
             {
                 "transaction_id": transaction_id,
+                "journal_entry_id": str(item.get("journal_entry_id") or "").strip(),
+                "entry_kind": str(item.get("entry_kind") or "").strip(),
                 "source_record_key": transaction_id,
                 "entity_type": "transaction",
                 "transaction_description": description,
@@ -690,7 +703,7 @@ def extract_transactions_query_evidence(
             label = f"{label} ({tx_date})"
         transaction_entity_id = f"transaction:{transaction_id}"
         authoring_record_kwargs = {
-            "schema_id": "ledger.transaction.v1",
+            "schema_id": authoring_schema_id,
             "record_id": transaction_id,
             "collection_id": str(payload.get("scope_fingerprint") or "").strip()
             or None,
