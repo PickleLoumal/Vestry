@@ -82,10 +82,13 @@ def _sanitize_chat_mentions(
             "currency_code",
             "card_network",
             "card_last4",
+            "system_purpose",
+            "managed_by_goal_id",
         ):
             value = _normalize_optional_str(raw.get(key))
             if value is not None:
                 mention[key] = value
+        mention["is_system"] = _normalize_bool(raw.get("is_system"))
         out.append(mention)
     return tuple(out)
 

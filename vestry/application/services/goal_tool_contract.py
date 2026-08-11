@@ -588,8 +588,8 @@ class GoalDefinitionToolResult(_GoalToolResult):
             raise ValueError("Goal definition found state does not match payload")
         if self.found and self.availability == "unavailable":
             raise ValueError("A found Goal cannot be unavailable")
-        if not self.found and self.availability != "unavailable":
-            raise ValueError("A missing Goal must be unavailable")
+        if not self.found and self.availability != "available":
+            raise ValueError("A completed Goal lookup with no match must be available")
         if self.goal is not None and self.goal.id != self.query_scope.goal_id:
             raise ValueError("Goal definition identity differs from query scope")
         return self

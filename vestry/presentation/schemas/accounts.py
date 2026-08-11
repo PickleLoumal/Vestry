@@ -272,7 +272,10 @@ class AccountUpdateRequest(BaseModel):
     notes: str | None = Field(None, description="Account notes")
     card_network: CardNetwork | None = Field(
         None,
-        description="Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)",
+        description=(
+            "Payment card brand for UI "
+            "(visa, mastercard, amex, unionpay, jcb, generic)"
+        ),
     )
     card_last4: str | None = Field(
         None,
@@ -323,7 +326,10 @@ class AccountCreateRequest(BaseModel):
     display_order: int = Field(default=0, ge=0)
     card_network: CardNetwork = Field(
         default="generic",
-        description="Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)",
+        description=(
+            "Payment card brand for UI "
+            "(visa, mastercard, amex, unionpay, jcb, generic)"
+        ),
     )
     card_last4: str | None = Field(
         default=None,
@@ -425,10 +431,17 @@ class AccountResponse(BaseModel):
         default=None,
         description="System workflow that owns this account, when applicable",
     )
+    managed_by_goal_id: str | None = Field(
+        default=None,
+        description="Goal that owns this system-managed funding account",
+    )
     notes: str | None = Field(None, description="Account notes")
     card_network: CardNetwork = Field(
         ...,
-        description="Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)",
+        description=(
+            "Payment card brand for UI "
+            "(visa, mastercard, amex, unionpay, jcb, generic)"
+        ),
     )
     card_last4: str | None = Field(
         None,

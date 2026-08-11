@@ -189,12 +189,20 @@ def test_environment_fragment_renders_present_fields_only():
                 current_route="/chat",
                 active_ledger_id="led_1",
                 actor_role="owner",
-                mentions=({"label": "Cash", "currency": "USD"},),
+                mentions=(
+                    {
+                        "label": "Cash",
+                        "currency": "USD",
+                        "account_type": "asset",
+                        "system_purpose": "goal_funding",
+                    },
+                ),
             )
         )
     )
     assert s is not None
     assert "/chat" in s and "led_1" in s and "owner" in s and "Cash" in s
+    assert "Goal-owned funding account" in s
 
 
 def test_environment_fragment_empty_when_no_fields():

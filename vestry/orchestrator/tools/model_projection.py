@@ -437,7 +437,9 @@ def _goal_projection(
         account = funding.get("funding_account")
         account = account if isinstance(account, dict) else {}
         funding_projection = {
-            "funding_mode": funding.get("funding_mode"),
+            "funding_mode": evidence_by_locator.get(
+                f"{goal_locator}.funding.funding_mode"
+            ),
             "status": evidence_by_locator.get(
                 f"{goal_locator}.funding.status"
             ),
@@ -446,9 +448,18 @@ def _goal_projection(
             ),
             "as_of": funding.get("as_of"),
             "evaluator_version": funding.get("evaluator_version"),
-            "account_id": account.get("id"),
-            "account_name": account.get("name"),
-            "currency": account.get("currency_code"),
+            "account_id": evidence_by_locator.get(
+                f"{goal_locator}.funding.funding_account.id"
+            ),
+            "account_name": evidence_by_locator.get(
+                f"{goal_locator}.funding.funding_account.name"
+            ),
+            "currency": evidence_by_locator.get(
+                f"{goal_locator}.funding.funding_account.currency_code"
+            ),
+            "is_virtual": evidence_by_locator.get(
+                f"{goal_locator}.funding.funding_account.is_virtual"
+            ),
             "evidence": {
                 name: cell
                 for name, cell in {
@@ -704,9 +715,14 @@ def project_goal_result_for_model(output: Any) -> Any:
         ]
         return projected
     if tool_name == "goal_portfolio_read":
-        projected["total"] = output.get("total")
-        projected["health_goal_total"] = output.get("health_goal_total")
-        projected["health_counts"] = output.get("health_counts")
+        projected["total"] = evidence_by_locator.get("total")
+        projected["health_goal_total"] = evidence_by_locator.get(
+            "health_goal_total"
+        )
+        projected["health_counts"] = {
+            state: evidence_by_locator.get(f"health_counts.{state}")
+            for state in ("healthy", "at_risk", "critical", "unknown")
+        }
         projected["goals"] = [
             _goal_portfolio_projection(
                 goal=goal,
@@ -760,11 +776,6 @@ def project_goal_result_for_model(output: Any) -> Any:
                     factor_identities.append((identity_key, metric_key))
 
             health_runs: list[dict[str, Any]] = []
-            availability_counts = {
-                "available": 0,
-                "partial": 0,
-                "unavailable": 0,
-            }
             factor_summaries = {
                 identity_key: {
                     "identity_key": identity_key,
@@ -772,8 +783,6 @@ def project_goal_result_for_model(output: Any) -> Any:
                     "start": None,
                     "latest": None,
                     "worst": None,
-                    "missing_count": 0,
-                    "partial_count": 0,
                     "threshold_revision_steps": [],
                     "_threshold_signature": None,
                     "_worst_health_rank": None,
@@ -816,15 +825,12 @@ def project_goal_result_for_model(output: Any) -> Any:
                     point_availability,
                     point_weakest_rule_id,
                 )
-                if point_availability in availability_counts:
-                    availability_counts[point_availability] += 1
                 if (
                     health_runs
                     and health_runs[-1]["_state_signature"]
                     == point_state_signature
                 ):
                     health_runs[-1]["period_end"] = point.get("period_end")
-                    health_runs[-1]["point_count"] += 1
                     health_runs[-1]["health"] = point_health_evidence
                     health_runs[-1]["completeness"] = (
                         point_completeness_evidence
@@ -845,7 +851,6 @@ def project_goal_result_for_model(output: Any) -> Any:
                             "_state_signature": point_state_signature,
                             "period_start": point.get("period_start"),
                             "period_end": point.get("period_end"),
-                            "point_count": 1,
                         }
                     )
                 assessment_rows = point.get("factors")
@@ -867,7 +872,6 @@ def project_goal_result_for_model(output: Any) -> Any:
                 for identity_key, summary in factor_summaries.items():
                     rule_match = rules_by_identity.get(identity_key)
                     if rule_match is None:
-                        summary["missing_count"] += 1
                         continue
                     factor_index, factor = rule_match
                     assessment_match = assessed.get(str(factor.get("id") or ""))
@@ -888,22 +892,6 @@ def project_goal_result_for_model(output: Any) -> Any:
                         assessment_locator=assessment_locator,
                         evidence_by_locator=evidence_by_locator,
                     )
-                    observation = (
-                        assessment.get("observation")
-                        if isinstance(assessment, dict)
-                        and isinstance(assessment.get("observation"), dict)
-                        else {}
-                    )
-                    factor_availability = str(
-                        observation.get("availability") or "unavailable"
-                    )
-                    if assessment is None or factor_availability == "unavailable":
-                        summary["missing_count"] += 1
-                    if (
-                        factor_availability == "partial"
-                        or bool(observation.get("is_partial"))
-                    ):
-                        summary["partial_count"] += 1
                     factor_point = {
                         "period_end": point.get("period_end"),
                         "definition_revision_id": point.get(
@@ -1006,14 +994,15 @@ def project_goal_result_for_model(output: Any) -> Any:
                     },
                     "history_summary": {
                         "grain": series_item.get("grain") or output.get("grain"),
-                        "point_count": len(raw_points),
+                        "point_count": evidence_by_locator.get(
+                            f"series.{series_index}.point_count"
+                        ),
                         "period_start": (
                             raw_points[0].get("period_start") if raw_points else None
                         ),
                         "period_end": (
                             raw_points[-1].get("period_end") if raw_points else None
                         ),
-                        "availability_counts": availability_counts,
                         "health_runs": health_runs,
                         "requested_factor_keys": requested_keys,
                         "factors": compact_factors,
@@ -1907,6 +1896,9 @@ def project_accounts_read_for_model(output: Any) -> Any:
                 "currency": account.get("currency_code"),
                 "account_role": account.get("account_role"),
                 "include_net_worth": account.get("include_net_worth"),
+                "is_system": account.get("is_system"),
+                "system_purpose": account.get("system_purpose"),
+                "managed_by_goal_id": account.get("managed_by_goal_id"),
                 "card_network": account.get("card_network"),
                 "card_last4": account.get("card_last4"),
                 "last_activity_date": account.get("last_activity_date"),

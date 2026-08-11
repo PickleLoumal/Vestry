@@ -17,7 +17,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useReducedMotion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useOutletContext, useParams } from 'react-router'
+import { Link, useNavigate, useOutletContext, useParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { AccountCardFace } from '@/components/accounts/AccountCardFace'
@@ -1361,11 +1361,14 @@ export function AccountDetailPage() {
   }
 
   const isCreditCard = account.type === 'credit_card'
+  const isSystemAccount = account.is_system === true
+  const isGoalFundingAccount = isSystemAccount && account.system_purpose === 'goal_funding'
   const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
   const accountMoneyTolerance = currencyTolerance(account.currency_code)
   const accountInputStep = currencyInputStep(account.currency_code)
   const fundingAccounts = accounts.filter(
-    (candidate) => candidate.type === 'asset' && candidate.id !== account.id
+    (candidate) =>
+      candidate.type === 'asset' && candidate.id !== account.id && candidate.is_system !== true
   )
   const selectedFundingAccount = fundingAccounts.find(
     (candidate) => candidate.id === metadataDefaultFundingAccountId
@@ -1897,37 +1900,52 @@ export function AccountDetailPage() {
               {reconcileFlash ? (
                 <div className="text-xs font-normal text-emerald-600">{reconcileFlash}</div>
               ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
-                onClick={openSettingsEditor}
-              >
-                <HugeiconsIcon icon={CreditCardIcon} size={14} strokeWidth={1.7} aria-hidden />
-                Card setup
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
-                onClick={() => {
-                  const snap = formatCurrencyAmountForWire(
-                    account.current_balance,
-                    account.currency_code
-                  )
-                  expectedBalanceSnapshotStrRef.current = snap
-                  setReconcileAmountValue(snap)
-                  setReconcileDate(getLocalDateKey(new Date(), timezone))
-                  setBalanceEditOpen(true)
-                  setReconcileError(null)
-                  setReconcileFlash(null)
-                }}
-              >
-                <HugeiconsIcon icon={MinusPlus02Icon} size={14} strokeWidth={1.7} aria-hidden />
-                {reconcileButtonLabel}
-              </Button>
+              {isSystemAccount ? (
+                isGoalFundingAccount && account.managed_by_goal_id ? (
+                  <Link
+                    to={`/goals/${account.managed_by_goal_id}`}
+                    className="text-xs text-zinc-500 underline-offset-4 hover:text-zinc-800 hover:underline"
+                  >
+                    Managed from its Goal
+                  </Link>
+                ) : (
+                  <p className="text-xs text-zinc-500">Managed by Vestry</p>
+                )
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+                    onClick={openSettingsEditor}
+                  >
+                    <HugeiconsIcon icon={CreditCardIcon} size={14} strokeWidth={1.7} aria-hidden />
+                    Card setup
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+                    onClick={() => {
+                      const snap = formatCurrencyAmountForWire(
+                        account.current_balance,
+                        account.currency_code
+                      )
+                      expectedBalanceSnapshotStrRef.current = snap
+                      setReconcileAmountValue(snap)
+                      setReconcileDate(getLocalDateKey(new Date(), timezone))
+                      setBalanceEditOpen(true)
+                      setReconcileError(null)
+                      setReconcileFlash(null)
+                    }}
+                  >
+                    <HugeiconsIcon icon={MinusPlus02Icon} size={14} strokeWidth={1.7} aria-hidden />
+                    {reconcileButtonLabel}
+                  </Button>
+                </>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -2223,7 +2241,7 @@ export function AccountDetailPage() {
                         current_balance: item.current_balance,
                       }))}
                       loading={transactionsLoading}
-                      onActivate={activateTransaction}
+                      onActivate={isSystemAccount ? undefined : activateTransaction}
                       onToggleSelect={toggleCheckedTransaction}
                       onToggleSelectAll={toggleCheckedAllVisible}
                       buttonRefs={queueButtonRefs}

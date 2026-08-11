@@ -19,8 +19,27 @@ def render_session_environment_fragment(inputs: SystemPromptInputs) -> str | Non
         if not label:
             continue
         currency = m.get("currency")
+        qualifiers = [
+            value
+            for value in (
+                currency,
+                m.get("account_type"),
+                (
+                    "Goal-owned funding account"
+                    if m.get("system_purpose") == "goal_funding"
+                    else None
+                ),
+            )
+            if value
+        ]
         lines.append(
-            f"- Referenced account: {label}" + (f" ({currency})" if currency else "")
+            f"- Referenced account: {label}"
+            + (f" ({', '.join(qualifiers)})" if qualifiers else "")
+            + (
+                f"; managing Goal ID: {m.get('managed_by_goal_id')}"
+                if m.get("managed_by_goal_id")
+                else ""
+            )
         )
     if not lines:
         return None

@@ -8,6 +8,7 @@
 import type { ToolExecuteResponseStatus } from './toolExecuteResponseStatus'
 import type { ToolExecuteResponseDisplay } from './toolExecuteResponseDisplay'
 import type { MaterializedToolEvidence } from './materializedToolEvidence'
+import type { ToolProofStatus } from './toolProofStatus'
 
 /**
  * Read-only tool playground execution response.
@@ -25,6 +26,7 @@ export interface ToolExecuteResponse {
   output?: unknown
   display?: ToolExecuteResponseDisplay
   evidence?: MaterializedToolEvidence[]
+  proof: ToolProofStatus
   /** @minLength 1 */
   attribution_token: string
 }

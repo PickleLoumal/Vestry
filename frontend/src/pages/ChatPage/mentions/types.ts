@@ -10,6 +10,9 @@ export interface ChatMention {
   currency_code?: string | null
   card_network?: string | null
   card_last4?: string | null
+  is_system?: boolean
+  system_purpose?: string | null
+  managed_by_goal_id?: string | null
 }
 
 export function chatMentionsEqual(left: ChatMention[], right: ChatMention[]): boolean {
@@ -25,7 +28,10 @@ export function chatMentionsEqual(left: ChatMention[], right: ChatMention[]): bo
       mention.account_type === other.account_type &&
       mention.currency_code === other.currency_code &&
       mention.card_network === other.card_network &&
-      mention.card_last4 === other.card_last4
+      mention.card_last4 === other.card_last4 &&
+      mention.is_system === other.is_system &&
+      mention.system_purpose === other.system_purpose &&
+      mention.managed_by_goal_id === other.managed_by_goal_id
     )
   })
 }
@@ -57,5 +63,8 @@ export function mentionFromAccount(account: AccountResponse): ChatMention {
     currency_code: account.currency_code,
     card_network: account.card_network ?? null,
     card_last4: account.card_last4 ?? null,
+    is_system: account.is_system ?? false,
+    system_purpose: account.system_purpose ?? null,
+    managed_by_goal_id: account.managed_by_goal_id ?? null,
   }
 }

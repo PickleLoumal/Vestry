@@ -13,9 +13,10 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, exists, func, or_, select, union_all
+from sqlalchemy import and_, func, or_, select, union_all
 from sqlalchemy.orm import aliased, selectinload
 
+from vestry.ledger.account_visibility import user_or_active_goal_funding_account
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     normalize_currency_code,
@@ -321,21 +322,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         if not include_goal_virtual:
             return and_(AccountModel.is_system.is_(False), archive_predicate)
 
-        has_active_goal_binding = exists().where(
-            GoalFundingBindingModel.funding_account_id == AccountModel.id,
-            GoalFundingBindingModel.ledger_id == AccountModel.ledger_id,
-            GoalFundingBindingModel.active_binding.is_(True),
-        )
         return and_(
             archive_predicate,
-            or_(
-                AccountModel.is_system.is_(False),
-                and_(
-                    AccountModel.is_system.is_(True),
-                    AccountModel.system_purpose == "goal_funding",
-                    has_active_goal_binding,
-                ),
-            ),
+            user_or_active_goal_funding_account(),
         )
 
     async def _ensure_account_name_available(
@@ -721,6 +710,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             activity_by_id = await self._last_activity_date_by_account_ids(
                 session, [account.id]
             )
+            managed_goal_ids = await self._managed_goal_ids_by_account_ids(
+                session, [account.id]
+            )
             return self._to_account_dict(
                 account,
                 float(balance),
@@ -729,6 +721,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 ),
                 statement_summary=statement_summaries.get(account.id),
                 last_activity_date=activity_by_id.get(account.id),
+                managed_by_goal_id=managed_goal_ids.get(account.id),
             )
 
     async def get_account_preview(self, account_id: str) -> dict[str, Any] | None:
@@ -759,6 +752,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             activity_by_id = await self._last_activity_date_by_account_ids(
                 session, [account.id]
             )
+            managed_goal_ids = await self._managed_goal_ids_by_account_ids(
+                session, [account.id]
+            )
             account_payload = self._to_account_dict(
                 account,
                 float(balance),
@@ -767,6 +763,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 ),
                 statement_summary=statement_summaries.get(account.id),
                 last_activity_date=activity_by_id.get(account.id),
+                managed_by_goal_id=managed_goal_ids.get(account.id),
             )
 
             source_account = aliased(AccountModel)
@@ -784,7 +781,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 )
                 .outerjoin(
                     destination_account,
-                    (destination_account.id == CurrentTransactionModel.counter_account_id)
+                    (
+                        destination_account.id
+                        == CurrentTransactionModel.counter_account_id
+                    )
                     & (
                         destination_account.ledger_id
                         == CurrentTransactionModel.ledger_id
@@ -989,6 +989,71 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 out[aid] = max_date
         return out
 
+    async def _managed_goal_ids_by_account_ids(
+        self,
+        session,
+        account_ids: list,
+    ) -> dict:
+        """Resolve canonical Goal ownership for actively managed accounts."""
+
+        if not account_ids:
+            return {}
+        stmt = select(
+            GoalFundingBindingModel.funding_account_id,
+            GoalFundingBindingModel.goal_id,
+        ).where(
+            GoalFundingBindingModel.funding_account_id.in_(account_ids),
+            GoalFundingBindingModel.active_binding.is_(True),
+        )
+        return {
+            account_id: str(goal_id)
+            for account_id, goal_id in (await session.execute(stmt)).all()
+        }
+
+    async def get_account_identities(
+        self,
+        account_ids: list[str],
+    ) -> list[dict[str, Any]]:
+        """Resolve visible account identity without loading balance analytics."""
+
+        if not account_ids:
+            return []
+        requested_ids = tuple(
+            dict.fromkeys(self._coerce_uuid(item) for item in account_ids)
+        )
+        async with session_scope() as session:
+            stmt = select(AccountModel).where(
+                AccountModel.id.in_(requested_ids),
+                self._account_visibility_predicate(
+                    include_goal_virtual=True,
+                    archived=False,
+                ),
+            )
+            rows = (await session.execute(self._scope_to_owner(stmt))).scalars().all()
+            managed_goal_ids = await self._managed_goal_ids_by_account_ids(
+                session,
+                [account.id for account in rows],
+            )
+            identities = {
+                account.id: {
+                    "id": str(account.id),
+                    "name": account.name,
+                    "type": account.type,
+                    "currency_code": account.currency,
+                    "card_network": account.card_network or "generic",
+                    "card_last4": account.card_last4,
+                    "is_system": bool(account.is_system),
+                    "system_purpose": account.system_purpose,
+                    "managed_by_goal_id": managed_goal_ids.get(account.id),
+                }
+                for account in rows
+            }
+        return [
+            identities[account_id]
+            for account_id in requested_ids
+            if account_id in identities
+        ]
+
     async def list_accounts(
         self,
         account_type: str | None = None,
@@ -1036,6 +1101,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             activity_by_id = await self._last_activity_date_by_account_ids(
                 session, [a.id for a in rows]
             )
+            managed_goal_ids = await self._managed_goal_ids_by_account_ids(
+                session, [a.id for a in rows]
+            )
             out: list[dict[str, Any]] = []
             for account in rows:
                 bal = balances.get(account.id, Decimal("0"))
@@ -1047,6 +1115,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     ),
                     statement_summary=statement_summaries.get(account.id),
                     last_activity_date=activity_by_id.get(account.id),
+                    managed_by_goal_id=managed_goal_ids.get(account.id),
                 )
                 reporting_balance = Decimal(str(account_payload["current_balance"]))
                 account_currency = (account.currency or reporting_currency).upper()
@@ -1366,6 +1435,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         installment_outstanding_amount: float = 0.0,
         statement_summary: dict[str, Any] | None = None,
         last_activity_date: date | None = None,
+        managed_by_goal_id: str | None = None,
     ) -> dict[str, Any]:
         effective_current_balance = current_balance
         if account.type == "credit_card":
@@ -1396,6 +1466,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "include_net_worth": account.include_in_net_worth,
             "is_system": bool(account.is_system),
             "system_purpose": account.system_purpose,
+            "managed_by_goal_id": managed_by_goal_id,
             "notes": account.notes,
             "card_network": account.card_network or "generic",
             "card_last4": account.card_last4,

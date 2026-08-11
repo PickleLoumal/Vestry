@@ -164,6 +164,16 @@ class ToolExecuteRequest(BaseModel):
     )
 
 
+class ToolProofStatus(BaseModel):
+    """Generation-time proof durability for one playground execution."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    status: Literal["available", "missing", "not_required"]
+    attempts: int = Field(ge=0)
+    last_error_type: str | None = None
+
+
 class ToolExecuteResponse(BaseModel):
     """Read-only tool playground execution response."""
 
@@ -178,6 +188,7 @@ class ToolExecuteResponse(BaseModel):
     output: Any = None
     display: dict[str, Any] | None = None
     evidence: list[MaterializedToolEvidence] = Field(default_factory=list)
+    proof: ToolProofStatus
     attribution_token: str = Field(min_length=1)
 
 

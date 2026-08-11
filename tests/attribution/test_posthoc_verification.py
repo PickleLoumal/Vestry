@@ -207,6 +207,63 @@ def test_posthoc_rejects_scope_owned_by_an_unrelated_record() -> None:
     assert "QUERY_SCOPE_MISMATCH" in result.evidence[0].reason_codes
 
 
+def test_posthoc_requires_exact_canonical_quantity_replay() -> None:
+    payload = {"value": "1.24"}
+    run = AttributionRun.open(
+        run_id="run-exact-quantity",
+        session_id="session-exact-quantity",
+    )
+    (handle,) = run.ingest_tool_result(
+        call_id="call-exact-quantity",
+        tool_name="sample",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="observation",
+                label="Exact source value",
+                display_value="1.2",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("1.2"),
+                    dimension="scalar",
+                    canonical_unit="scalar",
+                ),
+                source_revision="revision-1",
+                locator="value",
+                metadata={
+                    "source_content_hash": tool_result_payload_hash(
+                        tool_name="sample",
+                        payload=payload,
+                    ),
+                    "source_canonicalization_version": "tool-result-json-v1",
+                },
+            ),
+        ),
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Value [value:{handle.alias}].",
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-exact-quantity",
+        user_id="user-exact-quantity",
+        session_id="session-exact-quantity",
+        run_id="run-exact-quantity",
+        call_id="call-exact-quantity",
+        tool_name="sample",
+        arguments={},
+        payload=payload,
+    )
+
+    result = verify_answer_snapshot(
+        answer,
+        interaction_id="run-exact-quantity",
+        source_snapshots=(snapshot,),
+    )
+
+    assert result.status == "failed"
+    assert "SOURCE_QUANTITY_MISMATCH" in result.evidence[0].reason_codes
+
+
 def test_empty_goal_portfolio_has_recomputable_generation_time_proof() -> None:
     query_scope = scope_payload_with_fingerprint(
         {

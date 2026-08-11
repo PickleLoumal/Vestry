@@ -95,81 +95,77 @@ def _materialize_attributed_output(
     output: dict[str, Any],
     drafts: tuple[EvidenceDraft, ...],
 ) -> dict[str, Any]:
-    """Validate one evidence result atomically before mutating the live run."""
+    """Materialize and validate one result in the run's sole transaction."""
 
-    candidate_run = AttributionRun.from_snapshot(attribution_run.freeze())
-    handles = candidate_run.ingest_tool_result(
-        call_id=call_id,
-        tool_name=tool_name,
-        drafts=drafts,
-    )
-    snapshot = candidate_run.freeze()
-    items_by_id = {item.evidence_id: item for item in snapshot.evidence}
-    references = EvidenceAuthoringResolver.from_snapshot(snapshot)
-    materialized: list[dict[str, Any]] = []
-    for handle in handles:
-        model_visible = MaterializedToolEvidence(
-            handle=handle,
-            item=items_by_id[handle.evidence_id],
-        ).model_dump(mode="json")
-        model_reference = references.reference_for_evidence_id(handle.evidence_id)
-        if model_reference is None:
-            raise ValueError(
-                "Materialized evidence lacks a run-local model reference"
-            )
-        model_visible["model_ref"] = model_reference
-        item_payload = model_visible.get("item")
-        if isinstance(item_payload, dict):
-            raw_metadata = item_payload.get("metadata")
-            if isinstance(raw_metadata, dict):
-                item_payload["metadata"] = {
-                    key: value
-                    for key, value in raw_metadata.items()
-                    if key
-                    not in {
-                        "source_content_hash",
-                        "source_canonicalization_version",
-                    }
-                }
-        materialized.append(model_visible)
-
-    enriched = dict(output)
-    enriched["evidence"] = materialized
-    raw_artifacts = enriched.get("_artifacts")
-    if isinstance(raw_artifacts, list):
-        span_by_id = {span.span_id: span for span in snapshot.evidence_spans}
-        current_source_ids = {
-            span_by_id[span_id].source_id
-            for handle in handles
-            for span_id in items_by_id[handle.evidence_id].source_span_ids
-        }
-        available_source_ids = {source.source_id for source in snapshot.sources}
-        linked_artifacts: list[Any] = []
-        for raw_artifact in raw_artifacts:
-            if not isinstance(raw_artifact, dict):
-                linked_artifacts.append(raw_artifact)
-                continue
-            supplied = raw_artifact.get("source_ids", [])
-            if not isinstance(supplied, list) or not all(
-                isinstance(item, str) for item in supplied
-            ):
-                raise ValueError("artifact source_ids must be a string list")
-            unknown = set(supplied) - available_source_ids
-            if unknown:
+    with attribution_run.transaction():
+        handles = attribution_run.ingest_tool_result(
+            call_id=call_id,
+            tool_name=tool_name,
+            drafts=drafts,
+        )
+        snapshot = attribution_run.freeze()
+        items_by_id = {item.evidence_id: item for item in snapshot.evidence}
+        references = EvidenceAuthoringResolver.from_snapshot(snapshot)
+        materialized: list[dict[str, Any]] = []
+        for handle in handles:
+            model_visible = MaterializedToolEvidence(
+                handle=handle,
+                item=items_by_id[handle.evidence_id],
+            ).model_dump(mode="json")
+            model_reference = references.reference_for_evidence_id(handle.evidence_id)
+            if model_reference is None:
                 raise ValueError(
-                    "artifact references unknown attribution sources: "
-                    + ", ".join(sorted(unknown))
+                    "Materialized evidence lacks a run-local model reference"
                 )
-            artifact = dict(raw_artifact)
-            artifact["source_ids"] = sorted({*supplied, *current_source_ids})
-            linked_artifacts.append(artifact)
-        enriched["_artifacts"] = linked_artifacts
+            model_visible["model_ref"] = model_reference
+            item_payload = model_visible.get("item")
+            if isinstance(item_payload, dict):
+                raw_metadata = item_payload.get("metadata")
+                if isinstance(raw_metadata, dict):
+                    item_payload["metadata"] = {
+                        key: value
+                        for key, value in raw_metadata.items()
+                        if key
+                        not in {
+                            "source_content_hash",
+                            "source_canonicalization_version",
+                        }
+                    }
+            materialized.append(model_visible)
 
-    attribution_run.import_snapshot(
-        snapshot,
-        evidence_ids=tuple(handle.evidence_id for handle in handles),
-    )
-    return enriched
+        enriched = dict(output)
+        enriched["evidence"] = materialized
+        raw_artifacts = enriched.get("_artifacts")
+        if isinstance(raw_artifacts, list):
+            span_by_id = {span.span_id: span for span in snapshot.evidence_spans}
+            current_source_ids = {
+                span_by_id[span_id].source_id
+                for handle in handles
+                for span_id in items_by_id[handle.evidence_id].source_span_ids
+            }
+            available_source_ids = {source.source_id for source in snapshot.sources}
+            linked_artifacts: list[Any] = []
+            for raw_artifact in raw_artifacts:
+                if not isinstance(raw_artifact, dict):
+                    linked_artifacts.append(raw_artifact)
+                    continue
+                supplied = raw_artifact.get("source_ids", [])
+                if not isinstance(supplied, list) or not all(
+                    isinstance(item, str) for item in supplied
+                ):
+                    raise ValueError("artifact source_ids must be a string list")
+                unknown = set(supplied) - available_source_ids
+                if unknown:
+                    raise ValueError(
+                        "artifact references unknown attribution sources: "
+                        + ", ".join(sorted(unknown))
+                    )
+                artifact = dict(raw_artifact)
+                artifact["source_ids"] = sorted({*supplied, *current_source_ids})
+                linked_artifacts.append(artifact)
+            enriched["_artifacts"] = linked_artifacts
+
+        return enriched
 
 
 def _validation_error_path(

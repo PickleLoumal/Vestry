@@ -355,3 +355,89 @@ def test_turn_start_accepts_codex_mention_shape() -> None:
         ("工商银行", "account://acct-icbc"),
         ("京东白条", "account://acct-jd"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_turn_start_resolves_account_mention_identity_from_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.ledger.repositories.account import LedgerAccountRepository
+
+    async def get_account_identities(_self, account_ids):
+        assert account_ids == ["acct-goal"]
+        return [
+            {
+                "id": "acct-goal",
+                "name": "Emergency reserve",
+                "type": "asset",
+                "currency_code": "HKD",
+                "card_network": "generic",
+                "card_last4": None,
+                "is_system": True,
+                "system_purpose": "goal_funding",
+                "managed_by_goal_id": "goal-1",
+            }
+        ]
+
+    monkeypatch.setattr(
+        LedgerAccountRepository,
+        "get_account_identities",
+        get_account_identities,
+    )
+    request = TurnStartRequestModel.model_validate(
+        {
+            "id": "request-canonical-mention",
+            "method": "turn/start",
+            "params": {
+                "threadId": THREAD_ID,
+                "input": [
+                    {
+                        "type": "mention",
+                        "name": "stale browser label",
+                        "path": "account://acct-goal",
+                    }
+                ],
+            },
+        }
+    )
+
+    class _Completed:
+        def __init__(self) -> None:
+            self.error = None
+            self.result: dict[str, object] = {}
+
+    class _Actor:
+        def __init__(self) -> None:
+            self.submitted = None
+
+        def submit(self, op):
+            self.submitted = op
+
+            async def complete():
+                return _Completed()
+
+            return complete()
+
+    actor = _Actor()
+    await _execute_ws_request(
+        actor,
+        request,
+        actor="user-1",
+        thread_id=THREAD_ID,
+    )
+
+    assert actor.submitted.query == "@Emergency reserve"
+    assert actor.submitted.mentions == (
+        {
+            "type": "account",
+            "id": "acct-goal",
+            "label_snapshot": "Emergency reserve",
+            "account_type": "asset",
+            "currency_code": "HKD",
+            "card_network": "generic",
+            "card_last4": None,
+            "is_system": True,
+            "system_purpose": "goal_funding",
+            "managed_by_goal_id": "goal-1",
+        },
+    )

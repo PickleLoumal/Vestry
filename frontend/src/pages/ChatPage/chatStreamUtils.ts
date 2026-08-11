@@ -570,6 +570,11 @@ const historyMentions = (item: SessionHistoryItem): ChatMention[] | undefined =>
         currency_code: typeof candidate.currency_code === 'string' ? candidate.currency_code : null,
         card_network: typeof candidate.card_network === 'string' ? candidate.card_network : null,
         card_last4: typeof candidate.card_last4 === 'string' ? candidate.card_last4 : null,
+        is_system: candidate.is_system === true,
+        system_purpose:
+          typeof candidate.system_purpose === 'string' ? candidate.system_purpose : null,
+        managed_by_goal_id:
+          typeof candidate.managed_by_goal_id === 'string' ? candidate.managed_by_goal_id : null,
       },
     ]
   })

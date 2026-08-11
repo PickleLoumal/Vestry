@@ -313,12 +313,19 @@ export function AccountMentionPlugin({
               icon={<AccountNetworkMark account={account} muted />}
               title={accountMenuIdentity(account)}
               description={
-                <MoneyParts
-                  amount={account.current_balance}
-                  currency={account.currency_code}
-                  options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                  className="text-current"
-                />
+                <span className="flex items-center gap-2">
+                  {account.is_system && account.system_purpose === 'goal_funding' ? (
+                    <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
+                      Goal-owned
+                    </span>
+                  ) : null}
+                  <MoneyParts
+                    amount={account.current_balance}
+                    currency={account.currency_code}
+                    options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                    className="text-current"
+                  />
+                </span>
               }
               descriptionClassName="tracking-normal text-inherit"
               selected={isActive}

@@ -124,6 +124,9 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
             "currency_code": "HKD",
             "card_network": "unionpay",
             "card_last4": "1785",
+            "is_system": True,
+            "system_purpose": "goal_funding",
+            "managed_by_goal_id": "goal-1",
         },
         {
             "type": "unsupported",
@@ -179,6 +182,9 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
                 "currency_code": "HKD",
                 "card_network": "unionpay",
                 "card_last4": "1785",
+                "is_system": True,
+                "system_purpose": "goal_funding",
+                "managed_by_goal_id": "goal-1",
             }
         ],
         "mentioned_account_ids": ["acc-1"],

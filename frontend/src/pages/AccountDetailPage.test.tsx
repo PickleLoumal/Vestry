@@ -130,6 +130,9 @@ describe('AccountDetailPage', () => {
       card_network: 'generic',
       card_last4: null,
       credit_card: null,
+      is_system: false,
+      system_purpose: null,
+      managed_by_goal_id: null,
     })
   })
 
@@ -137,6 +140,23 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     expect(screen.getByLabelText('1,234.56 HKD')).toBeInTheDocument()
+  })
+
+  it('keeps Goal-owned accounts read-only and points mutations back to the Goal', () => {
+    Object.assign(accountHooks.account, {
+      is_system: true,
+      system_purpose: 'goal_funding',
+      managed_by_goal_id: 'goal-1',
+    })
+
+    renderAccountDetailPage()
+
+    expect(screen.getByRole('link', { name: 'Managed from its Goal' })).toHaveAttribute(
+      'href',
+      '/goals/goal-1'
+    )
+    expect(screen.queryByRole('button', { name: 'Card setup' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reconcile balance' })).not.toBeInTheDocument()
   })
 
   it('clears the full FX contract when editing a foreign purchase amount', async () => {

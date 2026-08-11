@@ -681,6 +681,42 @@ def test_formula_projection_surfaces_runtime_failure_envelopes() -> None:
     assert projected["summary_text"] == projected["errors"][0]["error"]
 
 
+def test_custom_model_projector_preserves_typed_tool_failure_envelope() -> None:
+    from types import SimpleNamespace
+
+    from vestry.orchestrator import tools as ot
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+
+    registry = ot.create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    tool_def = next(
+        item
+        for item in registry.tool_defs
+        if item.name == "ledger_transactions_query"
+    )
+    failure = {
+        "error": True,
+        "error_type": "TypeError",
+        "error_message": "Transaction projection is unavailable.",
+        "summary": (
+            "Tool 'ledger_transactions_query' failed: TypeError: "
+            "Transaction projection is unavailable."
+        ),
+    }
+
+    projected = project_tool_model_output(failure, tool_def)
+
+    assert projected == {
+        "status": "failed",
+        "error": True,
+        "summary_text": failure["summary"],
+        "availability": "unavailable",
+        "error_type": "TypeError",
+    }
+
+
 def test_budget_plan_uses_compact_evidence_model_view() -> None:
     from types import SimpleNamespace
 

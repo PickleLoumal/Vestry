@@ -220,6 +220,9 @@ class LedgerAccountReadItem(BaseModel):
     opening_balance_as_of: str | None = None
     account_role: str | None = None
     include_net_worth: bool
+    is_system: bool = False
+    system_purpose: Literal["goal_funding"] | None = None
+    managed_by_goal_id: str | None = None
     card_network: CardNetwork = "generic"
     card_last4: str | None = None
     last_activity_date: str | None = None
@@ -229,6 +232,17 @@ class LedgerAccountReadItem(BaseModel):
     @classmethod
     def validate_card_last4(cls, value: str | None) -> str | None:
         return normalize_card_last4(value)
+
+    @model_validator(mode="after")
+    def validate_system_identity(self) -> LedgerAccountReadItem:
+        if self.is_system != (self.system_purpose is not None):
+            raise ValueError("ledger account system identity is inconsistent")
+        if (
+            self.managed_by_goal_id is not None
+            and self.system_purpose != "goal_funding"
+        ):
+            raise ValueError("only Goal funding accounts can have a managing Goal")
+        return self
 
 
 class LedgerAccountsReadResponse(BaseModel):

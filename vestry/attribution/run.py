@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
@@ -42,11 +44,14 @@ class AttributionRun:
         self._session_id = session_id
         self._by_id: dict[str, EvidenceItem] = {}
         self._handle_by_id: dict[str, EvidenceHandle] = {}
+        self._evidence_id_by_alias: dict[str, str] = {}
+        self._evidence_ids_by_call_locator: dict[tuple[str, str], list[str]] = {}
         self._ordered_ids: list[str] = []
         self._sources_by_id: dict[str, SourceRecord] = {}
         self._spans_by_id: dict[str, EvidenceSpan] = {}
         self._formulas_by_id: dict[str, FormulaRecord] = {}
         self._formula_id_by_output: dict[str, str] = {}
+        self._transaction_depth = 0
 
     @classmethod
     def open(cls, *, run_id: str, session_id: str) -> AttributionRun:
@@ -82,10 +87,47 @@ class AttributionRun:
 
     def evidence_for_alias(self, alias: str) -> EvidenceItem | None:
         """Resolve a run-local alias to its canonical evidence item."""
-        for evidence_id, handle in self._handle_by_id.items():
-            if handle.alias == alias:
-                return self._by_id[evidence_id]
-        return None
+        evidence_id = self._evidence_id_by_alias.get(alias)
+        return self._by_id.get(evidence_id) if evidence_id is not None else None
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Rollback all run-local attribution state if an atomic operation fails."""
+
+        is_outermost = self._transaction_depth == 0
+        previous_state = (
+            dict(self._by_id),
+            dict(self._handle_by_id),
+            dict(self._evidence_id_by_alias),
+            {
+                key: list(evidence_ids)
+                for key, evidence_ids in self._evidence_ids_by_call_locator.items()
+            },
+            list(self._ordered_ids),
+            dict(self._sources_by_id),
+            dict(self._spans_by_id),
+            dict(self._formulas_by_id),
+            dict(self._formula_id_by_output),
+        ) if is_outermost else None
+        self._transaction_depth += 1
+        try:
+            yield
+        except Exception:
+            if previous_state is not None:
+                (
+                    self._by_id,
+                    self._handle_by_id,
+                    self._evidence_id_by_alias,
+                    self._evidence_ids_by_call_locator,
+                    self._ordered_ids,
+                    self._sources_by_id,
+                    self._spans_by_id,
+                    self._formulas_by_id,
+                    self._formula_id_by_output,
+                ) = previous_state
+            raise
+        finally:
+            self._transaction_depth -= 1
 
     def ingest_tool_result(
         self,
@@ -94,86 +136,79 @@ class AttributionRun:
         tool_name: str,
         drafts: list[EvidenceDraft] | tuple[EvidenceDraft, ...],
     ) -> tuple[EvidenceHandle, ...]:
-        previous_state = (
-            dict(self._by_id),
-            dict(self._handle_by_id),
-            list(self._ordered_ids),
-            dict(self._sources_by_id),
-            dict(self._spans_by_id),
-            dict(self._formulas_by_id),
-            dict(self._formula_id_by_output),
-        )
+        with self.transaction():
+            return self._ingest_tool_result(
+                call_id=call_id,
+                tool_name=tool_name,
+                drafts=drafts,
+            )
+
+    def _ingest_tool_result(
+        self,
+        *,
+        call_id: str,
+        tool_name: str,
+        drafts: list[EvidenceDraft] | tuple[EvidenceDraft, ...],
+    ) -> tuple[EvidenceHandle, ...]:
         handles: list[EvidenceHandle] = []
         output_ids: list[str] = []
-        try:
-            for ordinal, draft in enumerate(drafts):
-                identity = EvidenceIdentity.from_parts(
-                    run_id=self._run_id,
-                    call_id=call_id,
-                    ordinal=ordinal,
-                )
-                content_fingerprint = _evidence_content_fingerprint(
+        for ordinal, draft in enumerate(drafts):
+            identity = EvidenceIdentity.from_parts(
+                run_id=self._run_id,
+                call_id=call_id,
+                ordinal=ordinal,
+            )
+            content_fingerprint = _evidence_content_fingerprint(
+                tool_name=tool_name,
+                draft=draft,
+            )
+            source_authority = (
+                draft.source_authority
+                or _default_source_authority(
                     tool_name=tool_name,
                     draft=draft,
                 )
-                source_authority = (
-                    draft.source_authority
-                    or _default_source_authority(
-                        tool_name=tool_name,
-                        draft=draft,
-                    )
+            )
+            candidate = EvidenceItem(
+                evidence_id=identity.evidence_id,
+                origin_run_id=self._run_id,
+                origin_call_id=call_id,
+                tool_name=tool_name,
+                source=draft.source,
+                kind=draft.kind,
+                label=draft.label,
+                display_value=draft.display_value,
+                quantity=draft.quantity,
+                literal=draft.literal,
+                source_revision=draft.source_revision,
+                locator=draft.locator,
+                captured_at=draft.captured_at,
+                confidence=draft.confidence,
+                source_authority=source_authority,
+                presentations=draft.presentations,
+                fingerprint=content_fingerprint,
+                source_span_ids=(f"{identity.evidence_id}:source-span:1",),
+                metadata=draft.metadata,
+            )
+            output_ids.append(candidate.evidence_id)
+            existing = self._by_id.get(candidate.evidence_id)
+            if existing is not None and existing != candidate:
+                raise EvidenceIdentityConflict(
+                    f"Evidence identity {candidate.evidence_id} changed "
+                    "across retries"
                 )
-                candidate = EvidenceItem(
-                    evidence_id=identity.evidence_id,
-                    origin_run_id=self._run_id,
-                    origin_call_id=call_id,
+            if existing is None:
+                self._materialize_candidate(
+                    candidate=candidate,
+                    draft=draft,
                     tool_name=tool_name,
-                    source=draft.source,
-                    kind=draft.kind,
-                    label=draft.label,
-                    display_value=draft.display_value,
-                    quantity=draft.quantity,
-                    literal=draft.literal,
-                    source_revision=draft.source_revision,
-                    locator=draft.locator,
-                    captured_at=draft.captured_at,
-                    confidence=draft.confidence,
-                    source_authority=source_authority,
-                    presentations=draft.presentations,
-                    fingerprint=content_fingerprint,
-                    source_span_ids=(f"{identity.evidence_id}:source-span:1",),
-                    metadata=draft.metadata,
                 )
-                output_ids.append(candidate.evidence_id)
-                existing = self._by_id.get(candidate.evidence_id)
-                if existing is not None and existing != candidate:
-                    raise EvidenceIdentityConflict(
-                        f"Evidence identity {candidate.evidence_id} changed "
-                        "across retries"
-                    )
-                if existing is None:
-                    self._materialize_candidate(
-                        candidate=candidate,
-                        draft=draft,
-                        tool_name=tool_name,
-                    )
-                handles.append(self._handle_by_id[candidate.evidence_id])
+            handles.append(self._handle_by_id[candidate.evidence_id])
 
-            # Resolve only after every item from this result is materialized so
-            # derivations may point at inputs that appear later in the payload.
-            for output_id, draft in zip(output_ids, drafts, strict=True):
-                self._bind_derivation(output_id=output_id, draft=draft)
-        except Exception:
-            (
-                self._by_id,
-                self._handle_by_id,
-                self._ordered_ids,
-                self._sources_by_id,
-                self._spans_by_id,
-                self._formulas_by_id,
-                self._formula_id_by_output,
-            ) = previous_state
-            raise
+        # Resolve only after every item from this result is materialized so
+        # derivations may point at inputs that appear later in the payload.
+        for output_id, draft in zip(output_ids, drafts, strict=True):
+            self._bind_derivation(output_id=output_id, draft=draft)
         return tuple(handles)
 
     def _materialize_candidate(
@@ -300,6 +335,11 @@ class AttributionRun:
         )
         self._ensure_alias_available(handle)
         self._handle_by_id[candidate.evidence_id] = handle
+        self._evidence_id_by_alias[handle.alias] = candidate.evidence_id
+        locator_key = (candidate.origin_call_id, candidate.locator)
+        self._evidence_ids_by_call_locator.setdefault(locator_key, []).append(
+            candidate.evidence_id
+        )
 
     def _bind_derivation(self, *, output_id: str, draft: EvidenceDraft) -> None:
         derivation = draft.derivation
@@ -308,21 +348,22 @@ class AttributionRun:
         input_ids: list[str] = []
         for reference in derivation.inputs:
             if reference.alias is not None:
-                matches = [
-                    handle.evidence_id
-                    for handle in self._handle_by_id.values()
-                    if handle.alias == reference.alias
-                    and handle.evidence_id != output_id
-                ]
+                evidence_id = self._evidence_id_by_alias.get(reference.alias)
+                matches = (
+                    [evidence_id]
+                    if evidence_id is not None and evidence_id != output_id
+                    else []
+                )
                 description = f"alias {reference.alias!r}"
             else:
                 output_call_id = self._by_id[output_id].origin_call_id
                 matches = [
-                    item.evidence_id
-                    for item in self._by_id.values()
-                    if item.locator == reference.locator
-                    and item.evidence_id != output_id
-                    and item.origin_call_id == output_call_id
+                    evidence_id
+                    for evidence_id in self._evidence_ids_by_call_locator.get(
+                        (output_call_id, reference.locator or ""),
+                        (),
+                    )
+                    if evidence_id != output_id
                 ]
                 description = (
                     f"call-local locator {reference.locator!r} in {output_call_id!r}"
@@ -437,6 +478,15 @@ class AttributionRun:
         unchanged. This is the only supported cross-turn citation mechanism.
         """
 
+        with self.transaction():
+            return self._import_snapshot(snapshot, evidence_ids=evidence_ids)
+
+    def _import_snapshot(
+        self,
+        snapshot: AttributionRunSnapshot,
+        *,
+        evidence_ids: tuple[str, ...],
+    ) -> tuple[EvidenceHandle, ...]:
         if snapshot.session_id != self._session_id:
             raise ValueError("Cross-session evidence import is forbidden")
         evidence_index = {item.evidence_id: item for item in snapshot.evidence}
@@ -447,13 +497,15 @@ class AttributionRun:
         }
         requested_ids = tuple(dict.fromkeys(evidence_ids))
         import_ids = list(requested_ids)
+        import_id_set = set(import_ids)
         index = 0
         while index < len(import_ids):
             formula = formula_by_output.get(import_ids[index])
             if formula is not None:
                 for input_id in formula.input_evidence_ids:
-                    if input_id not in import_ids:
+                    if input_id not in import_id_set:
                         import_ids.append(input_id)
+                        import_id_set.add(input_id)
             index += 1
 
         for evidence_id in import_ids:
@@ -501,6 +553,11 @@ class AttributionRun:
                 )
                 self._ensure_alias_available(handle)
                 self._handle_by_id[evidence_id] = handle
+                self._evidence_id_by_alias[handle.alias] = evidence_id
+                locator_key = (item.origin_call_id, item.locator)
+                self._evidence_ids_by_call_locator.setdefault(locator_key, []).append(
+                    evidence_id
+                )
 
         for output_id in import_ids:
             formula = formula_by_output.get(output_id)
@@ -528,15 +585,12 @@ class AttributionRun:
         return tuple(self._handle_by_id[evidence_id] for evidence_id in requested_ids)
 
     def _ensure_alias_available(self, candidate: EvidenceHandle) -> None:
-        for handle in self._handle_by_id.values():
-            if (
-                handle.alias == candidate.alias
-                and handle.evidence_id != candidate.evidence_id
-            ):
-                raise EvidenceIdentityConflict(
-                    f"Evidence alias collision between {handle.evidence_id} "
-                    f"and {candidate.evidence_id}"
-                )
+        evidence_id = self._evidence_id_by_alias.get(candidate.alias)
+        if evidence_id is not None and evidence_id != candidate.evidence_id:
+            raise EvidenceIdentityConflict(
+                f"Evidence alias collision between {evidence_id} "
+                f"and {candidate.evidence_id}"
+            )
 
     def freeze(self) -> AttributionRunSnapshot:
         return AttributionRunSnapshot(

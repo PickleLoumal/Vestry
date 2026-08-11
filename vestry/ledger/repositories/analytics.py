@@ -19,6 +19,10 @@ from vestry.application.services.installment_policy import (
     scheduled_installment_amount,
 )
 from vestry.domain.financial_metrics import LiquidityCoverage, MetricAvailability
+from vestry.ledger.account_visibility import (
+    user_or_active_goal_funding_account,
+    user_or_goal_funding_account_visible_as_of,
+)
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
@@ -431,12 +435,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
             stmt = select(AccountModel).where(
                 AccountModel.ledger_id == ledger_id,
-                or_(
-                    AccountModel.is_system.is_(False),
-                    and_(
-                        AccountModel.is_system.is_(True),
-                        AccountModel.system_purpose == "goal_funding",
-                    ),
+                (
+                    user_or_active_goal_funding_account()
+                    if as_of is None
+                    else user_or_goal_funding_account_visible_as_of(as_of)
                 ),
             )
             accounts = [
@@ -625,12 +627,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                                     AccountModel.archived_at.is_(None),
                                     func.date(AccountModel.archived_at) > earliest,
                                 ),
-                                or_(
-                                    AccountModel.is_system.is_(False),
-                                    and_(
-                                        AccountModel.is_system.is_(True),
-                                        AccountModel.system_purpose == "goal_funding",
-                                    ),
+                                user_or_goal_funding_account_visible_as_of(
+                                    earliest
                                 ),
                             )
                         )

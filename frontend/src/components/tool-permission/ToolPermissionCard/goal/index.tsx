@@ -191,7 +191,11 @@ function BindingCard({ model }: { model: BindingModel }) {
       </div>
       <div className="grid gap-4 rounded-xl border border-zinc-200 px-4 py-4 sm:grid-cols-2">
         <div>
-          <p className="text-[11px] font-medium text-zinc-400">Current funding state</p>
+          <p className="text-[11px] font-medium text-zinc-400">
+            {model.stateTiming === 'after_approval'
+              ? 'Funding state after approval'
+              : 'Funding state before approval'}
+          </p>
           <p className="mt-1 text-sm font-medium text-zinc-900">
             {model.currentBindingRevision === null
               ? 'Unbound'
@@ -201,11 +205,15 @@ function BindingCard({ model }: { model: BindingModel }) {
             Plan currency {model.planCurrency ?? 'unavailable'}
           </p>
           <p className="mt-2 text-sm tabular-nums text-zinc-700">
-            Balance {formatGoalValue(model.currentFundingAmount, model.planCurrency)}
+            {model.stateTiming === 'after_approval' && model.currentBindingRevision === null
+              ? 'No Goal funding balance'
+              : `Balance ${formatGoalValue(model.currentFundingAmount, model.planCurrency)}`}
           </p>
         </div>
         <div className="sm:text-right">
-          <p className="text-[11px] font-medium text-zinc-400">Selected binding</p>
+          <p className="text-[11px] font-medium text-zinc-400">
+            {model.stateTiming === 'after_approval' ? 'Applied binding' : 'Selected binding'}
+          </p>
           <p className="mt-1 text-sm font-medium text-zinc-900">{selectedAccount}</p>
           {model.selectedAccountId && model.selectedAccountId !== model.selectedAccountName ? (
             <p className="mt-1 break-all text-[11px] text-zinc-400">{model.selectedAccountId}</p>

@@ -3902,6 +3902,11 @@ export interface components {
              */
             system_purpose?: string | null;
             /**
+             * Managed By Goal Id
+             * @description Goal that owns this system-managed funding account
+             */
+            managed_by_goal_id?: string | null;
+            /**
              * Notes
              * @description Account notes
              */
@@ -10060,6 +10065,15 @@ export interface components {
             /** Include Net Worth */
             include_net_worth: boolean;
             /**
+             * Is System
+             * @default false
+             */
+            is_system: boolean;
+            /** System Purpose */
+            system_purpose?: "goal_funding" | null;
+            /** Managed By Goal Id */
+            managed_by_goal_id?: string | null;
+            /**
              * Card Network
              * @default generic
              * @enum {string}
@@ -13324,8 +13338,24 @@ export interface components {
             } | null;
             /** Evidence */
             evidence?: components["schemas"]["MaterializedToolEvidence"][];
+            proof: components["schemas"]["ToolProofStatus"];
             /** Attribution Token */
             attribution_token: string;
+        };
+        /**
+         * ToolProofStatus
+         * @description Generation-time proof durability for one playground execution.
+         */
+        ToolProofStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "available" | "missing" | "not_required";
+            /** Attempts */
+            attempts: number;
+            /** Last Error Type */
+            last_error_type?: string | null;
         };
         /**
          * ToolResultMetadata

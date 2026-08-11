@@ -635,9 +635,7 @@ def _matches_canonical(raw_value: Any, item: EvidenceItem) -> bool:
         return expected == item.display_value.strip().casefold()
     try:
         raw_decimal = _decimal_from_raw(raw_value)
-        expected = item.quantity.decimal_value
-        quantum = Decimal(1).scaleb(expected.as_tuple().exponent)
-        return raw_decimal == expected or raw_decimal.quantize(quantum) == expected
+        return raw_decimal == item.quantity.decimal_value
     except (InvalidOperation, TypeError, ValueError):
         return False
 

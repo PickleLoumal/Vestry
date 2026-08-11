@@ -18994,6 +18994,18 @@
             "title": "System Purpose",
             "description": "System workflow that owns this account, when applicable"
           },
+          "managed_by_goal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Managed By Goal Id",
+            "description": "Goal that owns this system-managed funding account"
+          },
           "notes": {
             "anyOf": [
               {
@@ -35992,6 +36004,34 @@
             "type": "boolean",
             "title": "Include Net Worth"
           },
+          "is_system": {
+            "type": "boolean",
+            "title": "Is System",
+            "default": false
+          },
+          "system_purpose": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "goal_funding"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Purpose"
+          },
+          "managed_by_goal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Managed By Goal Id"
+          },
           "card_network": {
             "type": "string",
             "enum": [
@@ -44851,6 +44891,9 @@
             "type": "array",
             "title": "Evidence"
           },
+          "proof": {
+            "$ref": "#/components/schemas/ToolProofStatus"
+          },
           "attribution_token": {
             "type": "string",
             "minLength": 1,
@@ -44865,10 +44908,48 @@
           "status",
           "duration_ms",
           "summary",
+          "proof",
           "attribution_token"
         ],
         "title": "ToolExecuteResponse",
         "description": "Read-only tool playground execution response."
+      },
+      "ToolProofStatus": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "missing",
+              "not_required"
+            ],
+            "title": "Status"
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Attempts"
+          },
+          "last_error_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "attempts"
+        ],
+        "title": "ToolProofStatus",
+        "description": "Generation-time proof durability for one playground execution."
       },
       "ToolResultMetadata": {
         "properties": {

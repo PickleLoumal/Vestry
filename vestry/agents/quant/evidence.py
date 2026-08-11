@@ -2093,6 +2093,8 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         temporal_scope: Any,
         captured_at: Any = None,
         query_timestamp: Any = None,
+        source_scope_payload: dict[str, Any] | None = None,
+        source_scope_fingerprint: str | None = None,
     ) -> None:
         unit_name = str(factor.get("unit") or "scalar")
         currency = unit_name.upper() if len(unit_name) == 3 else None
@@ -2127,6 +2129,16 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             "enabled": factor.get("enabled", True),
             "direction": factor.get("direction"),
             "source_record_key": factor.get("id"),
+            **(
+                {"scope_payload": source_scope_payload}
+                if source_scope_payload is not None
+                else {}
+            ),
+            **(
+                {"scope_fingerprint": source_scope_fingerprint}
+                if source_scope_fingerprint
+                else {}
+            ),
         }
         boundary_source_revision = definition_revision_id
         for field, label in (
@@ -2780,6 +2792,57 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             }
         )
 
+        health_goal_total = _coerce_decimal(payload.get("health_goal_total"))
+        if health_goal_total is not None:
+            rows.append(
+                {
+                    "source": "ledger",
+                    "kind": "metric",
+                    "label": "Goal portfolio assessed count",
+                    "numeric_value": health_goal_total,
+                    "display_value": f"{health_goal_total} assessed Goals",
+                    "unit": "count",
+                    "locator": "health_goal_total",
+                    "scope": "user_financial",
+                    "entity_scope": query_scope.get("entity_scope"),
+                    "temporal_scope": query_scope.get("as_of"),
+                    "measure": "goal_portfolio_assessed_count",
+                    "metric_id": "goal_portfolio_assessed_count",
+                    "metadata": {
+                        **query_scope_metadata,
+                        "count_source_locator": "goals",
+                        "count_source_identity": "assessment",
+                    },
+                }
+            )
+        health_counts = payload.get("health_counts")
+        if isinstance(health_counts, dict):
+            for state in ("healthy", "at_risk", "critical", "unknown"):
+                count = _coerce_decimal(health_counts.get(state))
+                if count is None:
+                    continue
+                rows.append(
+                    {
+                        "source": "ledger",
+                        "kind": "metric",
+                        "label": f"Goal portfolio {state} count",
+                        "numeric_value": count,
+                        "display_value": f"{count} {state} Goals",
+                        "unit": "count",
+                        "locator": f"health_counts.{state}",
+                        "scope": "user_financial",
+                        "entity_scope": query_scope.get("entity_scope"),
+                        "temporal_scope": query_scope.get("as_of"),
+                        "measure": f"goal_portfolio_{state}_count",
+                        "metric_id": f"goal_portfolio_{state}_count",
+                        "metadata": {
+                            **query_scope_metadata,
+                            "count_source_locator": "goals",
+                            "count_source_identity": f"assessment.health:{state}",
+                        },
+                    }
+                )
+
     if payload.get("found") is False and payload.get("goal") is None:
         goal_id = str(query_scope.get("goal_id") or "missing").strip()
         append_state_literal(
@@ -2860,6 +2923,8 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                         "source_record_key": (
                             source_record_identifier(point) or revision_id
                         ),
+                        "scope_payload": point.get("scope_payload"),
+                        "scope_fingerprint": point.get("scope_fingerprint"),
                     },
                     captured_at=point.get("captured_at"),
                 )
@@ -2889,6 +2954,15 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                         ),
                         temporal_scope=point.get("period_end"),
                         captured_at=point.get("captured_at"),
+                        source_scope_payload=(
+                            point.get("scope_payload")
+                            if isinstance(point.get("scope_payload"), dict)
+                            else None
+                        ),
+                        source_scope_fingerprint=(
+                            str(point.get("scope_fingerprint") or "").strip()
+                            or None
+                        ),
                     )
                 last_state_revision = append_assessment_state_rows(
                     goal_id=goal_id,
@@ -3106,6 +3180,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
 
         literal_entity_id = f"goal:{goal_id}:funding"
         for field, field_id, label in (
+            ("funding_mode", "goal_funding_mode", "funding mode"),
             ("status", "goal_funding_status", "funding status"),
             ("availability", "goal_funding_availability", "funding availability"),
         ):
@@ -3140,4 +3215,38 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "metadata": funding_metadata,
                 }
             )
+        if isinstance(account, dict):
+            account_record_key = str(account.get("id") or "").strip()
+            account_metadata = {
+                **funding_metadata,
+                "source_record_key": account_record_key or None,
+            }
+            for field, datatype, field_id, label in (
+                ("id", "identifier", "goal_funding_account_id", "funding account ID"),
+                ("name", "string", "goal_funding_account_name", "funding account name"),
+                (
+                    "currency_code",
+                    "identifier",
+                    "goal_funding_account_currency",
+                    "funding account currency",
+                ),
+                (
+                    "is_virtual",
+                    "boolean",
+                    "goal_funding_account_is_virtual",
+                    "funding account virtual state",
+                ),
+            ):
+                append_state_literal(
+                    label=f"{title} {label}",
+                    lexical_value=account.get(field),
+                    datatype=datatype,
+                    field_id=field_id,
+                    locator=f"{goal_locator}.funding.funding_account.{field}",
+                    source_revision=funding_source_revision or None,
+                    entity_id=literal_entity_id,
+                    period_id=funding_as_of or None,
+                    metadata=account_metadata,
+                    captured_at=funding.get("captured_at"),
+                )
     return _materialize_observations(rows)

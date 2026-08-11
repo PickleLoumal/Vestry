@@ -164,7 +164,8 @@ async def test_goal_read_tools_are_one_canonical_surface(monkeypatch) -> None:
     assert "scope_fingerprint" not in portfolio
     assert portfolio["query_scope"]["scope_fingerprint"]
     assert definition["found"] is False
-    assert series["availability"] == "unavailable"
+    assert definition["availability"] == "available"
+    assert series["availability"] == "available"
     assert catalog["count"] == len(catalog["factors"])
     assert catalog["catalog_version"]
     assert {factor["key"] for factor in catalog["factors"]} >= {
@@ -271,7 +272,7 @@ def test_legacy_quant_goal_reader_is_not_registered() -> None:
         ),
         (
             "goal_definition_read",
-            {"availability": "unavailable", "found": False, "goal": None},
+            {"availability": "available", "found": False, "goal": None},
             "found",
         ),
         (
@@ -301,7 +302,7 @@ def test_goal_read_evidence_authors_explicit_empty_result_facts(
     output = _attach_evidence(tool_name, payload)
 
     assert output.get("error") is not True
-    assert [item["locator"] for item in output["evidence"]] == [expected_locator]
+    assert expected_locator in [item["locator"] for item in output["evidence"]]
 
 
 def test_goal_read_evidence_still_requires_evidence_for_nonempty_results() -> None:
@@ -1123,11 +1124,7 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
     )
 
     series = projected["series"][0]
-    assert series["history_summary"]["availability_counts"] == {
-        "available": 0,
-        "partial": 1,
-        "unavailable": 0,
-    }
+    assert "availability_counts" not in series["history_summary"]
     assert [
         factor["metric_key"]
         for factor in series["history_summary"]["factors"]
@@ -1315,6 +1312,21 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
         for observation in observations
         if observation.locator == "goal.funding.status"
     )
+    funding_mode = next(
+        observation
+        for observation in observations
+        if observation.locator == "goal.funding.funding_mode"
+    )
+    account_name = next(
+        observation
+        for observation in observations
+        if observation.locator == "goal.funding.funding_account.name"
+    )
+    account_is_virtual = next(
+        observation
+        for observation in observations
+        if observation.locator == "goal.funding.funding_account.is_virtual"
+    )
 
     assert current.source_revision == "funding-progress@1:content-bound-revision"
     assert current.source_revision != str(funding["binding_revision"])
@@ -1329,6 +1341,14 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
     assert status.literal is not None
     assert status.literal.lexical_value == "below_target"
     assert status.source_revision == current.source_revision
+    assert funding_mode.literal is not None
+    assert funding_mode.literal.lexical_value == "virtual"
+    assert account_name.literal is not None
+    assert account_name.literal.lexical_value == "Emergency fund Goal"
+    assert account_name.metadata["source_record_key"] == "account-goal"
+    assert account_is_virtual.literal is not None
+    assert account_is_virtual.literal.lexical_value == "true"
+    assert account_is_virtual.metadata["source_record_key"] == "account-goal"
 
     from vestry.attribution import AnswerAttributor, AttributionRun
     from vestry.attribution.contracts import EvidenceDraft
@@ -1368,10 +1388,18 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
         "goal.definition.funding_plan.target_amount"
     ].alias
     current_savings = handles_by_locator["goal.funding.current_amount"].alias
+    funding_account_name = handles_by_locator[
+        "goal.funding.funding_account.name"
+    ].alias
+    funding_account_virtual = handles_by_locator[
+        "goal.funding.funding_account.is_virtual"
+    ].alias
     answer = AnswerAttributor.compile(
         raw_markdown=(
             f"The funding target is [value:{funding_target}], "
-            f"with current savings of [value:{current_savings}]."
+            f"with current savings of [value:{current_savings}] in "
+            f"[value:{funding_account_name}] (virtual: "
+            f"[value:{funding_account_virtual}])."
         ),
         evidence=run.freeze(),
     )
@@ -1850,13 +1878,28 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
                     "literal": {"lexical_value": "factor-1"},
                 },
             },
+            {
+                "model_ref": "series-point-count-ref",
+                "handle": {"display_value": "60 periods"},
+                "item": {
+                    "display_value": "60 periods",
+                    "kind": "metric",
+                    "label": "Goal history point count",
+                    "locator": "series.0.point_count",
+                    "quantity": {
+                        "decimal_value": "60",
+                        "dimension": "count",
+                        "canonical_unit": "count",
+                    },
+                },
+            },
         ],
     }
 
     projected = project_goal_result_for_model(output)
     serialized = json.dumps(projected, sort_keys=True)
     summary = projected["series"][0]["history_summary"]
-    assert summary["point_count"] == 60
+    assert summary["point_count"]["value"] == "60 periods"
     assert len(summary["health_runs"]) == 2
     assert len(summary["factors"]) == 1
     assert len(summary["factors"][0]["threshold_revision_steps"]) == 1

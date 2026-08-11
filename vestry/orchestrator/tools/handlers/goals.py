@@ -39,8 +39,6 @@ async def _build_goal_read_context() -> tuple[GoalAssessmentService, str, str]:
 
 def _availability_for_goal_payload(
     payload: dict[str, Any],
-    *,
-    require_observation: bool = False,
 ) -> str:
     observations: list[str] = []
     assessments: list[str] = []
@@ -83,15 +81,12 @@ def _availability_for_goal_payload(
     declared = [state for state in assessments if state]
     states = declared or observations
     if not states:
-        return "unavailable" if require_observation else "available"
-    usable = {"available", "partial"}
-    if not any(state in usable for state in states):
-        return "unavailable" if require_observation else "partial"
-    return (
-        "available"
-        if all(state == "available" for state in states)
-        else "partial"
-    )
+        return "available"
+    if all(state == "available" for state in states):
+        return "available"
+    if any(state in {"available", "partial"} for state in states):
+        return "partial"
+    return "unavailable"
 
 
 def _contractualize_goal_result(
@@ -141,7 +136,7 @@ def build_goal_handlers() -> dict[str, Any]:
             lifecycle_states=lifecycle_states,
         )
         result.update(
-            summary_text=f"Read {result['total']} Goals and their current factor health.",
+            summary_text="Read the requested Goals and their current factor health.",
             availability=_availability_for_goal_payload(result),
         )
         result = _contractualize_goal_result(
@@ -173,7 +168,7 @@ def build_goal_handlers() -> dict[str, Any]:
             "availability": (
                 _availability_for_goal_payload({"goal": goal})
                 if goal is not None
-                else "unavailable"
+                else "available"
             ),
         }
         result = _contractualize_goal_result(
@@ -231,11 +226,8 @@ def build_goal_handlers() -> dict[str, Any]:
         )
         payload = dict(result)
         payload.update(
-            summary_text=f"Read health history for {len(payload['series'])} Goals.",
-            availability=_availability_for_goal_payload(
-                payload,
-                require_observation=True,
-            ),
+            summary_text="Read the requested Goal health history.",
+            availability=_availability_for_goal_payload(payload),
         )
         payload = _contractualize_goal_result(
             tool_name="goal_health_series_read",

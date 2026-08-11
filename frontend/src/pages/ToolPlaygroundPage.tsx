@@ -90,6 +90,12 @@ type ToolExecuteResponse = {
   output: unknown
   display: JsonObject | null
   evidence: MaterializedToolEvidence[]
+  proof: {
+    status: 'available' | 'missing' | 'not_required'
+    attempts: number
+    lastErrorType: string | null
+  }
+  attributionToken: string
 }
 
 type StatusFilter = 'all' | 'read_only' | 'native' | 'searchable' | 'proposal'
@@ -105,6 +111,7 @@ const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
 
 const WIRE = {
   activitySurface: 'activity_surface',
+  attributionToken: 'attribution_token',
   callId: 'call_id',
   capabilityKind: 'capability_kind',
   collapseKind: 'collapse_kind',
@@ -133,6 +140,7 @@ const WIRE = {
   resultMetadata: 'result_metadata',
   resultSurface: 'result_surface',
   runId: 'run_id',
+  lastErrorType: 'last_error_type',
   schemaDigest: 'schema_digest',
   toolName: 'tool_name',
   toolRef: 'tool_ref',
@@ -259,6 +267,8 @@ function mapCatalogItem(raw: Record<string, unknown>): ToolCatalogItem {
 }
 
 function mapExecuteResponse(raw: Record<string, unknown>): ToolExecuteResponse {
+  const rawProof = isJsonObject(raw.proof) ? raw.proof : {}
+  const proofStatus = rawProof.status
   return {
     toolName: String(raw[WIRE.toolName] ?? ''),
     runId: String(raw[WIRE.runId] ?? ''),
@@ -269,6 +279,14 @@ function mapExecuteResponse(raw: Record<string, unknown>): ToolExecuteResponse {
     output: raw.output,
     display: raw.display && typeof raw.display === 'object' ? (raw.display as JsonObject) : null,
     evidence: Array.isArray(raw.evidence) ? raw.evidence.filter(isMaterializedToolEvidence) : [],
+    proof: {
+      status:
+        proofStatus === 'available' || proofStatus === 'missing' ? proofStatus : 'not_required',
+      attempts: Number(rawProof.attempts ?? 0),
+      lastErrorType:
+        typeof rawProof[WIRE.lastErrorType] === 'string' ? rawProof[WIRE.lastErrorType] : null,
+    },
+    attributionToken: String(raw[WIRE.attributionToken] ?? ''),
   }
 }
 
@@ -282,12 +300,14 @@ async function fetchToolCatalog(): Promise<ToolCatalogResponse> {
 async function executeTool(body: {
   toolName: string
   arguments: JsonObject
+  attributionToken: string | null
 }): Promise<ToolExecuteResponse> {
   const raw = await customFetch<Record<string, unknown>>('/agents/tools/execute', {
     method: 'POST',
     body: {
       [WIRE.toolName]: body.toolName,
       arguments: body.arguments,
+      ...(body.attributionToken ? { [WIRE.attributionToken]: body.attributionToken } : {}),
     },
   })
   return mapExecuteResponse(raw)
@@ -498,6 +518,7 @@ export function ToolPlaygroundPage() {
   const [jsonText, setJsonText] = useState('{}')
   const [jsonError, setJsonError] = useState<string | null>(null)
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('payload')
+  const [attributionToken, setAttributionToken] = useState<string | null>(null)
 
   const catalogQuery = useQuery({
     queryKey: ['tools', 'catalog'],
@@ -506,6 +527,7 @@ export function ToolPlaygroundPage() {
 
   const executeMutation = useMutation({
     mutationFn: executeTool,
+    onSuccess: (result) => setAttributionToken(result.attributionToken),
   })
 
   const allTools = catalogQuery.data?.items ?? []
@@ -609,6 +631,7 @@ export function ToolPlaygroundPage() {
     executeMutation.mutate({
       toolName: selectedTool.name,
       arguments: argumentsObject,
+      attributionToken,
     })
   }
 
@@ -1056,6 +1079,21 @@ export function ToolPlaygroundPage() {
                             >
                               {executeMutation.data.status}
                             </ToolBadge>
+                            <ToolBadge
+                              tone={
+                                executeMutation.data.proof.status === 'available'
+                                  ? 'green'
+                                  : executeMutation.data.proof.status === 'missing'
+                                    ? 'amber'
+                                    : 'zinc'
+                              }
+                            >
+                              {executeMutation.data.proof.status === 'available'
+                                ? 'proof available'
+                                : executeMutation.data.proof.status === 'missing'
+                                  ? 'proof missing'
+                                  : 'proof not required'}
+                            </ToolBadge>
                             <span className="font-mono text-[11px] tabular-nums text-zinc-400">
                               {executeMutation.data.durationMs} ms
                             </span>
@@ -1076,6 +1114,18 @@ export function ToolPlaygroundPage() {
 
                       {executeMutation.data ? (
                         <div className="mt-5 space-y-5">
+                          {executeMutation.data.proof.status === 'missing' ? (
+                            <div
+                              role="alert"
+                              className="rounded-[10px] bg-amber-50 px-3.5 py-3 text-sm text-amber-800 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.16)]"
+                            >
+                              Evidence was generated, but its source proof was not persisted
+                              {executeMutation.data.proof.lastErrorType
+                                ? ` (${executeMutation.data.proof.lastErrorType})`
+                                : ''}
+                              .
+                            </div>
+                          ) : null}
                           <div>
                             <h4 className="mb-2 text-xs font-medium text-zinc-500">Output</h4>
                             <JsonBlock value={executeMutation.data.output} />

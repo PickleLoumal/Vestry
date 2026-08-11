@@ -440,6 +440,15 @@ def _derive_session_environment(
         currency = m.get("currency_code")
         if currency:
             mention["currency"] = currency
+        account_type = m.get("account_type")
+        if account_type:
+            mention["account_type"] = account_type
+        system_purpose = m.get("system_purpose")
+        if m.get("is_system") is True and system_purpose:
+            mention["system_purpose"] = system_purpose
+        managed_by_goal_id = m.get("managed_by_goal_id")
+        if system_purpose == "goal_funding" and managed_by_goal_id:
+            mention["managed_by_goal_id"] = managed_by_goal_id
         mentions.append(mention)
     return SessionEnvironment(
         date_iso=turn_context.business_date,

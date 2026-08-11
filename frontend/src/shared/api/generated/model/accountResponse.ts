@@ -11,6 +11,7 @@ import type { AccountResponseOpeningBalanceAsOf } from './accountResponseOpening
 import type { AccountResponseArchivedAt } from './accountResponseArchivedAt'
 import type { AccountResponseAccountRole } from './accountResponseAccountRole'
 import type { AccountResponseSystemPurpose } from './accountResponseSystemPurpose'
+import type { AccountResponseManagedByGoalId } from './accountResponseManagedByGoalId'
 import type { AccountResponseNotes } from './accountResponseNotes'
 import type { AccountResponseCardNetwork } from './accountResponseCardNetwork'
 import type { AccountResponseCardLast4 } from './accountResponseCardLast4'
@@ -46,6 +47,8 @@ export interface AccountResponse {
   is_system?: boolean
   /** System workflow that owns this account, when applicable */
   system_purpose?: AccountResponseSystemPurpose
+  /** Goal that owns this system-managed funding account */
+  managed_by_goal_id?: AccountResponseManagedByGoalId
   /** Account notes */
   notes?: AccountResponseNotes
   /** Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic) */

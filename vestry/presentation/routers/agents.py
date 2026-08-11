@@ -46,6 +46,7 @@ from vestry.attribution.source_snapshot import (
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_contract import ToolDef
@@ -102,6 +103,7 @@ from vestry.presentation.schemas.agents import (
     ToolCatalogResponse,
     ToolExecuteRequest,
     ToolExecuteResponse,
+    ToolProofStatus,
     ToolResultMetadata,
 )
 from vestry.presentation.schemas.model_preferences import (
@@ -781,6 +783,69 @@ def _validate_codex_user_input_limit(items: list[Any]) -> None:
     )
 
 
+async def _resolve_account_mentions(
+    items: list[Any],
+    *,
+    actor: str,
+) -> tuple[dict[str, Any], ...]:
+    requested_ids: list[str] = []
+    for item in items:
+        if getattr(item, "type", None) != "mention":
+            continue
+        path = getattr(item, "path", "")
+        if not isinstance(path, str) or not path.startswith("account://"):
+            raise _WsRequestError(
+                code=-32602,
+                message="account mention path must use account://<id>",
+            )
+        account_id = path.removeprefix("account://").strip()
+        if not account_id:
+            raise _WsRequestError(
+                code=-32602,
+                message="account mention path must include an account id",
+            )
+        requested_ids.append(account_id)
+    if not requested_ids:
+        return ()
+
+    try:
+        with ledger_owner_scope(actor):
+            visible_accounts = await LedgerAccountRepository(
+                owner_user_id=actor
+            ).get_account_identities(requested_ids)
+    except (TypeError, ValueError) as exc:
+        raise _WsRequestError(
+            code=-32602,
+            message="account mention contains an invalid account id",
+        ) from exc
+    accounts_by_id = {str(account["id"]): account for account in visible_accounts}
+    missing_ids = sorted(set(requested_ids).difference(accounts_by_id))
+    if missing_ids:
+        raise _WsRequestError(
+            code=-32602,
+            message="account mention no longer resolves to a visible account",
+            data={"accountIds": missing_ids},
+        )
+
+    return tuple(
+        {
+            "type": "account",
+            "id": account_id,
+            "label_snapshot": str(accounts_by_id[account_id]["name"]),
+            "account_type": accounts_by_id[account_id].get("type"),
+            "currency_code": accounts_by_id[account_id].get("currency_code"),
+            "card_network": accounts_by_id[account_id].get("card_network"),
+            "card_last4": accounts_by_id[account_id].get("card_last4"),
+            "is_system": accounts_by_id[account_id].get("is_system") is True,
+            "system_purpose": accounts_by_id[account_id].get("system_purpose"),
+            "managed_by_goal_id": accounts_by_id[account_id].get(
+                "managed_by_goal_id"
+            ),
+        }
+        for account_id in requested_ids
+    )
+
+
 def _enqueue_ws_request_error(subscriber, request, exc: Exception) -> None:
     from vestry.runtime.chat_turn_control import ChatTurnControlError
 
@@ -883,6 +948,7 @@ async def _execute_ws_request(
         params = request.params
         profile = resolve_chat_turn_model(params.model, params.effort)
         transport_metadata = dict(params.responsesapi_client_metadata or {})
+        mentions = await _resolve_account_mentions(params.input, actor=actor)
         input_items = tuple(
             item.model_dump(
                 mode="json",
@@ -894,18 +960,7 @@ async def _execute_ws_request(
         query_parts = [item.text for item in params.input if item.type == "text"]
         query = "\n".join(query_parts)
         if not query:
-            query = " ".join(
-                f"@{item.name}" for item in params.input if item.type == "mention"
-            )
-        mentions = tuple(
-            {
-                "type": "account",
-                "id": item.path.removeprefix("account://"),
-                "label_snapshot": item.name,
-            }
-            for item in params.input
-            if item.type == "mention"
-        )
+            query = " ".join(f"@{mention['label_snapshot']}" for mention in mentions)
         submission = actor_handle.submit(
             TurnStartOp(
                 kind="turn/start",
@@ -1445,20 +1500,24 @@ async def execute_tool_playground(
         run_id = previous_snapshot.run_id
         attribution_run = AttributionRun.from_snapshot(previous_snapshot)
     call_id = str(uuid.uuid4())
+    proof_result: ToolResultProofPersistenceResult | None = None
 
     async def persist_source_snapshot(
         snapshot: ToolResultSnapshot,
     ) -> ToolResultProofPersistenceResult:
+        nonlocal proof_result
         if memory_service is None:
-            return ToolResultProofPersistenceResult(
+            proof_result = ToolResultProofPersistenceResult(
                 status="missing",
                 attempts=1,
                 last_error_type="ProofStoreUnavailable",
             )
-        return await persist_tool_result_snapshot_with_retry(
-            snapshot,
-            save_snapshot=memory_service.save_tool_result_snapshot,
-        )
+        else:
+            proof_result = await persist_tool_result_snapshot_with_retry(
+                snapshot,
+                save_snapshot=memory_service.save_tool_result_snapshot,
+            )
+        return proof_result
 
     runtime_handler = build_runtime_tool_handlers(
         custom_tool_handlers={tool_def.name: handler},
@@ -1481,6 +1540,19 @@ async def execute_tool_playground(
     summary = ToolOutcomeAdapter.summary(tool_def.name, output)
     status = _tool_status(output)
     evidence = _tool_materialized_evidence(output)
+    if evidence:
+        effective_proof = proof_result or ToolResultProofPersistenceResult(
+            status="missing",
+            attempts=1,
+            last_error_type="ProofPersistenceNotAttempted",
+        )
+        proof = ToolProofStatus(
+            status=effective_proof.status,
+            attempts=effective_proof.attempts,
+            last_error_type=effective_proof.last_error_type,
+        )
+    else:
+        proof = ToolProofStatus(status="not_required", attempts=0)
     projected_output = project_model_output(output, body.projection)
     if isinstance(projected_output, dict):
         projected_output = {
@@ -1512,6 +1584,7 @@ async def execute_tool_playground(
             status=status,
         ),
         evidence=evidence,
+        proof=proof,
         attribution_token=attribution_token,
     )
 

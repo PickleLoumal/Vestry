@@ -7,6 +7,8 @@
  */
 import type { LedgerAccountReadItemOpeningBalanceAsOf } from './ledgerAccountReadItemOpeningBalanceAsOf'
 import type { LedgerAccountReadItemAccountRole } from './ledgerAccountReadItemAccountRole'
+import type { LedgerAccountReadItemSystemPurpose } from './ledgerAccountReadItemSystemPurpose'
+import type { LedgerAccountReadItemManagedByGoalId } from './ledgerAccountReadItemManagedByGoalId'
 import type { LedgerAccountReadItemCardNetwork } from './ledgerAccountReadItemCardNetwork'
 import type { LedgerAccountReadItemCardLast4 } from './ledgerAccountReadItemCardLast4'
 import type { LedgerAccountReadItemLastActivityDate } from './ledgerAccountReadItemLastActivityDate'
@@ -21,6 +23,9 @@ export interface LedgerAccountReadItem {
   opening_balance_as_of?: LedgerAccountReadItemOpeningBalanceAsOf
   account_role?: LedgerAccountReadItemAccountRole
   include_net_worth: boolean
+  is_system?: boolean
+  system_purpose?: LedgerAccountReadItemSystemPurpose
+  managed_by_goal_id?: LedgerAccountReadItemManagedByGoalId
   card_network?: LedgerAccountReadItemCardNetwork
   card_last4?: LedgerAccountReadItemCardLast4
   last_activity_date?: LedgerAccountReadItemLastActivityDate

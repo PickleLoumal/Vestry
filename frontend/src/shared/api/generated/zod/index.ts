@@ -3860,6 +3860,10 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .union([zod.string(), zod.null()])
           .optional()
           .describe('System workflow that owns this account, when applicable'),
+        managed_by_goal_id: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Goal that owns this system-managed funding account'),
         notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
         card_network: zod
           .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -4038,6 +4042,7 @@ export const readAccountsSummaryAccountsReadSummaryGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemIsSystemDefault = false
 export const readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemCardNetworkDefault =
   'generic'
 
@@ -4052,6 +4057,9 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       opening_balance_as_of: zod.union([zod.string(), zod.null()]).optional(),
       account_role: zod.union([zod.string(), zod.null()]).optional(),
       include_net_worth: zod.boolean(),
+      is_system: zod.boolean().optional(),
+      system_purpose: zod.union([zod.literal('goal_funding'), zod.null()]).optional(),
+      managed_by_goal_id: zod.union([zod.string(), zod.null()]).optional(),
       card_network: zod
         .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
         .default(readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemCardNetworkDefault),
@@ -4825,6 +4833,10 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe('System workflow that owns this account, when applicable'),
+    managed_by_goal_id: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Goal that owns this system-managed funding account'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
     card_network: zod
       .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -5181,6 +5193,10 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .union([zod.string(), zod.null()])
               .optional()
               .describe('System workflow that owns this account, when applicable'),
+            managed_by_goal_id: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Goal that owns this system-managed funding account'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
             card_network: zod
               .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -5617,6 +5633,10 @@ export const createAccountAccountsPostResponse = zod
               .union([zod.string(), zod.null()])
               .optional()
               .describe('System workflow that owns this account, when applicable'),
+            managed_by_goal_id: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Goal that owns this system-managed funding account'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
             card_network: zod
               .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -5833,6 +5853,10 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
           .union([zod.string(), zod.null()])
           .optional()
           .describe('System workflow that owns this account, when applicable'),
+        managed_by_goal_id: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Goal that owns this system-managed funding account'),
         notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
         card_network: zod
           .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -6053,6 +6077,10 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
           .union([zod.string(), zod.null()])
           .optional()
           .describe('System workflow that owns this account, when applicable'),
+        managed_by_goal_id: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Goal that owns this system-managed funding account'),
         notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
         card_network: zod
           .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -17406,6 +17434,8 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItem
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemFingerprintMin = 64
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemFingerprintMax = 64
 
+export const executeToolPlaygroundAgentsToolsExecutePostResponseProofAttemptsMin = 0
+
 export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
   .object({
     tool_name: zod.string(),
@@ -17592,6 +17622,15 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
           .describe('One model-visible handle paired with its canonical evidence record.')
       )
       .optional(),
+    proof: zod
+      .object({
+        status: zod.enum(['available', 'missing', 'not_required']),
+        attempts: zod
+          .number()
+          .min(executeToolPlaygroundAgentsToolsExecutePostResponseProofAttemptsMin),
+        last_error_type: zod.union([zod.string(), zod.null()]).optional(),
+      })
+      .describe('Generation-time proof durability for one playground execution.'),
     attribution_token: zod.string().min(1),
   })
   .describe('Read-only tool playground execution response.')

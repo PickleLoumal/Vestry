@@ -102,6 +102,7 @@ export type GoalCardModel =
       selectedAccountId: string | null
       selectedAccountName: string | null
       selectedAccountCurrency: string | null
+      stateTiming: 'before_approval' | 'after_approval'
       currentBindingRevision: number | null
       currentFundingAmount: string | null
       expectedDefinitionRevisionId: string | null
@@ -174,36 +175,45 @@ const factorAssessmentsByRuleId = (details: Record<string, unknown>) => {
   )
 }
 
+const factorWindowLabel = (windowValue: unknown): string => {
+  const window = asRecord(windowValue)
+  const kind = text(window.kind) ?? 'current_position'
+  const trailingMonths = number(window.months)
+  if (kind === 'trailing_months' && trailingMonths !== null) {
+    return `${trailingMonths} trailing months`
+  }
+  return humanizeKey(kind)
+}
+
+const parseFactor = (
+  value: unknown,
+  assessments: Map<string, Record<string, unknown>>
+): GoalFactorProposalView => {
+  const rule = asRecord(value)
+  const proposalRuleId = text(rule.proposal_factor_rule_id)
+  const assessment = proposalRuleId ? (assessments.get(proposalRuleId) ?? {}) : {}
+  const observation = asRecord(assessment.observation)
+  const metricKey = text(rule.metric_key) ?? 'Unnamed factor'
+  return {
+    key: proposalRuleId ?? text(rule.identity_key) ?? factorSignature(rule),
+    label: text(rule.label) ?? text(assessment.label) ?? humanizeKey(metricKey),
+    unit: text(rule.unit) ?? text(observation.unit),
+    enabled: rule.enabled === true,
+    role: text(rule.presentation_role) ?? '—',
+    effect: text(rule.health_effect) ?? '—',
+    direction: text(rule.direction) === 'at_most' ? 'at_most' : 'at_least',
+    healthyBoundary: decimal(rule.healthy_boundary),
+    criticalBoundary: decimal(rule.critical_boundary),
+    currentValue: decimal(observation.canonical_value),
+    health: text(assessment.health) ?? 'unknown',
+    window: factorWindowLabel(rule.window),
+  }
+}
+
 const parseFactors = (details: Record<string, unknown>): GoalFactorProposalView[] => {
   const assessments = factorAssessmentsByRuleId(details)
   const factors = Array.isArray(details.factors) ? details.factors : []
-  return factors.map((entry) => {
-    const rule = asRecord(entry)
-    const proposalRuleId = text(rule.proposal_factor_rule_id)
-    const assessment = proposalRuleId ? (assessments.get(proposalRuleId) ?? {}) : {}
-    const observation = asRecord(assessment.observation)
-    const window = asRecord(rule.window)
-    const kind = text(window.kind) ?? 'current_position'
-    const trailingMonths = number(window.months)
-    const metricKey = text(rule.metric_key) ?? 'Unnamed factor'
-    return {
-      key: proposalRuleId ?? text(rule.identity_key) ?? factorSignature(rule),
-      label: text(rule.label) ?? text(assessment.label) ?? humanizeKey(metricKey),
-      unit: text(rule.unit) ?? text(observation.unit),
-      enabled: rule.enabled === true,
-      role: text(rule.presentation_role) ?? '—',
-      effect: text(rule.health_effect) ?? '—',
-      direction: text(rule.direction) === 'at_most' ? 'at_most' : 'at_least',
-      healthyBoundary: decimal(rule.healthy_boundary),
-      criticalBoundary: decimal(rule.critical_boundary),
-      currentValue: decimal(observation.canonical_value),
-      health: text(assessment.health) ?? 'unknown',
-      window:
-        kind === 'trailing_months' && trailingMonths !== null
-          ? `${trailingMonths} trailing months`
-          : humanizeKey(kind),
-    }
-  })
+  return factors.map((entry) => parseFactor(entry, assessments))
 }
 
 const parseFundingPlan = (value: unknown): GoalFundingPlanProposalView | null => {
@@ -287,117 +297,194 @@ const parseArchiveReturnLegs = (details: Record<string, unknown>): GoalArchiveRe
   })
 }
 
+type DefinitionCardModel = Extract<GoalCardModel, { mode: 'definition' }>
+type LifecycleCardModel = Extract<GoalCardModel, { mode: 'lifecycle' }>
+type BindingCardModel = Extract<GoalCardModel, { mode: 'binding' }>
+type FundsCardModel = Extract<GoalCardModel, { mode: 'funds' }>
+type ArchiveCardModel = Extract<GoalCardModel, { mode: 'archive' }>
+type UnsupportedCardModel = Extract<GoalCardModel, { mode: 'unsupported' }>
+
+const unsupportedCardModel = (item: ProposalItemView): UnsupportedCardModel => ({
+  mode: 'unsupported',
+  title: item.current_revision.summary,
+  actionType: item.action_type,
+})
+
+const parseBlockers = (value: unknown): string[] => {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry) => {
+    const blocker = text(entry)
+    return blocker ? [blocker] : []
+  })
+}
+
+const buildDefinitionCardModel = (
+  item: ProposalItemView,
+  payload: Record<string, unknown>,
+  details: Record<string, unknown>
+): DefinitionCardModel => {
+  const definition = asRecord(payload.definition)
+  const snapshot = asRecord(details.metric_snapshot)
+  return {
+    mode: 'definition',
+    action: item.action_type === 'create_goal' ? 'create' : 'revise',
+    title: text(definition.title) ?? item.current_revision.summary,
+    goalId: text(payload.goal_id),
+    purpose: text(definition.purpose),
+    priority: text(definition.priority),
+    effectiveFrom: text(definition.effective_from),
+    factors: parseFactors(details),
+    fundingPlan: parseFundingPlan(definition.funding_plan),
+    previewHealth: text(snapshot.health),
+    previewCompleteness: text(snapshot.completeness),
+  }
+}
+
+const buildLifecycleCardModel = (
+  item: ProposalItemView,
+  payload: Record<string, unknown>,
+  details: Record<string, unknown>
+): LifecycleCardModel => ({
+  mode: 'lifecycle',
+  title: text(details.title) ?? item.current_revision.summary,
+  goalId: text(payload.goal_id),
+  lifecycleState: text(payload.to_state),
+  fromState: text(details.from_state),
+  reason: text(payload.reason),
+})
+
+type BindingDisplayState = Pick<
+  BindingCardModel,
+  | 'title'
+  | 'goalId'
+  | 'fundingMode'
+  | 'planCurrency'
+  | 'selectedAccountId'
+  | 'selectedAccountName'
+  | 'selectedAccountCurrency'
+  | 'stateTiming'
+  | 'currentBindingRevision'
+  | 'currentFundingAmount'
+>
+
+const proposedBindingDisplayState = (
+  details: Record<string, unknown>,
+  fallbackTitle: string
+): BindingDisplayState => ({
+  title: text(details.goal_title) ?? fallbackTitle,
+  goalId: text(details.goal_id),
+  fundingMode: text(details.funding_mode),
+  planCurrency: text(details.plan_currency),
+  selectedAccountId: text(details.selected_account_id),
+  selectedAccountName: text(details.selected_account_name),
+  selectedAccountCurrency: text(details.selected_account_currency),
+  stateTiming: 'before_approval',
+  currentBindingRevision: number(details.current_binding_revision),
+  currentFundingAmount: decimal(details.current_funding_amount),
+})
+
+const executedGoalFrom = (item: ProposalItemView): Record<string, unknown> | null => {
+  const result = asRecord(item.execution_result)
+  const goal = asRecord(result.goal)
+  return text(goal.id) ? goal : null
+}
+
+const appliedBindingDisplayState = (
+  goal: Record<string, unknown>,
+  fallbackTitle: string
+): BindingDisplayState => {
+  const definition = asRecord(goal.definition)
+  const fundingPlan = asRecord(definition.funding_plan)
+  const funding = asRecord(goal.funding)
+  const account = asRecord(funding.funding_account)
+  return {
+    title: text(definition.title) ?? fallbackTitle,
+    goalId: text(goal.id),
+    fundingMode: text(funding.funding_mode),
+    planCurrency: text(fundingPlan.currency),
+    selectedAccountId: text(account.id),
+    selectedAccountName: text(account.name),
+    selectedAccountCurrency: text(account.currency_code),
+    stateTiming: 'after_approval',
+    currentBindingRevision: number(funding.binding_revision),
+    currentFundingAmount: decimal(funding.current_amount),
+  }
+}
+
+const buildBindingCardModel = (
+  item: ProposalItemView,
+  details: Record<string, unknown>,
+  action: 'bind' | 'rebind' | 'unbind'
+): BindingCardModel | UnsupportedCardModel => {
+  if (text(details.action) !== action) return unsupportedCardModel(item)
+  const expectedState = asRecord(details.expected_state)
+  const executedGoal = executedGoalFrom(item)
+  const displayState = executedGoal
+    ? appliedBindingDisplayState(executedGoal, item.current_revision.summary)
+    : proposedBindingDisplayState(details, item.current_revision.summary)
+  return {
+    mode: 'binding',
+    action,
+    ...displayState,
+    expectedDefinitionRevisionId: text(expectedState.definition_revision_id),
+    expectedLifecycleState: text(expectedState.lifecycle_state),
+    expectedFundingBindingRevision: number(expectedState.funding_binding_revision),
+    canExecute: details.can_execute === true,
+    blockers: parseBlockers(details.blockers),
+    reason: text(details.reason),
+  }
+}
+
+const buildFundsCardModel = (
+  item: ProposalItemView,
+  details: Record<string, unknown>
+): FundsCardModel | UnsupportedCardModel => {
+  const funds = parseFunds(item, details)
+  if (!funds) return unsupportedCardModel(item)
+  return {
+    mode: 'funds',
+    title: funds.title,
+    goalId: text(details.goal_id),
+    funds,
+  }
+}
+
+const buildArchiveCardModel = (
+  item: ProposalItemView,
+  details: Record<string, unknown>
+): ArchiveCardModel => ({
+  mode: 'archive',
+  title: text(details.goal_title) ?? item.current_revision.summary,
+  goalId: text(details.goal_id),
+  definitionRevisionId: text(details.definition_revision_id),
+  lifecycleState: text(details.lifecycle_state),
+  bindingRevision: number(details.binding_revision),
+  fundingAccountId: text(details.funding_account_id),
+  fundingMode: text(details.funding_mode),
+  currentAmount: decimal(details.current_amount),
+  currency: text(details.currency),
+  quoteDate: text(details.quote_date),
+  canArchive: details.can_archive === true,
+  blockers: parseBlockers(details.blockers),
+  returnLegs: parseArchiveReturnLegs(details),
+})
+
 export const buildGoalCardModel = (item: ProposalItemView): GoalCardModel => {
   const payload = asRecord(item.current_revision.payload)
   const details = asRecord(item.current_revision.details)
-
   if (item.action_type === 'create_goal' || item.action_type === 'revise_goal_definition') {
-    const definition = asRecord(payload.definition)
-    const snapshot = asRecord(details.metric_snapshot)
-    return {
-      mode: 'definition',
-      action: item.action_type === 'create_goal' ? 'create' : 'revise',
-      title: text(definition.title) ?? item.current_revision.summary,
-      goalId: text(payload.goal_id),
-      purpose: text(definition.purpose),
-      priority: text(definition.priority),
-      effectiveFrom: text(definition.effective_from),
-      factors: parseFactors(details),
-      fundingPlan: parseFundingPlan(definition.funding_plan),
-      previewHealth: text(snapshot.health),
-      previewCompleteness: text(snapshot.completeness),
-    }
+    return buildDefinitionCardModel(item, payload, details)
   }
-
   if (item.action_type === 'transition_goal_lifecycle') {
-    return {
-      mode: 'lifecycle',
-      title: text(details.title) ?? item.current_revision.summary,
-      goalId: text(payload.goal_id),
-      lifecycleState: text(payload.to_state),
-      fromState: text(details.from_state),
-      reason: text(payload.reason),
-    }
+    return buildLifecycleCardModel(item, payload, details)
   }
-
   const action = bindingAction(item.action_type)
-  if (action) {
-    const expectedState = asRecord(details.expected_state)
-    const detailAction = text(details.action)
-    if (detailAction !== action) {
-      return {
-        mode: 'unsupported',
-        title: item.current_revision.summary,
-        actionType: item.action_type,
-      }
-    }
-    const blockers = Array.isArray(details.blockers)
-      ? details.blockers.flatMap((value) => {
-          const blocker = text(value)
-          return blocker ? [blocker] : []
-        })
-      : []
-    return {
-      mode: 'binding',
-      action,
-      title: text(details.goal_title) ?? item.current_revision.summary,
-      goalId: text(details.goal_id),
-      fundingMode: text(details.funding_mode),
-      planCurrency: text(details.plan_currency),
-      selectedAccountId: text(details.selected_account_id),
-      selectedAccountName: text(details.selected_account_name),
-      selectedAccountCurrency: text(details.selected_account_currency),
-      currentBindingRevision: number(details.current_binding_revision),
-      currentFundingAmount: decimal(details.current_funding_amount),
-      expectedDefinitionRevisionId: text(expectedState.definition_revision_id),
-      expectedLifecycleState: text(expectedState.lifecycle_state),
-      expectedFundingBindingRevision: number(expectedState.funding_binding_revision),
-      canExecute: details.can_execute === true,
-      blockers,
-      reason: text(details.reason),
-    }
+  if (action) return buildBindingCardModel(item, details, action)
+  if (item.action_type === 'contribute_goal_funds' || item.action_type === 'release_goal_funds') {
+    return buildFundsCardModel(item, details)
   }
-
-  const funds = parseFunds(item, details)
-  if (funds) {
-    return {
-      mode: 'funds',
-      title: funds.title,
-      goalId: text(details.goal_id),
-      funds,
-    }
-  }
-
-  if (item.action_type === 'archive_goal') {
-    const blockers = Array.isArray(details.blockers)
-      ? details.blockers.flatMap((value) => {
-          const blocker = text(value)
-          return blocker ? [blocker] : []
-        })
-      : []
-    return {
-      mode: 'archive',
-      title: text(details.goal_title) ?? item.current_revision.summary,
-      goalId: text(details.goal_id),
-      definitionRevisionId: text(details.definition_revision_id),
-      lifecycleState: text(details.lifecycle_state),
-      bindingRevision: number(details.binding_revision),
-      fundingAccountId: text(details.funding_account_id),
-      fundingMode: text(details.funding_mode),
-      currentAmount: decimal(details.current_amount),
-      currency: text(details.currency),
-      quoteDate: text(details.quote_date),
-      canArchive: details.can_archive === true,
-      blockers,
-      returnLegs: parseArchiveReturnLegs(details),
-    }
-  }
-
-  return {
-    mode: 'unsupported',
-    title: item.current_revision.summary,
-    actionType: item.action_type,
-  }
+  if (item.action_type === 'archive_goal') return buildArchiveCardModel(item, details)
+  return unsupportedCardModel(item)
 }
 
 export const goalLabel = (value: string | null): string => (value ? humanizeKey(value) : '—')
