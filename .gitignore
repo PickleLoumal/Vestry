@@ -47,6 +47,8 @@ docs/architecture/*
 !.agents/skills/vestry-workflow/release-handoff.md
 !.agents/skills/vestry-desktop-release/
 !.agents/skills/vestry-desktop-release/**
+!.agents/skills/vestry-canonical-migration-recovery/
+!.agents/skills/vestry-canonical-migration-recovery/**
 !.agents/skills/credit-card-statement-lifecycle/
 .agents/skills/credit-card-statement-lifecycle/*
 !.agents/skills/credit-card-statement-lifecycle/SKILL.md
