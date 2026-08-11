@@ -156,6 +156,11 @@ async def test_goal_builder_protocol_loads_without_inlining_companions() -> None
 
     assert result.get("error") is not True
     assert result["summary"] == "Learning goal builder skill"
+    assert result["available_resources"] == (
+        "output-contract.md",
+        "validation-checklist.md",
+        "workflow.md",
+    )
     protocol = result["protocol_markdown"]
     assert protocol.startswith("Base directory for this skill:")
     assert "goal_portfolio_read" in protocol
@@ -185,3 +190,27 @@ async def test_goal_builder_protocol_loads_without_inlining_companions() -> None
     assert "proceeds directly to an existing-account binding proposal" in checklist
     assert "generation-time observation snapshot" in checklist
     assert state.invoked_skills[0]["skill_id"] == "goal-builder"
+
+
+@pytest.mark.asyncio
+async def test_goal_builder_companions_load_through_skill_tool() -> None:
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    try:
+        with skill_invocation_scope(actor="test-actor", memory_service=None):
+            await skill_tool_handler({"skill": "goal-builder"})
+            result = await skill_tool_handler(
+                {"skill": "goal-builder", "resource": "workflow.md"}
+            )
+            traversal = await skill_tool_handler(
+                {"skill": "goal-builder", "resource": "../travel-budget/SKILL.md"}
+            )
+    finally:
+        reset_active_tool_runtime_state(token)
+
+    assert result.get("error") is not True
+    assert result["resource"] == "workflow.md"
+    assert "Skill companion resource: workflow.md" in result["protocol_markdown"]
+    assert "Read authoritative state" in result["protocol_markdown"]
+    assert traversal.get("error") is True
+    assert "Unknown or unreadable companion resource" in traversal["summary"]

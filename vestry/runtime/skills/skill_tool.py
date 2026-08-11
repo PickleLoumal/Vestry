@@ -29,6 +29,15 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             "summary": "Skill tool requires a non-empty skill id.",
         }
     requested_id = raw_name.strip()
+    raw_resource = arguments.get("resource")
+    if raw_resource is not None and (
+        not isinstance(raw_resource, str) or not raw_resource.strip()
+    ):
+        return {
+            "error": True,
+            "summary": "Skill resource must be a non-empty relative Markdown path.",
+        }
+    requested_resource = raw_resource.strip() if isinstance(raw_resource, str) else None
     args = arguments.get("args")
     args_str = str(args).strip() if args is not None else ""
 
@@ -55,7 +64,12 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
     # unbounded loop. `args` containing "reload" bypasses the guard for the
     # legitimate case where the protocol text was compacted out of context.
     wants_reload = "reload" in args_str.lower()
-    if state is not None and skill_id in state.active_skills and not wants_reload:
+    if (
+        requested_resource is None
+        and state is not None
+        and skill_id in state.active_skills
+        and not wants_reload
+    ):
         logger.info(
             "skill_already_active",
             skill_id=skill_id,
@@ -111,6 +125,58 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             ),
         }
 
+    skill_dir = registry.skill_dir(skill_id)
+    if requested_resource is not None:
+        if requested_resource == "SKILL.md":
+            return {
+                "error": True,
+                "summary": (
+                    "Load the skill entry point without resource; resource is for "
+                    "companion Markdown files."
+                ),
+            }
+        if state is None or skill_id not in state.active_skills:
+            return {
+                "error": True,
+                "summary": (
+                    f"Load {_skill_label_for_user(skill_id)} before reading one of "
+                    "its companion resources."
+                ),
+            }
+        body = registry.load_source_file_markdown(skill_id, requested_resource)
+        if body is None or not body.strip():
+            return {
+                "error": True,
+                "summary": (
+                    f"Unknown or unreadable companion resource {requested_resource} "
+                    f"for {_skill_label_for_user(skill_id)}."
+                ),
+            }
+        if skill_dir is not None:
+            body = (
+                f"Base directory for this skill: {skill_dir}\n"
+                f"Skill companion resource: {requested_resource}\n\n{body}"
+            )
+        logger.info(
+            "skill_resource_loaded",
+            skill_id=skill_id,
+            resource=requested_resource,
+            actor_prefix=actor[:12],
+            body_chars=len(body),
+        )
+        return {
+            "summary": (
+                f"Reading {_skill_label_for_user(skill_id)} resource "
+                f"{requested_resource}"
+            ),
+            "skill_id": skill_id,
+            "active_skill_id": skill_id,
+            "display_name": manifest.display_name,
+            "skill_root": str(skill_dir) if skill_dir is not None else None,
+            "resource": requested_resource,
+            "protocol_markdown": body,
+        }
+
     body = registry.load_body(skill_id)
     if body is None or not body.strip():
         return {
@@ -119,7 +185,6 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
                 f"Skill {_skill_label_for_user(skill_id)} has no readable content."
             ),
         }
-    skill_dir = registry.skill_dir(skill_id)
     if skill_dir is not None:
         body = f"Base directory for this skill: {skill_dir}\n\n{body}"
 
@@ -169,5 +234,12 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         "active_skill_id": skill_id,
         "display_name": manifest.display_name,
         "skill_root": str(skill_dir) if skill_dir is not None else None,
+        "available_resources": tuple(
+            name for name in registry.list_source_files(skill_id) if name != "SKILL.md"
+        ),
+        "resource_usage": (
+            "Read a companion on demand by calling Skill again with the same skill "
+            "id and its relative path in resource."
+        ),
         "protocol_markdown": body,
     }

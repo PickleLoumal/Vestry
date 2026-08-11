@@ -240,9 +240,10 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
 _SKILL_TOOL: dict[str, Any] = _function_tool(
     name=SKILL_TOOL_NAME,
     description=(
-        "Load a Vestry runtime Skill protocol by id (same discovery/inline pattern as "
-        "Claude Code). Call this before applying a skill-specific workflow; full "
-        "instructions arrive in the tool result, not in the system discovery list."
+        "Load a Vestry runtime Skill protocol by id, then read its companion Markdown "
+        "resources on demand through the same tool. Call this before applying a "
+        "skill-specific workflow; instructions arrive in tool results, not in the "
+        "system discovery list."
     ),
     parameters={
         "type": "object",
@@ -256,6 +257,13 @@ _SKILL_TOOL: dict[str, Any] = _function_tool(
             "args": {
                 "type": "string",
                 "description": "Optional opaque args for the skill (often empty).",
+            },
+            "resource": {
+                "type": "string",
+                "description": (
+                    "Optional relative companion Markdown path advertised by the "
+                    "initial Skill result. Load the skill entry point first."
+                ),
             },
         },
     },

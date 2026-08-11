@@ -1,7 +1,7 @@
 ---
 name: goal-builder
 display_name: Goal builder
-version: "5"
+version: "6"
 priority: 96
 enabled_by_default: true
 description: "Builds and changes factor-only, funding-only, or combined factor-and-funding Vestry Goals from plain language using the canonical Goal contract, real ledger observations, and approval-gated proposals."
@@ -52,7 +52,8 @@ Operational protocol for the unified Goal contract.
 
 ## Companion files
 
-Read all three before the terminal proposal:
+Read all three before the terminal proposal by calling `Skill` again with this skill
+id and each relative path in `resource`:
 
 - `workflow.md`
 - `output-contract.md`

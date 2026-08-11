@@ -384,7 +384,7 @@ def test_domain_skill_numeric_contracts_do_not_restore_alias_first_authoring(
     [
         ("fact-citation", "20"),
         ("travel-budget", "8"),
-        ("goal-builder", "2"),
+        ("goal-builder", "6"),
         ("mkt-yfinance-data", "3"),
         ("chain-of-thought", "2"),
     ],
@@ -527,6 +527,10 @@ async def test_skill_tool_denies_path_hidden_skill(
             _ = skill_id
             return None
 
+        def list_source_files(self, skill_id: str) -> tuple[str, ...]:
+            _ = skill_id
+            return ()
+
     from vestry.runtime.skills import skill_tool as skill_tool_mod
 
     monkeypatch.setattr(skill_tool_mod, "get_skill_registry", lambda: _Registry())
@@ -571,6 +575,10 @@ async def test_skill_tool_skips_path_gate_without_invocation_context(
         def skill_dir(self, skill_id: str) -> None:
             _ = skill_id
             return None
+
+        def list_source_files(self, skill_id: str) -> tuple[str, ...]:
+            _ = skill_id
+            return ()
 
     from vestry.runtime.skills import skill_tool as skill_tool_mod
 
