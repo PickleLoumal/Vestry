@@ -5,6 +5,7 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { ApiError, customFetch } from '@/shared/api'
+import type { SessionReadStateResponse } from '@/shared/api/generated/model'
 import { ChatWsRequestError } from '@/shared/api/ws'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -550,12 +551,30 @@ export function useChatPageController({
       }
     }
 
-    const persistReadCursor = () => {
-      void customFetch(`/agents/sessions/${encodeURIComponent(sessionId)}/read-state`, {
-        method: 'PUT',
-        body,
-      })
-        .then(() => {
+    function scheduleRetry() {
+      retryAttempt += 1
+      const retryDelayMs = Math.min(1_000 * 2 ** (retryAttempt - 1), 30_000)
+      retryTimer = setTimeout(persistReadCursor, retryDelayMs)
+    }
+
+    function persistReadCursor() {
+      void customFetch<SessionReadStateResponse>(
+        `/agents/sessions/${encodeURIComponent(sessionId)}/read-state`,
+        {
+          method: 'PUT',
+          body,
+        }
+      )
+        .then((response) => {
+          if (cancelled) return
+          const acknowledgedSeq = response.last_read_global_seq
+          if (
+            !Number.isSafeInteger(acknowledgedSeq) ||
+            acknowledgedSeq < latestAttentionGlobalSeq
+          ) {
+            scheduleRetry()
+            return
+          }
           persisted = true
           if (!cancelled) invalidateChatSessionList()
         })
@@ -565,9 +584,7 @@ export function useChatPageController({
             releaseSubmission()
             return
           }
-          retryAttempt += 1
-          const retryDelayMs = Math.min(1_000 * 2 ** (retryAttempt - 1), 30_000)
-          retryTimer = setTimeout(persistReadCursor, retryDelayMs)
+          scheduleRetry()
         })
     }
 

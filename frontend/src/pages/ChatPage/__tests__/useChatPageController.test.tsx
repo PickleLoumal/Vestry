@@ -685,6 +685,43 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(mocks.customFetch).toHaveBeenCalledTimes(2)
   })
 
+  it('retries until the server acknowledges the rendered attention sequence', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'lagging-read-session'
+
+    const { useChatPageController } = await import('../useChatPageController')
+    renderHook(() => useChatPageController(), { wrapper })
+
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('lagging-read-session', expect.any(Number))
+    })
+    mocks.customFetch
+      .mockResolvedValueOnce({
+        session_id: 'lagging-read-session',
+        last_read_global_seq: 5,
+        latest_attention_global_seq: 5,
+        is_unread: false,
+      })
+      .mockResolvedValueOnce({
+        session_id: 'lagging-read-session',
+        last_read_global_seq: 6,
+        latest_attention_global_seq: 6,
+        is_unread: false,
+      })
+    vi.useFakeTimers()
+
+    act(() => {
+      emitCompletedReplay('lagging-read-run', 'stored question', 'Stored answer')
+      client()?.replayComplete(6)
+    })
+    await act(async () => {})
+
+    expect(mocks.customFetch).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000)
+    })
+    expect(mocks.customFetch).toHaveBeenCalledTimes(2)
+  })
+
   it('does not retry a rendered read cursor after a terminal client error', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'missing-read-session'
 
