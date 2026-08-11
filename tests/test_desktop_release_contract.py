@@ -671,6 +671,25 @@ def test_published_release_finalizer_is_non_publishing_and_path_safe() -> None:
     assert "gh release create" not in workflow
 
 
+def test_release_audit_accepts_only_source_bound_recovery_and_verified_finalizer(
+) -> None:
+    audit = (
+        ROOT
+        / ".agents/skills/vestry-desktop-release/scripts/audit-release.sh"
+    ).read_text(encoding="utf-8")
+
+    assert 'if [[ "$run_head" != "$source_sha" ]]' in audit
+    assert "Validate requested Accepted recovery state" in audit
+    assert "Require requested Accepted recovery" in audit
+    assert "Accepted recovery log does not bind RELEASE_SOURCE_SHA" in audit
+    assert "Reused accepted and stapled application" in audit
+    assert "reused Accepted receipt" in audit
+    assert "Verify immutable tag and published assets" in audit
+    assert "if (!(line in seen))" in audit
+    assert 'finalizer_verified_tag="true"' in audit
+    assert "Finalizer verified immutable source tag and assets" in audit
+
+
 def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
         encoding="utf-8"
