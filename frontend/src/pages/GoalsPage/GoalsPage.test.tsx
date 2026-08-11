@@ -50,7 +50,32 @@ vi.mock('recharts', () => ({
   LineChart: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   CartesianGrid: () => null,
   XAxis: () => null,
-  YAxis: () => null,
+  YAxis: ({
+    domain,
+    hide,
+    niceTicks,
+    tickCount,
+    tickFormatter,
+    width,
+  }: {
+    domain?: [string, string]
+    hide?: boolean
+    niceTicks?: string
+    tickCount?: number
+    tickFormatter?: (value: number) => string
+    width?: number
+  }) =>
+    hide ? null : (
+      <span
+        data-y-axis
+        data-domain={domain?.join(',')}
+        data-nice-ticks={niceTicks}
+        data-tick-count={tickCount}
+        data-tick-fifteen={tickFormatter?.(15)}
+        data-tick-one-hundred-ten-thousand={tickFormatter?.(110000)}
+        data-width={width}
+      />
+    ),
   Tooltip: ({
     animationDuration,
     cursor,
@@ -71,7 +96,13 @@ vi.mock('recharts', () => ({
       data-offset={offset}
     />
   ),
-  ReferenceLine: ({ y }: { y: number }) => <span data-baseline={y} />,
+  ReferenceLine: ({
+    label,
+    y,
+  }: {
+    label?: { value?: string }
+    y: number
+  }) => <span data-baseline={y} data-baseline-label={label?.value} />,
   Line: ({
     activeDot,
     dataKey,
@@ -394,6 +425,16 @@ describe('Goals library', () => {
     expect(tooltip).toHaveAttribute('data-cursor-stroke-width', '1')
     expect(tooltip).toHaveAttribute('data-offset', '6')
     expect(document.querySelector('[data-baseline="20"]')).toBeInTheDocument()
+    expect(document.querySelector('[data-baseline="20"]')).toHaveAttribute(
+      'data-baseline-label',
+      'Baseline 20.00%'
+    )
+    const savingsAxis = document.querySelector('[data-y-axis]')
+    expect(savingsAxis).toHaveAttribute('data-domain', 'auto,auto')
+    expect(savingsAxis).toHaveAttribute('data-nice-ticks', 'snap125')
+    expect(savingsAxis).toHaveAttribute('data-tick-count', '5')
+    expect(savingsAxis).toHaveAttribute('data-tick-fifteen', '15.00%')
+    expect(Number(savingsAxis?.getAttribute('data-width'))).toBeGreaterThan(44)
     expect(screen.getByText('Baseline')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Show Net worth analytics' }))
@@ -406,6 +447,13 @@ describe('Goals library', () => {
     expect(document.querySelector('[data-line="value"]')?.getAttribute('data-stroke')).toMatch(
       /^url\(#goal-trend-/
     )
+    expect(document.querySelector('[data-baseline="100000"]')).toHaveAttribute(
+      'data-baseline-label',
+      'Baseline 100,000.00 HKD'
+    )
+    const moneyAxis = document.querySelector('[data-y-axis]')
+    expect(moneyAxis).toHaveAttribute('data-tick-one-hundred-ten-thousand', '110,000.00')
+    expect(Number(moneyAxis?.getAttribute('data-width'))).toBeGreaterThan(44)
     expect(screen.getByRole('button', { name: 'Show Net worth analytics' })).toHaveAttribute(
       'aria-pressed',
       'true'

@@ -1,5 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { MoneyParts } from '@/components/common/MoneyParts'
+import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { GoalCreateDialog } from '@/components/goals/GoalCreateDialog'
 import { GoalFundingActions } from '@/components/goals/GoalFundingActions'
 import {
@@ -470,17 +470,36 @@ export function buildMetricSeries(
 function formatMetric(value: string | null | undefined, unit: string) {
   if (value == null) return '—'
   const rounded = roundGoalDecimal(value, 2) ?? value
+  if (isMoneyUnit(unit)) return moneyDisplayString(rounded, unit, GOAL_MONEY_FORMAT)
+  const formatted = moneyDisplayString(rounded, null, GOAL_MONEY_FORMAT)
   return unit === 'percent'
-    ? `${rounded}%`
+    ? `${formatted}%`
     : unit === 'months'
-      ? `${rounded} months`
+      ? `${formatted} months`
       : unit
-        ? `${rounded} ${unit}`
-        : rounded
+        ? `${formatted} ${unit}`
+        : formatted
 }
 
 function isMoneyUnit(unit: string) {
   return /^[A-Z]{3}$/.test(unit)
+}
+
+function formatGoalAxisTick(value: number, unit: string) {
+  if (!Number.isFinite(value)) return '—'
+  const formatted = moneyDisplayString(value, null, GOAL_MONEY_FORMAT)
+  if (unit === 'percent') return `${formatted}%`
+  if (unit === 'months') return `${formatted} mo`
+  return formatted
+}
+
+function goalYAxisWidth(points: MetricPoint[], baseline: number | null, unit: string) {
+  const labels = points.flatMap((point) =>
+    point.value === null ? [] : [formatGoalAxisTick(point.value, unit)]
+  )
+  if (baseline !== null) labels.push(formatGoalAxisTick(baseline, unit))
+  const longest = Math.max(0, ...labels.map((label) => label.length))
+  return Math.max(56, Math.ceil((longest + 2) * 6))
 }
 
 function GoalMetricValue({
@@ -1339,10 +1358,13 @@ function GoalAnalyticsPanel({
                   <YAxis
                     axisLine={false}
                     tickLine={false}
-                    width={44}
+                    width={goalYAxisWidth(visiblePoints, baseline, factor.unit)}
                     fontSize={11}
                     stroke="#71717a"
-                    domain={goalTrendDomain(visiblePoints, baseline)}
+                    domain={['auto', 'auto']}
+                    niceTicks="snap125"
+                    tickCount={5}
+                    tickFormatter={(value: number) => formatGoalAxisTick(value, factor.unit)}
                   />
                   <Tooltip
                     content={
