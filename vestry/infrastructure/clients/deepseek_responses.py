@@ -312,7 +312,7 @@ def _tool_call_key(name: str, arguments: str) -> tuple[str, str]:
 
 @dataclass
 class _DSMLContentDecoder:
-    """Incrementally recover complete DeepSeek V4 DSML invocations."""
+    """Stage one DSML block and release its calls only after terminal validation."""
 
     allowed_tool_names: frozenset[str]
     buffer: str = ""
@@ -320,7 +320,8 @@ class _DSMLContentDecoder:
     candidate_closed: bool = False
     saw_candidate: bool = False
     raw_candidate: str = ""
-    emitted_calls: int = 0
+    pending_calls: list[_RecoveredToolCall] = field(default_factory=list)
+    calls_released: bool = False
     candidate_invalid: bool = False
 
     def feed(
@@ -363,7 +364,6 @@ class _DSMLContentDecoder:
                 return visible, []
 
         self.buffer = _normalize_dsml_tags(self.buffer)
-        recovered: list[_RecoveredToolCall] = []
         while not self.candidate_closed and not self.candidate_invalid:
             self.buffer = self.buffer.lstrip()
             close_match = _DSML_TOOL_CALLS_CLOSE_PATTERN.match(self.buffer)
@@ -377,42 +377,38 @@ class _DSMLContentDecoder:
                     allowed_tool_names=self.allowed_tool_names,
                 )
             except _DeepSeekOutputProtocolError:
-                if self.emitted_calls:
-                    raise
                 self.candidate_invalid = True
+                self.pending_calls.clear()
                 break
             if parsed is None:
                 break
             call, consumed = parsed
-            recovered.append(call)
-            self.emitted_calls += 1
+            self.pending_calls.append(call)
             self.buffer = self.buffer[consumed:]
 
         if self.candidate_closed:
-            if not self.emitted_calls:
+            if not self.pending_calls:
                 self.candidate_invalid = True
-                self.buffer = ""
-                return visible, recovered
             if self.buffer.strip():
-                if self.emitted_calls:
-                    raise _DeepSeekOutputProtocolError(
-                        "DeepSeek emitted trailing content after streamed DSML calls"
-                    )
-            return visible, recovered
+                self.candidate_invalid = True
+            if self.candidate_invalid:
+                self.pending_calls.clear()
 
         if eof:
-            if self.emitted_calls:
-                raise _DeepSeekOutputProtocolError(
-                    "DeepSeek ended an incomplete DSML tool-call block"
-                )
             # DSML is provider control syntax, including on a tool-free final
             # synthesis turn. Once a candidate starts, never downgrade an
             # undeclared, malformed, or incomplete invocation into answer
             # prose. The caller records usage before raising the retryable
             # protocol error below.
-            self.candidate_invalid = True
+            if not self.candidate_closed:
+                self.candidate_invalid = True
+                self.pending_calls.clear()
             self.buffer = ""
-        return visible, recovered
+            if self.candidate_invalid or self.calls_released:
+                return visible, []
+            self.calls_released = True
+            return visible, list(self.pending_calls)
+        return visible, []
 
 
 def _parse_dsml_invocation_prefix(
@@ -420,7 +416,7 @@ def _parse_dsml_invocation_prefix(
     *,
     allowed_tool_names: frozenset[str],
 ) -> tuple[_RecoveredToolCall, int] | None:
-    """Return one fully closed invocation without waiting for the outer block."""
+    """Parse one closed invocation for staging inside its enclosing DSML block."""
 
     open_match = _DSML_INVOKE_OPEN_PATTERN.match(text)
     if open_match is None:
@@ -1698,6 +1694,7 @@ class DeepSeekResponsesClient:
         assistant_item_id = f"deepseek_message_{response_id}_0"
         reasoning_started = False
         tool_buffers = StreamingToolCallBuffers()
+        pending_native_calls: list[tuple[str, str, str]] = []
         allowed_tool_names = frozenset(
             name
             for tool in tools or ()
@@ -1708,6 +1705,7 @@ class DeepSeekResponsesClient:
         reasoning_decoder = _DSMLContentDecoder(allowed_tool_names)
         emitted_tool_calls = 0
         canonical_tool_calls: list[ResponseToolCall] = []
+        pending_tool_events: list[ResponseToolCall] = []
         source_call_counts: dict[str, dict[tuple[str, str], int]] = {}
         canonical_call_counts: dict[tuple[str, str], int] = {}
         recovered_sources: set[str] = set()
@@ -1877,7 +1875,7 @@ class DeepSeekResponsesClient:
                             arguments=recovered.arguments,
                         )
                         if event is not None:
-                            yield event
+                            pending_tool_events.append(event)
 
                 choices = data.get("choices")
                 if not isinstance(choices, list):
@@ -1909,27 +1907,17 @@ class DeepSeekResponsesClient:
                                 arguments=recovered.arguments,
                             )
                             if event is not None:
-                                yield event
+                                pending_tool_events.append(event)
                     raw_tool_calls = delta.get("tool_calls")
                     if isinstance(raw_tool_calls, list):
                         for raw_tool_call in raw_tool_calls:
                             if isinstance(raw_tool_call, Mapping):
                                 tool_buffers.apply_delta(raw_tool_call)
-                        for call_id, name, arguments in tool_buffers.pop_completed(
-                            max_tool_calls=(
-                                None
-                                if max_tool_calls is None
-                                else max(0, max_tool_calls - emitted_tool_calls)
-                            )
-                        ):
-                            event = admit_tool_call(
-                                source="native",
-                                call_id=call_id,
-                                name=name,
-                                arguments=arguments,
-                            )
-                            if event is not None:
-                                yield event
+                        # Native and DSML are two encodings of one provider
+                        # command set. Hold native calls until both DSML
+                        # channels have passed terminal validation so mirrored
+                        # calls are admitted exactly once and in source order.
+                        pending_native_calls.extend(tool_buffers.pop_completed())
 
         final_reasoning_chunks, final_reasoning_calls = reasoning_decoder.feed(
             "",
@@ -1949,7 +1937,7 @@ class DeepSeekResponsesClient:
                 arguments=recovered.arguments,
             )
             if event is not None:
-                yield event
+                pending_tool_events.append(event)
 
         final_content_chunks, final_content_calls = content_decoder.feed("", eof=True)
         for content_chunk in final_content_chunks:
@@ -1967,7 +1955,7 @@ class DeepSeekResponsesClient:
                 arguments=recovered.arguments,
             )
             if event is not None:
-                yield event
+                pending_tool_events.append(event)
         (
             final_plain_chunks,
             plain_recovered,
@@ -1987,7 +1975,7 @@ class DeepSeekResponsesClient:
                 arguments=plain_recovered.arguments,
             )
             if event is not None:
-                yield event
+                pending_tool_events.append(event)
             logger.warning(
                 "deepseek_plain_tool_call_recovered",
                 response_id=response_id,
@@ -2030,13 +2018,8 @@ class DeepSeekResponsesClient:
                     source=source,
                 )
 
-        for call_id, name, arguments in tool_buffers.pop_completed(
-            max_tool_calls=(
-                None
-                if max_tool_calls is None
-                else max(0, max_tool_calls - emitted_tool_calls)
-            )
-        ):
+        pending_native_calls.extend(tool_buffers.pop_completed())
+        for call_id, name, arguments in pending_native_calls:
             event = admit_tool_call(
                 source="native",
                 call_id=call_id,
@@ -2044,7 +2027,7 @@ class DeepSeekResponsesClient:
                 arguments=arguments,
             )
             if event is not None:
-                yield event
+                pending_tool_events.append(event)
         if assistant_phase is not None:
             yield ResponseAssistantMessageDone(
                 item_id=assistant_item_id,
@@ -2135,6 +2118,8 @@ class DeepSeekResponsesClient:
             finish_reason=finish_reason,
             usage=usage,
         )
+        for event in pending_tool_events:
+            yield event
         yield ResponseCompleted(
             response_id=response_id,
             usage=usage,

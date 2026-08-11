@@ -561,7 +561,7 @@ async def test_deepseek_recovers_streamed_dsml_tool_call_and_replays_it() -> Non
     await client.close()
 
 
-def test_deepseek_dsml_decoder_emits_each_closed_invocation_online() -> None:
+def test_deepseek_dsml_decoder_releases_calls_only_after_the_whole_block() -> None:
     decoder = deepseek_module._DSMLContentDecoder(frozenset({"lookup", "commit"}))
 
     visible, first_calls = decoder.feed(
@@ -573,20 +573,44 @@ def test_deepseek_dsml_decoder_emits_each_closed_invocation_online() -> None:
     )
 
     assert visible == []
-    assert [call.name for call in first_calls] == ["lookup"]
-    assert json.loads(first_calls[0].arguments) == {"query": "cashflow"}
+    assert first_calls == []
 
     visible, second_calls = decoder.feed(
         '<||DSML||invoke name="commit"></||DSML||invoke></||DSML||tool_calls>'
     )
 
     assert visible == []
-    assert [call.name for call in second_calls] == ["commit"]
+    assert second_calls == []
     assert decoder.candidate_closed is True
+
+    visible, released_calls = decoder.feed("", eof=True)
+
+    assert visible == []
+    assert [call.name for call in released_calls] == ["lookup", "commit"]
+    assert json.loads(released_calls[0].arguments) == {"query": "cashflow"}
+
+
+def test_deepseek_dsml_decoder_discards_staged_calls_on_late_trailing_content() -> None:
+    decoder = deepseek_module._DSMLContentDecoder(frozenset({"lookup"}))
+
+    visible, calls = decoder.feed(
+        '<||DSML||tool_calls><||DSML||invoke name="lookup">'
+        '</||DSML||invoke></||DSML||tool_calls>'
+    )
+    assert visible == []
+    assert calls == []
+
+    visible, calls = decoder.feed("unexpected answer text", eof=True)
+
+    assert visible == []
+    assert calls == []
+    assert decoder.candidate_invalid is True
 
 
 @pytest.mark.asyncio
-async def test_deepseek_recovers_multiple_dsml_calls_from_reasoning() -> None:
+async def test_deepseek_recovers_multiple_dsml_calls_from_reasoning(
+    recorded_credit_usage: list[dict[str, Any]],
+) -> None:
     dsml = (
         "Checked the plan. "
         "<||DSML||tool_calls>"
@@ -634,7 +658,11 @@ async def test_deepseek_recovers_multiple_dsml_calls_from_reasoning() -> None:
         stream=True,
         extra_body={"provider_options": {"thinking": True}},
     )
-    events = [event async for event in stream]
+    events = []
+    async for event in stream:
+        if isinstance(event, ResponseToolCall):
+            assert recorded_credit_usage
+        events.append(event)
 
     assert (
         "".join(
