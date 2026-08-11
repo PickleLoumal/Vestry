@@ -1,0 +1,291 @@
+import '@testing-library/jest-dom/vitest'
+import { screen, render as testingRender, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactElement } from 'react'
+import { MemoryRouter } from 'react-router'
+import { describe, expect, it, vi } from 'vitest'
+
+import { makeSession } from '../csv-import/storyMocks'
+import { CsvOnboardingFlow } from './CsvOnboardingFlow'
+
+function render(element: ReactElement) {
+  return testingRender(<MemoryRouter>{element}</MemoryRouter>)
+}
+
+describe('CsvOnboardingFlow', () => {
+  it('keeps profile setup inside the same onboarding flow when continuing', async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <CsvOnboardingFlow
+        initialStep="profile-setup"
+        accountEmail="demo@vestry.local"
+        includeProfileSetup
+      />
+    )
+
+    const flow = container.querySelector('main')
+    expect(screen.getByRole('heading', { name: 'Welcome to Vestry' })).toBeVisible()
+    expect(screen.getByText('demo@vestry.local')).toBeVisible()
+    expect(screen.getByRole('slider', { name: 'Age range' })).toHaveAttribute(
+      'aria-valuetext',
+      '25–34'
+    )
+    expect(screen.getByRole('combobox', { name: 'Employment' })).toBeVisible()
+
+    await user.type(screen.getByLabelText('What should we call you?'), 'Jane Smith')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Do you already keep your ledger in a CSV file?' })
+      ).toBeVisible()
+    })
+    expect(container.querySelector('main')).toBe(flow)
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Welcome to Vestry' })).toBeVisible()
+    })
+    expect(container.querySelector('main')).toBe(flow)
+  })
+
+  it('starts by asking whether the user has a CSV', () => {
+    render(<CsvOnboardingFlow />)
+
+    expect(
+      screen.getByRole('heading', { name: 'Do you already keep your ledger in a CSV file?' })
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Upload a file' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Start from blank' })).toBeVisible()
+  })
+
+  it('can prefill the first manual account for the interactive story', async () => {
+    const user = userEvent.setup()
+    render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="manual-account"
+        manualAccountPrefill={{
+          name: 'HSBC One',
+          accountType: 'asset',
+          currencyCode: 'HKD',
+          openingBalance: 125000,
+          cardNetwork: 'visa',
+          cardLast4: '1234',
+        }}
+      />
+    )
+
+    expect(screen.getByLabelText('Card number')).toHaveValue('1234')
+    expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveTextContent('HKD')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByLabelText('Account name')).toHaveValue('HSBC One')
+    expect(screen.getByLabelText('Balance')).toHaveValue('125,000')
+  })
+
+  it('uses the same financial form without CSV prefill', async () => {
+    const user = userEvent.setup()
+    render(<CsvOnboardingFlow />)
+
+    await user.click(screen.getByRole('button', { name: 'Start from blank' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('navigation', { name: 'Account setup steps' })).toBeVisible()
+    })
+    expect(screen.getByRole('heading', { name: 'Add your first account' })).toBeVisible()
+    expect(screen.getByLabelText('Card number')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Type' })).toBeVisible()
+    expect(screen.getByRole('combobox', { name: 'Currency' })).toBeVisible()
+
+    await user.type(screen.getByLabelText('Card number'), '1234')
+    await user.click(screen.getByRole('combobox', { name: 'Currency' }))
+    await user.click(screen.getByText('HKD'))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Account name')).toBeVisible()
+    })
+    await user.type(screen.getByLabelText('Account name'), 'Main account')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Add another account after this one?')).toBeVisible()
+    })
+    await user.click(screen.getByRole('button', { name: 'Add another' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Add your second account' })).toBeVisible()
+    })
+    await user.type(screen.getByLabelText('Card number'), '5678')
+    expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveTextContent('HKD')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.type(await screen.findByLabelText('Account name'), 'Savings account')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Choose a category template' })).toBeVisible()
+    })
+    expect(screen.getByRole('button', { name: /Essentials.*categories/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /Detailed lifestyle.*categories/ })).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: /Essentials.*categories/ }))
+    expect(screen.getByText('Template preview')).toBeVisible()
+    expect(screen.getByRole('tree', { name: 'Strategy preview' })).toBeVisible()
+    expect(screen.getByText('Employment income')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Use template' }))
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Establish your monthly cash flow' })
+      ).toBeVisible()
+    })
+    expect(screen.getByLabelText('Average monthly income')).toHaveValue('')
+    expect(screen.getByLabelText('Average monthly spending')).toHaveValue('')
+  })
+
+  it('shows CSV-derived values as editable fields', async () => {
+    const user = userEvent.setup()
+    render(
+      <CsvOnboardingFlow
+        initialSource="csv"
+        initialStep="financial-picture"
+        prefill={{
+          reportingCurrency: 'HKD',
+          averageMonthlyIncome: '48,600',
+          averageMonthlyExpenses: '31,240',
+          incomeStability: 'stable',
+        }}
+      />
+    )
+
+    const income = screen.getByLabelText('Average monthly income')
+    expect(income).toHaveValue('48,600')
+    expect(income.parentElement).toHaveTextContent('HKD')
+    await user.clear(income)
+    await user.type(income, '50000')
+    expect(income).toHaveValue('50,000')
+  })
+
+  it('does not open custom selections when their field titles are clicked', async () => {
+    const user = userEvent.setup()
+    render(<CsvOnboardingFlow initialSource="manual" initialStep="financial-picture" />)
+
+    const currency = screen.getByRole('combobox', { name: 'Reporting currency' })
+    const stable = screen.getByRole('radio', { name: 'Stable' })
+
+    await user.click(screen.getByText('Reporting currency'))
+    expect(currency).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(screen.getByText('Income stability'))
+    expect(stable).not.toBeChecked()
+  })
+
+  it('reuses the existing CSV account confirmation and merge surface', () => {
+    render(
+      <CsvOnboardingFlow
+        initialSource="csv"
+        initialStep="accounts"
+        prefill={{
+          accountImportSession: makeSession({
+            id: 'onboarding-accounts-test',
+          }),
+        }}
+      />
+    )
+
+    expect(screen.getByTestId('csv-accounts-confirm')).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Confirm the accounts in this file' })).toBeVisible()
+    expect(screen.getByText('HSBC One')).toBeVisible()
+  })
+
+  it('reuses detected CSV categories as an editable confirmation tree', () => {
+    render(
+      <CsvOnboardingFlow
+        initialSource="csv"
+        initialStep="categories"
+        prefill={{
+          accountImportSession: makeSession({ id: 'onboarding-categories-test' }),
+        }}
+      />
+    )
+
+    expect(screen.getByTestId('csv-categories-confirm')).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Review your categories' })).toBeVisible()
+    expect(screen.getByText('Dining out')).toBeVisible()
+    expect(screen.queryByText('Choose your categories')).not.toBeInTheDocument()
+  })
+
+  it('submits the collected values without budget or goal fields', async () => {
+    const user = userEvent.setup()
+    const onComplete = vi.fn()
+    render(
+      <CsvOnboardingFlow initialSource="manual" initialStep="review" onComplete={onComplete} />
+    )
+
+    expect(screen.queryByText(/budget/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/goal/i)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Finish' }))
+
+    expect(onComplete).toHaveBeenCalledOnce()
+    const submittedValues = onComplete.mock.calls[0]?.[0]
+    expect(submittedValues).not.toHaveProperty('housingStatus')
+    expect(submittedValues).not.toHaveProperty('householdResponsibilities')
+    expect(submittedValues).not.toHaveProperty('riskPosture')
+    expect(submittedValues).not.toHaveProperty('offLedgerAssets')
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'You’re all set' })).toBeVisible()
+    })
+  })
+
+  it('presents the review as a financial profile with calculated metrics and account balances', () => {
+    render(
+      <CsvOnboardingFlow
+        initialSource="csv"
+        initialStep="review"
+        prefill={{
+          reportingCurrency: 'HKD',
+          averageMonthlyIncome: '48,600',
+          averageMonthlyExpenses: '31,240',
+          incomeStability: 'stable',
+          accountSummaries: [
+            {
+              name: 'HSBC One',
+              accountType: 'asset',
+              currencyCode: 'HKD',
+              balance: 125000,
+            },
+          ],
+        }}
+      />
+    )
+
+    expect(screen.queryByText('Your financial starting point')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Your profile' })).toBeVisible()
+    expect(screen.queryByText('Setup')).not.toBeInTheDocument()
+    expect(screen.queryByText('Manual')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('17,360.00 HKD')).toBeVisible()
+    expect(screen.getByText('35.7%')).toHaveClass('vestry-type-normal')
+    expect(screen.getByText('4.0 months')).toHaveClass('vestry-type-normal')
+    expect(screen.getByText('HSBC One')).toBeVisible()
+    expect(screen.getAllByLabelText('125,000.00 HKD')).toHaveLength(2)
+    expect(screen.getByLabelText('Financial metrics')).toHaveClass('sm:grid-cols-3')
+
+    const profileCard = screen.getByTestId('financial-profile-card')
+    expect(profileCard.querySelector('article')).toHaveClass('vestry-compact-typography')
+    expect(within(profileCard).getByRole('heading', { name: 'Your profile' })).toHaveClass(
+      'vestry-type-display',
+      '[--vestry-type-display-weight:600]'
+    )
+    expect(within(profileCard).queryByText('Employment')).not.toBeInTheDocument()
+    expect(screen.getByTestId('financial-profile-avatar')).toHaveClass('border-4', 'border-white')
+    expect(screen.getByTestId('financial-profile-cover')).toHaveClass('rounded-[20px]')
+    expect(screen.getByTestId('financial-profile-cover').parentElement).toHaveClass('p-3')
+    expect(within(profileCard).getByRole('heading', { name: 'Accounts' })).toBeVisible()
+    expect(within(profileCard).queryByText('1 account included')).not.toBeInTheDocument()
+    expect(within(profileCard).queryByRole('button', { name: 'Finish' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Finish' })).toBeVisible()
+  })
+})

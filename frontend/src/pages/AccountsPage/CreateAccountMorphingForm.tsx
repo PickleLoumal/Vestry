@@ -1,7 +1,7 @@
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
-import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
+import { ArrowDown01Icon, ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
@@ -115,6 +115,15 @@ interface CreateAccountMorphingFormProps {
   onSubmit: (data: CreateAccountMorphingSubmitData) => void | Promise<void>
 }
 
+export interface CreateAccountMorphingFormSurfaceProps extends CreateAccountMorphingFormProps {
+  reportingCurrency: string | null
+  timezone: string
+  initialData?: Partial<CreateAccountMorphingSubmitData>
+  onCancel?: () => void
+  onSubmitAndAddAnother?: (data: CreateAccountMorphingSubmitData) => void | Promise<void>
+  navigationVariant?: 'dialog' | 'onboarding'
+}
+
 const MORPH_INPUT = cn(workspaceAccountFormControlClassName, 'w-full')
 const MORPH_SELECT_TRIGGER = cn(workspaceAccountFormSelectTriggerClassName, 'w-full')
 
@@ -128,6 +137,20 @@ function parseMoney(value: string, currency: string): number | undefined {
   if (!value.trim()) return undefined
   const wire = currencyAmountInputToWire(value, currency)
   return wire === null ? undefined : Number(wire)
+}
+
+function formatGroupedAmountInput(rawValue: string): string {
+  const normalized = rawValue.replaceAll(',', '').replace(/[^\d.-]/g, '')
+  if (!normalized) return ''
+
+  const negative = normalized.startsWith('-')
+  const unsigned = normalized.replaceAll('-', '')
+  const [rawInteger = '', ...fractionParts] = unsigned.split('.')
+  const integer = rawInteger.replace(/^0+(?=\d)/, '') || '0'
+  const groupedInteger = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  const sign = negative ? '-' : ''
+  if (!unsigned.includes('.')) return `${sign}${groupedInteger}`
+  return `${sign}${groupedInteger}.${fractionParts.join('')}`
 }
 
 function moneyPrecisionMessage(field: string, currency: string): string {
@@ -248,9 +271,29 @@ function StepChild({
   )
 }
 
-export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountMorphingFormProps) {
+export function CreateAccountMorphingForm(props: CreateAccountMorphingFormProps) {
   const { currency: reportingCurrency } = useReportingCurrency()
   const timezone = useProfileTimezone()
+  return (
+    <CreateAccountMorphingFormSurface
+      {...props}
+      reportingCurrency={reportingCurrency}
+      timezone={timezone}
+    />
+  )
+}
+
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: This is the existing three-step Add account form state machine, exposed without its dialog shell for onboarding reuse.
+export function CreateAccountMorphingFormSurface({
+  accounts,
+  onSubmit,
+  reportingCurrency,
+  timezone,
+  initialData,
+  onCancel,
+  onSubmitAndAddAnother,
+  navigationVariant = 'dialog',
+}: CreateAccountMorphingFormSurfaceProps) {
   const reducedMotion = useReducedMotion()
   const [step, setStep] = useState(0)
   const [leaving, setLeaving] = useState<{ step: number; dir: number } | null>(null)
@@ -262,13 +305,23 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [shake, setShake] = useState(false)
 
-  const [name, setName] = useState('')
-  const [accountKind, setAccountKind] = useState<CreateAccountKind>('asset')
-  const [currencyCode, setCurrencyCode] = useState(reportingCurrency ?? '')
-  const [cardNetwork, setCardNetwork] = useState<CreateAccountCardNetwork>('generic')
-  const [cardLast4, setCardLast4] = useState('')
-  const [openingBalance, setOpeningBalance] = useState('')
-  const [notes, setNotes] = useState('')
+  const [name, setName] = useState(initialData?.name ?? '')
+  const [accountKind, setAccountKind] = useState<CreateAccountKind>(
+    initialData?.accountType ?? 'asset'
+  )
+  const [currencyCode, setCurrencyCode] = useState(
+    initialData?.currencyCode ?? reportingCurrency ?? ''
+  )
+  const [cardNetwork, setCardNetwork] = useState<CreateAccountCardNetwork>(
+    initialData?.cardNetwork ?? 'generic'
+  )
+  const [cardLast4, setCardLast4] = useState(initialData?.cardLast4 ?? '')
+  const [openingBalance, setOpeningBalance] = useState(
+    initialData?.openingBalance === undefined
+      ? ''
+      : formatGroupedAmountInput(String(initialData.openingBalance))
+  )
+  const [notes, setNotes] = useState(initialData?.notes ?? '')
   const [creditLimit, setCreditLimit] = useState('')
   const [statementDay, setStatementDay] = useState('')
   const [paymentDueDay, setPaymentDueDay] = useState('')
@@ -287,6 +340,7 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
   const formRef = useRef<HTMLFormElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const cardNumberInputRef = useRef<HTMLInputElement>(null)
+  const submitIntentRef = useRef<'continue' | 'add-another'>('continue')
   const leaveTimerRef = useRef<number>(0)
   const bodyFirstRef = useRef(true)
   const accountNameId = useId()
@@ -439,9 +493,10 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
     return true
   }
 
-  const handlePrimary = () => {
+  const handlePrimary = (intent: 'continue' | 'add-another' = 'continue') => {
     if (status !== 'idle') return
     if (step === 2) {
+      submitIntentRef.current = intent
       formRef.current?.requestSubmit()
       return
     }
@@ -462,7 +517,7 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
 
     setStatus('processing')
     try {
-      await onSubmit({
+      const account = {
         name: name.trim(),
         accountType: accountKind,
         currencyCode,
@@ -484,7 +539,12 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
                 defaultFundingAccountId === 'none' ? undefined : defaultFundingAccountId,
             }
           : undefined,
-      })
+      }
+      if (submitIntentRef.current === 'add-another' && onSubmitAndAddAnother) {
+        await onSubmitAndAddAnother(account)
+      } else {
+        await onSubmit(account)
+      }
     } finally {
       setStatus('idle')
     }
@@ -712,20 +772,28 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
                 htmlFor={id(balanceId)}
                 error={errors.openingBalance}
               >
-                <input
-                  id={id(balanceId)}
-                  className={cn(MORPH_INPUT, 'tabular-nums')}
-                  type="number"
-                  inputMode="decimal"
-                  step={moneyStep}
-                  value={openingBalance}
-                  onChange={(event) => {
-                    setOpeningBalance(event.target.value)
-                    clearError('openingBalance')
-                  }}
-                  placeholder={`e.g. ${formatCurrencyAmountForWire(0, currencyCode)}`}
-                  aria-invalid={errors.openingBalance ? 'true' : undefined}
-                />
+                <div className="relative">
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[11px] font-medium tracking-[-0.01em] text-zinc-400"
+                  >
+                    {currencyCode}
+                  </span>
+                  <input
+                    id={id(balanceId)}
+                    className={cn(MORPH_INPUT, 'pr-14 tabular-nums')}
+                    type="text"
+                    inputMode="decimal"
+                    step={moneyStep}
+                    value={openingBalance}
+                    onChange={(event) => {
+                      setOpeningBalance(formatGroupedAmountInput(event.target.value))
+                      clearError('openingBalance')
+                    }}
+                    placeholder={formatCurrencyAmountForWire(0, currencyCode)}
+                    aria-invalid={errors.openingBalance ? 'true' : undefined}
+                  />
+                </div>
               </StepField>
             </StepChild>
           ) : null}
@@ -956,9 +1024,13 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
           </dl>
         </StepChild>
         <StepChild i={1} cascade={cascade}>
-          <p className="text-xs text-muted-foreground/70">
-            The account will be added to your ledger when you save.
-          </p>
+          {onSubmitAndAddAnother ? (
+            <p className="text-[13px] text-muted-foreground">Add another account after this one?</p>
+          ) : (
+            <p className="text-xs text-muted-foreground/70">
+              The account will be added to your ledger when you save.
+            </p>
+          )}
         </StepChild>
       </>
     )
@@ -1076,34 +1148,72 @@ export function CreateAccountMorphingForm({ accounts, onSubmit }: CreateAccountM
             </div>
           </motion.div>
 
-          <div className="mt-4 flex items-center justify-end gap-2">
+          <div
+            className={cn(
+              'mt-4 flex items-center gap-2',
+              navigationVariant === 'onboarding' ? 'justify-between' : 'justify-end'
+            )}
+          >
             {step > 0 ? (
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
+                variant={navigationVariant === 'onboarding' ? 'ghost' : 'outline'}
+                size={navigationVariant === 'onboarding' ? 'default' : 'sm'}
+                className={navigationVariant === 'onboarding' ? '-ml-2' : undefined}
                 disabled={status !== 'idle'}
                 onClick={() => navigate(step - 1)}
               >
+                {navigationVariant === 'onboarding' ? (
+                  <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.7} aria-hidden />
+                ) : null}
+                Back
+              </Button>
+            ) : onCancel ? (
+              <Button
+                type="button"
+                variant={navigationVariant === 'onboarding' ? 'ghost' : 'outline'}
+                size={navigationVariant === 'onboarding' ? 'default' : 'sm'}
+                className={navigationVariant === 'onboarding' ? '-ml-2' : undefined}
+                onClick={onCancel}
+              >
+                {navigationVariant === 'onboarding' ? (
+                  <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.7} aria-hidden />
+                ) : null}
                 Back
               </Button>
             ) : null}
             <motion.div
+              className="ml-auto flex items-center gap-2"
               animate={shake ? { x: [0, -4, 4, -4, 4, 0] } : { x: 0 }}
               transition={{ duration: 0.32, ease: 'easeInOut' }}
               onAnimationComplete={() => setShake(false)}
             >
+              {step === 2 && onSubmitAndAddAnother ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="default"
+                  disabled={status !== 'idle'}
+                  onClick={() => handlePrimary('add-another')}
+                >
+                  Add another
+                </Button>
+              ) : null}
               <Button
                 type="button"
-                size="sm"
+                size={navigationVariant === 'onboarding' ? 'default' : 'sm'}
                 disabled={status !== 'idle'}
                 aria-busy={status === 'processing'}
-                onClick={handlePrimary}
+                onClick={() => handlePrimary('continue')}
               >
                 {step === 2 ? (
                   <>
                     <HugeiconsIcon icon={LockIcon} data-icon="inline-start" aria-hidden />
-                    {status === 'processing' ? 'Saving…' : 'Save account'}
+                    {status === 'processing'
+                      ? 'Saving…'
+                      : onSubmitAndAddAnother
+                        ? 'Continue'
+                        : 'Save account'}
                   </>
                 ) : (
                   'Continue'

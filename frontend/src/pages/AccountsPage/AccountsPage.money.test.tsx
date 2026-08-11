@@ -35,6 +35,17 @@ async function advanceCreateFormToDetails() {
 }
 
 describe('AccountForm currency precision', () => {
+  it('groups the opening balance and shows its currency code inside the field', async () => {
+    renderCreateForm()
+    await advanceCreateFormToDetails()
+
+    const openingBalance = screen.getByLabelText('Balance')
+    await userEvent.type(openingBalance, '1234567.89')
+
+    expect(openingBalance).toHaveValue('1,234,567.89')
+    expect(openingBalance.parentElement).toHaveTextContent('HKD')
+  })
+
   it('uses the JPY quantum and rejects a fractional opening balance', async () => {
     const onSubmit = renderCreateForm()
     await selectOption('Currency', 'JPY')
