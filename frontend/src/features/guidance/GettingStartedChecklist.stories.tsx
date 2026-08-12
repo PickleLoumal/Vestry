@@ -1,17 +1,17 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
-import { GettingStartedChecklistDemo } from './GettingStartedChecklistDemo'
+import { GettingStartedChecklist } from './GettingStartedChecklist'
 
 const meta = {
   title: 'Guidance/Getting started checklist',
-  component: GettingStartedChecklistDemo,
+  component: GettingStartedChecklist,
   parameters: {
     layout: 'fullscreen',
   },
-} satisfies Meta<typeof GettingStartedChecklistDemo>
+} satisfies Meta<typeof GettingStartedChecklist>
 
 export default meta
 
 type Story = StoryObj<typeof meta>
 
-export const BudgetJourney: Story = {}
+export const Default: Story = {}
