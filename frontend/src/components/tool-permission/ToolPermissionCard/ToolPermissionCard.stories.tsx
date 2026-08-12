@@ -969,6 +969,18 @@ export const InstallmentAuthorizationComposer: Story = {
   render: () => <ProposalAuthorizationComposerPreview buildGroup={buildInstallmentProposalGroup} />,
 }
 
+export const GoalAuthorizationComposer: Story = {
+  render: () => (
+    <ProposalAuthorizationComposerPreview buildGroup={buildGoalDefinitionProposalGroup} />
+  ),
+}
+
+export const AccountReconciliationAuthorizationComposer: Story = {
+  render: () => (
+    <ProposalAuthorizationComposerPreview buildGroup={buildAccountReconciliationProposalGroup} />
+  ),
+}
+
 export const AllProposalCards: Story = {
   render: () => (
     <div className="flex flex-col gap-12 pb-12">
@@ -1104,6 +1116,7 @@ export const AccountReconciliation: Story = {
     proposalGroup: buildAccountReconciliationProposalGroup(),
     messageId: 42,
     canAct: true,
+    hideActions: true,
     onApproveProposalGroup: noop,
     onRejectProposalGroup: noop,
     onEditProposalGroupItem: noop,

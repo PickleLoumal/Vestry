@@ -67,7 +67,7 @@ describe('Goal proposal card model', () => {
       </QueryClientProvider>
     )
 
-    expect(screen.getByLabelText('180,000 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('180,000.00 HKD')).toBeInTheDocument()
     expect(screen.queryByText('New Goal definition')).not.toBeInTheDocument()
     expect(screen.queryByText(/complete data/i)).not.toBeInTheDocument()
     expect(
@@ -136,7 +136,7 @@ describe('Goal proposal card model', () => {
       criticalBoundary: '4',
       health: 'at_risk',
     })
-    expect(formatGoalValue(model.factors[0].currentValue, 'months')).toBe('5.4 months')
+    expect(formatGoalValue(model.factors[0].currentValue, 'months')).toBe('5.40 months')
   })
 
   it('keeps same-metric factor windows separate without a metric-only fallback', () => {
@@ -561,9 +561,9 @@ describe('Goal proposal card model', () => {
   })
 
   it('formats canonical Decimal strings without crossing the JS number boundary', () => {
-    expect(formatGoalValue('9007199254740993.123456', null)).toBe('9,007,199,254,740,993.123456')
+    expect(formatGoalValue('9007199254740993.123456', null)).toBe('9,007,199,254,740,993.12')
     expect(formatGoalValue('9007199254740993.12', 'HKD')).toBe('HK$9,007,199,254,740,993.12')
-    expect(formatGoalValue('-0.000001', 'percent')).toBe('-0.000001%')
-    expect(formatGoalValue('1.2300', null)).toBe('1.2300')
+    expect(formatGoalValue('-0.000001', 'percent')).toBe('0.00%')
+    expect(formatGoalValue('1.2300', null)).toBe('1.23')
   })
 })

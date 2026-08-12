@@ -1,4 +1,9 @@
-import { formatGoalDecimalValue, normalizeGoalDecimal } from '../../../goals/goalDecimal'
+import { moneyDisplayString } from '@/components/common/MoneyParts'
+import {
+  formatGoalDecimalValue,
+  normalizeGoalDecimal,
+  roundGoalDecimal,
+} from '../../../goals/goalDecimal'
 import type { ProposalItemView } from '../../proposals/types'
 import { asRecord, humanizeKey } from '../shared/formatters'
 
@@ -81,6 +86,7 @@ export type GoalCardModel =
       effectiveFrom: string | null
       factors: GoalFactorProposalView[]
       fundingPlan: GoalFundingPlanProposalView | null
+      fundingAccountName: string | null
       previewHealth: string | null
       previewCompleteness: string | null
     }
@@ -325,6 +331,10 @@ const buildDefinitionCardModel = (
 ): DefinitionCardModel => {
   const definition = asRecord(payload.definition)
   const snapshot = asRecord(details.metric_snapshot)
+  const fundingBindingPreview = asRecord(details.funding_binding_preview)
+  const executedGoal = executedGoalFrom(item)
+  const executedFunding = asRecord(executedGoal?.funding)
+  const executedFundingAccount = asRecord(executedFunding.funding_account)
   return {
     mode: 'definition',
     action: item.action_type === 'create_goal' ? 'create' : 'revise',
@@ -335,6 +345,8 @@ const buildDefinitionCardModel = (
     effectiveFrom: text(definition.effective_from),
     factors: parseFactors(details),
     fundingPlan: parseFundingPlan(definition.funding_plan),
+    fundingAccountName:
+      text(fundingBindingPreview.selected_account_name) ?? text(executedFundingAccount.name),
     previewHealth: text(snapshot.health),
     previewCompleteness: text(snapshot.completeness),
   }
@@ -490,5 +502,14 @@ export const buildGoalCardModel = (item: ProposalItemView): GoalCardModel => {
 export const goalLabel = (value: string | null): string => (value ? humanizeKey(value) : '—')
 
 export const formatGoalValue = (value: string | null, unit: string | null): string => {
-  return formatGoalDecimalValue(value, unit) ?? 'Unavailable'
+  if (value === null) return 'Unavailable'
+  const rounded = roundGoalDecimal(value, 2)
+  if (rounded === null) return 'Unavailable'
+  const formatted = moneyDisplayString(rounded, null, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+  if (unit === 'percent') return `${formatted}%`
+  if (unit === 'months') return `${formatted} months`
+  return formatGoalDecimalValue(rounded, unit) ?? 'Unavailable'
 }

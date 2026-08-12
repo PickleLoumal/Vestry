@@ -674,7 +674,12 @@ export default function ChatPage({
           proposalGroup?.kind === 'transaction_batch' ||
           proposalGroup?.kind === 'create_installment' ||
           proposalGroup?.kind === 'credit_card_payment' ||
-          proposalGroup?.kind === 'account_reconciliation'
+          proposalGroup?.kind === 'account_reconciliation' ||
+          proposalGroup?.kind === 'goal_definition' ||
+          proposalGroup?.kind === 'goal_lifecycle' ||
+          proposalGroup?.kind === 'goal_funding_binding' ||
+          proposalGroup?.kind === 'goal_funds' ||
+          proposalGroup?.kind === 'goal_archive'
         ) {
           return { message, proposalGroup }
         }

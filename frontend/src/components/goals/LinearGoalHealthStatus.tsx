@@ -42,7 +42,13 @@ const LINEAR_HEALTH_STATES: Record<
   },
 }
 
-export function LinearGoalHealthStatus({ health }: { health?: GoalHealth | null }) {
+export function LinearGoalHealthStatus({
+  health,
+  showLabel = true,
+}: {
+  health?: GoalHealth | null
+  showLabel?: boolean
+}) {
   const state = LINEAR_HEALTH_STATES[health ?? 'unknown']
 
   return (
@@ -50,6 +56,8 @@ export function LinearGoalHealthStatus({ health }: { health?: GoalHealth | null 
       className="inline-flex shrink-0 items-center gap-2 rounded-full text-xs font-medium leading-normal whitespace-nowrap"
       data-health-state={state.state}
       style={{ color: state.color }}
+      aria-label={showLabel ? undefined : state.label}
+      title={showLabel ? undefined : state.label}
     >
       <svg
         aria-hidden="true"
@@ -76,7 +84,7 @@ export function LinearGoalHealthStatus({ health }: { health?: GoalHealth | null 
           <path fillRule="evenodd" clipRule="evenodd" fill="currentColor" d={state.path} />
         ) : null}
       </svg>
-      <span>{state.label}</span>
+      {showLabel ? <span>{state.label}</span> : null}
     </span>
   )
 }
