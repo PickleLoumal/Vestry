@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./app-initial.css" />
+    <style>
+      html,
+      body,
+      #preview {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+      }
+
+      html,
+      body {
+        overflow: hidden;
+      }
+
+      #preview {
+        position: relative;
+        min-width: 0;
+        overflow: hidden;
+        background: #fff;
+      }
+
+      #preview .codex-dialog-overlay {
+        position: absolute !important;
+        inset: 0 !important;
+        background: transparent !important;
+      }
+
+      #preview .codex-dialog {
+        position: absolute !important;
+      }
+    </style>
+  </head>
+  <body data-codex-window-type="electron">
+    <div
+      id="preview"
+      class="recovered-migration-announcement"
+      data-recovered-component-chain="Ofc > yfc > mfc > Efi"
+    >
+      <div id="mount"></div>
+    </div>
+    <script type="module" src="./renderer.js?revision=vestry-copy-5"></script>
+  </body>
+</html>
