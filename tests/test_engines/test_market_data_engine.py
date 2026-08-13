@@ -11,6 +11,7 @@ Tests the market data bridge to Scout's OpenBB integration:
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pandas as pd
@@ -51,11 +52,12 @@ class TestGetFxRates:
         assert isinstance(rates, dict)
 
     @pytest.mark.asyncio
-    async def test_default_base_currency(self, market_engine: MarketDataEngine):
-        """Default base currency should be HKD."""
-        rates = await market_engine.get_fx_rates()
-        # Should return rates for common currencies
-        assert isinstance(rates, dict)
+    async def test_requires_explicit_base_currency(
+        self, market_engine: MarketDataEngine
+    ):
+        """Provider adapters must not guess the ledger reporting currency."""
+        with pytest.raises(TypeError):
+            await market_engine.get_fx_rates()
 
     @pytest.mark.asyncio
     async def test_fallback_rates_used(self, market_engine: MarketDataEngine):
@@ -202,6 +204,46 @@ class TestGetMacroIndicators:
         assert result.inflation_rate == 0.025
         assert result.risk_free_rate == 0.045
 
+    def test_openbb_adapter_uses_current_routes_fields_and_ratio_units(
+        self,
+        market_engine: MarketDataEngine,
+        monkeypatch,
+    ) -> None:
+        from vestry.agents.quant.engines import market_data
+
+        class _Result:
+            def __init__(self, frame: pd.DataFrame) -> None:
+                self._frame = frame
+
+            def to_df(self) -> pd.DataFrame:
+                return self._frame
+
+        cpi = MagicMock(return_value=_Result(pd.DataFrame({"value": [2.5]})))
+        treasury = MagicMock(
+            return_value=_Result(pd.DataFrame({"year_10": [4.25]}))
+        )
+        gdp_real = MagicMock(
+            return_value=_Result(pd.DataFrame({"real_growth_yoy": [1.8]}))
+        )
+        fake_obb = SimpleNamespace(
+            economy=SimpleNamespace(
+                cpi=cpi,
+                gdp=SimpleNamespace(real=gdp_real),
+            ),
+            fixedincome=SimpleNamespace(
+                government=SimpleNamespace(treasury_rates=treasury)
+            ),
+        )
+        monkeypatch.setattr(market_data, "obb", fake_obb)
+
+        result = market_engine._fetch_macro_openbb()
+
+        assert result.inflation_rate == pytest.approx(0.025)
+        assert result.risk_free_rate == pytest.approx(0.0425)
+        assert result.gdp_growth == pytest.approx(0.018)
+        cpi.assert_called_once_with(country="united_states", transform="yoy")
+        gdp_real.assert_called_once_with(country="united_states")
+
 
 class TestGetHistoricalReturns:
     """Tests for historical returns fetching."""
@@ -209,9 +251,9 @@ class TestGetHistoricalReturns:
     @pytest.mark.asyncio
     async def test_returns_dataframe(self, market_engine: MarketDataEngine):
         """Should return a DataFrame."""
-        with patch.object(market_engine, "_fetch_historical_yfinance") as mock_fetch:
+        with patch.object(market_engine, "_fetch_price_history_yfinance") as mock_fetch:
             mock_fetch.return_value = pd.DataFrame(
-                {"SPY": [0.01, -0.02, 0.005]},
+                {"SPY": [100.0, 101.0, 99.0]},
                 index=pd.date_range("2020-01-01", periods=3, freq="D"),
             )
             
@@ -227,22 +269,22 @@ class TestGetHistoricalReturns:
     @pytest.mark.asyncio
     async def test_caches_returns(self, market_engine: MarketDataEngine):
         """Historical returns should be cached."""
-        with patch.object(market_engine, "_fetch_historical_yfinance") as mock_fetch:
+        with patch.object(market_engine, "_fetch_price_history_yfinance") as mock_fetch:
             mock_df = pd.DataFrame(
-                {"SPY": [0.01, -0.02, 0.005]},
+                {"SPY": [100.0, 101.0, 99.0]},
                 index=pd.date_range("2020-01-01", periods=3, freq="D"),
             )
             mock_fetch.return_value = mock_df
-            
+
             # First call
             await market_engine.get_historical_returns(["SPY"], "1y")
-            
+
             # Force valid cache
             market_engine._cache_timestamp = datetime.now()
-            
+
             # Second call should use cache
-            result = await market_engine.get_historical_returns(["SPY"], "1y")
-            
+            await market_engine.get_historical_returns(["SPY"], "1y")
+
             # Should only be called once (second uses cache)
             assert mock_fetch.call_count == 1
 
@@ -335,7 +377,7 @@ class TestYfinanceIntegration:
     def test_fetch_historical_handles_missing_yfinance(self, market_engine: MarketDataEngine):
         """Should handle missing yfinance gracefully."""
         with patch("vestry.agents.quant.engines.market_data.yf", None):
-            result = market_engine._fetch_historical_yfinance(["SPY"], "1y")
+            result = market_engine._fetch_price_history_yfinance(["SPY"], "1y")
             assert result.empty or isinstance(result, pd.DataFrame)
 
 
@@ -377,8 +419,10 @@ class TestEdgeCases:
     @pytest.mark.asyncio
     async def test_special_characters_in_ticker(self, market_engine: MarketDataEngine):
         """Should handle special characters in tickers (like BTC-USD)."""
-        with patch.object(market_engine, "_fetch_historical_yfinance") as mock_fetch:
-            mock_fetch.return_value = pd.DataFrame({"BTC-USD": [0.01]})
+        with patch.object(market_engine, "_fetch_price_history_yfinance") as mock_fetch:
+            mock_fetch.return_value = pd.DataFrame(
+                {"BTC-USD": [100.0, 101.0]}
+            )
             
             result = await market_engine.get_historical_returns(["BTC-USD"], "1y")
             assert isinstance(result, pd.DataFrame)

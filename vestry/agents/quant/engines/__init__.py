@@ -8,7 +8,7 @@ Architecture:
 - ValuationEngine: Debt analysis, DSCR, amortization (numpy-financial, mortgage)
 - MarketDataEngine: Real-time FX rates, macro data (OpenBB bridge)
 - RiskModelEngine: Portfolio risk, CVaR, stress testing (Riskfolio-Lib)
-- CashFlowEngine: Multi-scenario projections, runway modeling (Cashflower)
+- CashFlowEngine: Deterministic runway projections and stochastic risk metrics
 - ScoringEngine: Sigmoid mapping, geometric mean confidence (scipy)
 """
 

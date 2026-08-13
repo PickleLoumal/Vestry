@@ -102,16 +102,6 @@ class IQuantAgent(Protocol):
         ...
 
     @abstractmethod
-    async def get_account_schema_summary(self) -> list[str]:
-        """
-        Get Top-2 Level account names for Router context injection.
-
-        Returns:
-            List of account prefixes like ["Assets:Bank", "Expenses:Food"].
-        """
-        ...
-
-    @abstractmethod
     async def perform_deep_scan(
         self,
         cash_flow_series: list[float] | None = None,

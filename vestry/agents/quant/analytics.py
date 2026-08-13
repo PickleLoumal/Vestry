@@ -14,9 +14,43 @@ from vestry.agents.quant.engines.scoring import (
     liquidity_score_sigmoid,
     liquidity_tier_from_score,
 )
-from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+
+
+def extract_liquid_assets_from_net_worth(
+    net_worth: dict[str, Any] | None,
+    *,
+    fallback_value: float = 0.0,
+) -> float:
+    """Return canonical liquidity, falling back only when the field is absent."""
+
+    if not isinstance(net_worth, dict):
+        return fallback_value
+    financial_structure = net_worth.get("financial_structure")
+    if isinstance(financial_structure, dict):
+        liquid_assets = financial_structure.get("liquid_assets")
+        if liquid_assets is not None:
+            return float(liquid_assets)
+    total_assets = net_worth.get("total_assets")
+    if total_assets is not None:
+        return float(total_assets)
+    return fallback_value
+
+
+def cash_flow_has_activity(cash_flow: list[dict[str, Any]]) -> bool:
+    """Return whether a zero-filled cash-flow series contains posted activity."""
+
+    for row in cash_flow:
+        transaction_count = row.get("transaction_count")
+        if transaction_count is not None:
+            if int(transaction_count) > 0:
+                return True
+            continue
+        if any(float(row.get(field) or 0.0) != 0.0 for field in ("income", "expense")):
+            return True
+    return False
 
 
 def _generate_diagnosis_tags(
@@ -256,10 +290,7 @@ async def get_financial_snapshot(
         avg_net = 0.0
 
     net_worth_data = await repo.get_net_worth(avg_monthly_expense=avg_expense)
-    financial_structure = net_worth_data.get("financial_structure", {})
-    liquid_assets = float(financial_structure.get("liquid_assets", 0.0))
-    if liquid_assets == 0:
-        liquid_assets = float(net_worth_data.get("total_assets", 0.0))
+    liquid_assets = extract_liquid_assets_from_net_worth(net_worth_data)
 
     reporting_currency = (
         str(net_worth_data.get("reporting_currency") or "").strip().upper()

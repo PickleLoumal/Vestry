@@ -45,7 +45,6 @@ dependencies = [
     # Financial engineering libraries (P1)
     "riskfolio-lib>=6.0.0",
     # Financial engineering libraries (P2)
-    "cashflower>=0.4.0",
     "celery[redis]>=5.5.0,<6.0.0",
 ]
 

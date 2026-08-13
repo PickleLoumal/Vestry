@@ -257,6 +257,21 @@ class TestPrepayVsInvest:
         assert "recommendation" in result
         assert "difference" in result
 
+    def test_zero_rate_prepay_preserves_principal_value(
+        self,
+        valuation_engine: ValuationEngine,
+    ) -> None:
+        result = valuation_engine.compare_prepay_vs_invest(
+            prepay_amount=50_000.0,
+            mortgage_rate=0.0,
+            expected_return=0.0,
+            years=1,
+        )
+
+        assert result["prepay_npv"] == pytest.approx(0.0)
+        assert result["invest_npv"] == pytest.approx(0.0)
+        assert result["difference"] == pytest.approx(0.0)
+
     def test_high_return_favors_investing(self, valuation_engine: ValuationEngine):
         """High expected return should favor investing."""
         result = valuation_engine.compare_prepay_vs_invest(
@@ -370,4 +385,3 @@ class TestEdgeCases:
         
         assert result.monthly_mortgage_payment > 0
         assert result.dscr > 0
-

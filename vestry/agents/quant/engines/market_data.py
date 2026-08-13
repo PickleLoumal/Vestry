@@ -7,6 +7,7 @@ Replaces hardcoded DEFAULT_RATES with real-time market data.
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -459,30 +460,45 @@ class MarketDataEngine:
 
         data: dict[str, Any] = {}
 
+        def provider_percent_to_ratio(value: Any) -> float | None:
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                return None
+            return number / 100 if math.isfinite(number) else None
+
         try:
-            # CPI
-            try:
-                cpi = obb.economy.cpi(country="united_states").to_df()
-                if not cpi.empty:
-                    data["cpi"] = float(cpi.iloc[-1].get("value", 0.0))
-            except Exception:
-                pass
+            cpi = obb.economy.cpi(
+                country="united_states",
+                transform="yoy",
+            ).to_df()
+            if not cpi.empty:
+                data["cpi"] = provider_percent_to_ratio(cpi.iloc[-1].get("value"))
+        except Exception as exc:
+            logger.debug("market_data_openbb_cpi_error", error=str(exc))
 
-            # Treasury rates
-            try:
-                rates = obb.fixedincome.government.treasury_rates().to_df()
-                if not rates.empty and "10y" in rates.columns:
-                    data["treasury"] = float(rates.iloc[-1]["10y"])
-            except Exception:
-                pass
+        try:
+            rates = obb.fixedincome.government.treasury_rates().to_df()
+            if not rates.empty:
+                data["treasury"] = provider_percent_to_ratio(
+                    rates.iloc[-1].get("year_10")
+                )
+        except Exception as exc:
+            logger.debug("market_data_openbb_treasury_error", error=str(exc))
 
-        except Exception as e:
-            logger.debug("market_data_openbb_macro_error", error=str(e))
+        try:
+            gdp = obb.economy.gdp.real(country="united_states").to_df()
+            if not gdp.empty:
+                data["gdp"] = provider_percent_to_ratio(
+                    gdp.iloc[-1].get("real_growth_yoy")
+                )
+        except Exception as exc:
+            logger.debug("market_data_openbb_gdp_error", error=str(exc))
 
         return MacroContext(
             inflation_rate=data.get("cpi"),
             risk_free_rate=data.get("treasury"),
-            gdp_growth=None,
+            gdp_growth=data.get("gdp"),
             fx_rates={},
         )
 
@@ -699,17 +715,6 @@ class MarketDataEngine:
                 error=str(exc),
             )
             return pd.DataFrame()
-
-    def _fetch_historical_yfinance(
-        self,
-        tickers: list[str],
-        period: str,
-    ) -> pd.DataFrame:
-        """Compatibility helper for synchronous callers and older tests."""
-        prices = self._fetch_price_history_yfinance(tickers, period)
-        if prices.empty:
-            return pd.DataFrame()
-        return prices.pct_change(fill_method=None).dropna()
 
     async def get_crisis_scenario(
         self, scenario: str, tickers: list[str] | None = None

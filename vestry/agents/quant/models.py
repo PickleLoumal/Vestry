@@ -72,6 +72,11 @@ class CashFlowItem(BaseModel):
         default=False,
         description="True when the calendar month is incomplete at the analysis as-of date",
     )
+    transaction_count: int = Field(
+        default=0,
+        ge=0,
+        description="Posted income/expense transaction count in this period",
+    )
 
 
 class ExpenseOverviewDayCategory(BaseModel):
@@ -286,6 +291,11 @@ class FinancialStructure(BaseModel):
     debt_quality_score: float  # 0-100, higher = more mortgage vs credit card debt
     mortgage_debt: float
     other_debt: float
+    installment_commitments: float = Field(
+        default=0.0,
+        ge=0,
+        description="Remaining installment commitments not yet posted into account balances",
+    )
     liquid_assets: float
     diagnosis_tags: list[str]
 

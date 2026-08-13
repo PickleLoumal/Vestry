@@ -17,6 +17,7 @@ SDUI v2 Changes:
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from datetime import date
 from decimal import Decimal
@@ -28,8 +29,10 @@ from langfuse import observe
 # Data query layer (NO calculations - all delegated to engines)
 from vestry.agents.quant.analytics import (
     calculate_rebalancing,
+    cash_flow_has_activity,
     detect_monthly_anomalies,
     detect_primary_currency,
+    extract_liquid_assets_from_net_worth,
 )
 from vestry.agents.quant.engines.models import HistoricalDrawdownAnalysis, RunwayState
 from vestry.agents.quant.models import (
@@ -323,7 +326,8 @@ class QuantAgent:
                     months=directives.time_window_months,
                 )
                 result = await self.perform_deep_scan(
-                    cash_flow_months=directives.time_window_months
+                    cash_flow_months=directives.time_window_months,
+                    as_of=directives.as_of,
                 )
 
             elif mode == "specific_query":
@@ -430,6 +434,7 @@ class QuantAgent:
                     cash_flow_months=directives.time_window_months,
                     shock_income_drop_pct=directives.shock_income_drop_pct,
                     shock_expense_increase_pct=directives.shock_expense_increase_pct,
+                    as_of=directives.as_of,
                 )
             elif mode == "simulation":
                 report, health = await self._simulation_with_health(directives)
@@ -441,6 +446,7 @@ class QuantAgent:
                     cash_flow_months=directives.time_window_months,
                     shock_income_drop_pct=directives.shock_income_drop_pct,
                     shock_expense_increase_pct=directives.shock_expense_increase_pct,
+                    as_of=directives.as_of,
                 )
             else:
                 # Unknown mode: fallback to deep_scan
@@ -448,6 +454,7 @@ class QuantAgent:
                 report, health = await self._deep_scan_with_health(
                     shock_income_drop_pct=directives.shock_income_drop_pct,
                     shock_expense_increase_pct=directives.shock_expense_increase_pct,
+                    as_of=directives.as_of,
                 )
 
             total_time = time.time() - total_start
@@ -473,6 +480,7 @@ class QuantAgent:
         cash_flow_months: int = 3,
         shock_income_drop_pct: float | None = None,
         shock_expense_increase_pct: float | None = None,
+        as_of: date | None = None,
     ) -> tuple[QuantReport, DataHealthReport]:
         """
         Deep scan with health reporting - no exceptions thrown.
@@ -505,7 +513,18 @@ class QuantAgent:
                 shock_expense_increase_pct=expense_increase_pct,
                 fx_rates=None,  # Use ledger-backed FxRateModel
                 use_sql=True,  # Always use SQL (fast path)
+                as_of=as_of,
             )
+
+            source_failure = report.meta.get("source_failure")
+            if isinstance(source_failure, dict):
+                source = str(source_failure.get("source") or "ledger_sql")
+                error = str(source_failure.get("error") or "") or None
+                health = DataHealthReport.unavailable(
+                    failed_sources=[source],
+                    error=error,
+                )
+                return report, health
 
             # Extract data for health assessment
             net_worth = report.metrics.net_worth
@@ -519,7 +538,9 @@ class QuantAgent:
             )
 
             # Check for empty data (new user scenario)
-            has_cash_flow = len(cash_flow) > 0
+            has_cash_flow = cash_flow_has_activity(
+                [item.model_dump() for item in cash_flow]
+            )
             has_expenses = len(expenses) > 0
 
             if total_assets == 0 and not has_cash_flow and not has_expenses:
@@ -917,23 +938,10 @@ class QuantAgent:
         Returns:
             Liquid assets amount in reporting currency
         """
-        if not net_worth or not isinstance(net_worth, dict):
-            return fallback_value
-
-        # Priority 1: financial_structure.liquid_assets (most accurate)
-        financial_structure = net_worth.get("financial_structure")
-        if financial_structure and isinstance(financial_structure, dict):
-            liquid_assets = financial_structure.get("liquid_assets")
-            if liquid_assets is not None and liquid_assets > 0:
-                return float(liquid_assets)
-
-        # Priority 2: total_assets (fallback - less accurate but better than nothing)
-        total_assets = net_worth.get("total_assets")
-        if total_assets is not None and total_assets > 0:
-            return float(total_assets)
-
-        # Priority 3: fallback_value
-        return fallback_value
+        return extract_liquid_assets_from_net_worth(
+            net_worth,
+            fallback_value=fallback_value,
+        )
 
     def _extract_portfolio_holdings_from_net_worth(
         self, net_worth: dict[str, Any]
@@ -1243,7 +1251,7 @@ class QuantAgent:
     async def analyze_historical_drawdown(
         self,
         scenario: str = "2020_covid",
-        _use_sql: bool = True,
+        use_sql: bool = True,
     ):
         """
         Analyze historical drawdown using Riskfolio-Lib.
@@ -1258,6 +1266,7 @@ class QuantAgent:
         Returns:
             HistoricalDrawdownAnalysis with crisis impact metrics
         """
+        _ = use_sql
         logger.info("quant_analyze_drawdown_start", scenario=scenario)
 
         try:
@@ -1313,15 +1322,6 @@ class QuantAgent:
                 "historical drawdown analysis is unavailable"
             ) from e
 
-    async def get_account_schema_summary(self) -> list[str]:
-        """
-        Get canonical expense category names for router context injection.
-
-        Returns:
-            List of expense category names.
-        """
-        return await self.sql_repo.get_expense_category_names()
-
     # =====================================================
     # Legacy Methods (preserved for backward compatibility)
     # =====================================================
@@ -1341,12 +1341,16 @@ class QuantAgent:
         overview_anchor_date: str | None = None,
         overview_range_start: str | None = None,
         background_historical_drawdown: bool = False,
+        as_of: str | date | None = None,
     ) -> QuantReport:
         """
         Execute a full scan with currency normalization.
         Tries Direct SQL first, falls back to API hydration.
         """
         _ = fx_rates
+        analysis_date = (
+            date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
+        ) or ledger_business_date()
 
         # 0. SQL Fast Path
         if use_sql:
@@ -1364,7 +1368,7 @@ class QuantAgent:
                 overview_anchor = (
                     date.fromisoformat(overview_anchor_date)
                     if overview_anchor_date
-                    else None
+                    else analysis_date
                 )
                 overview_start = (
                     date.fromisoformat(overview_range_start)
@@ -1374,7 +1378,7 @@ class QuantAgent:
                 cash_flow_window = CashFlowWindow.resolve(
                     mode=CashFlowWindowMode.COMPLETE_MONTHS,
                     months=cash_flow_months,
-                    as_of=ledger_business_date(),
+                    as_of=analysis_date,
                 )
                 analysis_scope = FinancialAnalysisScope.create(
                     ledger_id=await repo.resolved_ledger_id(),
@@ -1418,13 +1422,17 @@ class QuantAgent:
                         anchor_date=overview_anchor,
                         range_start=overview_start,
                     ),
-                    repo.get_expense_mtd_vs_prior_mtd(tag_norm),
+                    repo.get_expense_mtd_vs_prior_mtd(
+                        tag_norm, as_of=analysis_date
+                    ),
                     repo.get_income_daily_windows_1m(
                         tag_norm,
                         anchor_date=overview_anchor,
                         range_start=overview_start,
                     ),
-                    repo.get_income_mtd_vs_prior_mtd(tag_norm),
+                    repo.get_income_mtd_vs_prior_mtd(
+                        tag_norm, as_of=analysis_date
+                    ),
                     repo.get_monthly_cashflow(
                         window=cash_flow_window,
                         tag="Fixed Expenses",
@@ -1444,9 +1452,9 @@ class QuantAgent:
                         {"transactions": [], "scan": {"unavailable": True}},
                     ),
                     _optional(
-                        # Overview chart windows may pin overview_anchor to a
-                        # historical period; floor/baseline stay as-of today.
-                        repo.get_resilience_floor_inputs(as_of=None, horizon_days=30),
+                        repo.get_resilience_floor_inputs(
+                            as_of=analysis_date, horizon_days=30
+                        ),
                         {},
                     ),
                 )
@@ -1463,7 +1471,7 @@ class QuantAgent:
                         "Daily Expenses": daily_cash_flow,
                         "Unexpected Expenses": unexpected_cash_flow,
                     },
-                    as_of=None,
+                    as_of=analysis_date,
                 )
 
                 # Calculate avg_expense for net_worth calculation
@@ -1476,7 +1484,10 @@ class QuantAgent:
                     avg_expense = float(baseline_resolution["monthly_expense"])
 
                 # Now fetch net_worth with avg_expense for financial_structure calculation
-                net_worth = await repo.get_net_worth(avg_monthly_expense=avg_expense)
+                net_worth = await repo.get_net_worth(
+                    avg_monthly_expense=avg_expense,
+                    as_of=analysis_date,
+                )
 
                 query_elapsed_ms = int((time.time() - query_start) * 1000)
                 total_elapsed_s = time.time() - sql_start
@@ -1846,7 +1857,7 @@ class QuantAgent:
                     reason="API fallback disabled for performance",
                 )
                 # Return minimal report with error info instead of 80+ second API call
-                return build_report(
+                error_report = build_report(
                     expenses=[],
                     incomes=[],
                     cash_flow=[],
@@ -1884,6 +1895,11 @@ class QuantAgent:
                     },
                     historical_drawdown=None,
                 )
+                error_report.meta["source_failure"] = {
+                    "source": "ledger_sql",
+                    "error": str(e),
+                }
+                return error_report
 
         # =====================================================
         # LEGACY: API Fallback Path (DISABLED for performance)
@@ -1901,7 +1917,7 @@ class QuantAgent:
         self,
         expense_amount: float,
         expense_currency: str | None = None,
-        fx_rate: float = 1.0,
+        fx_rate: float | None = None,
         safety_margin_pct: float = 0.05,
         source: str = "sql",
     ) -> SpendingSimulationReport:
@@ -1924,8 +1940,21 @@ class QuantAgent:
             SpendingSimulationReport with simulation result, metrics, and risk_assessment
         """
         total_start = time.time()
-        reporting_currency = await detect_primary_currency()
-        expense_currency = expense_currency or reporting_currency
+        reporting_currency = (await detect_primary_currency()).strip().upper()
+        expense_currency = (expense_currency or reporting_currency).strip().upper()
+        if fx_rate is None:
+            if expense_currency != reporting_currency:
+                raise ValueError("fx_rate is required for cross-currency spending")
+            fx_rate = 1.0
+        if not math.isfinite(expense_amount) or expense_amount <= 0:
+            raise ValueError("expense_amount must be a positive finite number")
+        if not math.isfinite(fx_rate) or fx_rate <= 0:
+            raise ValueError("fx_rate must be a positive finite number")
+        if (
+            not math.isfinite(safety_margin_pct)
+            or not 0 <= safety_margin_pct <= 1
+        ):
+            raise ValueError("safety_margin_pct must be between 0 and 1")
         logger.info(
             "quant_simulate_spending_plan_start",
             expense_amount=expense_amount,

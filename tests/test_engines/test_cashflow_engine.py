@@ -343,6 +343,36 @@ class TestCalculateBankruptcyProbability:
 class TestSimulateDiscreteExpense:
     """Tests for one-off expense simulation."""
 
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {"expense_amount": 0.0},
+            {"expense_amount": -100.0},
+            {"fx_rate": 0.0},
+            {"fx_rate": -1.0},
+            {"safety_margin_pct": -0.01},
+            {"safety_margin_pct": 1.01},
+        ],
+    )
+    def test_rejects_non_financial_spending_inputs(
+        self,
+        cashflow_engine: CashFlowEngine,
+        overrides: dict[str, float],
+    ) -> None:
+        arguments = {
+            "current_liquid_assets": 100_000.0,
+            "monthly_burn": 10_000.0,
+            "expense_amount": 1_000.0,
+            "expense_currency": "HKD",
+            "reporting_currency": "HKD",
+            "fx_rate": 1.0,
+            "safety_margin_pct": 0.05,
+        }
+        arguments.update(overrides)
+
+        with pytest.raises(ValueError):
+            cashflow_engine.simulate_discrete_expense(**arguments)
+
     def test_expense_reduces_liquidity(self, cashflow_engine: CashFlowEngine):
         """Expense should reduce liquid assets."""
         result = cashflow_engine.simulate_discrete_expense(
@@ -384,6 +414,19 @@ class TestSimulateDiscreteExpense:
 
         # 1000 JPY * 0.05 = 50 HKD base
         assert result["expense_reporting_amount"] == 50.0
+
+    def test_cross_currency_expense_requires_explicit_fx_rate(
+        self,
+        cashflow_engine: CashFlowEngine,
+    ) -> None:
+        with pytest.raises(ValueError, match="fx_rate is required"):
+            cashflow_engine.simulate_discrete_expense(
+                current_liquid_assets=100_000.0,
+                monthly_burn=10_000.0,
+                expense_amount=1_000.0,
+                expense_currency="USD",
+                reporting_currency="HKD",
+            )
 
     def test_runway_impact_calculated(self, cashflow_engine: CashFlowEngine):
         """Should calculate runway before and after."""
@@ -475,45 +518,6 @@ class TestSimulateDiscreteExpense:
             "Income-stable runway is not depleting" in factor
             for factor in assessment.bull_factors
         )
-
-
-class TestCashflowerIntegration:
-    """Tests for Cashflower library integration (if available)."""
-
-    def test_engine_reports_cashflower_availability(
-        self, cashflow_engine: CashFlowEngine
-    ):
-        """Engine should report whether Cashflower is available."""
-        assert hasattr(cashflow_engine, "_has_cashflower")
-        # _has_cashflower should be True or False
-        assert isinstance(cashflow_engine._has_cashflower, bool)
-
-    def test_fallback_works_without_cashflower(self):
-        """Engine should work even without Cashflower."""
-        engine = CashFlowEngine()
-
-        # Should not raise even if Cashflower is unavailable
-        result = engine.project_runway(
-            liquid_assets=100000.0,
-            monthly_income=50000.0,
-            monthly_expense=40000.0,
-        )
-
-        assert isinstance(result, RunwayProjection)
-
-    def test_income_stable_runway_does_not_deplete_when_net_flow_positive(self):
-        """Positive net flow should not be exposed as finite runway."""
-        engine = CashFlowEngine()
-        result = engine._project_runway_fallback(
-            liquid_assets=100000.0,
-            monthly_income=30000.0,
-            monthly_expense=25000.0,
-            monthly_burn=0.0,
-        )
-
-        assert result.base_scenario_months is None
-        assert result.base_scenario_state == "not_depleting"
-        assert result.status == "SAFE"
 
 
 class TestEdgeCases:

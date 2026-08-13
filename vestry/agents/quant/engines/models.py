@@ -65,7 +65,7 @@ class StressTestResult(BaseModel):
 
 
 class RunwayProjection(BaseModel):
-    """Multi-scenario runway projection from Cashflower."""
+    """Deterministic runway projection with sensitivity bands."""
 
     model_config = ConfigDict(strict=True)
 
@@ -130,9 +130,15 @@ class MacroContext(BaseModel):
 
     model_config = ConfigDict(strict=True)
 
-    inflation_rate: float | None = Field(None, description="Current inflation rate (CPI)")
-    risk_free_rate: float | None = Field(None, description="Risk-free rate (Treasury yield)")
-    gdp_growth: float | None = Field(None, description="GDP growth rate")
+    inflation_rate: float | None = Field(
+        None, description="Current inflation rate as a decimal ratio (0.025 = 2.5%)"
+    )
+    risk_free_rate: float | None = Field(
+        None, description="Treasury yield as a decimal ratio (0.045 = 4.5%)"
+    )
+    gdp_growth: float | None = Field(
+        None, description="GDP growth as a decimal ratio (0.02 = 2%)"
+    )
     fx_rates: dict[str, float] = Field(default_factory=dict, description="FX rates vs reporting currency")
 
 

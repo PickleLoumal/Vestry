@@ -93,6 +93,48 @@ class TestCalculatePortfolioRisk:
         result = risk_engine.calculate_portfolio_risk(sample_holdings, sample_returns)
         assert isinstance(result, PortfolioRiskMetrics)
 
+    def test_riskfolio_adapter_matches_installed_risk_functions(
+        self,
+        risk_engine: RiskModelEngine,
+    ) -> None:
+        import riskfolio as rp
+
+        returns = pd.DataFrame(
+            {
+                "SPY": [
+                    -0.20,
+                    -0.10,
+                    -0.05,
+                    -0.02,
+                    -0.01,
+                    0.00,
+                    0.01,
+                    0.02,
+                    0.03,
+                    0.04,
+                ]
+            }
+        )
+        portfolio_returns = returns["SPY"]
+
+        result = risk_engine.calculate_portfolio_risk({"SPY": 1.0}, returns)
+
+        assert result.cvar_95 == pytest.approx(
+            rp.RiskFunctions.CVaR_Hist(portfolio_returns.to_numpy(), alpha=0.05)
+        )
+        assert result.var_95 == pytest.approx(
+            rp.RiskFunctions.VaR_Hist(portfolio_returns.to_numpy(), alpha=0.05)
+        )
+        assert result.max_drawdown == pytest.approx(
+            rp.RiskFunctions.MDD_Abs(portfolio_returns.to_numpy())
+        )
+
+        risk_engine._has_riskfolio = False
+        fallback = risk_engine.calculate_portfolio_risk({"SPY": 1.0}, returns)
+        assert fallback.cvar_95 == pytest.approx(result.cvar_95)
+        assert fallback.var_95 == pytest.approx(result.var_95)
+        assert fallback.max_drawdown == pytest.approx(result.max_drawdown)
+
     def test_cvar_is_negative_or_small(
         self, risk_engine: RiskModelEngine, sample_holdings, sample_returns
     ):
@@ -209,6 +251,24 @@ class TestRunStressTest:
         
         assert result.portfolio_return == 0.0
         assert result.max_drawdown == 0.0
+
+    @pytest.mark.asyncio
+    async def test_drawdown_includes_initial_wealth_and_recovery_after_trough(
+        self,
+    ) -> None:
+        market_data = MagicMock()
+        market_data.get_crisis_scenario = AsyncMock(
+            return_value=pd.DataFrame(
+                {"SPY": [-0.5, 1.0]},
+                index=pd.period_range("2020-01", periods=2, freq="M"),
+            )
+        )
+        engine = RiskModelEngine(market_data=market_data)
+
+        result = await engine.run_stress_test({"SPY": 1.0}, "2020_covid")
+
+        assert result.max_drawdown == pytest.approx(0.5)
+        assert result.recovery_months == 1
 
 
 class TestOptimizeAllocation:
@@ -389,6 +449,19 @@ class TestAnalyzeHistoricalDrawdown:
             assert result.scenario_id == scenario
 
     @pytest.mark.asyncio
+    async def test_unknown_scenario_is_rejected(
+        self,
+        risk_engine_with_market: RiskModelEngine,
+    ) -> None:
+        with pytest.raises(ValueError, match="unsupported drawdown scenario"):
+            await risk_engine_with_market.analyze_historical_drawdown(
+                portfolio_holdings={},
+                current_net_worth=2_000_000.0,
+                current_liquid_assets=500_000.0,
+                scenario="made_up_crisis",
+            )
+
+    @pytest.mark.asyncio
     async def test_riskfolio_metrics_included(
         self, risk_engine_with_market: RiskModelEngine, sample_holdings
     ):
@@ -517,4 +590,3 @@ class TestEdgeCases:
         )
         
         assert result.peak_to_trough_loss_pct == 0.0
-

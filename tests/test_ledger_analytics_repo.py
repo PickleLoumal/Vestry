@@ -174,6 +174,30 @@ def test_resolve_period_rejects_tokens_outside_declared_grammar(
         )
 
 
+@pytest.mark.parametrize(
+    ("start_bound", "end_bound"),
+    [
+        (date(2026, 7, 1), None),
+        (None, date(2026, 7, 31)),
+    ],
+)
+def test_comparison_bounds_reject_incomplete_current_range(
+    start_bound: date | None,
+    end_bound: date | None,
+) -> None:
+    repo = LedgerAnalyticsRepository()
+
+    with pytest.raises(
+        ValueError,
+        match="start_date and end_date are both required",
+    ):
+        repo._comparison_bounds(
+            compare_to="prev_period",
+            start_bound=start_bound,
+            end_bound=end_bound,
+        )
+
+
 @pytest.mark.asyncio
 async def test_flow_comparison_returns_exact_current_and_previous_bounds(
     monkeypatch,
@@ -232,9 +256,71 @@ async def test_flow_comparison_returns_exact_current_and_previous_bounds(
         "previous_end_date": "2026-04-30",
         "prev_total": 42279.27,
         "change_pct": -38.38,
+        "percentage_state": "available",
+        "percentage_unavailable_reason": None,
         "change_amount": -16227.57,
     }
     assert result["total_income"] == 26051.7
+
+
+@pytest.mark.asyncio
+async def test_flow_comparison_marks_zero_baseline_percentage_unavailable(
+    monkeypatch,
+) -> None:
+    repo = LedgerAnalyticsRepository()
+
+    @asynccontextmanager
+    async def _session_scope():
+        yield SimpleNamespace()
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope",
+        _session_scope,
+    )
+    monkeypatch.setattr(
+        repo,
+        "_analytics_ledger_id",
+        AsyncMock(return_value=uuid4()),
+    )
+    monkeypatch.setattr(
+        repo,
+        "_reporting_currency",
+        AsyncMock(return_value="HKD"),
+    )
+    monkeypatch.setattr(
+        repo,
+        "load_posted_flow_rows",
+        AsyncMock(
+            return_value=[
+                {
+                    "amount_base": 10_000.0,
+                    "category": "Salary",
+                    "category_name": "Salary",
+                    "category_path": "Salary",
+                    "category_id": None,
+                    "root_category_id": None,
+                    "root_category_name": "Salary",
+                    "transaction_date": date(2026, 7, 31),
+                }
+            ]
+        ),
+    )
+    monkeypatch.setattr(repo, "_sum_by_range", AsyncMock(return_value=0.0))
+
+    result = await repo.get_income_by_period(
+        start_date="2026-07-01",
+        end_date="2026-07-31",
+        compare_to="prev_period",
+    )
+
+    assert result["comparison"]["prev_total"] == 0.0
+    assert result["comparison"]["change_amount"] == 10_000.0
+    assert result["comparison"]["change_pct"] is None
+    assert result["comparison"]["percentage_state"] == "unavailable"
+    assert (
+        result["comparison"]["percentage_unavailable_reason"]
+        == "zero_baseline"
+    )
 
 
 @pytest.mark.asyncio

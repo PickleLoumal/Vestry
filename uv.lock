@@ -571,76 +571,6 @@ wheels = [
 ]
 
 [[package]]
-name = "cashflower"
-version = "0.8.5"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version < '3.11'",
-]
-dependencies = [
-    { name = "networkx", version = "3.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "pandas", marker = "python_full_version < '3.11'" },
-    { name = "psutil", marker = "python_full_version < '3.11'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/b6/09/7bfebdd585e7de2ceeb927f9430704570e5f555af72e7e6e6fba2ec89aed/cashflower-0.8.5.tar.gz", hash = "sha256:801e74d9011d81b8588f306101a2d0505cfc547c8064897ab3b44ee2eb0910a2", size = 87173, upload-time = "2024-10-29T13:40:47.67Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/05/69/8859383169f046b01a72b26f080683c1699dc1bebea8b94677b16f357f74/cashflower-0.8.5-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:384b288ea420aae94d7bd120329df08efcee5396f8b738743d6e7dd8ef0439f4", size = 111457, upload-time = "2024-10-29T13:40:21.061Z" },
-    { url = "https://files.pythonhosted.org/packages/0b/25/ac25e0d308f5b41462adeffa7e346b9b56b32de405c8fd6d7720913c4728/cashflower-0.8.5-cp310-cp310-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:6913e7647148a80675a983ad1c31f98b257b37ae97cfa45feca131fd0d6c36b7", size = 192810, upload-time = "2024-10-29T13:40:22.364Z" },
-    { url = "https://files.pythonhosted.org/packages/7b/52/e43d784c4762318c81908301674a046a606d3a8c59e7b6d311f0ee101e53/cashflower-0.8.5-cp310-cp310-musllinux_1_2_x86_64.whl", hash = "sha256:b58c34c62f940c79f07b442b997b453298de27e2738a8c47acd3b2d997075d30", size = 190468, upload-time = "2024-10-29T13:40:24.078Z" },
-    { url = "https://files.pythonhosted.org/packages/6c/ab/03f8c40d7017c39b45451945a38c959a681cf3b3c1dfff9d1717dd99cf99/cashflower-0.8.5-cp310-cp310-win32.whl", hash = "sha256:7a5d8c831ac283e42ad53f0b489b05f3511c0888bb0b48d0d504a1b82ab79b94", size = 111315, upload-time = "2024-10-29T13:40:25.543Z" },
-    { url = "https://files.pythonhosted.org/packages/68/0f/da62e5a3892b51ed8aa845a5efbc90aea0358664d92fbc2698fefe7aa935/cashflower-0.8.5-cp310-cp310-win_amd64.whl", hash = "sha256:5c478419dd0e2115afc7f31a9062cddf6ca27670f4f250a0569a7a2d400c16a8", size = 113830, upload-time = "2024-10-29T13:40:26.618Z" },
-    { url = "https://files.pythonhosted.org/packages/f8/4e/e97073f785a9d6f84c16c02f0fd89f64b2c46e1162ad09b38cbb4c09d724/cashflower-0.8.5-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:2caea5b6392e626d97adeed95915ff0e36bd1eb82cffa17117e9a302bfa4d37d", size = 111337, upload-time = "2024-10-29T13:40:27.888Z" },
-    { url = "https://files.pythonhosted.org/packages/1a/66/62dc5c26f16eb37e3434405d077952021bfac2240cab84891246297f7047/cashflower-0.8.5-cp311-cp311-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:e171c2b53bf1db1e8a4e7362b5f6d97fbb05a88517ddd55a2a224ab932c7ed13", size = 199172, upload-time = "2024-10-29T13:40:29Z" },
-    { url = "https://files.pythonhosted.org/packages/b8/f5/c07f087a7acb652ca44881b5630676ba39adbd3fa4ee486ffd4d459580e7/cashflower-0.8.5-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:dd80f2a53b1acce33827e0c668a421834b60b2e7b0985ff3baa81773431e86b7", size = 199344, upload-time = "2024-10-29T13:40:30.831Z" },
-    { url = "https://files.pythonhosted.org/packages/62/8c/1eb1f55eac5982bb2c6212b42692bfd3a3d96d1ef1a0dcd222fd0545f2bf/cashflower-0.8.5-cp311-cp311-win32.whl", hash = "sha256:4da066add9d090bb7c564079fe325a8bdec70ae15075bd282da1824a2baccc4a", size = 111305, upload-time = "2024-10-29T13:40:32.375Z" },
-    { url = "https://files.pythonhosted.org/packages/18/52/356d7afefd71a62bcd690756ba1088c1b844e5b0d2aa0fa31d97bfc2d539/cashflower-0.8.5-cp311-cp311-win_amd64.whl", hash = "sha256:5b7da63d597c5aff981e4d0fcc9316709ec3ed31d12ee304d32f43680ddefba2", size = 113724, upload-time = "2024-10-29T13:40:33.579Z" },
-    { url = "https://files.pythonhosted.org/packages/55/b2/2f495650c174cf3563acf4c9fa2b82b59cf1ae431471f24934f666a0f6bf/cashflower-0.8.5-cp312-cp312-macosx_10_9_x86_64.whl", hash = "sha256:6c744c6f5018feffecdf14092391fa4069f3ffa93e6fc6dac37cce72936a88d0", size = 111644, upload-time = "2024-10-29T13:40:34.711Z" },
-    { url = "https://files.pythonhosted.org/packages/62/a5/b6b68faa6cd0224618d0c1c040255d06bae3f0567cb35ff7b842764c9867/cashflower-0.8.5-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:1855ec060f52a3c23840d600f4e4550fed1d3fc7df5a466eb71fb0ceefbcc812", size = 204478, upload-time = "2024-10-29T13:40:36.563Z" },
-    { url = "https://files.pythonhosted.org/packages/3a/db/eb1290bf134ec4bbd0775d7a12df4bdd18ee584963f5e003fbb3e22a2c18/cashflower-0.8.5-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:54c6b07f16f61777a3ed0985b812da3a4f501b57a2643140f56615b8b6ecbd87", size = 203924, upload-time = "2024-10-29T13:40:37.721Z" },
-    { url = "https://files.pythonhosted.org/packages/ac/23/76c34ba87b4b322274182f2ba968a0e26e5b5aa8c1ba90e416d25553a686/cashflower-0.8.5-cp312-cp312-win32.whl", hash = "sha256:400f1fb454fce98ea01bfc445026d8dbdce382dfe0c8b8f02310b5411e893f3f", size = 111574, upload-time = "2024-10-29T13:40:38.818Z" },
-    { url = "https://files.pythonhosted.org/packages/20/fa/db22da2c1c7f94765185c1598a30ab74e4355afdc133712e16bb2cd2229f/cashflower-0.8.5-cp312-cp312-win_amd64.whl", hash = "sha256:bc6faab7b03e4ee70ddabedc6c42db333dd0dd48d1835e614defbdc289113494", size = 113841, upload-time = "2024-10-29T13:40:40.213Z" },
-]
-
-[[package]]
-name = "cashflower"
-version = "0.10.6"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.14'",
-    "python_full_version == '3.13.*'",
-    "python_full_version == '3.12.*'",
-    "python_full_version == '3.11.*'",
-]
-dependencies = [
-    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "numpy", version = "2.3.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "pandas", marker = "python_full_version >= '3.11'" },
-    { name = "psutil", marker = "python_full_version >= '3.11'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/2d/99/c8f1bab9bf6023f39c0739b97fc493bbf01f30a4cfabd1971eb0f8b670f5/cashflower-0.10.6.tar.gz", hash = "sha256:db7da287d20213b771d724028473f0614df1b4798aaca649e37df1798c223a47", size = 100195, upload-time = "2025-07-27T11:58:20.301Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/3b/70/286e2816de5af3b233ecf73b86a4d1974523d5c9d74e72cd4d4ce706d439/cashflower-0.10.6-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:35b737bf7cdd72d4730c598052e6c0b5bdebcd2d90dfbe8c995445d967682a3c", size = 125067, upload-time = "2025-07-27T11:58:00.029Z" },
-    { url = "https://files.pythonhosted.org/packages/52/9a/594ab4ce5ac23ce06b42eb938b9d4e26f4e806683e17a9f6a0381bc2cb0a/cashflower-0.10.6-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:baa13165c1c3389f2c757702902170040471cd10d79c56054304c09db4103a12", size = 124761, upload-time = "2025-07-27T11:58:01.632Z" },
-    { url = "https://files.pythonhosted.org/packages/ee/16/182fda9e5f8d3546478b7033f33d21b81df9d206a17e9069b5150d813725/cashflower-0.10.6-cp311-cp311-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:127abd8b0c40ab25e3a89af55740eacb19d58d048cbe4a273a08f9e22a09ff0c", size = 211573, upload-time = "2025-07-27T11:58:02.614Z" },
-    { url = "https://files.pythonhosted.org/packages/02/4a/fb61b915d61cf45b7d0f03d37fd93cbeaecf4079f60681d73fdf6ad7ee8d/cashflower-0.10.6-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:480298694f12c4aadb48ab11f30efbb3a12fcb947bf72c67c67e581b1c6f13dd", size = 211193, upload-time = "2025-07-27T11:58:03.639Z" },
-    { url = "https://files.pythonhosted.org/packages/e5/7e/fd4581b53f058ea856926158fb9d6fd216ba20dcc06ca258390ae733b72c/cashflower-0.10.6-cp311-cp311-win32.whl", hash = "sha256:f1e08c428bbe44954e8f5e9d36179bfc29b3c0cdfa7a99f3a98ddf52e3d5ccff", size = 125117, upload-time = "2025-07-27T11:58:04.594Z" },
-    { url = "https://files.pythonhosted.org/packages/72/95/d7fe5e91280f3d60012e0b6338f5c680545632c34d2b1a95451e63666d27/cashflower-0.10.6-cp311-cp311-win_amd64.whl", hash = "sha256:c08ae9c4c1d2c238eae60afd07af3fdce097bef97d3d9bb5766972f1d6fe219b", size = 128439, upload-time = "2025-07-27T11:58:05.543Z" },
-    { url = "https://files.pythonhosted.org/packages/97/12/d3b152e5ca41fbcc7b5d962840e465029a019723e6a2ef4a18190cef8465/cashflower-0.10.6-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:0d54cf5e9493104be9212bba0411b0b0b2b19a573cad19980009012c23f3c642", size = 124934, upload-time = "2025-07-27T11:58:06.869Z" },
-    { url = "https://files.pythonhosted.org/packages/be/4a/ad6be120bb964a1ae565dd859b5e7f5bbc22454ecaf795be50db207ac8d7/cashflower-0.10.6-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:b686a838501e2af71609ec4d8cdbae704f6a535e676846ce9361b41384e494e5", size = 124850, upload-time = "2025-07-27T11:58:08.139Z" },
-    { url = "https://files.pythonhosted.org/packages/95/e4/8cabdc2b45244dbf92c8b8b5044f4e39dd54e5704f74b3ff14cb4fdce0a7/cashflower-0.10.6-cp312-cp312-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:092967cec07989b5535b64b63d95450a9704733f9be6d6a1e1ce8b285b7de334", size = 217550, upload-time = "2025-07-27T11:58:09.087Z" },
-    { url = "https://files.pythonhosted.org/packages/8d/29/7aca19e8b800c3b5c7c8434516049fad20d083be4c17acf7edc909ec6371/cashflower-0.10.6-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:90201be5140871145cebab9ce92c4ec5ecfb1db74d366650ee58770f797d3e9e", size = 217753, upload-time = "2025-07-27T11:58:10.144Z" },
-    { url = "https://files.pythonhosted.org/packages/8c/82/5ff4db67dfe3f3d0b2a3d98ebb519ac32b2bf77f87d852a9a93cd3a0e2c6/cashflower-0.10.6-cp312-cp312-win32.whl", hash = "sha256:00874731084d00fcb587fa2708de8e0cea9b120f1ad221c8fc6dde3eb6ac7022", size = 125476, upload-time = "2025-07-27T11:58:11.056Z" },
-    { url = "https://files.pythonhosted.org/packages/70/47/09220a595b4a686e93f8e37a52d96525eb8c142259ee58d6c8fde0ac6bcc/cashflower-0.10.6-cp312-cp312-win_amd64.whl", hash = "sha256:30a704d22039fc8d1fdbc4aa24a1abea13885d53ca3deb056d1db7fe857b8533", size = 128836, upload-time = "2025-07-27T11:58:12.383Z" },
-    { url = "https://files.pythonhosted.org/packages/5d/f4/f9cca81b577e776224587570c08ba6d05e48fe432becbbcfab40f91e773c/cashflower-0.10.6-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:98a30b92566835ccb21abaec4bc6af6adf5a288f6988faf019ab62b255646628", size = 124205, upload-time = "2025-07-27T11:58:13.35Z" },
-    { url = "https://files.pythonhosted.org/packages/7e/6d/8308331dd4a9f889b49fb97f7b82e7dba309a58d9b0d9fc8fa7bd83a2ff6/cashflower-0.10.6-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:f27aed102ba7754871bca78678805967dbf4b0c0c32e3e7a561183afbf65bbcb", size = 124030, upload-time = "2025-07-27T11:58:14.243Z" },
-    { url = "https://files.pythonhosted.org/packages/0a/c0/b4e194348244d7ad9f58ed388210b5bcb2622842342b89083337c9d17784/cashflower-0.10.6-cp313-cp313-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:ee30f8e6f39c6d4d7c0be9345e3e2ab1ec6dcec2fea2e0e52f826699620764ca", size = 212180, upload-time = "2025-07-27T11:58:15.249Z" },
-    { url = "https://files.pythonhosted.org/packages/36/02/e818aff56131c1088f674132a3e2a17572ee0fd2ee60dcbe473d785d9f7a/cashflower-0.10.6-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:c392c1883323b05b63debfd06b623ee8adc3cd58cd7e0b516a88bc2f7b76246c", size = 213094, upload-time = "2025-07-27T11:58:16.704Z" },
-    { url = "https://files.pythonhosted.org/packages/45/d0/ff659fededb30b1fa576c3c6a975d334ae25c0c2bcacacb6e613ebd960e3/cashflower-0.10.6-cp313-cp313-win32.whl", hash = "sha256:7c7cc1a7134b48ecb1b223169d0fbcab9b0ac9305c31f345c56e8adf374b8b24", size = 125044, upload-time = "2025-07-27T11:58:18.001Z" },
-    { url = "https://files.pythonhosted.org/packages/2e/80/5b076370d200d9b6c24e7bb20ad436acb0106b111e226f95875accf63183/cashflower-0.10.6-cp313-cp313-win_amd64.whl", hash = "sha256:e05fd49635409888312dccc19b8e9d6a4b9dea693881c7d007efd7305f5908d9", size = 128211, upload-time = "2025-07-27T11:58:19.038Z" },
-]
-
-[[package]]
 name = "celery"
 version = "5.6.3"
 source = { registry = "https://pypi.org/simple" }
@@ -4159,32 +4089,6 @@ wheels = [
 ]
 
 [[package]]
-name = "psutil"
-version = "7.1.3"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e1/88/bdd0a41e5857d5d703287598cbf08dad90aed56774ea52ae071bae9071b6/psutil-7.1.3.tar.gz", hash = "sha256:6c86281738d77335af7aec228328e944b30930899ea760ecf33a4dba66be5e74", size = 489059, upload-time = "2025-11-02T12:25:54.619Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/bd/93/0c49e776b8734fef56ec9c5c57f923922f2cf0497d62e0f419465f28f3d0/psutil-7.1.3-cp313-cp313t-macosx_10_13_x86_64.whl", hash = "sha256:0005da714eee687b4b8decd3d6cc7c6db36215c9e74e5ad2264b90c3df7d92dc", size = 239751, upload-time = "2025-11-02T12:25:58.161Z" },
-    { url = "https://files.pythonhosted.org/packages/6f/8d/b31e39c769e70780f007969815195a55c81a63efebdd4dbe9e7a113adb2f/psutil-7.1.3-cp313-cp313t-macosx_11_0_arm64.whl", hash = "sha256:19644c85dcb987e35eeeaefdc3915d059dac7bd1167cdcdbf27e0ce2df0c08c0", size = 240368, upload-time = "2025-11-02T12:26:00.491Z" },
-    { url = "https://files.pythonhosted.org/packages/62/61/23fd4acc3c9eebbf6b6c78bcd89e5d020cfde4acf0a9233e9d4e3fa698b4/psutil-7.1.3-cp313-cp313t-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:95ef04cf2e5ba0ab9eaafc4a11eaae91b44f4ef5541acd2ee91d9108d00d59a7", size = 287134, upload-time = "2025-11-02T12:26:02.613Z" },
-    { url = "https://files.pythonhosted.org/packages/30/1c/f921a009ea9ceb51aa355cb0cc118f68d354db36eae18174bab63affb3e6/psutil-7.1.3-cp313-cp313t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1068c303be3a72f8e18e412c5b2a8f6d31750fb152f9cb106b54090296c9d251", size = 289904, upload-time = "2025-11-02T12:26:05.207Z" },
-    { url = "https://files.pythonhosted.org/packages/a6/82/62d68066e13e46a5116df187d319d1724b3f437ddd0f958756fc052677f4/psutil-7.1.3-cp313-cp313t-win_amd64.whl", hash = "sha256:18349c5c24b06ac5612c0428ec2a0331c26443d259e2a0144a9b24b4395b58fa", size = 249642, upload-time = "2025-11-02T12:26:07.447Z" },
-    { url = "https://files.pythonhosted.org/packages/df/ad/c1cd5fe965c14a0392112f68362cfceb5230819dbb5b1888950d18a11d9f/psutil-7.1.3-cp313-cp313t-win_arm64.whl", hash = "sha256:c525ffa774fe4496282fb0b1187725793de3e7c6b29e41562733cae9ada151ee", size = 245518, upload-time = "2025-11-02T12:26:09.719Z" },
-    { url = "https://files.pythonhosted.org/packages/2e/bb/6670bded3e3236eb4287c7bcdc167e9fae6e1e9286e437f7111caed2f909/psutil-7.1.3-cp314-cp314t-macosx_10_15_x86_64.whl", hash = "sha256:b403da1df4d6d43973dc004d19cee3b848e998ae3154cc8097d139b77156c353", size = 239843, upload-time = "2025-11-02T12:26:11.968Z" },
-    { url = "https://files.pythonhosted.org/packages/b8/66/853d50e75a38c9a7370ddbeefabdd3d3116b9c31ef94dc92c6729bc36bec/psutil-7.1.3-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:ad81425efc5e75da3f39b3e636293360ad8d0b49bed7df824c79764fb4ba9b8b", size = 240369, upload-time = "2025-11-02T12:26:14.358Z" },
-    { url = "https://files.pythonhosted.org/packages/41/bd/313aba97cb5bfb26916dc29cf0646cbe4dd6a89ca69e8c6edce654876d39/psutil-7.1.3-cp314-cp314t-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:8f33a3702e167783a9213db10ad29650ebf383946e91bc77f28a5eb083496bc9", size = 288210, upload-time = "2025-11-02T12:26:16.699Z" },
-    { url = "https://files.pythonhosted.org/packages/c2/fa/76e3c06e760927a0cfb5705eb38164254de34e9bd86db656d4dbaa228b04/psutil-7.1.3-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:fac9cd332c67f4422504297889da5ab7e05fd11e3c4392140f7370f4208ded1f", size = 291182, upload-time = "2025-11-02T12:26:18.848Z" },
-    { url = "https://files.pythonhosted.org/packages/0f/1d/5774a91607035ee5078b8fd747686ebec28a962f178712de100d00b78a32/psutil-7.1.3-cp314-cp314t-win_amd64.whl", hash = "sha256:3792983e23b69843aea49c8f5b8f115572c5ab64c153bada5270086a2123c7e7", size = 250466, upload-time = "2025-11-02T12:26:21.183Z" },
-    { url = "https://files.pythonhosted.org/packages/00/ca/e426584bacb43a5cb1ac91fae1937f478cd8fbe5e4ff96574e698a2c77cd/psutil-7.1.3-cp314-cp314t-win_arm64.whl", hash = "sha256:31d77fcedb7529f27bb3a0472bea9334349f9a04160e8e6e5020f22c59893264", size = 245756, upload-time = "2025-11-02T12:26:23.148Z" },
-    { url = "https://files.pythonhosted.org/packages/ef/94/46b9154a800253e7ecff5aaacdf8ebf43db99de4a2dfa18575b02548654e/psutil-7.1.3-cp36-abi3-macosx_10_9_x86_64.whl", hash = "sha256:2bdbcd0e58ca14996a42adf3621a6244f1bb2e2e528886959c72cf1e326677ab", size = 238359, upload-time = "2025-11-02T12:26:25.284Z" },
-    { url = "https://files.pythonhosted.org/packages/68/3a/9f93cff5c025029a36d9a92fef47220ab4692ee7f2be0fba9f92813d0cb8/psutil-7.1.3-cp36-abi3-macosx_11_0_arm64.whl", hash = "sha256:bc31fa00f1fbc3c3802141eede66f3a2d51d89716a194bf2cd6fc68310a19880", size = 239171, upload-time = "2025-11-02T12:26:27.23Z" },
-    { url = "https://files.pythonhosted.org/packages/ce/b1/5f49af514f76431ba4eea935b8ad3725cdeb397e9245ab919dbc1d1dc20f/psutil-7.1.3-cp36-abi3-manylinux2010_x86_64.manylinux_2_12_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:3bb428f9f05c1225a558f53e30ccbad9930b11c3fc206836242de1091d3e7dd3", size = 263261, upload-time = "2025-11-02T12:26:29.48Z" },
-    { url = "https://files.pythonhosted.org/packages/e0/95/992c8816a74016eb095e73585d747e0a8ea21a061ed3689474fabb29a395/psutil-7.1.3-cp36-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:56d974e02ca2c8eb4812c3f76c30e28836fffc311d55d979f1465c1feeb2b68b", size = 264635, upload-time = "2025-11-02T12:26:31.74Z" },
-    { url = "https://files.pythonhosted.org/packages/55/4c/c3ed1a622b6ae2fd3c945a366e64eb35247a31e4db16cf5095e269e8eb3c/psutil-7.1.3-cp37-abi3-win_amd64.whl", hash = "sha256:f39c2c19fe824b47484b96f9692932248a54c43799a84282cfe58d05a6449efd", size = 247633, upload-time = "2025-11-02T12:26:33.887Z" },
-    { url = "https://files.pythonhosted.org/packages/c9/ad/33b2ccec09bf96c2b2ef3f9a6f66baac8253d7565d8839e024a6b905d45d/psutil-7.1.3-cp37-abi3-win_arm64.whl", hash = "sha256:bd0d69cee829226a761e92f28140bec9a5ee9d5b4fb4b0cc589068dbfff559b1", size = 244608, upload-time = "2025-11-02T12:26:36.136Z" },
-]
-
-[[package]]
 name = "ptyprocess"
 version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -6242,8 +6146,6 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
-    { name = "cashflower", version = "0.8.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "cashflower", version = "0.10.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "celery", extra = ["redis"] },
     { name = "chromadb" },
     { name = "clevercsv" },
@@ -6292,7 +6194,6 @@ demo-datasets = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.13.0" },
     { name = "asyncpg", specifier = ">=0.29.0" },
-    { name = "cashflower", specifier = ">=0.4.0" },
     { name = "celery", extras = ["redis"], specifier = ">=5.5.0,<6.0.0" },
     { name = "chromadb", specifier = ">=0.5.0" },
     { name = "clevercsv", specifier = "==0.8.5" },
