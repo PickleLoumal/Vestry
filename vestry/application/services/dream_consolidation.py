@@ -894,6 +894,18 @@ def _json_object_array(value: Any) -> list[dict[str, Any]]:
     return [dict(item) for item in value if isinstance(item, dict)]
 
 
+def _semantic_context_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            str(key): _semantic_context_value(item)
+            for key, item in value.items()
+            if key != "captured_at"
+        }
+    if isinstance(value, list):
+        return [_semantic_context_value(item) for item in value]
+    return value
+
+
 def _context_fingerprint(snapshot: dict[str, Any]) -> str:
     snapshot_payload = _json_object(snapshot)
     sections = snapshot_payload.get("sections")
@@ -906,7 +918,7 @@ def _context_fingerprint(snapshot: dict[str, Any]) -> str:
                 "availability": raw_section.get("availability"),
                 "source": raw_section.get("source"),
                 "as_of": raw_section.get("as_of"),
-                "value": raw_section.get("value"),
+                "value": _semantic_context_value(raw_section.get("value")),
                 "reason": raw_section.get("reason"),
             }
     return canonical_json_hash(

@@ -19,6 +19,114 @@ class _FixedContextReader:
         return self._snapshot
 
 
+class _SequenceContextReader:
+    def __init__(self, *snapshots: DreamContextSnapshot) -> None:
+        self._snapshots = iter(snapshots)
+
+    async def read(self, *, user_id: str) -> DreamContextSnapshot:
+        snapshot = next(self._snapshots)
+        assert user_id == snapshot.user_id
+        return snapshot
+
+
+def _goal_context(
+    *,
+    user_id: str,
+    observed_at: datetime,
+    captured_at: str,
+    current_amount: str = "25000.00",
+) -> DreamContextSnapshot:
+    return DreamContextSnapshot(
+        user_id=user_id,
+        ledger_id="ledger-dream-test",
+        as_of="2026-08-13",
+        timezone="Asia/Hong_Kong",
+        observed_at=observed_at,
+        sections=(
+            DreamContextSection(
+                key="goals",
+                availability="available",
+                source="ledger.goals",
+                as_of="2026-08-13",
+                observed_at=observed_at,
+                value={
+                    "active_count": 1,
+                    "items": [
+                        {
+                            "id": "goal-1",
+                            "funding": {
+                                "current_amount": current_amount,
+                                "captured_at": captured_at,
+                            },
+                        }
+                    ],
+                },
+            ),
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_snapshot_id_ignores_refreshed_goal_funding_capture_time(
+    automation_db,
+) -> None:
+    memory, _store, user_id = automation_db
+    profiles = DreamProfileService(memory_service=memory)
+    observed_at = datetime(2026, 8, 13, tzinfo=timezone.utc)
+    service = DreamConsolidationService(
+        memory_service=memory,
+        profile_service=profiles,
+        context_reader=_SequenceContextReader(
+            _goal_context(
+                user_id=user_id,
+                observed_at=observed_at,
+                captured_at="2026-08-13T02:11:30+00:00",
+            ),
+            _goal_context(
+                user_id=user_id,
+                observed_at=observed_at,
+                captured_at="2026-08-13T02:11:45+00:00",
+            ),
+        ),
+    )
+
+    first = await service.snapshot(user_id=user_id)
+    second = await service.snapshot(user_id=user_id)
+
+    assert second.snapshot_id == first.snapshot_id
+
+
+@pytest.mark.asyncio
+async def test_snapshot_id_changes_when_goal_funding_amount_changes(
+    automation_db,
+) -> None:
+    memory, _store, user_id = automation_db
+    profiles = DreamProfileService(memory_service=memory)
+    observed_at = datetime(2026, 8, 13, tzinfo=timezone.utc)
+    service = DreamConsolidationService(
+        memory_service=memory,
+        profile_service=profiles,
+        context_reader=_SequenceContextReader(
+            _goal_context(
+                user_id=user_id,
+                observed_at=observed_at,
+                captured_at="2026-08-13T02:11:30+00:00",
+            ),
+            _goal_context(
+                user_id=user_id,
+                observed_at=observed_at,
+                captured_at="2026-08-13T02:11:45+00:00",
+                current_amount="24900.00",
+            ),
+        ),
+    )
+
+    first = await service.snapshot(user_id=user_id)
+    second = await service.snapshot(user_id=user_id)
+
+    assert second.snapshot_id != first.snapshot_id
+
+
 @pytest.mark.asyncio
 async def test_structured_commit_is_atomic_and_idempotent(automation_db) -> None:
     memory, _store, user_id = automation_db
