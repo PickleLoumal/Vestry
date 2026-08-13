@@ -150,6 +150,7 @@ function GoalMetricTrendLine({
   strokeWidth,
   activeDot,
   baselineLabel,
+  layerByBaseline = false,
 }: {
   points: MetricPoint[]
   baseline: number | null
@@ -157,9 +158,10 @@ function GoalMetricTrendLine({
   strokeWidth: number
   activeDot: false | { r: number; fill: string; stroke: string; strokeWidth: number }
   baselineLabel?: string
+  layerByBaseline?: boolean
 }) {
   const gradientId = `goal-trend-${useId().replace(/:/g, '')}`
-  const gradientOffset = goalTrendGradientOffset(points, baseline)
+  const gradientOffset = layerByBaseline ? goalTrendGradientOffset(points, baseline) : null
   const stroke = gradientOffset === null ? color : `url(#${gradientId})`
 
   return (
@@ -247,6 +249,7 @@ function GoalPrimarySparkline({ goal }: { goal: Goal }) {
             color={CODEX_CHART_BLUE}
             strokeWidth={1.75}
             activeDot={false}
+            layerByBaseline
           />
         </LineChart>
       </ResponsiveContainer>
@@ -1322,7 +1325,7 @@ function GoalAnalyticsPanel({
         />
       </div>
       <section
-        className="flex min-w-0 flex-col gap-4 rounded-xl border border-zinc-200 p-4"
+        className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-zinc-200 p-4"
         aria-busy={loading}
       >
         <div className="flex min-h-5 items-center justify-between gap-4">
@@ -1412,7 +1415,7 @@ function GoalAnalyticsPanel({
           </div>
         )}
       </section>
-      <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-zinc-200 p-4">
+      <section className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-zinc-200 p-4">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[480px] border-collapse text-start text-sm">
             <thead className="border-b border-zinc-200 text-zinc-900">
@@ -1502,14 +1505,14 @@ function GoalAnalyticsSkeleton() {
         ))}
         <div className="ms-auto h-8 w-72 animate-pulse rounded-lg bg-zinc-100" />
       </div>
-      <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+      <section className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-zinc-200 bg-zinc-50 p-4">
         <div className="flex flex-col gap-1.5">
           <h2 className="text-sm font-medium text-zinc-900">Performance over time</h2>
           <div className="h-4 w-16 animate-pulse rounded-md bg-zinc-100" />
         </div>
         <div className="h-72 animate-pulse rounded-xl bg-zinc-100" />
       </section>
-      <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+      <section className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-zinc-200 bg-zinc-50 p-4">
         <div className="overflow-hidden">
           <div className="grid grid-cols-[minmax(0,1fr)_120px_120px] border-b border-zinc-200 py-3 text-sm font-medium text-zinc-900">
             <span>History</span>

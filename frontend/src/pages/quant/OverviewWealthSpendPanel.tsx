@@ -64,6 +64,7 @@ export interface OverviewWealthSpendPanelProps {
   baseCurrency: string
   startDate?: string
   endDate?: string
+  timezone: string
   className?: string
 }
 
@@ -556,7 +557,6 @@ export function OverviewSpendingPanel({
         baseCurrency={baseCurrency}
         currentPeriod={currentPeriod}
       />
-      <OverviewRecentActivity startDate={startDate} endDate={endDate} />
     </div>
   )
 }
@@ -566,6 +566,7 @@ export function OverviewWealthSpendPanel({
   resilienceFloor,
   startDate,
   endDate,
+  timezone,
   isLoading,
   baseCurrency,
   className,
@@ -577,12 +578,15 @@ export function OverviewWealthSpendPanel({
         className
       )}
     >
-      <OverviewWealthTrendPanel
-        period={period}
-        resilienceFloor={resilienceFloor}
-        isLoading={isLoading}
-        baseCurrency={baseCurrency}
-      />
+      <div className="flex min-w-0 flex-col gap-8">
+        <OverviewWealthTrendPanel
+          period={period}
+          resilienceFloor={resilienceFloor}
+          isLoading={isLoading}
+          baseCurrency={baseCurrency}
+        />
+        <OverviewRecentActivity startDate={startDate} endDate={endDate} timezone={timezone} />
+      </div>
       <OverviewSpendingPanel
         period={period}
         startDate={startDate}

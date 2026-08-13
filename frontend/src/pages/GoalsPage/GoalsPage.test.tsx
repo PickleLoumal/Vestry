@@ -408,7 +408,10 @@ describe('Goals library', () => {
     )
     expect(screen.getByRole('tab', { name: 'Analytics' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getAllByText('23.46%')).toHaveLength(2)
-    expect(screen.getByRole('figure', { name: 'Savings rate over time chart' })).toHaveClass('h-72')
+    const analyticsChart = screen.getByRole('figure', { name: 'Savings rate over time chart' })
+    expect(analyticsChart).toHaveClass('h-72')
+    expect(analyticsChart.closest('section')).toHaveClass('rounded-[16px]')
+    expect(screen.getByText('Metric').closest('section')).toHaveClass('rounded-[16px]')
     expect(screen.getByRole('status')).toHaveTextContent('Updating')
     const line = document.querySelector('[data-line="value"]')
     expect(line).toHaveAttribute('data-curve', 'monotone')
@@ -417,7 +420,7 @@ describe('Goals library', () => {
     expect(line).toHaveAttribute('data-active-dot-fill', '#2e9bf4')
     expect(line).toHaveAttribute('data-active-dot-stroke', '#ffffff')
     expect(line).toHaveAttribute('data-active-dot-stroke-width', '2')
-    expect(line?.getAttribute('data-stroke')).toMatch(/^url\(#goal-trend-/)
+    expect(line).toHaveAttribute('data-stroke', '#2e9bf4')
     const tooltip = document.querySelector('[data-chart-tooltip]')
     expect(tooltip).toHaveAttribute('data-animation-duration', '0')
     expect(tooltip).toHaveAttribute('data-animation-active', 'false')
@@ -444,9 +447,7 @@ describe('Goals library', () => {
       'atRisk'
     )
     expect(document.querySelector('[data-baseline="100000"]')).toBeInTheDocument()
-    expect(document.querySelector('[data-line="value"]')?.getAttribute('data-stroke')).toMatch(
-      /^url\(#goal-trend-/
-    )
+    expect(document.querySelector('[data-line="value"]')).toHaveAttribute('data-stroke', '#8b5cf6')
     expect(document.querySelector('[data-baseline="100000"]')).toHaveAttribute(
       'data-baseline-label',
       'Baseline 100,000.00 HKD'

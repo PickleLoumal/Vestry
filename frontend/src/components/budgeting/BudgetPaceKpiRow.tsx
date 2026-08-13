@@ -1,8 +1,14 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { MetricCard } from '@/components/ui/MetricCard'
-import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
+import { OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanPace, BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import {
+  Alert02Icon,
+  Analytics01Icon,
+  Calendar03Icon,
+  ChartAverageIcon,
+} from '@hugeicons/core-free-icons'
+import type { IconSvgElement } from '@hugeicons/react'
 import type { ReactNode } from 'react'
 
 const KPI_MONEY_OPTS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
@@ -50,6 +56,7 @@ function getPaceDailyAvailableMeta(
 type PaceKpiCard = {
   key: string
   label: string
+  icon: IconSvgElement
   value: ReactNode
   hint?: ReactNode
 }
@@ -75,6 +82,7 @@ function buildPaceKpiCards(plan: BudgetPlanResponse): PaceKpiCard[] {
       ? {
           key: 'projected',
           label: 'Projected',
+          icon: Analytics01Icon,
           value: (
             <MoneyParts
               amount={projectedAmount}
@@ -89,6 +97,7 @@ function buildPaceKpiCards(plan: BudgetPlanResponse): PaceKpiCard[] {
       ? {
           key: 'range',
           label: 'Likely range',
+          icon: ChartAverageIcon,
           value: (
             <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
               <MoneyParts amount={rangeLower} currency={plan.currency} options={KPI_MONEY_OPTS} />
@@ -102,6 +111,7 @@ function buildPaceKpiCards(plan: BudgetPlanResponse): PaceKpiCard[] {
       ? {
           key: 'daily',
           label: 'Daily available',
+          icon: Calendar03Icon,
           value: (
             <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
               <MoneyParts
@@ -119,6 +129,7 @@ function buildPaceKpiCards(plan: BudgetPlanResponse): PaceKpiCard[] {
       ? {
           key: 'risk',
           label: 'Run-out risk',
+          icon: Alert02Icon,
           value: formatOneDecimalPercent(pace.historical_risk_pct ?? 0),
           hint:
             riskBandLabel && pace.historical_risk_band ? (
@@ -152,23 +163,18 @@ export function BudgetPaceKpiRow({
     <div
       className={cn(
         'grid items-start gap-3',
+        '[--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px]',
         '[grid-template-columns:repeat(auto-fit,minmax(12.5rem,1fr))]',
         className
       )}
     >
       {cards.map((card) => (
-        <MetricCard
-          key={card.key}
-          layout="kpi"
-          label={card.label}
-          labelClassName="vestry-type-small"
-          className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}
-        >
+        <OverviewKpiCard key={card.key} label={card.label} titleIcon={card.icon}>
           <p className="vestry-type-money min-w-0 break-words text-foreground">{card.value}</p>
           <div className="flex min-h-5 min-w-0 items-end text-[11px] leading-snug text-zinc-500">
             {card.hint ?? <span aria-hidden>&nbsp;</span>}
           </div>
-        </MetricCard>
+        </OverviewKpiCard>
       ))}
     </div>
   )

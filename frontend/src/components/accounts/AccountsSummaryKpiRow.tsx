@@ -1,45 +1,53 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { MetricCard } from '@/components/ui/MetricCard'
+import {
+  OVERVIEW_KPI_GRID_CLASS_NAME,
+  OverviewKpiCard,
+  OverviewKpiValueRow,
+} from '@/components/ui/OverviewKpiCard'
 import { cn } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
+import {
+  Cash01Icon,
+  CreditCardIcon,
+  Layers01Icon,
+  WalletCardsIcon,
+} from '@hugeicons/core-free-icons'
+import type { IconSvgElement } from '@hugeicons/react'
 import type { ReactNode } from 'react'
 
 function KpiCard({
   label,
+  icon,
   meta,
   value,
   sub,
 }: {
   label: string
+  icon: IconSvgElement
   meta?: string
   value: ReactNode
   sub?: { text: string; tone?: 'neutral' | 'positive' | 'negative' }
 }) {
   return (
-    <MetricCard
-      layout="kpi"
-      label={label}
-      meta={meta}
-      labelClassName="vestry-type-title"
-      className="relative"
-    >
-      <div className="flex min-h-[var(--vestry-type-money-line-height)] min-w-0 flex-1 items-center">
-        <p className="vestry-type-money min-w-0 truncate text-foreground">{value}</p>
-      </div>
-      <div className="flex min-h-4 flex-wrap items-center gap-x-1 text-[11px] font-normal tabular-nums">
-        {sub ? (
-          <span
-            className={cn(
-              'min-w-0 truncate text-muted-foreground',
-              sub.tone === 'positive' && 'text-emerald-600',
-              sub.tone === 'negative' && 'text-rose-600'
-            )}
-          >
-            {sub.text}
-          </span>
-        ) : null}
-      </div>
-    </MetricCard>
+    <OverviewKpiCard label={label} titleIcon={icon} meta={meta}>
+      <OverviewKpiValueRow
+        value={value}
+        change={
+          sub ? (
+            <span
+              className={cn(
+                'min-w-0 truncate text-muted-foreground',
+                sub.tone === 'positive' && 'text-emerald-600',
+                sub.tone === 'negative' && 'text-rose-600'
+              )}
+            >
+              {sub.text}
+            </span>
+          ) : null
+        }
+      />
+      <div className="min-h-4" aria-hidden />
+    </OverviewKpiCard>
   )
 }
 
@@ -137,19 +145,28 @@ export function AccountsSummaryKpiRow({
   const liabilitiesValue = totalLiabilities == null ? '—' : moneyValue(Math.abs(totalLiabilities))
 
   return (
-    <section
-      aria-label="Accounts summary"
-      className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4"
-    >
-      <KpiCard label="Net worth" value={netValue} sub={momSubModel(momChange)} />
-      <KpiCard label="Cash" value={cashValue} sub={cashSubModel(liquidAssets, netWorth)} />
+    <section aria-label="Accounts summary" className={OVERVIEW_KPI_GRID_CLASS_NAME}>
+      <KpiCard
+        label="Net worth"
+        icon={WalletCardsIcon}
+        value={netValue}
+        sub={momSubModel(momChange)}
+      />
+      <KpiCard
+        label="Cash"
+        icon={Cash01Icon}
+        value={cashValue}
+        sub={cashSubModel(liquidAssets, netWorth)}
+      />
       <KpiCard
         label="Liabilities"
+        icon={CreditCardIcon}
         value={liabilitiesValue}
         sub={liabilitiesSubModel(totalLiabilities, totalAssets)}
       />
       <KpiCard
         label="Accounts"
+        icon={Layers01Icon}
         value={String(accountCount)}
         sub={accountsSubModel(assetAccountCount, liabilityAccountCount)}
       />

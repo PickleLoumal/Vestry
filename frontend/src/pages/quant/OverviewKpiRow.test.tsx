@@ -112,9 +112,22 @@ describe('buildExpenseKpiBlock', () => {
     ).toBeInTheDocument()
     expect(
       screen.getByRole('img', {
-        name: /About 3 percent; 1 filled segments, pace marker at 10 percent/,
+        name: /About 3 percent; 1 filled segments, pace marker at 10 percent, projected marker at 17 percent/,
       })
     ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show monthly pace details' })).toHaveClass(
+      'electron-no-drag'
+    )
+  })
+
+  it('renders the Budget scale projected position in purple', () => {
+    const block = buildExpenseKpiBlock(null, BUDGET_PLAN, 'HKD')
+
+    const { container } = render(
+      <ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />
+    )
+
+    expect(container.querySelectorAll('rect[fill="#8b7cf0"]')).toHaveLength(1)
   })
 
   it('colors spending beyond the monthly pace marker red when the plan is in deficit', () => {

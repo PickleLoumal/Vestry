@@ -200,6 +200,7 @@ interface CompactCalendarDayButtonProps {
   itemLabelPlural: string
   ariaSeparator: string
   heatTone: CompactCalendarHeatTone
+  todayClassName?: string
   formatDateAriaLabel?: (date: Date, dateKey: string) => string
   onSelect: (dateKey: string) => void
 }
@@ -217,6 +218,7 @@ function CompactCalendarDayButton({
   itemLabelPlural,
   ariaSeparator,
   heatTone,
+  todayClassName,
   formatDateAriaLabel,
   onSelect,
 }: CompactCalendarDayButtonProps) {
@@ -264,6 +266,7 @@ function CompactCalendarDayButton({
           !isInMonth && 'opacity-35',
           isToday && !hasDue && 'bg-zinc-100 font-medium',
           hasDue && heatCircleClass(level, heatTone),
+          isToday && todayClassName,
           isSelected && isSelectable && selectedCircleClass(heatTone)
         )}
       >
@@ -288,6 +291,7 @@ export interface CompactSubscriptionCalendarProps {
   headerSummary?: ReactNode
   ariaSeparator?: string
   heatTone?: CompactCalendarHeatTone
+  todayClassName?: string
   formatDateAriaLabel?: (date: Date, dateKey: string) => string
 }
 
@@ -306,6 +310,7 @@ export function CompactSubscriptionCalendar({
   headerSummary,
   ariaSeparator = ': ',
   heatTone = 'orange',
+  todayClassName,
   formatDateAriaLabel,
 }: CompactSubscriptionCalendarProps) {
   const today = useMemo(() => todayProp ?? new Date(), [todayProp])
@@ -362,6 +367,7 @@ export function CompactSubscriptionCalendar({
               itemLabelPlural={itemLabelPlural}
               ariaSeparator={ariaSeparator}
               heatTone={heatTone}
+              todayClassName={todayClassName}
               formatDateAriaLabel={formatDateAriaLabel}
               onSelect={onSelectDate}
             />
