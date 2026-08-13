@@ -13,7 +13,7 @@ from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 
 from vestry.orchestrator.tool_contract import ToolDef, render_json_path
 from vestry.orchestrator.tool_pool import (
-    ToolPoolRequest,
+    ToolExecutionSnapshot,
     ToolRegistry,
     is_tool_admitted,
 )
@@ -21,6 +21,7 @@ from vestry.orchestrator.tool_runtime_state import (
     DiscoveredCapability,
     ToolRuntimeState,
 )
+from vestry.runtime.json_types import thaw_json_value
 
 USE_TOOL_NAME = "use_tool"
 _DISCOVERY_GRANT_SOURCES = frozenset({"exact", "browse", "bm25"})
@@ -408,7 +409,11 @@ def validate_tool_arguments(
 ) -> dict[str, Any]:
     """Normalize and validate arguments against the canonical ToolDef schema."""
 
-    schema = tool_def.input_schema or {"type": "object", "properties": {}}
+    schema = thaw_json_value(
+        tool_def.input_schema or {"type": "object", "properties": {}}
+    )
+    if not isinstance(schema, dict):
+        raise TypeError("tool input schema must be a JSON object")
     normalized = _normalize_schema_encoded_structures(dict(arguments), schema)
     if tool_def.name == "quant_eval_formula":
         normalized = _normalize_formula_tool_arguments(normalized)
@@ -479,16 +484,11 @@ def resolve_effective_tool_call(
     call_id: str,
     wire_tool_name: str,
     wire_arguments: dict[str, Any],
-    registry: ToolRegistry,
+    snapshot: ToolExecutionSnapshot,
     runtime_state: ToolRuntimeState,
-    provider: str | None = None,
-    enabled_tool_names: frozenset[str] = frozenset(),
-    request_ctx: ToolPoolRequest | None = None,
 ) -> EffectiveToolCall:
-    resolved_request = request_ctx or ToolPoolRequest(
-        provider=provider,
-        enabled_tool_names=enabled_tool_names,
-    )
+    registry = snapshot.registry
+    resolved_request = snapshot.request
     provenance: dict[str, Any] | None = None
     if wire_tool_name == USE_TOOL_NAME:
         tool_ref = wire_arguments.get("tool_ref")
@@ -555,7 +555,7 @@ def resolve_effective_tool_call(
                     "tool_ref": tool_def.tool_ref,
                     "granted_schema_digest": grant.schema_digest,
                     "current_schema_digest": tool_def.schema_digest,
-                    "input_schema": tool_def.input_schema,
+                    "input_schema": thaw_json_value(tool_def.input_schema),
                     "catalog_revision": registry.catalog_revision,
                 },
             )

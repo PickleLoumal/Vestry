@@ -8,7 +8,15 @@ import pytest
 
 from vestry.attribution.run import AttributionRun
 from vestry.ledger.repositories.ledger import LedgerReportingContext
-from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.orchestrator.tool_contract import (
+    ToolCatalogSpec,
+    ToolDef,
+    ToolDisplaySpec,
+)
+from vestry.orchestrator.tool_pool import (
+    ToolRegistry,
+    compile_tool_execution_snapshot,
+)
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
@@ -40,6 +48,10 @@ class _Client:
         **kwargs: Any,
     ) -> Any:  # pragma: no cover - fake loop owns IO
         raise AssertionError(f"unexpected provider call: {kwargs}")
+
+
+def _empty_tool_snapshot():
+    return compile_tool_execution_snapshot(ToolRegistry(tool_defs=()))
 
 
 def _execution_context(
@@ -99,7 +111,7 @@ async def test_automation_prompt_requires_complete_deliverable_after_memory_tool
         lambda: SimpleNamespace(automation_root=tmp_path),
     )
     executor = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_snapshot(),
         system_prompt_builder=lambda **_: "system",
     )
     context = _execution_context(
@@ -133,7 +145,7 @@ async def test_system_prompt_does_not_duplicate_active_intent_contract(
 
     query = "请用中文排名过去 90 天商户, 找小额重复扣款并给削减顺序。"
     executor = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_snapshot(),
         system_prompt_builder=lambda **_: "system",
     )
 
@@ -170,9 +182,21 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
 
     monkeypatch.setattr(execution, "ModelToolLoop", _FakeLoop)
     executor = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(
-            tools=[{"type": "function", "name": "expensive_tool"}],
-            custom_tool_handlers={"expensive_tool": _unexpected_dependency},
+        tool_registry=compile_tool_execution_snapshot(
+            ToolRegistry(
+                tool_defs=(
+                    ToolDef(
+                        name="expensive_tool",
+                        input_schema={
+                            "type": "object",
+                            "properties": {},
+                            "additionalProperties": False,
+                        },
+                        handler=_unexpected_dependency,
+                        display=ToolDisplaySpec(capability_kind="read"),
+                    ),
+                )
+            )
         ),
         system_prompt_builder=_unexpected_prompt,
         bookkeeping_schema_provider=_unexpected_dependency,
@@ -184,9 +208,9 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
     outcome = await executor(context)
 
     assert outcome.draft_markdown == "你好!"
-    assert captured["constructor"]["tool_registry"].tools == []
-    assert captured["constructor"]["custom_tool_handlers"] == {}
-    assert captured["run"]["tools"] == []
+    assert captured["constructor"]["tool_registry"].provider_tools() == []
+    assert "custom_tool_handlers" not in captured["constructor"]
+    assert "tools" not in captured["run"]
     assert captured["run"]["opening_route"] == "direct"
     assert captured["run"]["input"] == [
         {"role": "system", "content": execution._DIRECT_SYSTEM_PROMPT},
@@ -213,7 +237,7 @@ async def test_reporting_currency_dependency_is_conditional_and_injected() -> No
         )
 
     executor = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_snapshot(),
         system_prompt_builder=lambda **_: "system",
         reporting_currency_provider=_reporting_context,
     )
@@ -260,7 +284,7 @@ async def test_deepseek_thinking_uses_provider_specific_output_budget(
 
     monkeypatch.setattr(execution, "ModelToolLoop", _FakeLoop)
     executor = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_snapshot(),
         system_prompt_builder=lambda **_: "system",
     )
 
@@ -294,7 +318,6 @@ def test_explicit_tool_admission_requires_exact_canonical_identifier() -> None:
 async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tool_contract import ToolDef
     from vestry.runtime.loop import execution
 
     captured: dict[str, Any] = {}
@@ -303,11 +326,32 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
         return arguments
 
     def _tool(name: str) -> ToolDef:
+        if name == "use_tool":
+            return ToolDef(
+                name=name,
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
+                handler=None,
+                description_builder=f"Execute {name}.",
+                catalog=ToolCatalogSpec(permission_class="dynamic"),
+                display=ToolDisplaySpec(
+                    capability_kind="command",
+                    transparent_wrapper=True,
+                ),
+            )
         return ToolDef(
             name=name,
-            input_schema={"type": "object", "properties": {}},
+            input_schema={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
             handler=_handler,
             description_builder=f"Execute {name}.",
+            display=ToolDisplaySpec(capability_kind="read"),
         )
 
     class _FakeLoop:
@@ -321,7 +365,7 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
 
     async def _system_prompt(*_: Any, **kwargs: Any) -> str:
         captured["prompt_tool_names"] = {
-            tool["name"] for tool in kwargs["tool_registry"].tools
+            tool["name"] for tool in kwargs["tool_registry"].provider_tools()
         }
         return "system"
 
@@ -333,10 +377,8 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
         "use_tool",
     )
     tool_defs = tuple(_tool(name) for name in tool_names)
-    registry = ResponseToolRegistry(
-        tools=[],
-        custom_tool_handlers=dict.fromkeys(tool_names, _handler),
-        tool_defs=tool_defs,
+    registry = compile_tool_execution_snapshot(
+        ToolRegistry(tool_defs=tool_defs),
     )
     monkeypatch.setattr(execution, "ModelToolLoop", _FakeLoop)
     executor = execution.AgentTurnExecutor(
@@ -359,14 +401,17 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
         "tool_search",
         "use_tool",
     }
-    assert {tool["name"] for tool in captured["run"]["tools"]} == expected
+    assert {
+        tool["name"]
+        for tool in captured["constructor"]["tool_registry"].provider_tools()
+    } == expected
     assert captured["prompt_tool_names"] == expected
     assert set(
         captured["run"]["runtime_metadata"]["admitted_tool_names"]
     ) == expected
     assert "quant_get_expenses" not in {
         tool["name"]
-        for tool in captured["constructor"]["tool_registry"].tools
+        for tool in captured["constructor"]["tool_registry"].provider_tools()
     }
 
 

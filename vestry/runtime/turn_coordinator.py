@@ -46,7 +46,14 @@ from vestry.orchestrator.tool_policy import (
     ToolPermissionContext,
     build_default_tool_policy_engine,
 )
-from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
+from vestry.orchestrator.tool_pool import (
+    ToolExecutionSnapshot,
+    ToolPoolRequest,
+    ToolRegistry,
+    compile_tool_execution_snapshot,
+    tool_pool_request_from_payload,
+    tool_pool_request_payload,
+)
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
 )
@@ -63,7 +70,6 @@ from vestry.orchestrator.tool_scheduler import (
     SchedulerToolStart,
     ToolSchedulerV2,
 )
-from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -98,7 +104,7 @@ from vestry.runtime.json_types import thaw_json_object, thaw_json_value
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.engine import VestryLoop
 from vestry.runtime.loop.event_stream import RunEventEmitter
-from vestry.runtime.loop.execution import scope_tool_registry_for_turn
+from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
 from vestry.runtime.loop.models import (
     PendingTurnInputSource,
     TurnOutcome,
@@ -256,9 +262,9 @@ def _merge_discovery_grants_from_prepared_outputs(
     prepared_outputs: Iterable[dict[str, Any]],
     *,
     loop_state: ResponsesLoopState,
-    tool_registry: ResponseToolRegistry,
+    tool_registry: ToolExecutionSnapshot,
 ) -> None:
-    capability_registry = ToolRegistry(tuple(tool_registry.tool_defs))
+    capability_registry = tool_registry.registry
     search_def = capability_registry.get("tool_search")
     if search_def is None:
         return
@@ -661,7 +667,7 @@ class TurnCoordinator:
         memory_service: MemoryService | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
-        tool_registry_factory: Callable[[ToolPoolRequest], ResponseToolRegistry]
+        tool_registry_factory: Callable[[ToolPoolRequest], ToolExecutionSnapshot]
         | None = None,
         memory_extractor: PostTurnMemoryExtractor | None = None,
         session_title_service: SessionTitleService | None = None,
@@ -1222,7 +1228,15 @@ class TurnCoordinator:
             )
 
         request_metadata = turn_context.to_metadata()
-        tool_registry = self._tool_registry_for_turn(turn_context, request_metadata)
+        tool_registry = self._tool_registry_for_turn(
+            turn_context,
+            request_metadata,
+            request_ctx=tool_pool_request_from_payload(pending.tool_pool_request),
+        )
+        if pending.tool_snapshot_id != tool_registry.snapshot_id:
+            raise RuntimeError(
+                "Pending tool permission belongs to a different execution snapshot"
+            )
         _merge_discovery_grants_from_prepared_outputs(
             tool_runtime_state,
             prepared_outputs,
@@ -1341,6 +1355,10 @@ class TurnCoordinator:
                     wire_tool_name=str(next_request["wire_tool_name"]),
                     effective_tool_name=next_tool_name,
                     tool_ref=str(next_request["tool_ref"]),
+                    tool_snapshot_id=tool_registry.snapshot_id,
+                    tool_pool_request=tool_pool_request_payload(
+                        tool_registry.request
+                    ),
                     arguments=next_arguments,
                     previous_response_id=pending.previous_response_id,
                     provider=pending.provider,
@@ -1467,6 +1485,9 @@ class TurnCoordinator:
                     attribution_snapshot.model_dump(mode="json")
                 ),
                 "loop_state": loop_state.to_payload(),
+                "tool_pool_request": tool_pool_request_payload(
+                    tool_registry.request
+                ),
             }
             resumed_context = turn_context.with_tool_permission_resume(
                 resume_payload,
@@ -1659,17 +1680,19 @@ class TurnCoordinator:
         self,
         turn_context: TurnContextSnapshot,
         request_metadata: Mapping[str, Any],
-    ) -> ResponseToolRegistry:
-        request_ctx = turn_context.tool_pool_request()
+        *,
+        request_ctx: ToolPoolRequest | None = None,
+    ) -> ToolExecutionSnapshot:
+        request_ctx = request_ctx or turn_context.tool_pool_request()
         if self._tool_registry_factory is None:
-            return ResponseToolRegistry(
-                tools=[],
-                custom_tool_handlers={},
-                request_ctx=request_ctx,
+            return compile_tool_execution_snapshot(
+                ToolRegistry(tool_defs=()),
+                request_ctx,
             )
-        return scope_tool_registry_for_turn(
+        return compile_tool_snapshot_for_turn(
             self._tool_registry_factory(request_ctx),
             request_metadata=request_metadata,
+            request_ctx=request_ctx,
         )
 
     async def _persist_tool_result_snapshot(
@@ -1691,7 +1714,7 @@ class TurnCoordinator:
         self,
         *,
         pending,
-        tool_registry: ResponseToolRegistry,
+        tool_registry: ToolExecutionSnapshot,
         tool_runtime_state: ToolRuntimeState,
         session_id: str,
         answers: dict[str, str] | None,
@@ -1704,7 +1727,7 @@ class TurnCoordinator:
         snapshot_ledger_id: str | None,
     ) -> AsyncGenerator[RuntimeStreamEvent | _ResumedToolCallCompleted, None]:
         runtime_handlers = build_runtime_tool_handlers(
-            custom_tool_handlers=tool_registry.custom_tool_handlers,
+            custom_tool_handlers=dict(tool_registry.handlers),
             attribution_run=attribution_run,
             tool_defs=tool_registry.tool_defs,
             intent_store=self._intent_store,
@@ -1753,7 +1776,7 @@ class TurnCoordinator:
         )
         calls: list[BufferedToolCall] = [call] if execute_current else []
         policy_engine = build_default_tool_policy_engine()
-        request_ctx = tool_registry.request_ctx or ToolPoolRequest()
+        request_ctx = tool_registry.request
         for deferred in pending.deferred_calls:
             deferred_handler = runtime_handlers.get(deferred.effective_tool_name)
             if deferred_handler is None:

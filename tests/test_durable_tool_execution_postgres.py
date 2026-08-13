@@ -18,7 +18,11 @@ import pytest
 
 from vestry.attribution.run import AttributionRun
 from vestry.infrastructure.rag.memory import MemoryService
-from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+from vestry.orchestrator.tool_contract import (
+    ToolCatalogSpec,
+    ToolDef,
+    ToolSemanticsSpec,
+)
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
@@ -322,9 +326,9 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
             handler=ledger_write,
             description_builder="Write one ledger transaction",
             semantics=ToolSemanticsSpec(
-                is_read_only=lambda _arguments: False,
                 requires_user_interaction=True,
             ),
+            catalog=ToolCatalogSpec(permission_class="write"),
         )
         recovered_write = build_runtime_tool_handlers(
             custom_tool_handlers={"ledger_write": ledger_write},

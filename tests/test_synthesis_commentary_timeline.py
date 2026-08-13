@@ -4,6 +4,34 @@ from dataclasses import replace
 
 import pytest
 
+from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
+from vestry.orchestrator.tool_pool import ToolRegistry, compile_tool_execution_snapshot
+
+
+async def _unused_handler(_arguments):
+    raise AssertionError("timeline fixture must not execute tools")
+
+
+def _snapshot(*names: str):
+    return compile_tool_execution_snapshot(
+        ToolRegistry(
+            tuple(
+                ToolDef(
+                    name=name,
+                    input_schema={
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": False,
+                    },
+                    handler=_unused_handler,
+                    description_builder=f"Test fixture for {name}.",
+                    display=ToolDisplaySpec(capability_kind="analysis"),
+                )
+                for name in names
+            )
+        )
+    )
+
 
 def _resolved_provider():
     from vestry.runtime.providers.contracts import (
@@ -46,7 +74,6 @@ async def test_agent_turn_ignores_legacy_revision_state_and_runs_one_normal_loop
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.attribution.run import AttributionRun
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime import TokenUsage
     from vestry.runtime.loop.execution import AgentTurnExecutor
     from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
@@ -82,30 +109,13 @@ async def test_agent_turn_ignores_legacy_revision_state_and_runs_one_normal_loop
         ),
     )
     service = AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(
-            tools=[
-                {
-                    "type": "function",
-                    "name": "ledger_transactions_query",
-                    "description": "Read recent spending.",
-                    "parameters": {"type": "object", "properties": {}},
-                }
-            ],
-            custom_tool_handlers={},
-        ),
+        tool_registry=_snapshot("ledger_transactions_query"),
         system_prompt_builder=lambda **_: "You are helpful.",
     )
 
     result = await service(context)
 
-    assert captured_run_kwargs["tools"] == [
-        {
-            "type": "function",
-            "name": "ledger_transactions_query",
-            "description": "Read recent spending.",
-            "parameters": {"type": "object", "properties": {}},
-        }
-    ]
+    assert "tools" not in captured_run_kwargs
     assert "tool_choice" not in captured_run_kwargs
     assert "max_tool_calls" not in captured_run_kwargs
     loop_input = captured_run_kwargs["input"]
@@ -132,7 +142,6 @@ async def test_agent_turn_ignores_legacy_revision_state_and_runs_one_normal_loop
 async def test_agent_turn_projects_runtime_work_update_as_distinct_public_event(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime import WorkUpdateEvent
     from vestry.runtime.loop.execution import AgentTurnExecutor
     from vestry.runtime.loop.model_loop import (
@@ -163,7 +172,7 @@ async def test_agent_turn_projects_runtime_work_update_as_distinct_public_event(
 
     context = _turn_context()
     await AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_snapshot(),
         system_prompt_builder=lambda **_: "You are helpful.",
     )(context)
 
@@ -192,8 +201,6 @@ async def test_agent_turn_projects_runtime_work_update_as_distinct_public_event(
 async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime import (
         AssistantMessageDeltaEvent,
         AssistantMessageEvent,
@@ -300,27 +307,7 @@ async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_
 
     context = _turn_context()
     result = await AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(
-            tools=[],
-            custom_tool_handlers={},
-            tool_defs=tuple(
-                ToolDef(
-                    name=name,
-                    input_schema={
-                        "type": "object",
-                        "properties": {},
-                        "additionalProperties": False,
-                    },
-                    handler=None,
-                    description_builder=f"Test fixture for {name}.",
-                    display=ToolDisplaySpec(
-                        user_facing_name=name.replace("_", " ").title(),
-                        capability_kind="analysis",
-                    ),
-                )
-                for name in ("first_tool", "second_tool")
-            ),
-        ),
+        tool_registry=_snapshot("first_tool", "second_tool"),
         system_prompt_builder=lambda **_: "You are helpful.",
     )(context)
 

@@ -4,6 +4,10 @@ from contextlib import asynccontextmanager
 
 import pytest
 
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    tool_pool_request_payload,
+)
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
     IntentContractSnapshot,
@@ -626,13 +630,16 @@ async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
         provider="xai",
         provider_model="grok-test",
         runtime_metadata={},
+        tool_pool_request=tool_pool_request_payload(
+            ToolPoolRequest(provider="xai", model="grok-test")
+        ),
         frontier_index=1,
         loop_state=ResponsesLoopState.create(),
         next_input=[{"role": "user", "content": "continue"}],
         contract_snapshot=IntentContractSnapshot.create(
             system_prompt="system",
             active_user_request="continue",
-            tool_schema_sha256="sha256:" + "1" * 64,
+            tool_snapshot_id="sha256:" + "1" * 64,
             provider="xai",
             provider_model="grok-test",
         ),

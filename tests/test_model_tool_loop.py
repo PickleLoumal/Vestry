@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from dataclasses import replace
 from functools import wraps
 from pathlib import Path
 from types import SimpleNamespace
@@ -472,7 +473,7 @@ async def test_retry_and_checkpoint_resume_next_frontier_without_repeating_tool(
         event
         async for event in ModelToolLoop(
             client=client,
-            custom_tool_handlers={"lookup": lookup},
+            tool_registry=_tool_snapshot({"lookup": lookup}),
             provider_retry_policy=ProviderRetryPolicy(
                 max_attempts=2,
                 base_delay_seconds=0,
@@ -481,7 +482,6 @@ async def test_retry_and_checkpoint_resume_next_frontier_without_repeating_tool(
         ).run(
             model="glm-5.2",
             input=[{"role": "user", "content": "lookup"}],
-            tools=[_tool_schema("lookup")],
             metadata={"run_id": "run-durable", "provider": "glm"},
             runtime_metadata={
                 "session_id": "session-durable",
@@ -553,11 +553,10 @@ async def test_frontier_keeps_estimated_prefill_when_usage_is_unreported() -> No
         event
         async for event in ModelToolLoop(
             client=client,
-            custom_tool_handlers={"lookup": lookup},
+            tool_registry=_tool_snapshot({"lookup": lookup}),
         ).run(
             model="glm-5.2",
             input=[{"role": "user", "content": "lookup"}],
-            tools=[_tool_schema("lookup")],
             metadata={"run_id": "run-unreported-usage", "provider": "glm"},
             frontier_checkpoint_sink=commit,
         )
@@ -619,11 +618,10 @@ async def test_frontier_active_context_matches_codex_server_total_and_local_item
         event
         async for event in ModelToolLoop(
             client=client,
-            custom_tool_handlers={"lookup": lookup},
+            tool_registry=_tool_snapshot({"lookup": lookup}),
         ).run(
             model="glm-5.2",
             input=[{"role": "user", "content": "lookup"}],
-            tools=[_tool_schema("lookup")],
             metadata={"run_id": "run-reported-usage", "provider": "glm"},
             frontier_checkpoint_sink=commit,
         )
@@ -707,11 +705,10 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink() -> N
         event
         async for event in ModelToolLoop(
             client=client,
-            custom_tool_handlers={"lookup": lookup},
+            tool_registry=_tool_snapshot({"lookup": lookup}),
         ).run(
             model="glm-5.2",
             input=[{"role": "user", "content": "lookup"}],
-            tools=[_tool_schema("lookup")],
             metadata={"run_id": "run-compact", "provider": "glm"},
             frontier_compactor=compact,
             frontier_checkpoint_sink=commit,
@@ -834,7 +831,70 @@ def _tool_schema(name: str) -> dict[str, object]:
         "name": name,
         "description": f"Run {name}.",
         "parameters": {"type": "object", "properties": {}},
+        "strict": False,
     }
+
+
+def _tool_snapshot(
+    handlers: dict[str, Callable[..., Awaitable[dict[str, object]]]],
+    *,
+    tool_defs: tuple[object, ...] | None = None,
+    request: object | None = None,
+):
+    """Compile runtime-handler fixtures through the production contract seam."""
+
+    from vestry.orchestrator.tool_contract import (
+        ToolCatalogSpec,
+        ToolDef,
+        ToolDisplaySpec,
+    )
+    from vestry.orchestrator.tool_pool import (
+        ToolPoolRequest,
+        ToolRegistry,
+        compile_tool_execution_snapshot,
+    )
+
+    raw_defs = (
+        tuple(tool_defs)
+        if tool_defs is not None
+        else tuple(
+            ToolDef(
+                name=name,
+                input_schema={"type": "object", "properties": {}},
+                handler=handler,
+                description_builder=f"Run {name}.",
+                catalog=ToolCatalogSpec(open_input_schema_paths=("$",)),
+                display=ToolDisplaySpec(capability_kind="read"),
+            )
+            for name, handler in handlers.items()
+        )
+    )
+    resolved_defs = tuple(
+        replace(
+            tool_def,
+            handler=handlers.get(tool_def.name, tool_def.handler),
+            catalog=replace(
+                tool_def.catalog,
+                open_input_schema_paths=tuple(
+                    dict.fromkeys(
+                        (*tool_def.catalog.open_input_schema_paths, "$")
+                    )
+                ),
+            ),
+            display=(
+                replace(tool_def.display, capability_kind="read")
+                if tool_def.display.capability_kind is None
+                else tool_def.display
+            ),
+        )
+        if isinstance(tool_def, ToolDef)
+        else tool_def
+        for tool_def in raw_defs
+    )
+    return compile_tool_execution_snapshot(
+        ToolRegistry(resolved_defs),
+        request if isinstance(request, ToolPoolRequest) else None,
+    )
 
 
 @pytest.mark.asyncio
@@ -884,11 +944,10 @@ async def test_nonretryable_tool_failure_forces_supported_closeout() -> None:
         event
         async for event in ModelToolLoop(
             client=client,
-            custom_tool_handlers={"quant_simulate_spending": _simulate},
+            tool_registry=_tool_snapshot({"quant_simulate_spending": _simulate}),
         ).run(
             model="qwen-test",
             input=[{"role": "user", "content": "给我一个安全预算"}],
-            tools=[_tool_schema("quant_simulate_spending")],
             metadata={"run_id": "run-sim-closeout", "provider": "qwen"},
         )
     ]
@@ -975,12 +1034,11 @@ async def test_evidence_run_publishes_nonblank_draft_without_terminal_retry() ->
         event
         async for event in ModelToolLoop(
             client=client,
-            custom_tool_handlers={"balance_read": _balance_read},
+            tool_registry=_tool_snapshot({"balance_read": _balance_read}),
             attribution_snapshot_provider=run.freeze,
         ).run(
             model="qwen-test",
             input=[{"role": "user", "content": "净资产是多少?"}],
-            tools=[_tool_schema("balance_read")],
             metadata={"run_id": "run-terminal-boundary", "provider": "qwen"},
             extra_body={
                 "provider_options": {
@@ -1095,7 +1153,6 @@ async def test_deepseek_reasoning_only_truncation_closes_out_without_thinking() 
         async for event in ModelToolLoop(client=client).run(
             model="deepseek-v4-pro",
             input=[{"role": "user", "content": "分析季度支出"}],
-            tools=[_tool_schema("quant_get_expenses")],
             metadata={"run_id": "run-deepseek-closeout", "provider": "deepseek"},
             max_output_tokens=32_768,
             extra_body={
@@ -1280,7 +1337,7 @@ async def test_resumed_loop_enforces_cumulative_tool_call_limit() -> None:
 
     loop = ModelToolLoop(
         client=client,
-        custom_tool_handlers={"read_data": read_data},
+        tool_registry=_tool_snapshot({"read_data": read_data}),
     )
 
     with pytest.raises(RuntimeError, match="Tool call limit exceeded"):
@@ -1289,7 +1346,6 @@ async def test_resumed_loop_enforces_cumulative_tool_call_limit() -> None:
             async for event in loop.run(
                 model="test-model",
                 input=[],
-                tools=[_tool_schema("read_data")],
                 resume_state=ResponsesLoopState.create(
                     executed_tool_call_count=1,
                     turn_index=1,
@@ -1519,10 +1575,9 @@ async def test_unlabeled_tool_preambles_complete_as_commentary_before_tools() ->
 
     loop = ModelToolLoop(
         client=client,
-        custom_tool_handlers={
-            "first_tool": _handler,
-            "second_tool": _handler,
-        },
+        tool_registry=_tool_snapshot(
+            {"first_tool": _handler, "second_tool": _handler}
+        ),
     )
 
     events = [
@@ -1530,7 +1585,6 @@ async def test_unlabeled_tool_preambles_complete_as_commentary_before_tools() ->
         async for event in loop.run(
             model="test-model",
             input=[{"role": "user", "content": "Analyze this"}],
-            tools=[_tool_schema("first_tool"), _tool_schema("second_tool")],
             metadata={"run_id": "run-commentary"},
         )
     ]
@@ -1599,11 +1653,10 @@ async def test_tool_only_turn_emits_runtime_work_update_before_visible_tools() -
         event
         async for event in ModelToolLoop(
             client=client,
-            custom_tool_handlers={"transaction_match": _handler},
+            tool_registry=_tool_snapshot({"transaction_match": _handler}),
         ).run(
             model="test-model",
             input=[{"role": "user", "content": "晚餐 128"}],
-            tools=[_tool_schema("transaction_match")],
             metadata={"run_id": "run-tool-only"},
         )
     ]
@@ -1697,11 +1750,10 @@ async def test_successful_proposal_uses_schema_free_text_closeout() -> None:
         event
         async for event in ModelToolLoop(
             client=client,
-            custom_tool_handlers={"propose_transaction": _propose},
+            tool_registry=_tool_snapshot({"propose_transaction": _propose}),
         ).run(
             model="test-model",
             input=[{"role": "user", "content": "晚餐 128"}],
-            tools=[_tool_schema("propose_transaction")],
             metadata={"provider": "glm"},
             extra_body={
                 "provider_options": {
@@ -1736,14 +1788,14 @@ async def test_successful_proposal_uses_schema_free_text_closeout() -> None:
 @pytest.mark.asyncio
 async def test_production_proposal_completes_from_server_owned_answer_token() -> None:
     from vestry.orchestrator.tool_contract import (
+        ResourceClaim,
+        ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
         ToolPermissionSpec,
         ToolResultSpec,
-        ToolSemanticsSpec,
     )
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeCompleted,
@@ -1788,8 +1840,9 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
         input_schema={"type": "object", "properties": {}},
         handler=_propose,
         description_builder="Create a transaction proposal.",
-        semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: False,
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(ResourceClaim("ledger_transaction", "*", "write"),),
         ),
         permissions=ToolPermissionSpec(check_permissions=lambda _context: "allow"),
         results=ToolResultSpec(never_persist=True, model_view="interaction_ref"),
@@ -1800,11 +1853,10 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
             result_kind="approval",
         ),
     )
-    registry = ResponseToolRegistry(
-        tools=[tool_def.render_tool()],
-        custom_tool_handlers={tool_def.name: _propose},
+    registry = _tool_snapshot(
+        {tool_def.name: _propose},
         tool_defs=(tool_def,),
-        request_ctx=build_vestry_loop_tool_pool_request(
+        request=build_vestry_loop_tool_pool_request(
             provider="glm",
             model="glm-5.2",
         ),
@@ -1818,7 +1870,6 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
         ).run(
             model="glm-5.2",
             input=[{"role": "user", "content": "晚餐 128"}],
-            tools=registry.tools,
             metadata={"provider": "glm", "run_id": "run-production-proposal"},
         )
     ]
@@ -1839,6 +1890,8 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
     None
 ):
     from vestry.orchestrator.tool_contract import (
+        ResourceClaim,
+        ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
         ToolResultSpec,
@@ -1846,7 +1899,6 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
     )
     from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeTextDelta,
@@ -1886,8 +1938,11 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
         handler=_propose,
         description_builder="Create a transaction proposal.",
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: False,
             requires_user_interaction=True,
+        ),
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(ResourceClaim("ledger_transaction", "*", "write"),),
         ),
         results=ToolResultSpec(never_persist=True, model_view="interaction_ref"),
         display=ToolDisplaySpec(
@@ -1897,11 +1952,10 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
             result_kind="approval",
         ),
     )
-    registry = ResponseToolRegistry(
-        tools=[tool_def.render_tool()],
-        custom_tool_handlers={tool_def.name: _propose},
+    registry = _tool_snapshot(
+        {tool_def.name: _propose},
         tool_defs=(tool_def,),
-        request_ctx=build_vestry_loop_tool_pool_request(
+        request=build_vestry_loop_tool_pool_request(
             provider="glm",
             model="glm-5.2",
         ),
@@ -1916,7 +1970,6 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
         ).run(
             model="glm-5.2",
             input=[{"role": "user", "content": "create it"}],
-            tools=registry.tools,
             metadata={
                 "provider": "glm",
                 "run_id": "run-permission-proposal",
@@ -1949,14 +2002,14 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
 @pytest.mark.asyncio
 async def test_mixed_proposal_and_read_results_preserve_profile() -> None:
     from vestry.orchestrator.tool_contract import (
+        ResourceClaim,
+        ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
         ToolPermissionSpec,
         ToolResultSpec,
-        ToolSemanticsSpec,
     )
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
 
     client = _FakeResponsesClient(
@@ -2005,8 +2058,9 @@ async def test_mixed_proposal_and_read_results_preserve_profile() -> None:
         input_schema={"type": "object", "properties": {}},
         handler=_propose,
         description_builder="Create a transaction proposal.",
-        semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: False,
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(ResourceClaim("ledger_transaction", "*", "write"),),
         ),
         permissions=ToolPermissionSpec(check_permissions=lambda _context: "allow"),
         results=ToolResultSpec(never_persist=True, model_view="interaction_ref"),
@@ -2025,14 +2079,13 @@ async def test_mixed_proposal_and_read_results_preserve_profile() -> None:
         display=ToolDisplaySpec(capability_kind="read"),
     )
     tool_defs = (proposal_def, read_def)
-    registry = ResponseToolRegistry(
-        tools=[tool_def.render_tool() for tool_def in tool_defs],
-        custom_tool_handlers={
+    registry = _tool_snapshot(
+        {
             proposal_def.name: _propose,
             read_def.name: _read,
         },
         tool_defs=tool_defs,
-        request_ctx=build_vestry_loop_tool_pool_request(
+        request=build_vestry_loop_tool_pool_request(
             provider="glm",
             model="glm-5.2",
         ),
@@ -2046,7 +2099,6 @@ async def test_mixed_proposal_and_read_results_preserve_profile() -> None:
         ).run(
             model="glm-5.2",
             input=[{"role": "user", "content": "propose and analyze"}],
-            tools=registry.tools,
             metadata={"provider": "glm", "run_id": "run-mixed-proposal"},
             extra_body={
                 "provider_options": {
@@ -2097,11 +2149,10 @@ async def test_glm_agentic_turns_preserve_effort_and_promote_text() -> None:
         event
         async for event in ModelToolLoop(
             client=client,
-            custom_tool_handlers={"read_data": _read},
+            tool_registry=_tool_snapshot({"read_data": _read}),
         ).run(
             model="glm-5.2",
             input=[{"role": "user", "content": "analyze"}],
-            tools=[_tool_schema("read_data")],
             metadata={"provider": "glm"},
             extra_body={
                 "provider_options": {
@@ -2127,7 +2178,14 @@ async def test_glm_agentic_turns_preserve_effort_and_promote_text() -> None:
 async def test_direct_opening_keeps_tools_and_selected_profile() -> None:
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
 
-    tools = [_tool_schema("read_data"), _tool_schema("propose_transaction")]
+    @_runtime_tool_handler
+    async def _unused(_arguments: dict[str, object]) -> dict[str, object]:
+        raise AssertionError("opening route should not execute tools")
+
+    registry = _tool_snapshot(
+        {"read_data": _unused, "propose_transaction": _unused}
+    )
+    tools = registry.provider_tools()
     client = _FakeResponsesClient(
         streams=[
             [
@@ -2139,10 +2197,9 @@ async def test_direct_opening_keeps_tools_and_selected_profile() -> None:
 
     events = [
         event
-        async for event in ModelToolLoop(client=client).run(
+        async for event in ModelToolLoop(client=client, tool_registry=registry).run(
             model="glm-5.2",
             input=[{"role": "user", "content": "hi"}],
-            tools=tools,
             metadata={"provider": "glm"},
             extra_body={
                 "provider_options": {
@@ -2249,11 +2306,10 @@ async def test_unlabeled_tool_preamble_uses_commentary_phase(
         event
         async for event in ModelToolLoop(
             client=client,
-            custom_tool_handlers={"read_data": _read},
+            tool_registry=_tool_snapshot({"read_data": _read}),
         ).run(
             model=model,
             input=[{"role": "user", "content": "analyze"}],
-            tools=[_tool_schema("read_data")],
             metadata={"provider": provider},
         )
     ]
@@ -2313,7 +2369,6 @@ async def test_bookkeeping_suggestion_preserves_full_followup_tool_capability(
 ) -> None:
     from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import ModelToolLoop
 
     arguments: dict[str, object] = {"query": "晚餐 128", "amount": 128}
@@ -2371,11 +2426,10 @@ async def test_bookkeeping_suggestion_preserves_full_followup_tool_capability(
         )
         for name in names
     )
-    registry = ResponseToolRegistry(
-        tools=[tool_def.render_tool() for tool_def in tool_defs],
-        custom_tool_handlers=dict.fromkeys(names, _handler),
+    registry = _tool_snapshot(
+        dict.fromkeys(names, _handler),
         tool_defs=tool_defs,
-        request_ctx=build_vestry_loop_tool_pool_request(
+        request=build_vestry_loop_tool_pool_request(
             provider="glm",
             model="glm-test",
         ),
@@ -2389,7 +2443,6 @@ async def test_bookkeeping_suggestion_preserves_full_followup_tool_capability(
         ).run(
             model="glm-test",
             input=[{"role": "user", "content": "晚餐 128"}],
-            tools=registry.tools,
         )
     ]
 
@@ -2435,12 +2488,11 @@ async def test_tool_start_precedes_handler_and_cancel_stops_it() -> None:
 
     loop = ModelToolLoop(
         client=client,
-        custom_tool_handlers={"blocked_tool": _blocked_handler},
+        tool_registry=_tool_snapshot({"blocked_tool": _blocked_handler}),
     )
     stream = loop.run(
         model="test-model",
         input=[{"role": "user", "content": "Run it"}],
-        tools=[_tool_schema("blocked_tool")],
     )
 
     update = await asyncio.wait_for(anext(stream), timeout=0.5)
@@ -2507,7 +2559,7 @@ async def test_onboarding_route_closes_out_gracefully_at_total_tool_limit() -> N
 
     loop = ModelToolLoop(
         client=client,
-        custom_tool_handlers={"onboarding_stage_review": review},
+        tool_registry=_tool_snapshot({"onboarding_stage_review": review}),
     )
 
     events = [
@@ -2515,14 +2567,6 @@ async def test_onboarding_route_closes_out_gracefully_at_total_tool_limit() -> N
         async for event in loop.run(
             model="gemini-test",
             input=[{"role": "user", "content": "30/50/20"}],
-            tools=[
-                {
-                    "type": "function",
-                    "name": "onboarding_stage_review",
-                    "description": "Review the current onboarding stage.",
-                    "parameters": {"type": "object", "properties": {}},
-                }
-            ],
             max_tool_calls=6,
             metadata={"current_route": "/onboarding"},
         )
@@ -2620,7 +2664,7 @@ async def test_successful_onboarding_transition_forces_text_only_closeout(
 
     loop = ModelToolLoop(
         client=client,
-        custom_tool_handlers={tool_name: handler},
+        tool_registry=_tool_snapshot({tool_name: handler}),
     )
 
     _ = [
@@ -2628,14 +2672,6 @@ async def test_successful_onboarding_transition_forces_text_only_closeout(
         async for event in loop.run(
             model="gemini-test",
             input=[{"role": "user", "content": "Looks good"}],
-            tools=[
-                {
-                    "type": "function",
-                    "name": tool_name,
-                    "description": "Advance onboarding.",
-                    "parameters": {"type": "object", "properties": {}},
-                }
-            ],
             metadata={"current_route": "/onboarding"},
         )
     ]
@@ -2707,17 +2743,21 @@ async def test_onboarding_stage_transition_consumes_next_stage_facts() -> None:
         executed.append("profile")
         return {"kind": "onboarding_draft_update", "step": "profile"}
 
-    tools = [
-        _tool_schema("onboarding_stage_review"),
-        _tool_schema("onboarding_profile_draft_update"),
-    ]
-    loop = ModelToolLoop(
-        client=client,
-        custom_tool_handlers={
+    registry = _tool_snapshot(
+        {
             "onboarding_stage_review": review,
             "onboarding_profile_draft_update": update_profile,
-        },
+        }
     )
+    tools = registry.provider_tools()
+    loop = ModelToolLoop(
+        client=client,
+        tool_registry=registry,
+    )
+    committed_frontiers = []
+
+    async def commit_frontier(state):
+        committed_frontiers.append(state)
 
     _ = [
         event
@@ -2729,8 +2769,8 @@ async def test_onboarding_stage_transition_consumes_next_stage_facts() -> None:
                     "content": "Fix the percentages; I am 35-44 and employed.",
                 }
             ],
-            tools=tools,
             metadata={"current_route": "/onboarding"},
+            frontier_checkpoint_sink=commit_frontier,
         )
     ]
 
@@ -2738,6 +2778,16 @@ async def test_onboarding_stage_transition_consumes_next_stage_facts() -> None:
     assert len(client.create_calls) == 3
     assert client.create_calls[1]["tools"] == tools
     assert client.create_calls[1]["previous_response_id"] == "resp_review"
+    assert committed_frontiers
+    assert committed_frontiers[0].tool_snapshot_id != registry.snapshot_id
+    assert (
+        committed_frontiers[-1].tool_snapshot_id
+        == loop._execution_snapshot.snapshot_id
+    )
+    assert (
+        committed_frontiers[-1].tool_pool_request["enabled_tool_names"]
+        == tuple(sorted(loop._execution_snapshot.request.enabled_tool_names))
+    )
 
 
 @pytest.mark.asyncio
@@ -2776,15 +2826,11 @@ async def test_onboarding_review_validation_result_keeps_tools_available() -> No
             "reviewed": False,
         }
 
-    tool = {
-        "type": "function",
-        "name": "onboarding_stage_review",
-        "description": "Review the current onboarding stage.",
-        "parameters": {"type": "object", "properties": {}},
-    }
+    registry = _tool_snapshot({"onboarding_stage_review": review})
+    tool = registry.provider_tools()[0]
     loop = ModelToolLoop(
         client=client,
-        custom_tool_handlers={"onboarding_stage_review": review},
+        tool_registry=registry,
     )
 
     _ = [
@@ -2792,7 +2838,6 @@ async def test_onboarding_review_validation_result_keeps_tools_available() -> No
         async for event in loop.run(
             model="gemini-test",
             input=[{"role": "user", "content": "Looks good"}],
-            tools=[tool],
             metadata={"current_route": "/onboarding"},
         )
     ]
@@ -2877,7 +2922,7 @@ async def test_tool_cycle_resumes_previous_response() -> None:
 
     loop = ModelToolLoop(
         client=client,
-        custom_tool_handlers={"quant_get_balance": quant_get_balance},
+        tool_registry=_tool_snapshot({"quant_get_balance": quant_get_balance}),
     )
 
     events = [
@@ -2885,23 +2930,6 @@ async def test_tool_cycle_resumes_previous_response() -> None:
         async for event in loop.run(
             model="grok-4.3-latest",
             input=[{"role": "user", "content": "How much am I worth?"}],
-            tools=[
-                {
-                    "type": "function",
-                    "function": {
-                        "name": "quant_get_balance",
-                        "description": "Get current balance snapshot.",
-                        "parameters": {
-                            "type": "object",
-                            "properties": {
-                                "include_breakdown": {"type": "boolean"},
-                            },
-                            "additionalProperties": False,
-                        },
-                    },
-                },
-                {"type": "web_search"},
-            ],
         )
     ]
     non_reasoning_events = events
@@ -3022,7 +3050,6 @@ async def test_permission_request_persists_resume_state() -> None:
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
     from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeToolPermissionRequest,
@@ -3078,56 +3105,35 @@ async def test_permission_request_persists_resume_state() -> None:
         ready_handler_called = True
         return {"summary": "read complete", "arguments": arguments}
 
-    registry = ResponseToolRegistry(
-        tools=[
-            {
-                "type": "function",
-                "name": "propose_transaction",
-                "description": "Prepare a transaction proposal.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"amount": {"type": "number"}},
-                },
-                "strict": False,
+    tool_defs = (
+        ToolDef(
+            name="propose_transaction",
+            input_schema={
+                "type": "object",
+                "properties": {"amount": {"type": "number"}},
             },
-            {
-                "type": "function",
-                "name": "read_after_approval",
-                "description": "Read data after the approval gate.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"scope": {"type": "string"}},
-                },
-                "strict": False,
+            handler=propose_transaction,
+            description_builder="Prepare a transaction proposal.",
+            semantics=ToolSemanticsSpec(requires_user_interaction=True),
+        ),
+        ToolDef(
+            name="read_after_approval",
+            input_schema={
+                "type": "object",
+                "properties": {"scope": {"type": "string"}},
             },
-        ],
-        custom_tool_handlers={
+            handler=read_after_approval,
+            description_builder="Read data after the approval gate.",
+            semantics=ToolSemanticsSpec(requires_user_interaction=False),
+        ),
+    )
+    registry = _tool_snapshot(
+        {
             "propose_transaction": propose_transaction,
             "read_after_approval": read_after_approval,
         },
-        tool_defs=(
-            ToolDef(
-                name="propose_transaction",
-                input_schema={
-                    "type": "object",
-                    "properties": {"amount": {"type": "number"}},
-                },
-                handler=propose_transaction,
-                description_builder="Prepare a transaction proposal.",
-                semantics=ToolSemanticsSpec(requires_user_interaction=True),
-            ),
-            ToolDef(
-                name="read_after_approval",
-                input_schema={
-                    "type": "object",
-                    "properties": {"scope": {"type": "string"}},
-                },
-                handler=read_after_approval,
-                description_builder="Read data after the approval gate.",
-                semantics=ToolSemanticsSpec(requires_user_interaction=False),
-            ),
-        ),
-        request_ctx=build_vestry_loop_tool_pool_request(
+        tool_defs=tool_defs,
+        request=build_vestry_loop_tool_pool_request(
             provider="xai", model="grok-test"
         ),
     )
@@ -3176,7 +3182,6 @@ async def test_permission_request_persists_resume_state() -> None:
     stream = loop.run(
         model="grok-4.3-latest",
         input=[{"role": "user", "content": "Record a transaction"}],
-        tools=registry.tools,
         metadata={
             "session_id": "sess-1",
             "actor": "dev-token",
@@ -3256,7 +3261,6 @@ async def test_live_permission_resolution_wakes_turn() -> None:
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
     from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeCompleted,
@@ -3332,77 +3336,46 @@ async def test_live_permission_resolution_wakes_turn() -> None:
         second_handler_called = True
         return {"summary": "Prepared transfer", "arguments": arguments}
 
-    registry = ResponseToolRegistry(
-        tools=[
-            {
-                "type": "function",
-                "name": "propose_transfer",
-                "description": "Prepare a transfer proposal.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"amount": {"type": "number"}},
-                },
-                "strict": False,
+    tool_defs = (
+        ToolDef(
+            name="propose_transaction",
+            input_schema={
+                "type": "object",
+                "properties": {"amount": {"type": "number"}},
             },
-            {
-                "type": "function",
-                "name": "propose_transaction",
-                "description": "Prepare a transaction proposal.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"amount": {"type": "number"}},
-                },
-                "strict": False,
+            handler=propose_transaction,
+            description_builder="Prepare a transaction proposal.",
+            semantics=ToolSemanticsSpec(requires_user_interaction=True),
+        ),
+        ToolDef(
+            name="propose_transfer",
+            input_schema={
+                "type": "object",
+                "properties": {"amount": {"type": "number"}},
             },
-            {
-                "type": "function",
-                "name": "read_after_approval",
-                "description": "Read after approval.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"scope": {"type": "string"}},
-                },
-                "strict": False,
+            handler=propose_transfer,
+            description_builder="Prepare a transfer proposal.",
+            semantics=ToolSemanticsSpec(requires_user_interaction=True),
+        ),
+        ToolDef(
+            name="read_after_approval",
+            input_schema={
+                "type": "object",
+                "properties": {"scope": {"type": "string"}},
             },
-        ],
-        custom_tool_handlers={
+            handler=read_after_approval,
+            description_builder="Read after approval.",
+            semantics=ToolSemanticsSpec(requires_user_interaction=False),
+        ),
+    )
+    registry = _tool_snapshot(
+        {
             "propose_transaction": propose_transaction,
             "propose_transfer": propose_transfer,
             "read_after_approval": read_after_approval,
         },
-        tool_defs=(
-            ToolDef(
-                name="propose_transaction",
-                input_schema={
-                    "type": "object",
-                    "properties": {"amount": {"type": "number"}},
-                },
-                handler=propose_transaction,
-                description_builder="Prepare a transaction proposal.",
-                semantics=ToolSemanticsSpec(requires_user_interaction=True),
-            ),
-            ToolDef(
-                name="propose_transfer",
-                input_schema={
-                    "type": "object",
-                    "properties": {"amount": {"type": "number"}},
-                },
-                handler=propose_transfer,
-                description_builder="Prepare a transfer proposal.",
-                semantics=ToolSemanticsSpec(requires_user_interaction=True),
-            ),
-            ToolDef(
-                name="read_after_approval",
-                input_schema={
-                    "type": "object",
-                    "properties": {"scope": {"type": "string"}},
-                },
-                handler=read_after_approval,
-                description_builder="Read after approval.",
-                semantics=ToolSemanticsSpec(requires_user_interaction=False),
-            ),
-        ),
-        request_ctx=build_vestry_loop_tool_pool_request(
+        tool_defs=tool_defs,
+        request=build_vestry_loop_tool_pool_request(
             provider="xai", model="grok-test"
         ),
     )
@@ -3419,7 +3392,6 @@ async def test_live_permission_resolution_wakes_turn() -> None:
         async for event in loop.run(
             model="grok-4.3-latest",
             input=[{"role": "user", "content": "Record a transaction"}],
-            tools=registry.tools,
             metadata={
                 "run_id": "run-live-permission",
                 "session_id": "sess-live",
@@ -3517,14 +3489,16 @@ async def test_live_permission_resolution_wakes_turn() -> None:
 @pytest.mark.asyncio
 async def test_pending_question_defers_proposals() -> None:
     from vestry.orchestrator.tool_contract import (
+        ResourceClaim,
+        ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
         ToolPermissionSpec,
+        ToolResultSpec,
         ToolSemanticsSpec,
     )
     from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeToolEnd,
@@ -3585,72 +3559,54 @@ async def test_pending_question_defers_proposals() -> None:
     async def ask_user_question(arguments: dict[str, object]) -> dict[str, object]:
         return {"summary": "Asked user", "arguments": arguments}
 
-    registry = ResponseToolRegistry(
-        tools=[
-            {
-                "type": "function",
-                "name": "propose_transaction",
-                "description": "Prepare a transaction proposal.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"amount": {"type": "number"}},
-                },
-                "strict": False,
+    tool_defs = (
+        ToolDef(
+            name="propose_transaction",
+            input_schema={
+                "type": "object",
+                "properties": {"amount": {"type": "number"}},
             },
-            {
-                "type": "function",
-                "name": "ask_user_question",
-                "description": "Ask the user a follow-up question.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"questions": {"type": "array"}},
-                },
-                "strict": False,
+            handler=propose_transaction,
+            description_builder="Prepare a transaction proposal.",
+            permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
+            results=ToolResultSpec(model_view="interaction_ref"),
+            catalog=ToolCatalogSpec(
+                permission_class="write",
+                resource_claims=(
+                    ResourceClaim("ledger_transaction", "*", "write"),
+                ),
+            ),
+            display=ToolDisplaySpec(
+                user_facing_name="Propose transaction",
+                capability_kind="action",
+                interaction_kind="proposal",
+                result_surface="answer_body",
+            ),
+        ),
+        ToolDef(
+            name="ask_user_question",
+            input_schema={
+                "type": "object",
+                "properties": {"questions": {"type": "array"}},
             },
-        ],
-        custom_tool_handlers={
+            handler=ask_user_question,
+            description_builder="Ask the user a follow-up question.",
+            semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            display=ToolDisplaySpec(
+                user_facing_name="Clarification",
+                capability_kind="action",
+                interaction_kind="question",
+                result_surface="interaction",
+            ),
+        ),
+    )
+    registry = _tool_snapshot(
+        {
             "propose_transaction": propose_transaction,
             "ask_user_question": ask_user_question,
         },
-        tool_defs=(
-            ToolDef(
-                name="propose_transaction",
-                input_schema={
-                    "type": "object",
-                    "properties": {"amount": {"type": "number"}},
-                },
-                handler=propose_transaction,
-                description_builder="Prepare a transaction proposal.",
-                semantics=ToolSemanticsSpec(requires_user_interaction=False),
-                permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
-                display=ToolDisplaySpec(
-                    user_facing_name="Propose transaction",
-                    capability_kind="action",
-                    interaction_kind="proposal",
-                    result_surface="answer_body",
-                ),
-            ),
-            ToolDef(
-                name="ask_user_question",
-                input_schema={
-                    "type": "object",
-                    "properties": {"questions": {"type": "array"}},
-                },
-                handler=ask_user_question,
-                description_builder="Ask the user a follow-up question.",
-                semantics=ToolSemanticsSpec(
-                    is_read_only=lambda _request: True,
-                    requires_user_interaction=True,
-                ),
-                display=ToolDisplaySpec(
-                    user_facing_name="Clarification",
-                    capability_kind="action",
-                    interaction_kind="question",
-                    result_surface="interaction",
-                ),
-            ),
-        ),
-        request_ctx=build_vestry_loop_tool_pool_request(
+        tool_defs=tool_defs,
+        request=build_vestry_loop_tool_pool_request(
             provider="xai", model="grok-test"
         ),
     )
@@ -3666,7 +3622,6 @@ async def test_pending_question_defers_proposals() -> None:
         input=[
             {"role": "user", "content": "Record the spend, ask if account is unclear"}
         ],
-        tools=registry.tools,
         metadata={
             "run_id": "run-defer-ask-1",
             "session_id": "sess-defer-ask-1",
@@ -3749,7 +3704,6 @@ async def test_invalid_question_becomes_tool_error() -> None:
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
     from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeCompleted,
@@ -3822,18 +3776,7 @@ async def test_invalid_question_becomes_tool_error() -> None:
     async def ask_user_question(arguments: dict[str, object]) -> dict[str, object]:
         return {"arguments": arguments}
 
-    registry = ResponseToolRegistry(
-        tools=[
-            {
-                "type": "function",
-                "name": "ask_user_question",
-                "description": "Ask the user to clarify a bookkeeping ambiguity.",
-                "parameters": {"type": "object", "properties": {}},
-                "strict": False,
-            }
-        ],
-        custom_tool_handlers={"ask_user_question": ask_user_question},
-        tool_defs=(
+    tool_defs = (
             ToolDef(
                 name="ask_user_question",
                 input_schema={"type": "object", "properties": {}},
@@ -3841,8 +3784,11 @@ async def test_invalid_question_becomes_tool_error() -> None:
                 description_builder="Ask the user to clarify a bookkeeping ambiguity.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
             ),
-        ),
-        request_ctx=build_vestry_loop_tool_pool_request(
+    )
+    registry = _tool_snapshot(
+        {"ask_user_question": ask_user_question},
+        tool_defs=tool_defs,
+        request=build_vestry_loop_tool_pool_request(
             provider="xai", model="grok-test"
         ),
     )
@@ -3863,7 +3809,6 @@ async def test_invalid_question_becomes_tool_error() -> None:
                     "content": "记账: 3 月 31 日收入 16600, 今天收入 16200",
                 }
             ],
-            tools=registry.tools,
             metadata={
                 "session_id": "sess-1",
                 "actor": "dev-token",
@@ -3942,7 +3887,6 @@ async def test_large_tool_output_uses_persisted_reference(
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
     from vestry.orchestrator.tool_result_store import FileToolResultStore
     from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeCompleted,
@@ -3998,22 +3942,7 @@ async def test_large_tool_output_uses_persisted_reference(
             ],
         }
 
-    registry = ResponseToolRegistry(
-        tools=[
-            {
-                "type": "function",
-                "name": "quant_deep_scan",
-                "description": "Run deep financial scan.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": False,
-                },
-                "strict": False,
-            }
-        ],
-        custom_tool_handlers={"quant_deep_scan": quant_deep_scan},
-        tool_defs=(
+    tool_defs = (
             ToolDef(
                 name="quant_deep_scan",
                 input_schema={
@@ -4028,8 +3957,11 @@ async def test_large_tool_output_uses_persisted_reference(
                     fetch_tool_name="tool_result_fetch",
                 ),
             ),
-        ),
-        request_ctx=build_vestry_loop_tool_pool_request(
+    )
+    registry = _tool_snapshot(
+        {"quant_deep_scan": quant_deep_scan},
+        tool_defs=tool_defs,
+        request=build_vestry_loop_tool_pool_request(
             provider="xai", model="grok-test"
         ),
     )
@@ -4047,7 +3979,6 @@ async def test_large_tool_output_uses_persisted_reference(
         async for event in loop.run(
             model="grok-4.3-latest",
             input=[{"role": "user", "content": "Run the deep scan"}],
-            tools=registry.tools,
             metadata={"session_id": "sess-1"},
         )
     ]
@@ -4110,7 +4041,6 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
     from vestry.orchestrator.tool_result_store import FileToolResultStore
     from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeCompleted,
@@ -4156,27 +4086,7 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
     async def _placeholder_handler(arguments: dict[str, object]) -> dict[str, object]:
         return {"arguments": arguments}
 
-    registry = ResponseToolRegistry(
-        tools=[
-            {
-                "type": "function",
-                "name": "tool_result_fetch",
-                "description": "Fetch a persisted tool result reference.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "reference_id": {"type": "string"},
-                        "view": {"type": "string"},
-                        "select_path": {"type": "string"},
-                    },
-                    "required": ["reference_id"],
-                    "additionalProperties": False,
-                },
-                "strict": False,
-            }
-        ],
-        custom_tool_handlers={"tool_result_fetch": _placeholder_handler},
-        tool_defs=(
+    tool_defs = (
             ToolDef(
                 name="tool_result_fetch",
                 input_schema={
@@ -4197,8 +4107,11 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
                     fetch_tool_name=None,
                 ),
             ),
-        ),
-        request_ctx=build_vestry_loop_tool_pool_request(
+    )
+    registry = _tool_snapshot(
+        {"tool_result_fetch": _placeholder_handler},
+        tool_defs=tool_defs,
+        request=build_vestry_loop_tool_pool_request(
             provider="xai", model="grok-test"
         ),
     )
@@ -4228,7 +4141,6 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
         async for event in loop.run(
             model="grok-4.3-latest",
             input=[{"role": "user", "content": "Fetch that persisted result"}],
-            tools=registry.tools,
             metadata={"session_id": "sess-1"},
         )
     ]

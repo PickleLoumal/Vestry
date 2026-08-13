@@ -12,6 +12,12 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseTextDelta,
 )
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    compile_tool_execution_snapshot,
+    tool_pool_request_payload,
+)
 from vestry.orchestrator.tool_runtime_state import (
     DiscoveredCapability,
     ToolRuntimeState,
@@ -33,6 +39,14 @@ from vestry.runtime.providers.contracts import (
     ProviderName,
     ResolvedProvider,
 )
+
+
+def _empty_snapshot():
+    return compile_tool_execution_snapshot(ToolRegistry(()))
+
+
+def _frontier_tool_pool_request() -> dict[str, object]:
+    return tool_pool_request_payload(ToolPoolRequest())
 
 
 class _FakeProviderClient:
@@ -112,7 +126,6 @@ def _context(
 async def test_agent_executor_compacts_rollout_history_before_provider_input(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop import execution
     from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
 
@@ -171,7 +184,7 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
     )
 
     service = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
@@ -190,7 +203,6 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
 async def test_transcript_compaction_rejects_an_unshrinkable_fixed_prefix(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop import execution
 
     persisted_checkpoints: list[object] = []
@@ -210,7 +222,7 @@ async def test_transcript_compaction_rejects_an_unshrinkable_fixed_prefix(
         lambda: SimpleNamespace(context_compaction_enabled=True),
     )
     service = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
@@ -233,7 +245,6 @@ async def test_transcript_compaction_rejects_an_unshrinkable_fixed_prefix(
 async def test_transcript_compaction_fails_if_checkpoint_cannot_commit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop import execution
 
     class _FailingEventStore:
@@ -250,7 +261,7 @@ async def test_transcript_compaction_fails_if_checkpoint_cannot_commit(
         lambda: SimpleNamespace(context_compaction_enabled=True),
     )
     service = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
@@ -272,7 +283,6 @@ async def test_transcript_compaction_fails_if_checkpoint_cannot_commit(
 async def test_intent_frontier_budget_includes_tool_payload_size(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop import execution
 
     persisted: list[object] = []
@@ -294,13 +304,15 @@ async def test_intent_frontier_budget_includes_tool_payload_size(
         ),
     )
     service = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
     state = IntentFrontierState(
         frontier_index=3,
         provider_model="grok-test",
+        tool_snapshot_id="sha256:" + "1" * 64,
+        tool_pool_request=_frontier_tool_pool_request(),
         previous_response_id="resp-3",
         continuation_state=None,
         next_input=[
@@ -374,7 +386,6 @@ async def test_intent_frontier_budget_includes_tool_payload_size(
 async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop import execution
 
     persisted: list[object] = []
@@ -396,13 +407,15 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
         ),
     )
     service = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
     state = IntentFrontierState(
         frontier_index=3,
         provider_model="grok-test",
+        tool_snapshot_id="sha256:" + "1" * 64,
+        tool_pool_request=_frontier_tool_pool_request(),
         previous_response_id="resp-3",
         continuation_state=None,
         next_input=[
@@ -512,7 +525,6 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
 async def test_recompaction_uses_current_window_prefill_baseline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop import execution
 
     monkeypatch.setattr(
@@ -523,13 +535,15 @@ async def test_recompaction_uses_current_window_prefill_baseline(
         ),
     )
     service = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
     state = IntentFrontierState(
         frontier_index=4,
         provider_model="grok-test",
+        tool_snapshot_id="sha256:" + "1" * 64,
+        tool_pool_request=_frontier_tool_pool_request(),
         previous_response_id="resp-4",
         continuation_state=None,
         next_input=[{"role": "user", "content": "Small evidence delta."}],
@@ -569,9 +583,11 @@ async def test_recompaction_uses_current_window_prefill_baseline(
 async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tool_contract import ToolCatalogSpec, ToolDef
-    from vestry.orchestrator.tool_pool import ToolRegistry
-    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.orchestrator.tool_contract import (
+        ToolCatalogSpec,
+        ToolDef,
+        ToolDisplaySpec,
+    )
     from vestry.runtime.loop import execution
 
     monkeypatch.setattr(
@@ -581,6 +597,9 @@ async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool(
             context_compaction_enabled=True,
         ),
     )
+    async def _handler(_arguments):
+        return {"summary": "rates"}
+
     tool_def = ToolDef(
         name="market_fx_rates",
         input_schema={
@@ -591,14 +610,13 @@ async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool(
             "required": ["base_currency"],
             "additionalProperties": False,
         },
-        handler=None,
+        handler=_handler,
         description_builder="Read canonical foreign-exchange rates.",
         catalog=ToolCatalogSpec(namespace="market", exposure="searchable"),
+        display=ToolDisplaySpec(capability_kind="read"),
     )
-    response_registry = ResponseToolRegistry(
-        tools=[],
-        custom_tool_handlers={},
-        tool_defs=(tool_def,),
+    response_registry = compile_tool_execution_snapshot(
+        ToolRegistry((tool_def,)),
     )
     service = execution.AgentTurnExecutor(
         tool_registry=response_registry,
@@ -625,6 +643,8 @@ async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool(
         state=IntentFrontierState(
             frontier_index=3,
             provider_model="grok-test",
+            tool_snapshot_id="sha256:" + "1" * 64,
+            tool_pool_request=_frontier_tool_pool_request(),
             previous_response_id="resp-3",
             continuation_state=None,
             next_input=[{"role": "user", "content": "Evidence delta."}],
@@ -661,7 +681,6 @@ async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool(
 async def test_compaction_drops_orphan_output_like_codex_prompt_normalization(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop import execution
 
     monkeypatch.setattr(
@@ -672,13 +691,15 @@ async def test_compaction_drops_orphan_output_like_codex_prompt_normalization(
         ),
     )
     service = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_snapshot(),
         system_prompt_builder=lambda **_: "System prompt.",
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
     state = IntentFrontierState(
         frontier_index=3,
         provider_model="grok-test",
+        tool_snapshot_id="sha256:" + "1" * 64,
+        tool_pool_request=_frontier_tool_pool_request(),
         previous_response_id="resp-3",
         continuation_state=None,
         next_input=[

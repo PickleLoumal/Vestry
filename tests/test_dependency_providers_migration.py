@@ -6,15 +6,11 @@ from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, patch
 
 from vestry.config import Settings
-from vestry.orchestrator.tool_pool import (
-    RequestScopedToolPool,
-    build_vestry_loop_tool_pool_request,
-)
+from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
 from vestry.presentation.dependencies import providers
 
 
 def _clear_provider_caches() -> None:
-    providers.get_quant_tools.cache_clear()
     providers.get_scout_tools.cache_clear()
     providers.get_goal_prompt_service.cache_clear()
     providers.get_guardian_agent.cache_clear()
@@ -22,7 +18,6 @@ def _clear_provider_caches() -> None:
     providers.get_context_retrieval_service.cache_clear()
     providers.get_memory_extractor.cache_clear()
     providers._get_tool_definition_registry.cache_clear()
-    providers._get_tool_registry.cache_clear()
     providers.get_vestry_loop.cache_clear()
     providers.get_turn_coordinator.cache_clear()
     providers.get_chat_run_event_store.cache_clear()
@@ -31,6 +26,10 @@ def _clear_provider_caches() -> None:
     providers.get_provider_registry.cache_clear()
     providers.get_session_history_service.cache_clear()
     providers.get_session_read_state_service.cache_clear()
+
+
+def test_quant_provider_does_not_expose_shadow_langchain_registry() -> None:
+    assert not hasattr(providers, "get_quant_tools")
 
 
 def test_get_guardian_agent_builds_stateless_deterministic_guardian():
@@ -121,9 +120,9 @@ def test_get_vestry_loop_builds_runtime_from_production_services():
             ),
             patch.object(
                 providers,
-                "_get_tool_registry",
+                "_compile_tool_snapshot",
                 return_value=tool_registry,
-            ) as mock_get_tool_registry,
+            ) as mock_compile_tool_snapshot,
             patch.object(
                 providers,
                 "get_provider_registry",
@@ -155,7 +154,7 @@ def test_get_vestry_loop_builds_runtime_from_production_services():
             build_kwargs["active_goal_provider"]
             is goal_prompt_service.active_goal_summaries
         )
-        mock_get_tool_registry.assert_called_once_with(request_ctx=tool_pool_request)
+        mock_compile_tool_snapshot.assert_called_once_with(request_ctx=tool_pool_request)
         mock_loop_cls.assert_called_once_with(
             services=loop_services,
             provider_registry=provider_registry,
@@ -308,7 +307,7 @@ async def test_app_shutdown_closes_the_vestry_runtime_owner() -> None:
     close_ledger.assert_awaited_once_with()
 
 
-def test_get_tool_registry_reuses_base_registry_across_request_contexts():
+def test_compile_tool_snapshot_reuses_base_registry_across_request_contexts():
     _clear_provider_caches()
     try:
         quant_agent = SimpleNamespace(name="quant-agent")
@@ -326,19 +325,19 @@ def test_get_tool_registry_reuses_base_registry_across_request_contexts():
         )
 
         def _assemble_pool(_base, request):
-            return RequestScopedToolPool(
+            tools = [
+                {
+                    "type": "function",
+                    "name": f"tool-for-{request.provider}",
+                    "description": "",
+                    "parameters": {"type": "object", "properties": {}},
+                    "strict": False,
+                }
+            ]
+            return SimpleNamespace(
                 request=request,
                 tool_defs=(),
-                rendered_tools=(
-                    {
-                        "type": "function",
-                        "name": f"tool-for-{request.provider}",
-                        "description": "",
-                        "parameters": {"type": "object", "properties": {}},
-                        "strict": False,
-                    },
-                ),
-                custom_tool_handlers={},
+                provider_tools=lambda: tools,
             )
 
         with (
@@ -362,20 +361,22 @@ def test_get_tool_registry_reuses_base_registry_across_request_contexts():
                 return_value=base_registry,
             ) as mock_create_registry,
             patch(
-                "vestry.orchestrator.tool_pool.assemble_tool_pool",
+                "vestry.orchestrator.tool_pool.compile_tool_execution_snapshot",
                 side_effect=_assemble_pool,
             ) as mock_assemble_pool,
         ):
-            first_registry = providers._get_tool_registry(request_ctx=first_request)
-            second_registry = providers._get_tool_registry(request_ctx=second_request)
+            first_registry = providers._compile_tool_snapshot(request_ctx=first_request)
+            second_registry = providers._compile_tool_snapshot(
+                request_ctx=second_request
+            )
 
         assert mock_create_registry.call_count == 1
         mock_assemble_pool.assert_any_call(base_registry, first_request)
         mock_assemble_pool.assert_any_call(base_registry, second_request)
-        assert first_registry.request_ctx == first_request
-        assert second_registry.request_ctx == second_request
-        assert first_registry.tools[0]["name"] == "tool-for-xai"
-        assert second_registry.tools[0]["name"] == "tool-for-gemini"
+        assert first_registry.request == first_request
+        assert second_registry.request == second_request
+        assert first_registry.provider_tools()[0]["name"] == "tool-for-xai"
+        assert second_registry.provider_tools()[0]["name"] == "tool-for-gemini"
     finally:
         _clear_provider_caches()
 

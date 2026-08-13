@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.orchestrator.tool_contract import (
+    ResourceClaim,
+    ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolSemanticsSpec,
@@ -15,8 +18,12 @@ from vestry.orchestrator.tool_policy import (
     PendingToolInvocation,
     PendingToolPermission,
 )
-from vestry.orchestrator.tool_pool import ToolPoolRequest
-from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    compile_tool_execution_snapshot,
+    tool_pool_request_payload,
+)
 from vestry.runtime import (
     AnswerDocumentEvent,
     RunCompletedEvent,
@@ -27,6 +34,7 @@ from vestry.runtime import (
 )
 from vestry.runtime.durable_intent import NullDurableIntentCheckpointStore
 from vestry.runtime.loop.event_stream import RunEventEmitter
+from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
 from vestry.runtime.loop.models import TurnOutcome, TurnRoute, TurnStatus
 from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.permission_session import PermissionSession
@@ -38,7 +46,15 @@ class _RouteLoop:
         self.route = route
         self.requests = []
 
-    async def execute(self, request, *, emitter, emit_started: bool):
+    async def execute(
+        self,
+        request,
+        *,
+        emitter,
+        emit_started: bool,
+        pending_input_source=None,
+    ):
+        del pending_input_source
         assert emit_started is False
         self.requests.append(request)
         emitter.emit(
@@ -198,7 +214,7 @@ async def test_post_terminal_llms_do_not_run_when_interaction_persistence_fails(
     monkeypatch.setattr(
         coordinator,
         "_persist_interaction",
-        AsyncMock(return_value=False),
+        AsyncMock(return_value=Mock(persisted=False, interaction=None)),
     )
     monkeypatch.setattr(
         coordinator,
@@ -230,9 +246,9 @@ async def test_title_is_scheduled_before_history_commit(
         order.append("schedule")
         return True
 
-    async def _persist(*_args, **_kwargs) -> bool:
+    async def _persist(*_args, **_kwargs):
         order.append("persist")
-        return True
+        return Mock(persisted=True, interaction=None)
 
     async def _dispatch(**_kwargs) -> None:
         order.append("dispatch")
@@ -261,6 +277,10 @@ async def test_next_permission_checkpoint_commits_before_publication(
             wire_tool_name="first_write",
             effective_tool_name="first_write",
             tool_ref="first_write@1",
+            tool_snapshot_id=f"sha256:{'0' * 64}",
+            tool_pool_request=tool_pool_request_payload(
+                ToolPoolRequest(provider="glm", model="glm-5.2")
+            ),
             arguments={"value": 1},
             previous_response_id="response-1",
             provider="glm",
@@ -301,10 +321,19 @@ async def test_next_permission_checkpoint_commits_before_publication(
 
     first_def = ToolDef(
         name="first_write",
-        input_schema={"type": "object", "properties": {}},
+        input_schema={
+            "type": "object",
+            "properties": {"value": {"type": "integer"}},
+            "required": ["value"],
+            "additionalProperties": False,
+        },
         handler=_first_write,
         description_builder="First write",
         semantics=ToolSemanticsSpec(requires_user_interaction=True),
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(ResourceClaim("test", "*", "write"),),
+        ),
         display=ToolDisplaySpec(
             user_facing_name="First write",
             capability_kind="action",
@@ -312,23 +341,45 @@ async def test_next_permission_checkpoint_commits_before_publication(
     )
     second_def = ToolDef(
         name="second_write",
-        input_schema={"type": "object", "properties": {}},
+        input_schema={
+            "type": "object",
+            "properties": {"value": {"type": "integer"}},
+            "required": ["value"],
+            "additionalProperties": False,
+        },
         handler=_second_write,
         description_builder="Second write",
         semantics=ToolSemanticsSpec(requires_user_interaction=True),
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(ResourceClaim("test", "*", "write"),),
+        ),
         display=ToolDisplaySpec(
             user_facing_name="Second write",
             capability_kind="action",
         ),
     )
-    registry = ResponseToolRegistry(
-        tools=[],
-        custom_tool_handlers={
-            "first_write": _first_write,
-            "second_write": _second_write,
-        },
-        tool_defs=(first_def, second_def),
-        request_ctx=ToolPoolRequest(provider="glm", model="glm-5.2"),
+    registry = compile_tool_execution_snapshot(
+        ToolRegistry((first_def, second_def)),
+        ToolPoolRequest(provider="glm", model="glm-5.2"),
+    )
+    pending = permission_store.get(
+        session_id="session-permission",
+        call_id="call-first",
+        actor="user-1",
+    )
+    resumed_registry = compile_tool_snapshot_for_turn(
+        registry,
+        request_metadata=pending.runtime_metadata or {},
+    )
+    permission_store.put(
+        replace(
+            pending,
+            tool_snapshot_id=resumed_registry.snapshot_id,
+            tool_pool_request=tool_pool_request_payload(
+                resumed_registry.request
+            ),
+        )
     )
 
     async def _persist_tool_continuation(**_kwargs) -> None:

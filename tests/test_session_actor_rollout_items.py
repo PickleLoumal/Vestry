@@ -14,6 +14,10 @@ from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
     ProposalRefBlock,
 )
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    tool_pool_request_payload,
+)
 from vestry.runtime.chat_run_events import ChatRunEventRecord
 from vestry.runtime.chat_turn_control import InMemoryChatTurnControl
 from vestry.runtime.contracts import (
@@ -2115,6 +2119,9 @@ async def test_reconcile_resumes_a_committed_intent_frontier(
         provider_model="glm-5.2",
         provider_options={"routing": {"regions": ["HK", "SG"]}},
         runtime_metadata=resume_metadata,
+        tool_pool_request=tool_pool_request_payload(
+            ToolPoolRequest(provider="glm", model="glm-5.2")
+        ),
         frontier_index=1,
         previous_response_id="resp-before-restart",
         continuation_state={"conversation_id": "conv-1"},
@@ -2130,7 +2137,7 @@ async def test_reconcile_resumes_a_committed_intent_frontier(
         contract_snapshot=IntentContractSnapshot.create(
             system_prompt="system",
             active_user_request="继续完成本月异常支出分析",
-            tool_schema_sha256="sha256:" + "1" * 64,
+            tool_snapshot_id="sha256:" + "1" * 64,
             provider="glm",
             provider_model="glm-5.2",
         ),
@@ -2244,6 +2251,7 @@ async def test_reconcile_resumes_a_committed_intent_frontier(
             "type": "account",
             "id": "account-hsbc-one",
             "label_snapshot": "HSBC One",
+            "is_system": False,
         }
     ]
     assert coordinator.calls[0]["provider_options"] == {

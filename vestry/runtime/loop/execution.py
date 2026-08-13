@@ -49,6 +49,7 @@ from vestry.orchestrator.prompts.fragments import (
     PermissionSummary,
     SessionEnvironment,
 )
+from vestry.orchestrator.tool_contract import mark_runtime_tool_handler_wrapper
 from vestry.orchestrator.tool_display import (
     build_tool_call_display,
     build_tool_permission_request_display,
@@ -63,15 +64,17 @@ from vestry.orchestrator.tool_policy import (
     build_default_tool_policy_engine,
 )
 from vestry.orchestrator.tool_pool import (
+    ToolExecutionSnapshot,
     ToolPoolRequest,
     ToolRegistry,
-    assemble_tool_pool,
+    compile_tool_execution_snapshot,
+    tool_pool_request_from_payload,
+    tool_pool_request_payload,
 )
 from vestry.orchestrator.tool_result_store import FileToolResultStore
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tool_search import tool_search_result_payload
-from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
     ArtifactPayload,
     AssistantMessageDeltaEvent,
@@ -100,7 +103,6 @@ from vestry.runtime.durable_intent import (
     IntentFrontierCheckpoint,
     IntentFrontierCompaction,
     IntentFrontierState,
-    stable_payload_sha256,
 )
 from vestry.runtime.loop.compaction import (
     SUMMARIZATION_PROMPT,
@@ -370,12 +372,15 @@ def _account_scope_handlers(
                 next_args["account_id"] = default_account_id
             return await _handler(next_args)
 
-        scoped[tool_name] = _wrapped
+        scoped[tool_name] = mark_runtime_tool_handler_wrapper(
+            _wrapped,
+            origin=handler,
+        )
     return scoped
 
 
 def _derive_permission_summary(
-    tool_registry: ResponseToolRegistry | None,
+    tool_registry: ToolExecutionSnapshot | None,
     turn_context: TurnContextSnapshot,
 ) -> PermissionSummary | None:
     """Coarse per-tool policy snapshot for the system-prompt fragment.
@@ -386,7 +391,7 @@ def _derive_permission_summary(
     """
     if tool_registry is None or not tool_registry.tool_defs:
         return None
-    rendered_names = set(_rendered_tool_names(tool_registry.tools))
+    rendered_names = set(_rendered_tool_names(tool_registry.provider_tools()))
     if not rendered_names:
         return None
     req = turn_context.tool_pool_request()
@@ -459,20 +464,20 @@ def _derive_session_environment(
     )
 
 
-def scope_tool_registry_for_turn(
-    registry: ResponseToolRegistry,
+def compile_tool_snapshot_for_turn(
+    registry: ToolExecutionSnapshot,
     *,
     request_metadata: Mapping[str, Any],
     request_ctx: ToolPoolRequest | None = None,
-) -> ResponseToolRegistry:
+) -> ToolExecutionSnapshot:
     scoped_handlers = _account_scope_handlers(
-        registry.custom_tool_handlers,
+        registry.handlers,
         request_metadata=request_metadata,
     )
     if not registry.tool_defs:
-        return replace(registry, custom_tool_handlers=scoped_handlers)
+        return registry.with_runtime_handlers(scoped_handlers)
 
-    base_ctx = request_ctx or registry.request_ctx or ToolPoolRequest()
+    base_ctx = request_ctx or registry.request
     disabled_tool_names = set(base_ctx.disabled_tool_names)
     automation_web_search_enabled = base_ctx.automation_id is not None and bool(
         base_ctx.enabled_tool_names.intersection(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
@@ -488,6 +493,7 @@ def scope_tool_registry_for_turn(
     request_ctx = ToolPoolRequest(
         provider=base_ctx.provider,
         model=base_ctx.model,
+        provider_tool_variant=base_ctx.provider_tool_variant,
         route=base_ctx.route,
         mode=base_ctx.mode,
         enabled_tool_names=base_ctx.enabled_tool_names,
@@ -497,24 +503,10 @@ def scope_tool_registry_for_turn(
         automation_user_id=base_ctx.automation_user_id,
         automation_grants=base_ctx.automation_grants,
     )
-    tool_pool = assemble_tool_pool(
-        ToolRegistry(tool_defs=registry.tool_defs),
+    return compile_tool_execution_snapshot(
+        registry.registry,
         request_ctx,
-    )
-    return ResponseToolRegistry(
-        tools=list(tool_pool.rendered_tools),
-        # Handlers must cover every tool def — including deferred tools that are
-        # hidden from the rendered list until ``tool_search`` surfaces them.
-        # ``tool_pool.custom_tool_handlers`` only carries the enabled subset, so
-        # using it here drops deferred handlers and the responses loop raises
-        # "No handler registered" once the model discovers and invokes one.
-        custom_tool_handlers=_account_scope_handlers(
-            registry.custom_tool_handlers,
-            request_metadata=request_metadata,
-        ),
-        tool_defs=registry.tool_defs,
-        request_ctx=tool_pool.request,
-    )
+    ).with_runtime_handlers(scoped_handlers)
 
 
 def _resolve_tool_def(tool_registry: Any, tool_name: str):
@@ -631,7 +623,7 @@ class AgentTurnExecutor:
     def __init__(
         self,
         *,
-        tool_registry: ResponseToolRegistry,
+        tool_registry: ToolExecutionSnapshot,
         system_prompt_builder: Any,
         bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
         active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
@@ -776,6 +768,13 @@ class AgentTurnExecutor:
                 "A turn cannot resume permission and intent checkpoints together"
             )
         resume_payload = permission_resume_payload or intent_resume_payload
+        persisted_tool_pool_request: ToolPoolRequest | None = None
+        if isinstance(resume_payload, Mapping):
+            raw_tool_pool_request = resume_payload.get("tool_pool_request")
+            if isinstance(raw_tool_pool_request, Mapping):
+                persisted_tool_pool_request = tool_pool_request_from_payload(
+                    raw_tool_pool_request
+                )
         restart_from_admission = bool(
             isinstance(intent_resume_payload, Mapping)
             and intent_resume_payload.get("restart_from_admission") is True
@@ -795,10 +794,8 @@ class AgentTurnExecutor:
             # or production tool schema are loaded.
             recommended_skill_ids: list[str] = []
             system_prompt = _DIRECT_SYSTEM_PROMPT
-            tool_registry = ResponseToolRegistry(
-                tools=[],
-                custom_tool_handlers={},
-                tool_defs=(),
+            tool_registry = compile_tool_execution_snapshot(
+                ToolRegistry(tool_defs=()),
             )
         else:
             dependencies = await self._prepare_dependencies(
@@ -818,15 +815,42 @@ class AgentTurnExecutor:
                 recommended_skill_ids,
                 preferences=dependencies.skill_preferences,
             )
-            request_tool_pool = turn_context.tool_pool_request()
-            tool_registry = scope_tool_registry_for_turn(
+            request_tool_pool = (
+                persisted_tool_pool_request or turn_context.tool_pool_request()
+            )
+            if persisted_tool_pool_request is None:
+                raw_projection_variant = getattr(
+                    context.provider.client,
+                    "tool_projection_variant",
+                    None,
+                )
+                request_tool_pool = replace(
+                    request_tool_pool,
+                    provider_tool_variant=(
+                        raw_projection_variant
+                        if isinstance(raw_projection_variant, str)
+                        and raw_projection_variant
+                        else None
+                    ),
+                )
+            elif (
+                request_tool_pool.provider != context.provider.name.value
+                or request_tool_pool.model != context.provider.model
+            ):
+                raise AttributionContractError(
+                    "Durable tool-pool request belongs to a different provider "
+                    "or model"
+                )
+            tool_registry = compile_tool_snapshot_for_turn(
                 self._tool_registry,
                 request_metadata=turn_context.to_metadata(),
                 request_ctx=request_tool_pool,
             )
-            available_tool_names = _rendered_tool_names(tool_registry.tools)
+            available_tool_names = _rendered_tool_names(
+                tool_registry.provider_tools()
+            )
             available_tool_name_set = set(available_tool_names)
-            if is_resume:
+            if is_resume and persisted_tool_pool_request is None:
                 raw_admission = turn_context.extra_metadata.get(
                     _ADMITTED_TOOL_NAMES_METADATA_KEY
                 )
@@ -865,7 +889,7 @@ class AgentTurnExecutor:
                     request_tool_pool,
                     enabled_tool_names=frozenset(admitted_tool_names),
                 )
-                tool_registry = scope_tool_registry_for_turn(
+                tool_registry = compile_tool_snapshot_for_turn(
                     self._tool_registry,
                     request_metadata=turn_context.to_metadata(),
                     request_ctx=request_tool_pool,
@@ -881,7 +905,7 @@ class AgentTurnExecutor:
             )
             session_transcript_store = dependencies.transcript_store
             reporting_context = dependencies.reporting_context
-        tool_schema_sha256 = stable_payload_sha256(tool_registry.tools)
+        tool_snapshot_id = tool_registry.snapshot_id
         verification_started_at = time.perf_counter()
         publish_work_activity("preparing_verification", "started")
         contract_snapshot: IntentContractSnapshot | None = None
@@ -897,9 +921,10 @@ class AgentTurnExecutor:
                     raise AttributionContractError(
                         "Durable intent model differs from its admitted contract"
                     )
-                if contract_snapshot.tool_schema_sha256 != tool_schema_sha256:
+                if contract_snapshot.tool_snapshot_id != tool_snapshot_id:
                     raise AttributionContractError(
-                        "Durable intent tool schema changed while the run was suspended"
+                        "Durable intent tool execution snapshot changed while the run "
+                        "was suspended"
                     )
                 if contract_snapshot.active_user_request != context.request.query:
                     raise AttributionContractError(
@@ -1011,7 +1036,7 @@ class AgentTurnExecutor:
             contract_snapshot = IntentContractSnapshot.create(
                 system_prompt=system_prompt,
                 active_user_request=context.request.query,
-                tool_schema_sha256=tool_schema_sha256,
+                tool_snapshot_id=tool_snapshot_id,
                 provider=context.provider.name.value,
                 provider_model=context.provider.model,
             )
@@ -1059,6 +1084,9 @@ class AgentTurnExecutor:
                         provider_options=turn_context.provider_options,
                         runtime_metadata=admission_metadata,
                         frontier_index=0,
+                        tool_pool_request=tool_pool_request_payload(
+                            tool_registry.request
+                        ),
                         contract_snapshot=contract_snapshot,
                     ),
                     lease_id=intent_lease_id,
@@ -1086,7 +1114,7 @@ class AgentTurnExecutor:
             )
 
         runtime_handlers = build_runtime_tool_handlers(
-            custom_tool_handlers=tool_registry.custom_tool_handlers,
+            custom_tool_handlers=dict(tool_registry.handlers),
             attribution_run=attribution_run,
             tool_defs=tool_registry.tool_defs,
             intent_store=checkpoint_store,
@@ -1115,8 +1143,7 @@ class AgentTurnExecutor:
         )
         loop = ModelToolLoop(
             client=context.provider.client,
-            tool_registry=tool_registry,
-            custom_tool_handlers=runtime_handlers,
+            tool_registry=tool_registry.with_runtime_handlers(runtime_handlers),
             tool_permission_store=self._tool_permission_store,
             tool_result_store=self._tool_result_store,
             tool_runtime_state=tool_runtime_state,
@@ -1124,8 +1151,7 @@ class AgentTurnExecutor:
             initial_catalog_evidence_ids=initial_evidence_projection.evidence_ids,
             tool_policy_engine=(
                 AutomationToolPolicyEngine()
-                if tool_registry.request_ctx is not None
-                and tool_registry.request_ctx.automation_id is not None
+                if tool_registry.request.automation_id is not None
                 else None
             ),
         )
@@ -1223,7 +1249,6 @@ class AgentTurnExecutor:
         loop_kwargs: dict[str, Any] = {
             "model": context.provider.model,
             "input": loop_input,
-            "tools": tool_registry.tools,
             "temperature": self._temperature,
             "max_output_tokens": self._max_output_tokens,
             "parallel_tool_calls": self._parallel_tool_calls,
@@ -1286,7 +1311,7 @@ class AgentTurnExecutor:
             ),
             metadata={
                 "skill_count": len(recommended_skill_ids),
-                "tool_count": len(tool_registry.tools),
+                "tool_count": len(tool_registry.rendered_tools),
             },
         )
         metadata = turn_context.to_provider_metadata(
@@ -1336,6 +1361,9 @@ class AgentTurnExecutor:
                 state: IntentFrontierState,
             ) -> None:
                 assert checkpoint_store is not None
+                frontier_contract = contract_snapshot.model_copy(
+                    update={"tool_snapshot_id": state.tool_snapshot_id}
+                )
                 saved = await checkpoint_store.save(
                     IntentFrontierCheckpoint(
                         phase="frontier",
@@ -1348,6 +1376,7 @@ class AgentTurnExecutor:
                         provider_model=state.provider_model,
                         provider_options=turn_context.provider_options,
                         runtime_metadata=checkpoint_metadata,
+                        tool_pool_request=state.tool_pool_request,
                         frontier_index=state.frontier_index,
                         previous_response_id=state.previous_response_id,
                         continuation_state=state.continuation_state,
@@ -1361,7 +1390,7 @@ class AgentTurnExecutor:
                             if tool_runtime_state.has_persisted_state
                             else None
                         ),
-                        contract_snapshot=contract_snapshot,
+                        contract_snapshot=frontier_contract,
                         compacted=state.compacted,
                     ),
                     lease_id=intent_lease_id,
@@ -1814,7 +1843,7 @@ class AgentTurnExecutor:
             tool_runtime_state is not None
             and tool_runtime_state.discovered_capabilities
         ):
-            registry = ToolRegistry(tool_defs=self._tool_registry.tool_defs)
+            registry = self._tool_registry.registry
             catalog_revision = registry.discovery_catalog_revision
             discovered_results: list[dict[str, Any]] = []
             for grant in sorted(
@@ -2122,7 +2151,6 @@ class AgentTurnExecutor:
         async for event in ModelToolLoop(client=context.provider.client).run(
             model=context.provider.model,
             input=input_items,
-            tools=None,
             metadata=metadata,
             **run_options,
         ):
@@ -2173,7 +2201,7 @@ class AgentTurnExecutor:
         active_goals: tuple[Any, ...] = (),
         skill_preferences: UserSkillPreferences,
         user_instructions: tuple[Any, ...] = (),
-        tool_registry: ResponseToolRegistry | None = None,
+        tool_registry: ToolExecutionSnapshot | None = None,
     ) -> str:
         retrieval_state = _retrieval_state_from_context(context)
         memory_text: str | None = None
@@ -2732,7 +2760,7 @@ def _bind_authoring_issues_to_claims(
 def build_loop_services(
     *,
     retrieval_service: RetrievalService,
-    tool_registry: ResponseToolRegistry,
+    tool_registry: ToolExecutionSnapshot,
     system_prompt_builder: Any,
     bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
     active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
@@ -2770,5 +2798,5 @@ __all__ = [
     "AnswerVerifier",
     "AvailableSourceRetrievalQueryRewriter",
     "build_loop_services",
-    "scope_tool_registry_for_turn",
+    "compile_tool_snapshot_for_turn",
 ]

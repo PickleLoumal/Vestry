@@ -124,7 +124,7 @@ def _tool_registry_fixture() -> ToolRegistry:
                 input_schema={"type": "object", "properties": {}},
                 handler=write_handler,
                 description_builder="Write fixture tool.",
-                semantics=ToolSemanticsSpec(is_read_only=lambda _ctx: False),
+                catalog=ToolCatalogSpec(permission_class="write"),
                 display=ToolDisplaySpec(
                     user_facing_name="Sample Write",
                     group="proposal",

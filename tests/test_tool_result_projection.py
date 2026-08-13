@@ -855,7 +855,7 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
         quant_agent=SimpleNamespace(),
         proposal_service=None,
     )
-    handler = registry.custom_tool_handlers["budget_get_plan"]
+    handler = registry.handlers["budget_get_plan"]
     tool_def = next(
         item for item in registry.tool_defs if item.name == "budget_get_plan"
     )
@@ -898,7 +898,7 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
         }
     ]
 
-    execution_handler = registry.custom_tool_handlers["budget_analyze_execution"]
+    execution_handler = registry.handlers["budget_analyze_execution"]
     execution_def = next(
         item for item in registry.tool_defs if item.name == "budget_analyze_execution"
     )

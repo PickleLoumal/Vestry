@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from vestry.infrastructure.rag.digest import SessionDigestService
     from vestry.infrastructure.rag.entity_extractor import EntityExtractor
     from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
-    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.orchestrator.tool_pool import ToolExecutionSnapshot
     from vestry.runtime.loop.engine import VestryLoop
     from vestry.runtime.post_turn.memory_extractor import PostTurnMemoryExtractor
     from vestry.runtime.providers import ProviderRegistry
@@ -95,16 +95,6 @@ def get_quant_agent() -> IQuantAgent:
     from vestry.agents.quant import QuantAgent
 
     return QuantAgent()
-
-
-@lru_cache(maxsize=1)
-def get_quant_tools():
-    """
-    Get singleton Quant tool list (closure-bound to the Quant agent singleton).
-    """
-    from vestry.agents.quant.tools import create_quant_tools
-
-    return tuple(create_quant_tools(get_quant_agent()))
 
 
 @lru_cache(maxsize=1)
@@ -460,25 +450,12 @@ def get_tool_definition_registry():
     return _get_tool_definition_registry()
 
 
-@lru_cache(maxsize=32)
-def _get_tool_registry(*, request_ctx: ToolPoolRequest) -> ResponseToolRegistry:
-    """Assemble a request-scoped Responses-native tool registry."""
-    from vestry.orchestrator.tool_pool import assemble_tool_pool
-    from vestry.orchestrator.tools import ResponseToolRegistry
+def _compile_tool_snapshot(*, request_ctx: ToolPoolRequest) -> ToolExecutionSnapshot:
+    """Compile the request-scoped provider and execution contract."""
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
 
     definition_registry = _get_tool_definition_registry()
-    tool_pool = assemble_tool_pool(definition_registry, request_ctx)
-    custom_tool_handlers = {
-        tool_def.name: handler
-        for tool_def in definition_registry.tool_defs
-        if (handler := tool_def.custom_handler) is not None
-    }
-    return ResponseToolRegistry(
-        tools=list(tool_pool.rendered_tools),
-        custom_tool_handlers=custom_tool_handlers,
-        tool_defs=definition_registry.tool_defs,
-        request_ctx=tool_pool.request,
-    )
+    return compile_tool_execution_snapshot(definition_registry, request_ctx)
 
 
 @lru_cache(maxsize=1)
@@ -552,7 +529,7 @@ def get_vestry_loop() -> VestryLoop:
     from vestry.runtime.loop.execution import build_loop_services
 
     retrieval_service = get_context_retrieval_service()
-    tool_registry = _get_tool_registry(
+    tool_registry = _compile_tool_snapshot(
         request_ctx=build_vestry_loop_tool_pool_request(),
     )
     guardian_agent = get_guardian_agent()
@@ -626,7 +603,7 @@ def get_turn_coordinator() -> TurnCoordinator:
         memory_service=get_memory_service(),
         tool_permission_store=get_tool_permission_store(),
         tool_result_store=get_tool_result_store(),
-        tool_registry_factory=lambda request_ctx: _get_tool_registry(
+        tool_registry_factory=lambda request_ctx: _compile_tool_snapshot(
             request_ctx=request_ctx
         ),
         memory_extractor=get_memory_extractor(),

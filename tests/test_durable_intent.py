@@ -16,7 +16,7 @@ def test_intent_contract_preserves_exact_prompt_across_checkpoint_roundtrip() ->
     contract = IntentContractSnapshot.create(
         system_prompt=prompt,
         active_user_request=active_user_request,
-        tool_schema_sha256="sha256:" + "1" * 64,
+        tool_snapshot_id="sha256:" + "1" * 64,
         provider="glm",
         provider_model="glm-5.2",
     )
@@ -29,6 +29,19 @@ def test_intent_contract_preserves_exact_prompt_across_checkpoint_roundtrip() ->
         provider="glm",
         provider_model="glm-5.2",
         runtime_metadata={},
+        tool_pool_request={
+            "provider": "glm",
+            "model": "glm-5.2",
+            "provider_tool_variant": None,
+            "route": "vestry_loop",
+            "mode": "chat",
+            "enabled_tool_names": [],
+            "disabled_tool_names": [],
+            "allow_native_tools": True,
+            "automation_id": None,
+            "automation_user_id": None,
+            "automation_grants": [],
+        },
         frontier_index=1,
         loop_state=ResponsesLoopState.create(),
         next_input=[{"role": "user", "content": "continue"}],
@@ -40,6 +53,9 @@ def test_intent_contract_preserves_exact_prompt_across_checkpoint_roundtrip() ->
     )
 
     assert restored.contract_snapshot is not None
+    assert restored.resume_payload(lease_id="lease-1")["tool_pool_request"] == (
+        checkpoint.model_dump(mode="json")["tool_pool_request"]
+    )
     assert restored.contract_snapshot.system_prompt == prompt
     assert restored.contract_snapshot.active_user_request == active_user_request
     tampered = json.loads(contract.model_dump_json())
@@ -76,11 +92,11 @@ def test_intent_frontier_checkpoint_rejects_old_schema() -> None:
         )
 
 
-def test_intent_frontier_checkpoint_rejects_schema_three() -> None:
+def test_intent_frontier_checkpoint_rejects_schema_five() -> None:
     with pytest.raises(ValidationError):
         IntentFrontierCheckpoint.model_validate(
             {
-                "schema_version": 3,
+                "schema_version": 5,
                 "run_id": "run-old",
                 "session_id": "session-old",
                 "user_id": "user-old",
@@ -98,7 +114,7 @@ def test_intent_frontier_checkpoint_rejects_old_nested_loop_schema() -> None:
     contract = IntentContractSnapshot.create(
         system_prompt="system",
         active_user_request="current checkpoint",
-        tool_schema_sha256="sha256:" + "1" * 64,
+        tool_snapshot_id="sha256:" + "1" * 64,
         provider="glm",
         provider_model="glm-5.2",
     )

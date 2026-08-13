@@ -29,6 +29,7 @@ from vestry.orchestrator.tool_contract import (
     ToolHandler,
     ToolInputContractError,
     ToolOutputContractError,
+    mark_runtime_tool_handler_wrapper,
     render_json_path,
 )
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
@@ -433,16 +434,11 @@ def build_runtime_tool_handlers(
             if not call_id.strip():
                 raise ValueError("runtime tool handler requires a non-empty call_id")
             tool_def = defs_by_name.get(_name)
-            if _read_only is None:
-                try:
-                    read_only = bool(
-                        tool_def is not None
-                        and tool_def.semantics.is_read_only(dict(arguments))
-                    )
-                except Exception:
-                    read_only = False
-            else:
-                read_only = _read_only
+            read_only = (
+                tool_def.is_read_only
+                if _read_only is None and tool_def is not None
+                else bool(_read_only)
+            )
             provider_turn = (
                 get_active_tool_provider_turn()
                 if _provider_turn is None
@@ -851,8 +847,12 @@ def build_runtime_tool_handlers(
 
             return output
 
-        internal_wrapped[tool_name] = _wrapped
-        wrapped[tool_name] = _wrapped
+        runtime_wrapper = mark_runtime_tool_handler_wrapper(
+            _wrapped,
+            origin=handler,
+        )
+        internal_wrapped[tool_name] = runtime_wrapper
+        wrapped[tool_name] = runtime_wrapper
 
     return wrapped
 

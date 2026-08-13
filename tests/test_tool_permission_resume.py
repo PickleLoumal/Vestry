@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -24,9 +25,10 @@ from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     ToolRegistry,
     build_vestry_loop_tool_pool_request,
+    compile_tool_execution_snapshot,
+    tool_pool_request_payload,
 )
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
-from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
     RunCompletedEvent,
     RunError,
@@ -37,6 +39,7 @@ from vestry.runtime import (
 from vestry.runtime.durable_intent import NullDurableIntentCheckpointStore
 from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.loop.event_stream import RunEventEmitter
+from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
 from vestry.runtime.loop.models import TurnOutcome, TurnRequest, TurnStatus
 from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.permission_session import PermissionSession
@@ -64,6 +67,17 @@ async def _claim_lease(
     return claim.lease_id
 
 
+def _request_payload(provider: str, model: str) -> dict[str, object]:
+    return tool_pool_request_payload(
+        ToolPoolRequest(
+            provider=provider,
+            model=model,
+            route="vestry_loop",
+            mode="chat",
+        )
+    )
+
+
 def test_prepared_output_discovery_grants_require_matching_tool_search_call() -> None:
     from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
 
@@ -72,31 +86,44 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
 
     allowed = ToolDef(
         name="quant_eval_formula",
-        input_schema={"type": "object", "properties": {}},
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
         handler=handler,
         description_builder="Evaluate formulas.",
         catalog=ToolCatalogSpec(exposure="searchable"),
+        display=ToolDisplaySpec(capability_kind="analysis"),
     )
     forged = ToolDef(
         name="risk_stress_test",
-        input_schema={"type": "object", "properties": {}},
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
         handler=handler,
         description_builder="Stress a portfolio.",
         catalog=ToolCatalogSpec(exposure="searchable"),
+        display=ToolDisplaySpec(capability_kind="analysis"),
     )
     direct = ToolDef(
         name="ledger_accounts_read",
-        input_schema={"type": "object", "properties": {}},
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
         handler=handler,
         description_builder="Read ledger accounts.",
+        display=ToolDisplaySpec(capability_kind="read"),
     )
     discovery_registry = ToolRegistry((allowed, forged, direct))
     search = _tool_search_def(handler=handler)
     use_tool = _use_tool_def()
-    response_registry = ResponseToolRegistry(
-        tools=[],
-        custom_tool_handlers={},
-        tool_defs=(*discovery_registry.tool_defs, search, use_tool),
+    response_registry = compile_tool_execution_snapshot(
+        ToolRegistry((*discovery_registry.tool_defs, search, use_tool)),
     )
 
     def raw_grant(tool_def: ToolDef) -> dict[str, str]:
@@ -169,12 +196,8 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
         call_id="use-after-permission-resume",
         wire_tool_name="use_tool",
         wire_arguments={"tool_ref": allowed.tool_ref, "arguments": {}},
-        registry=ToolRegistry(response_registry.tool_defs),
+        snapshot=response_registry,
         runtime_state=restored,
-        request_ctx=ToolPoolRequest(
-            mode="chat",
-            enabled_tool_names=frozenset({"tool_search", "use_tool"}),
-        ),
     )
     assert resolved.effective_tool_name == allowed.name
 
@@ -273,6 +296,8 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
             wire_tool_name="remember",
             effective_tool_name="remember",
             tool_ref="remember@1",
+            tool_snapshot_id=f"sha256:{'0' * 64}",
+            tool_pool_request=_request_payload("glm", "glm-5.2"),
             arguments={
                 "memory_type": "financial_state",
                 "title": "花呗逾期",
@@ -448,19 +473,18 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         second_approval_calls.append(arguments)
         return {"summary": "Second action complete", "amount": arguments["amount"]}
 
-    registry = ResponseToolRegistry(
-        tools=[],
-        custom_tool_handlers={
-            "remember": remember_handler,
-            "second_approval": second_approval_handler,
-            "read_after_remember": read_after_remember_handler,
-        },
-        tool_defs=(
+    registry = compile_tool_execution_snapshot(
+        ToolRegistry(tool_defs=(
             ToolDef(
                 name="remember",
-                input_schema={"type": "object", "properties": {}},
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": True,
+                },
                 handler=remember_handler,
                 description_builder="Save a long-term curated memory.",
+                catalog=ToolCatalogSpec(open_input_schema_paths=("$",)),
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
                 display=ToolDisplaySpec(
                     user_facing_name="Remember",
@@ -470,9 +494,14 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
             ),
             ToolDef(
                 name="second_approval",
-                input_schema={"type": "object", "properties": {}},
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": True,
+                },
                 handler=second_approval_handler,
                 description_builder="Run a second approved action.",
+                catalog=ToolCatalogSpec(open_input_schema_paths=("$",)),
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
                 display=ToolDisplaySpec(
                     user_facing_name="Second approval",
@@ -482,21 +511,25 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
             ),
             ToolDef(
                 name="read_after_remember",
-                input_schema={"type": "object", "properties": {}},
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": True,
+                },
                 handler=read_after_remember_handler,
-                description_builder="Read data after saving memory.",
-                semantics=ToolSemanticsSpec(requires_user_interaction=False),
-                display=ToolDisplaySpec(
-                    user_facing_name="Read memory",
-                    capability_kind="read",
-                ),
+                description_builder="Read after remembering.",
+                catalog=ToolCatalogSpec(open_input_schema_paths=("$",)),
+                display=ToolDisplaySpec(capability_kind="read"),
             ),
-        ),
-        request_ctx=build_vestry_loop_tool_pool_request(
-            provider="glm",
-            model="glm-5.2",
-        ),
+        )),
+        build_vestry_loop_tool_pool_request(provider="glm", model="glm-5.2"),
     )
+    pending = permission_store.get(
+        session_id="sess-memory-1",
+        call_id="call_remember_1",
+        actor="dev-token",
+    )
+    permission_store.put(replace(pending, tool_snapshot_id=registry.snapshot_id))
     loop = _FakeVestryLoop()
 
     async def persist_tool_continuation(**_kwargs: object) -> None:
@@ -766,6 +799,8 @@ async def test_detached_denial_retires_claim_after_durable_failed_terminal(
         wire_tool_name="denied_write",
         effective_tool_name="denied_write",
         tool_ref="denied_write@1",
+        tool_snapshot_id=f"sha256:{'0' * 64}",
+        tool_pool_request=_request_payload("glm", "glm-5.2"),
         arguments={"amount": 99},
         previous_response_id="resp-denied-write",
         provider="glm",
@@ -829,7 +864,11 @@ async def test_detached_denial_retires_claim_after_durable_failed_terminal(
     handler = AsyncMock(return_value={"ok": True})
     tool_def = ToolDef(
         name="denied_write",
-        input_schema={"type": "object", "properties": {}},
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
         handler=handler,
         description_builder="A user-gated write.",
         semantics=ToolSemanticsSpec(requires_user_interaction=True),
@@ -839,15 +878,17 @@ async def test_detached_denial_retires_claim_after_durable_failed_terminal(
             interaction_kind="permission",
         ),
     )
-    registry = ResponseToolRegistry(
-        tools=[],
-        custom_tool_handlers={"denied_write": handler},
-        tool_defs=(tool_def,),
-        request_ctx=build_vestry_loop_tool_pool_request(
+    registry = compile_tool_execution_snapshot(
+        ToolRegistry((tool_def,)),
+        build_vestry_loop_tool_pool_request(
             provider="glm",
             model="glm-5.2",
         ),
     )
+    durable_snapshot["tool_snapshot_id"] = compile_tool_snapshot_for_turn(
+        registry,
+        request_metadata=pending.runtime_metadata or {},
+    ).snapshot_id
     memory = SimpleNamespace(
         get_user_model_preferences=AsyncMock(return_value={}),
         claim_tool_continuation=AsyncMock(return_value=durable_snapshot),
@@ -934,6 +975,8 @@ async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget(
             wire_tool_name="ask_user_question",
             effective_tool_name="ask_user_question",
             tool_ref="ask_user_question@1",
+            tool_snapshot_id=f"sha256:{'0' * 64}",
+            tool_pool_request=_request_payload("glm", "glm-5.2"),
             arguments={
                 "request_id": "call-risk-question",
                 "questions": [
@@ -999,13 +1042,15 @@ async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget(
         received_arguments.append(arguments)
         return {"kind": "ask_user_question_result", "status": "answered"}
 
-    registry = ResponseToolRegistry(
-        tools=[],
-        custom_tool_handlers={"ask_user_question": ask_user_question},
-        tool_defs=(
+    registry = compile_tool_execution_snapshot(
+        ToolRegistry(tool_defs=(
             ToolDef(
                 name="ask_user_question",
-                input_schema={"type": "object", "properties": {}},
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
                 handler=ask_user_question,
                 description_builder="Ask an onboarding question.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
@@ -1013,13 +1058,26 @@ async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget(
                     user_facing_name="Onboarding question",
                     capability_kind="action",
                     interaction_kind="question",
+                    result_surface="interaction",
                 ),
             ),
-        ),
-        request_ctx=build_vestry_loop_tool_pool_request(
+        )),
+        build_vestry_loop_tool_pool_request(
             provider="glm",
             model="glm-5.2",
         ),
+    )
+    pending = permission_store.get(
+        session_id="sess-onboarding-1",
+        call_id="call-risk-question",
+        actor="dev-token",
+    )
+    resumed_snapshot = compile_tool_snapshot_for_turn(
+        registry,
+        request_metadata=pending.runtime_metadata or {},
+    )
+    permission_store.put(
+        replace(pending, tool_snapshot_id=resumed_snapshot.snapshot_id)
     )
     loop = _FakeVestryLoop()
 

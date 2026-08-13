@@ -150,6 +150,7 @@ from vestry.runtime.accounting_barrier import (
     AccountingBarrierNotFound,
     accounting_barrier_store_for,
 )
+from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.model_routing import (
     MODEL_OPTIONS,
     ModelSlot,
@@ -209,14 +210,7 @@ class _ToolPlaygroundAdmission:
 def _tool_playground_admission(tool_def: ToolDef) -> _ToolPlaygroundAdmission:
     """Apply canonical runtime admission plus Playground-specific safety gates."""
 
-    try:
-        is_read_only = bool(tool_def.semantics.is_read_only(_TOOL_PLAYGROUND_REQUEST))
-    except Exception:
-        return _ToolPlaygroundAdmission(
-            is_read_only=False,
-            is_destructive=False,
-            disabled_reason="Read-only capability could not be evaluated.",
-        )
+    is_read_only = tool_def.is_read_only
     try:
         destructive_predicate = tool_def.semantics.is_destructive
         is_destructive = (
@@ -299,8 +293,9 @@ def _tool_materialized_evidence(output: Any) -> list[MaterializedToolEvidence]:
 
 
 def _tool_result_metadata(tool_def: ToolDef) -> ToolResultMetadata:
+    output_schema = thaw_json_value(tool_def.results.output_schema)
     return ToolResultMetadata(
-        output_schema=tool_def.results.output_schema,
+        output_schema=output_schema if isinstance(output_schema, dict) else None,
         persist_above_chars=tool_def.results.persist_above_chars,
         never_persist=tool_def.results.never_persist,
         reference_kind=tool_def.results.reference_kind,
@@ -328,7 +323,7 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
         name=tool_def.name,
         aliases=list(tool_def.semantics.aliases),
         description=tool_def.render_description(_TOOL_PLAYGROUND_REQUEST),
-        input_schema=dict(
+        input_schema=thaw_json_value(
             tool_def.input_schema or {"type": "object", "properties": {}}
         ),
         group=tool_def.display.group,

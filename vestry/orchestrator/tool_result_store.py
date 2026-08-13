@@ -447,6 +447,10 @@ def project_model_output(output: Any, model_view: str) -> Any:
 def project_tool_model_output(output: Any, tool_def: ToolDef | None) -> Any:
     """Apply a tool-owned bounded projection before generic model views."""
 
+    if isinstance(output, dict) and output.get("kind") == "tool_deferred":
+        # Scheduler control results describe non-execution, so projecting them
+        # as a successful proposal/reference would corrupt the next frontier.
+        return output
     if isinstance(output, dict) and output.get("error") is True:
         return project_model_output(output, "evidence_only")
     results = tool_def.results if tool_def is not None else None

@@ -38,7 +38,7 @@ from vestry.orchestrator.ask_user_question import (
     merge_user_answers_into_arguments,
 )
 from vestry.orchestrator.stream_coalescing import coalesce_response_stream
-from vestry.orchestrator.tool_contract import ResourceClaim, ToolDef, ToolDisplaySpec
+from vestry.orchestrator.tool_contract import ResourceClaim, ToolDef
 from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
@@ -57,9 +57,10 @@ from vestry.orchestrator.tool_policy import (
     build_default_tool_policy_engine,
 )
 from vestry.orchestrator.tool_pool import (
-    ToolPoolRequest,
+    ToolExecutionSnapshot,
     ToolRegistry,
-    assemble_tool_pool,
+    compile_tool_execution_snapshot,
+    tool_pool_request_payload,
 )
 from vestry.orchestrator.tool_result_store import FileToolResultStore
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
@@ -73,7 +74,6 @@ from vestry.orchestrator.tool_scheduler import (
     SchedulerToolStart,
     ToolSchedulerV2,
 )
-from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime.durable_intent import (
     IntentFrontierCompaction,
     IntentFrontierState,
@@ -115,6 +115,18 @@ FrontierCompactor = Callable[
 logger = get_logger(__name__)
 
 _VOLATILE_FRONTIER_OUTPUT_FIELDS = frozenset({"call_id"})
+
+
+def _provider_input_items(value: Any) -> list[dict[str, Any]]:
+    """Normalize one provider request into the loop's canonical item list."""
+
+    if isinstance(value, list):
+        if not all(isinstance(item, Mapping) for item in value):
+            raise ValueError("provider input must contain only JSON objects")
+        return [dict(item) for item in value]
+    if isinstance(value, Mapping):
+        return [dict(value)]
+    return [{"role": "user", "content": str(value)}]
 
 
 def _tool_frontier_fingerprint(
@@ -242,14 +254,7 @@ def _tool_call_is_read_only(call: BufferedToolCall) -> bool:
     """Resolve online-execution safety from the canonical tool contract."""
 
     tool_def = call.tool_def
-    if tool_def is None:
-        return False
-    try:
-        return bool(tool_def.semantics.is_read_only(dict(call.arguments)))
-    except Exception:
-        # A broken safety declaration must never promote a write into the
-        # speculative pre-completion execution path.
-        return False
+    return tool_def.is_read_only if tool_def is not None else False
 
 
 def _tool_call_can_execute_online(call: BufferedToolCall) -> bool:
@@ -977,8 +982,7 @@ class ModelToolLoop:
         self,
         *,
         client: Any,
-        custom_tool_handlers: dict[str, ToolHandler] | None = None,
-        tool_registry: ResponseToolRegistry | None = None,
+        tool_registry: ToolExecutionSnapshot | None = None,
         tool_policy_engine: ToolPolicyEngine | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
@@ -992,39 +996,11 @@ class ModelToolLoop:
         progress_policy: LoopProgressPolicy | None = None,
     ) -> None:
         self._client = client
-        self._tool_registry = tool_registry
-        self._custom_tool_handlers = custom_tool_handlers or (
-            tool_registry.custom_tool_handlers if tool_registry is not None else {}
+        self._execution_snapshot = tool_registry or compile_tool_execution_snapshot(
+            ToolRegistry(tool_defs=())
         )
-        registered_defs = list(
-            tool_registry.tool_defs if tool_registry is not None else ()
-        )
-        registered_names = {tool_def.name for tool_def in registered_defs}
-        for name, handler in self._custom_tool_handlers.items():
-            if name in registered_names:
-                continue
-            registered_defs.append(
-                ToolDef(
-                    name=name,
-                    input_schema={"type": "object", "additionalProperties": True},
-                    handler=handler,
-                    description_builder=f"Runtime capability {name}.",
-                    display=ToolDisplaySpec(capability_kind="command"),
-                )
-            )
-        self._tool_defs_by_name: dict[str, Any] = {}
-        for tool_def in registered_defs:
-            self._tool_defs_by_name[tool_def.name] = tool_def
-            for alias in tool_def.semantics.aliases:
-                self._tool_defs_by_name[alias] = tool_def
-        self._capability_registry = ToolRegistry(tool_defs=tuple(registered_defs))
         self._tool_policy_engine = (
             tool_policy_engine or build_default_tool_policy_engine()
-        )
-        self._request_ctx = (
-            tool_registry.request_ctx or ToolPoolRequest()
-            if tool_registry is not None
-            else ToolPoolRequest()
         )
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
@@ -1043,42 +1019,19 @@ class ModelToolLoop:
             record_discovery_grants=self._record_discovery_grants,
         )
 
-    def _resolved_request_ctx(self) -> ToolPoolRequest:
-        return ToolPoolRequest(
-            provider=self._request_ctx.provider,
-            model=self._request_ctx.model,
-            route=self._request_ctx.route,
-            mode=self._request_ctx.mode,
-            enabled_tool_names=self._request_ctx.enabled_tool_names,
-            disabled_tool_names=self._request_ctx.disabled_tool_names,
-            allow_native_tools=self._request_ctx.allow_native_tools,
-            automation_id=self._request_ctx.automation_id,
-            automation_user_id=self._request_ctx.automation_user_id,
-            automation_grants=self._request_ctx.automation_grants,
-        )
-
     def _resolved_tools(
         self,
-        fallback_tools: list[dict[str, Any]] | None,
     ) -> list[dict[str, Any]] | None:
-        if self._tool_registry is None or not self._tool_registry.tool_defs:
-            resolved_tools = (
-                list(fallback_tools) if fallback_tools is not None else None
-            )
-        else:
-            tool_pool = assemble_tool_pool(
-                self._capability_registry,
-                self._resolved_request_ctx(),
-            )
-            resolved_tools = list(tool_pool.rendered_tools)
-        return resolved_tools
+        resolved_tools = self._execution_snapshot.provider_tools()
+        return resolved_tools or None
 
     def _record_discovery_grants(
         self,
         call: BufferedToolCall,
         output: Any,
     ) -> None:
-        search_def = self._capability_registry.get("tool_search")
+        registry = self._execution_snapshot.registry
+        search_def = registry.get("tool_search")
         if (
             call.wire_tool_name != "tool_search"
             or call.effective_tool_name != "tool_search"
@@ -1087,7 +1040,7 @@ class ModelToolLoop:
             or not isinstance(output, dict)
             or output.get("error") is True
             or output.get("catalog_revision")
-            != self._capability_registry.discovery_catalog_revision
+            != registry.discovery_catalog_revision
         ):
             return
         raw_grants = output.get("discovery_grants")
@@ -1098,7 +1051,7 @@ class ModelToolLoop:
                 continue
             grant = validated_discovery_grant(
                 raw_grant=raw_grant,
-                registry=self._capability_registry,
+                registry=registry,
                 discovered_at_turn=call.provider_turn,
             )
             if grant is None:
@@ -1109,10 +1062,11 @@ class ModelToolLoop:
         enabled_tool_names = _onboarding_followup_tool_names(event)
         if enabled_tool_names is None:
             return
-        self._request_ctx = replace(
-            self._request_ctx,
+        next_request = replace(
+            self._execution_snapshot.request,
             enabled_tool_names=enabled_tool_names,
         )
+        self._execution_snapshot = self._execution_snapshot.recompile(next_request)
 
     def _resolve_handler(
         self,
@@ -1135,7 +1089,7 @@ class ModelToolLoop:
 
             return _fetch_handler
 
-        handler = self._custom_tool_handlers.get(tool_name)
+        handler = self._execution_snapshot.get_handler(tool_name)
         if handler is None:
             raise KeyError(f"No handler registered for tool {tool_name!r}")
         return handler
@@ -1154,14 +1108,13 @@ class ModelToolLoop:
                 call_id=item.call_id,
                 wire_tool_name=item.tool_name,
                 wire_arguments=wire_arguments,
-                registry=self._capability_registry,
+                snapshot=self._execution_snapshot,
                 runtime_state=self._tool_runtime_state,
-                request_ctx=self._resolved_request_ctx(),
             )
         except ToolInvocationResolutionError as exc:
             raw_ref = wire_arguments.get("tool_ref")
             target = (
-                self._capability_registry.resolve_ref(raw_ref)
+                self._execution_snapshot.registry.resolve_ref(raw_ref)
                 if isinstance(raw_ref, str)
                 else None
             )
@@ -1214,8 +1167,6 @@ class ModelToolLoop:
             tool_name=effective_call.effective_tool_name,
             metadata=metadata,
         )
-        resolved_request_ctx = self._resolved_request_ctx()
-
         permission: PermissionDecision | None = None
         interrupt_behavior = "block"
         deadline_seconds: float | None = None
@@ -1230,7 +1181,7 @@ class ModelToolLoop:
                     tool_name=effective_call.effective_tool_name,
                     arguments=arguments,
                     tool_def=tool_def,
-                    request_ctx=resolved_request_ctx,
+                    request_ctx=self._execution_snapshot.request,
                 )
             )
             interrupt_behavior = tool_def.semantics.interrupt_behavior
@@ -1243,7 +1194,7 @@ class ModelToolLoop:
             wire_tool_name=effective_call.wire_tool_name,
             effective_tool_name=effective_call.effective_tool_name,
             tool_ref=effective_call.tool_ref,
-            provider=self._request_ctx.provider or "unknown",
+            provider=self._execution_snapshot.request.provider or "unknown",
             provider_turn=provider_turn,
             discovery_source=(
                 effective_call.discovery_provenance.get("source")
@@ -1413,7 +1364,6 @@ class ModelToolLoop:
         *,
         model: str,
         input: Any,
-        tools: list[dict[str, Any]] | None = None,
         include: list[str] | None = None,
         reasoning: dict[str, Any] | None = None,
         instructions: str | None = None,
@@ -1565,14 +1515,7 @@ class ModelToolLoop:
                 dict(item) for item in restored_loop_state.compaction_initial_input
             )
         else:
-            if isinstance(current_input, list):
-                if not all(isinstance(item, Mapping) for item in current_input):
-                    raise ValueError("provider input must contain only JSON objects")
-                initial_input = [dict(item) for item in current_input]
-            elif isinstance(current_input, Mapping):
-                initial_input = [dict(current_input)]
-            else:
-                initial_input = [{"role": "user", "content": str(current_input)}]
+            initial_input = _provider_input_items(current_input)
             if instructions:
                 initial_input.insert(
                     0,
@@ -1803,6 +1746,10 @@ class ModelToolLoop:
                 continuation_state=continuation,
                 next_input=[dict(item) for item in next_input],
                 loop_state=_loop_state_payload(next_turn_index=next_turn_index),
+                tool_snapshot_id=self._execution_snapshot.snapshot_id,
+                tool_pool_request=tool_pool_request_payload(
+                    self._execution_snapshot.request
+                ),
                 active_context_tokens=reported_active_context_tokens,
             )
             if frontier_compactor is not None and allow_compaction:
@@ -1829,6 +1776,10 @@ class ModelToolLoop:
                         continuation_state=None,
                         next_input=next_input,
                         loop_state=_loop_state_payload(next_turn_index=next_turn_index),
+                        tool_snapshot_id=self._execution_snapshot.snapshot_id,
+                        tool_pool_request=tool_pool_request_payload(
+                            self._execution_snapshot.request
+                        ),
                         active_context_tokens=None,
                         compacted=True,
                         compaction_checkpoint=compacted.checkpoint,
@@ -1855,7 +1806,7 @@ class ModelToolLoop:
             text_only_closeout = (
                 onboarding_text_only_closeout or proposal_text_only_closeout
             )
-            resolved_tools = None if text_only_closeout else self._resolved_tools(tools)
+            resolved_tools = None if text_only_closeout else self._resolved_tools()
             resolved_tool_choice = None if text_only_closeout else tool_choice
             request_max_tool_calls = (
                 None if text_only_closeout else resolved_max_tool_calls
@@ -1870,7 +1821,7 @@ class ModelToolLoop:
                 )
             )
             request_max_output_tokens = max_output_tokens
-            request_provider = self._request_ctx.provider or (
+            request_provider = self._execution_snapshot.request.provider or (
                 (metadata or {}).get("provider")
             )
 
@@ -2229,6 +2180,15 @@ class ModelToolLoop:
                                     },
                                 )
                             )
+                            retry_context = getattr(exc, "retry_context", None)
+                            if isinstance(retry_context, str) and retry_context.strip():
+                                request_kwargs["input"] = [
+                                    *_provider_input_items(request_kwargs.get("input")),
+                                    contextual_user_message(
+                                        source="provider_retry",
+                                        content=retry_context.strip(),
+                                    ),
+                                ]
                             await asyncio.sleep(delay)
                             retry_of_attempt_id = attempt_id
                             attempt += 1
@@ -3090,15 +3050,16 @@ class ModelToolLoop:
                 )
                 prepared_outputs = tuple(prepared_output_items)
                 pending_runtime_metadata = dict(turn_runtime_metadata)
-                if self._request_ctx.automation_id is not None:
+                request = self._execution_snapshot.request
+                if request.automation_id is not None:
                     pending_runtime_metadata["automation_id"] = (
-                        self._request_ctx.automation_id
+                        request.automation_id
                     )
                     pending_runtime_metadata["automation_enabled_tool_names"] = sorted(
-                        self._request_ctx.enabled_tool_names
+                        request.enabled_tool_names
                     )
                     pending_runtime_metadata["automation_grants"] = [
-                        dict(grant) for grant in self._request_ctx.automation_grants
+                        dict(grant) for grant in request.automation_grants
                     ]
 
                 # A durable permission continuation resumes by making the
@@ -3118,6 +3079,10 @@ class ModelToolLoop:
                             wire_tool_name=snapshot_call.wire_tool_name,
                             effective_tool_name=snapshot_call.effective_tool_name,
                             tool_ref=snapshot_call.tool_ref,
+                            tool_snapshot_id=self._execution_snapshot.snapshot_id,
+                            tool_pool_request=tool_pool_request_payload(
+                                self._execution_snapshot.request
+                            ),
                             arguments=dict(pending_permission["arguments"]),
                             previous_response_id=last_completed.response_id,
                             provider=provider,
