@@ -2227,7 +2227,7 @@ export function AccountDetailPage() {
                   </div>
                 ) : (
                   // Same bleed pattern as Categories, tighter gutters for account detail density.
-                  <div className="scrollbar-hide -mx-10 h-full min-h-0 w-[calc(100%+5rem)] min-w-0 flex-1 overflow-auto px-10 pb-28 pt-1">
+                  <div className="-mx-10 h-full min-h-0 w-[calc(100%+5rem)] min-w-0 flex-1 overflow-hidden px-10 pb-28 pt-1 [&>div]:h-full [&>div]:scrollbar-hide">
                     <TransactionActivityTable
                       transactions={paginatedTransactions}
                       activeTransactionId={activeTransaction?.id ?? null}

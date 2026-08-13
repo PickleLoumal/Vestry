@@ -56,7 +56,7 @@ function ActivityHarness({
 }
 
 describe('TransactionActivityTable', () => {
-  it('keeps the column header and activity rows in one semantic table', async () => {
+  it('renders the header and activity rows as one formal table', async () => {
     const user = userEvent.setup()
     const onActivate = vi.fn()
     render(<ActivityHarness onActivate={onActivate} />)
@@ -75,10 +75,16 @@ describe('TransactionActivityTable', () => {
     ])
     const headerGroup = headers[0]?.closest('thead')
     expect(headers.every((header) => header.closest('thead') === headerGroup)).toBe(true)
-    expect(headerGroup).toHaveClass('sticky', 'top-0', 'z-20', 'bg-white')
+    expect(headerGroup).toHaveClass('bg-white')
+    expect(headerGroup).not.toHaveClass('sticky')
     expect(headers.every((header) => !header.classList.contains('sticky'))).toBe(true)
+    expect(headers.every((header) => header.classList.contains('bg-white'))).toBe(true)
     expect(headers.every((header) => header.classList.contains('text-xs'))).toBe(true)
+    expect(table.rows[0]).toBe(headerGroup?.rows[0])
+    expect(table.rows[1]).toBe(row)
+    expect(table.parentElement).toHaveClass('overflow-auto')
     expect(row?.closest('tbody')).not.toBeNull()
+    expect(row).toHaveClass('border-zinc-100')
     expect(row).toHaveClass('[&>td:first-child]:before:w-8')
     expect(row).toHaveClass('[&>td:last-child]:after:w-6')
     expect(screen.getByText('May 27')).toBeInTheDocument()
