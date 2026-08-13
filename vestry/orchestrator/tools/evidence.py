@@ -29,7 +29,6 @@ from vestry.agents.quant.engine_evidence import (
     extract_bankruptcy_prob_evidence,
     extract_burn_stats_evidence,
     extract_debt_score_evidence,
-    extract_deep_scan_balance_evidence,
     extract_drawdown_evidence,
     extract_formula_evidence,
     extract_fx_rate_evidence,
@@ -75,7 +74,7 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         fail_on_unresolved_locator=True,
     ),
     "quant_deep_scan": ToolEvidenceConfig(
-        extractors=(extract_quant_evidence, extract_deep_scan_balance_evidence),
+        extractors=(extract_quant_evidence,),
         summary="Analyzing financials",
         fail_on_unresolved_locator=True,
     ),
@@ -115,11 +114,6 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         summary="Drawdown analysis",
         source_override="calc",
         fail_on_unresolved_locator=True,
-    ),
-    "quant_get_accounts": ToolEvidenceConfig(
-        extractors=(),
-        summary="Account schema",
-        requires_evidence=False,
     ),
     "quant_account_snapshot": ToolEvidenceConfig(
         extractors=(extract_account_snapshot_evidence,),

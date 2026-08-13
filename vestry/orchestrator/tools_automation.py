@@ -1192,7 +1192,6 @@ def make_automation_tool_defs(
             "Automation schedule, instruction, or enabled tools with remember."
         ),
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: False,
             requires_user_interaction=True,
         ),
         permissions=ToolPermissionSpec(
@@ -1203,6 +1202,7 @@ def make_automation_tool_defs(
             namespace="automation",
             permission_class="write",
             resource_claims=(ResourceClaim("automation", "*", "write"),),
+            open_input_schema_paths=("$.properties.options",),
         ),
         display=ToolDisplaySpec(
             user_facing_name="Automation",
@@ -1241,7 +1241,6 @@ def make_automation_tool_defs(
         ),
         semantics=ToolSemanticsSpec(
             is_enabled=_memory_tool_enabled,
-            is_read_only=lambda _request: False,
         ),
         catalog=ToolCatalogSpec(
             namespace="automation",

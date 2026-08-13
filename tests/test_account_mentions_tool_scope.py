@@ -6,9 +6,29 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
+from vestry.orchestrator.tool_pool import ToolRegistry, compile_tool_execution_snapshot
 from vestry.runtime.loop.context import TurnContextSnapshot
-from vestry.runtime.loop.execution import scope_tool_registry_for_turn
+from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
+
+
+def _snapshot(handler):
+    return compile_tool_execution_snapshot(
+        ToolRegistry(
+            (
+                ToolDef(
+                    name="quant_account_snapshot",
+                    input_schema={
+                        "type": "object",
+                        "properties": {"account_id": {"type": "string"}},
+                        "additionalProperties": False,
+                    },
+                    handler=handler,
+                    display=ToolDisplaySpec(capability_kind="read"),
+                ),
+            )
+        )
+    )
 
 
 @pytest.mark.asyncio
@@ -20,16 +40,13 @@ async def test_request_scoped_registry_defaults_account_snapshot_to_mentioned_ac
         calls.append(arguments)
         return {"ok": True, "account_id": arguments.get("account_id")}
 
-    registry = ResponseToolRegistry(
-        tools=[],
-        custom_tool_handlers={"quant_account_snapshot": handler},
-    )
+    registry = _snapshot(handler)
 
-    scoped = scope_tool_registry_for_turn(
+    scoped = compile_tool_snapshot_for_turn(
         registry,
         request_metadata={"mentioned_account_ids": ["acc-1"]},
     )
-    result = await scoped.custom_tool_handlers["quant_account_snapshot"]({})
+    result = await scoped.handlers["quant_account_snapshot"]({})
 
     assert result == {"ok": True, "account_id": "acc-1"}
     assert calls == [{"account_id": "acc-1"}]
@@ -43,10 +60,7 @@ async def test_turn_context_snapshot_metadata_scopes_mentioned_account() -> None
         calls.append(arguments)
         return {"ok": True, "account_id": arguments.get("account_id")}
 
-    registry = ResponseToolRegistry(
-        tools=[],
-        custom_tool_handlers={"quant_account_snapshot": handler},
-    )
+    registry = _snapshot(handler)
     turn_context = TurnContextSnapshot.from_chat_stream(
         run_id="run-mentions-1",
         query="Review @HSBC One",
@@ -63,11 +77,11 @@ async def test_turn_context_snapshot_metadata_scopes_mentioned_account() -> None
         ],
     )
 
-    scoped = scope_tool_registry_for_turn(
+    scoped = compile_tool_snapshot_for_turn(
         registry,
         request_metadata=turn_context.to_metadata(),
     )
-    result = await scoped.custom_tool_handlers["quant_account_snapshot"]({})
+    result = await scoped.handlers["quant_account_snapshot"]({})
 
     assert result == {"ok": True, "account_id": "acc-ctx-1"}
     assert calls == [{"account_id": "acc-ctx-1"}]
@@ -82,16 +96,13 @@ async def test_request_scoped_registry_overrides_invalid_account_display_name() 
         calls.append(arguments)
         return {"ok": True, "account_id": arguments.get("account_id")}
 
-    registry = ResponseToolRegistry(
-        tools=[],
-        custom_tool_handlers={"quant_account_snapshot": handler},
-    )
+    registry = _snapshot(handler)
 
-    scoped = scope_tool_registry_for_turn(
+    scoped = compile_tool_snapshot_for_turn(
         registry,
         request_metadata={"mentioned_account_ids": [mentioned_account_id]},
     )
-    result = await scoped.custom_tool_handlers["quant_account_snapshot"](
+    result = await scoped.handlers["quant_account_snapshot"](
         {"account_id": "汇财金卡(7486)"}
     )
 
@@ -152,5 +163,4 @@ async def test_quant_account_snapshot_returns_single_account_payload(
     assert result["account"]["id"] == "acc-1"
     assert result["account"]["current_balance"] == 64970.67
     assert result["account"]["last_activity_date"] == "2026-04-30"
-    assert result["recent_transactions"][0]["description"] == "Salary"
-    assert result["summary"] == "Account snapshot for HSBC One: HKD 64,970.67"
+    assert set(result) == {"account"}

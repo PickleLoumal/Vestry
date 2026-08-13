@@ -448,7 +448,7 @@ def test_ledger_read_tools_register_as_read_only() -> None:
         "ledger_upcoming_payments_read",
     }
 
-    assert names.issubset(registry.custom_tool_handlers)
+    assert names.issubset(registry.handlers)
     for name in names:
         tool_def = registry.get_tool_def(name)
         assert tool_def is not None

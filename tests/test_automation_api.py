@@ -14,6 +14,7 @@ from vestry.automation.models import (
     AutomationRunTrigger,
     AutomationStatus,
 )
+from vestry.automation.service import AutomationConflictError
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
     ToolDef,
@@ -191,6 +192,30 @@ def test_run_now_wakes_the_resident_scheduler_after_enqueue() -> None:
     assert response.json()["result"] is None
     scheduler.wake.assert_called_once_with()
 
+
+def test_pause_returns_conflict_when_definition_changed_concurrently() -> None:
+    user_id = UUID("00000000-0000-0000-0000-000000000321")
+    automation_id = UUID("00000000-0000-0000-0000-000000000654")
+    service = AsyncMock()
+    service.pause_automation.side_effect = AutomationConflictError(
+        "Automation changed; reload and retry"
+    )
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=user_id,
+        username="owner",
+        display_name=None,
+        avatar_url=None,
+        is_admin=False,
+    )
+    app.dependency_overrides[get_automation_service] = lambda: service
+
+    response = TestClient(app).post(f"/automations/{automation_id}/pause")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Automation changed; reload and retry"}
+
 def test_main_app_includes_automation_router() -> None:
     paths = app_module.create_app().openapi()["paths"]
 
@@ -294,7 +319,6 @@ def test_tool_catalog_projects_domain_capabilities_without_internal_controls() -
                 input_schema={"type": "object"},
                 handler=handler,
                 description_builder="Read current net worth.",
-                semantics=ToolSemanticsSpec(is_read_only=lambda _request: True),
                 display=ToolDisplaySpec(
                     user_facing_name="Net worth",
                     group="ledger",

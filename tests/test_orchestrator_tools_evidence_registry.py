@@ -20,7 +20,6 @@ from vestry.agents.quant.engine_evidence import (
     extract_bankruptcy_prob_evidence,
     extract_burn_stats_evidence,
     extract_debt_score_evidence,
-    extract_deep_scan_balance_evidence,
     extract_drawdown_evidence,
     extract_formula_evidence,
     extract_fx_rate_evidence,
@@ -35,7 +34,6 @@ from vestry.agents.quant.engine_evidence import (
 )
 from vestry.agents.quant.evidence import extract_quant_evidence
 from vestry.agents.scout.evidence import extract_scout_evidence
-from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.tool_evidence import EvidenceObservation
 
 
@@ -88,10 +86,10 @@ def test_every_configured_tool_has_handler(empty_registry) -> None:
 def test_budget_diagnostics_tool_is_registered_end_to_end(empty_registry) -> None:
     from vestry.orchestrator.tools import TOOL_EVIDENCE_CONFIGS
 
-    function_names = _function_names_from_registry(empty_registry.tools)
+    function_names = _function_names_from_registry(empty_registry.provider_tools())
 
     assert "quant_get_budget_diagnostics" not in function_names
-    assert "quant_get_budget_diagnostics" in empty_registry.custom_tool_handlers
+    assert "quant_get_budget_diagnostics" in empty_registry.handlers
     assert (
         empty_registry.get_tool_def("quant_get_budget_diagnostics").catalog.exposure
         == "searchable"
@@ -185,6 +183,41 @@ def test_quant_deep_scan_preserves_mixed_quant_and_calc_sources() -> None:
     assert {fact["source"] for fact in out["evidence"]} >= {"quant", "calc"}
 
 
+def test_quant_deep_scan_does_not_publish_point_in_time_balance_evidence() -> None:
+    import vestry.orchestrator.tools as ot
+
+    out = ot._attach_evidence(
+        "quant_deep_scan",
+        {
+            "reporting_currency": "HKD",
+            "report": {
+                "metrics": {
+                    "net_worth": {
+                        "net_worth": 92_214.0,
+                        "total_assets": 95_959.0,
+                        "total_liabilities": 3_745.0,
+                        "reporting_currency": "HKD",
+                        "financial_structure": {"liquid_assets": 50_000.0},
+                    },
+                    "burn_rate": {
+                        "mean": 3_610.0,
+                        "median": 3_500.0,
+                        "std": 100.0,
+                        "mad": 80.0,
+                        "volatility": "low",
+                    },
+                },
+                "meta": {"query_type": "deep_scan", "cash_flow_months": 3},
+            },
+        },
+    )
+
+    labels = {item["label"] for item in out["evidence"]}
+    assert labels.isdisjoint(
+        {"Net Worth", "Total Assets", "Total Liabilities", "Liquid Assets"}
+    )
+
+
 def test_cashflow_summary_evidence_carries_metric_and_window_semantics() -> None:
     rows = extract_quant_evidence(
         {
@@ -213,6 +246,9 @@ def test_cashflow_summary_evidence_carries_metric_and_window_semantics() -> None
         "avg_monthly_net_flow"
     )
     assert by_label["Savings Rate (6-mo)"].metadata["metric_type"] == "savings_rate"
+    assert by_label["Avg Monthly Income"].per_unit == "month"
+    assert by_label["Avg Monthly Expense"].per_unit == "month"
+    assert by_label["Avg Monthly Net Flow"].per_unit == "month"
     assert all(
         by_label[label].temporal_scope == "last_6_months"
         for label in (
@@ -222,6 +258,17 @@ def test_cashflow_summary_evidence_carries_metric_and_window_semantics() -> None
             "Savings Rate (6-mo)",
         )
     )
+
+
+def test_burn_stats_evidence_is_currency_per_month() -> None:
+    rows = extract_burn_stats_evidence(
+        {"mean": 12_000.0, "median": 11_500.0, "std": 500.0, "currency": "HKD"}
+    )
+    by_label = {row.label: row for row in rows}
+
+    assert by_label["Mean Burn Rate"].per_unit == "month"
+    assert by_label["Median Burn Rate"].per_unit == "month"
+    assert by_label["Burn Volatility (StdDev)"].per_unit == "month"
 
 
 def test_extract_quant_evidence_skips_balance_sheet_when_net_worth_in_metrics() -> None:
@@ -273,47 +320,6 @@ def test_extract_quant_evidence_skips_balance_sheet_when_net_worth_in_metrics() 
     assert "Debt Quality Score" not in labels
     # Cash-flow style evidence should still appear
     assert "Burn Rate" in labels or "Net-Burn Runway (3-mo)" in labels
-
-
-def test_extract_deep_scan_balance_evidence_from_report_wrapper() -> None:
-    payload = {
-        "report": {
-            "metrics": {
-                "net_worth": {
-                    "net_worth": 92_214.0,
-                    "total_assets": 95_959.0,
-                    "total_liabilities": 3_745.0,
-                    "reporting_currency": "HKD",
-                    "financial_structure": {
-                        "liquid_assets": 50_000.0,
-                        "liquidity_coverage": {
-                            "state": "available",
-                            "months": 2.9,
-                        },
-                    },
-                },
-            },
-            "meta": {"query_type": "deep_scan"},
-        },
-    }
-    rows = extract_deep_scan_balance_evidence(payload)
-    labels = {r.label for r in rows}
-
-    assert labels == {"Net Worth", "Total Assets", "Total Liabilities", "Liquid Assets"}
-    assert all(r.source == "quant" for r in rows)
-    assert all(r.unit == "currency" for r in rows)
-
-    liquid = next(r for r in rows if r.label == "Liquid Assets")
-    assert liquid.numeric_value == Decimal("50000")
-    assert liquid.currency == "HKD"
-    assert liquid.metadata["metric_type"] == "liquid_assets"
-    assert next(r for r in rows if r.label == "Total Liabilities").metadata[
-        "metric_type"
-    ] == "total_liabilities"
-    assert all(row.locator.startswith("report.metrics.") for row in rows)
-    for row in rows:
-        resolved, _record = resolve_source_locator(payload, row.locator)
-        assert Decimal(str(resolved)) == row.numeric_value
 
 
 def test_income_and_expense_shares_store_replayable_decimal_formulas() -> None:
@@ -522,7 +528,6 @@ def test_attach_evidence_merges_extractors() -> None:
             },
             1,
         ),
-        ("quant_get_accounts", {"categories": []}, 0),
         ("market_historical_returns", {"data": {"a": [1, 2]}}, 0),
     ],
 )
@@ -565,6 +570,24 @@ def test_direct_extractor_functions_smoke() -> None:
     assert extract_prepay_vs_invest_evidence(
         {"prepay_npv": 1.0, "invest_npv": 2.0, "currency": "HKD"}
     )
+
+
+def test_drawdown_ratio_boundary_one_is_rendered_as_one_hundred_percent() -> None:
+    rows = extract_drawdown_evidence(
+        {
+            "scenario_id": "total_loss",
+            "peak_to_trough_loss_pct": 1.0,
+            "max_drawdown": 1.0,
+            "worst_month_return_pct": -1.0,
+            "volatility_annualized": 1.0,
+        }
+    )
+    values = {row.label: row.numeric_value for row in rows}
+
+    assert values["Peak-to-Trough Loss (total_loss)"] == Decimal("100")
+    assert values["Max Drawdown (total_loss)"] == Decimal("100")
+    assert values["Worst Month (total_loss)"] == Decimal("-100")
+    assert values["Annualized Volatility"] == Decimal("100")
     assert extract_macro_evidence({"inflation_rate": 2.0})
     assert extract_fx_rate_evidence(
         {"base_currency": "HKD", "rates": {"HKD_EUR": 0.11}}
@@ -576,6 +599,28 @@ def test_direct_extractor_functions_smoke() -> None:
     assert extract_formula_evidence(
         {"results": [{"ok": True, "formula": "x", "computed": 1.0}]}
     )
+
+
+def test_macro_ratio_is_published_as_canonical_percentage_points() -> None:
+    rows = extract_macro_evidence(
+        {
+            "inflation_rate": 0.025,
+            "risk_free_rate": 0.045,
+            "gdp_growth": 0.02,
+        }
+    )
+    by_label = {row.label: row for row in rows}
+
+    assert by_label["Inflation Rate (CPI)"].numeric_value == Decimal("2.500")
+    assert by_label["Inflation Rate (CPI)"].display_value == "2.50%"
+    assert by_label["Risk-Free Rate (10Y Treasury)"].numeric_value == Decimal(
+        "4.500"
+    )
+    assert by_label["GDP Growth"].numeric_value == Decimal("2.00")
+    assert by_label["GDP Growth"].metadata == {
+        "source_unit": "ratio",
+        "unit_conversion": "multiply_by_100",
+    }
 
 
 def test_cashflow_projection_evidence_use_explicit_income_assumption_labels() -> None:

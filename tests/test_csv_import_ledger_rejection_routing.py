@@ -162,7 +162,7 @@ class _CategoryRuntime:
         self.requests += 1
         payload = json.loads(kwargs["input_items"][0]["content"])
         assert payload["rows"][0]["required_capability_ids"] == ["category"]
-        await kwargs["tool_registry"].custom_tool_handlers[
+        await kwargs["tool_registry"].handlers[
             "propose_csv_expense"
         ](
             {
@@ -194,7 +194,7 @@ class _TypeRuntime:
     async def stream(self, **kwargs):
         payload = json.loads(kwargs["input_items"][0]["content"])
         assert "type_semantic" in payload["rows"][0]["required_capability_ids"]
-        await kwargs["tool_registry"].custom_tool_handlers[
+        await kwargs["tool_registry"].handlers[
             "propose_csv_expense"
         ](
             {

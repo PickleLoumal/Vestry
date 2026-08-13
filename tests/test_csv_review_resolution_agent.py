@@ -21,7 +21,7 @@ from vestry.imports.review_resolution_agent import (
     CsvResolutionValidationResult,
     csv_resolution_output_token_budget,
 )
-from vestry.orchestrator.tool_pool import ToolRegistry, assemble_tool_pool
+from vestry.orchestrator.tool_pool import ToolRegistry, compile_tool_execution_snapshot
 from vestry.runtime.loop.model_loop import RuntimeCompleted
 
 Script = Callable[[Any], Awaitable[None]]
@@ -117,14 +117,14 @@ async def test_frontier_exposes_only_flat_typed_tools() -> None:
     assert runtime.requests == 1
     registry = runtime.tool_registry
     assert registry is not None
-    assert {tool["name"] for tool in registry.tools} == {
+    assert {tool["name"] for tool in registry.provider_tools()} == {
         "propose_csv_expense",
         "propose_csv_income",
         "propose_csv_transfer",
         "propose_csv_disposition",
         "propose_csv_needs_user",
     }
-    for tool, tool_def in zip(registry.tools, registry.tool_defs, strict=True):
+    for tool, tool_def in zip(registry.provider_tools(), registry.tool_defs, strict=True):
         _assert_provider_flat(tool["parameters"])
         assert tool_def.results.output_schema is not None
         _assert_provider_flat(tool_def.results.output_schema)
@@ -148,16 +148,16 @@ async def test_frontier_exposes_only_flat_typed_tools() -> None:
 
     # ModelToolLoop rebuilds the provider schemas from ToolDef metadata. The
     # CSV frontier must survive that exact second-stage admission pass.
-    rebuilt = assemble_tool_pool(
+    rebuilt = compile_tool_execution_snapshot(
         ToolRegistry(tool_defs=registry.tool_defs),
-        registry.request_ctx,
+        registry.request,
     )
     assert {tool["name"] for tool in rebuilt.rendered_tools} == {
-        tool["name"] for tool in registry.tools
+        tool["name"] for tool in registry.provider_tools()
     }
 
     expense = next(
-        tool for tool in registry.tools if tool["name"] == "propose_csv_expense"
+        tool for tool in registry.provider_tools() if tool["name"] == "propose_csv_expense"
     )
     properties = expense["parameters"]["properties"]
     assert "transaction_type" not in properties
@@ -183,7 +183,7 @@ async def test_every_provider_adapter_has_one_flat_input_and_result_contract() -
 
     registry = runtime.tool_registry
     assert registry is not None
-    assert {tool["name"] for tool in registry.tools} == {
+    assert {tool["name"] for tool in registry.provider_tools()} == {
         "propose_csv_expense",
         "propose_csv_income",
         "propose_csv_transfer",
@@ -195,13 +195,13 @@ async def test_every_provider_adapter_has_one_flat_input_and_result_contract() -
         "propose_csv_recurring_review",
         "propose_csv_needs_user",
     }
-    for tool, tool_def in zip(registry.tools, registry.tool_defs, strict=True):
+    for tool, tool_def in zip(registry.provider_tools(), registry.tool_defs, strict=True):
         _assert_provider_flat(tool["parameters"])
         _assert_provider_flat(tool_def.results.output_schema)
 
     recurring = next(
         tool
-        for tool in registry.tools
+        for tool in registry.provider_tools()
         if tool["name"] == "propose_csv_recurring_review"
     )
     details = recurring["parameters"]["properties"]["details"]
@@ -241,7 +241,7 @@ async def test_recurring_adapter_rejects_legacy_fields_and_numeric_money() -> No
     await coordinator.resolve(aliases=("r1",))
     registry = runtime.tool_registry
     assert registry is not None
-    handler = registry.custom_tool_handlers["propose_csv_recurring_review"]
+    handler = registry.handlers["propose_csv_recurring_review"]
 
     await handler(
         {
@@ -332,7 +332,7 @@ async def test_row_terminal_sink_receives_all_accumulated_outcomes_once() -> Non
     validation_calls: list[tuple[ReviewToolFamily, tuple[dict[str, Any], ...]]] = []
 
     async def script(registry) -> None:
-        await registry.custom_tool_handlers["propose_csv_expense"](
+        await registry.handlers["propose_csv_expense"](
             {
                 "row": "r1",
                 "confidence": 0.98,
@@ -340,7 +340,7 @@ async def test_row_terminal_sink_receives_all_accumulated_outcomes_once() -> Non
             },
             call_id="call-1",
         )
-        await registry.custom_tool_handlers["propose_csv_duplicate_decision"](
+        await registry.handlers["propose_csv_duplicate_decision"](
             {
                 "row": "r1",
                 "match": "duplicate-1",
@@ -418,7 +418,7 @@ async def test_row_terminal_sink_receives_all_accumulated_outcomes_once() -> Non
 
 async def test_validator_cannot_terminalize_a_row_without_an_outcome() -> None:
     async def script(registry) -> None:
-        await registry.custom_tool_handlers["propose_csv_disposition"](
+        await registry.handlers["propose_csv_disposition"](
             {
                 "row": "r1",
                 "decision": "include",
@@ -445,7 +445,7 @@ async def test_transfer_group_is_validated_and_sunk_as_one_atomic_terminal() -> 
     validated: list[tuple[ReviewToolFamily, tuple[dict[str, Any], ...]]] = []
 
     async def script(registry) -> None:
-        await registry.custom_tool_handlers["propose_csv_transfer_group"](
+        await registry.handlers["propose_csv_transfer_group"](
             {
                 "group": "g1",
                 "members": [

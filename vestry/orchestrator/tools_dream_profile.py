@@ -419,7 +419,7 @@ def make_dream_profile_tool_defs(
             "Read one immutable snapshot of the authenticated user's Dream profile "
             "and the authoritative financial context allowed to update it."
         ),
-        semantics=ToolSemanticsSpec(is_read_only=lambda _request: True),
+        semantics=ToolSemanticsSpec(),
         results=ToolResultSpec(
             output_schema=_DreamSnapshotResult.model_json_schema(),
             validate_output=_DreamSnapshotResult.model_validate,
@@ -481,7 +481,7 @@ def make_dream_profile_tool_defs(
             "snapshot. Returns update, no_change, or blocked; never accepts a "
             "whole replacement document."
         ),
-        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+        semantics=ToolSemanticsSpec(),
         results=ToolResultSpec(
             output_schema=_DreamCommitResult.model_json_schema(),
             validate_output=_DreamCommitResult.model_validate,

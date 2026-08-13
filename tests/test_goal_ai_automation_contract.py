@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -14,17 +15,22 @@ from vestry.orchestrator.prompts.fragments.permissions import (
 )
 from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
 from vestry.orchestrator.tool_contract import (
+    ResourceClaim,
+    ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
-    ToolSemanticsSpec,
+    ToolResultSpec,
 )
 from vestry.orchestrator.tool_policy import (
     AutomationToolPolicyEngine,
     ToolPermissionContext,
 )
-from vestry.orchestrator.tool_pool import ToolPoolRequest
-from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    compile_tool_execution_snapshot,
+)
 from vestry.orchestrator.tools.spec import _proposal_tool_def
 from vestry.runtime.loop.execution import _derive_permission_summary
 
@@ -66,23 +72,27 @@ def _assert_required_properties_are_declared(
 def test_goal_proposal_is_one_card_approval_after_tool_invocation() -> None:
     proposal = ToolDef(
         name="propose_goal_definition_change",
-        input_schema={"type": "object"},
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
         handler=_noop_handler,
-        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
         permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
+        results=ToolResultSpec(model_view="interaction_ref"),
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(ResourceClaim("goal", "*", "write"),),
+        ),
         display=ToolDisplaySpec(
             capability_kind="action",
             interaction_kind="proposal",
+            result_surface="answer_body",
         ),
     )
     request = ToolPoolRequest(route="vestry_loop", mode="chat")
     summary = _derive_permission_summary(
-        ResponseToolRegistry(
-            tools=[proposal.render_tool()],
-            custom_tool_handlers={},
-            tool_defs=(proposal,),
-            request_ctx=request,
-        ),
+        compile_tool_execution_snapshot(ToolRegistry((proposal,)), request),
         _turn_context(request),
     )
 
@@ -477,7 +487,6 @@ def test_goal_proposal_input_schema_and_runtime_use_one_closed_contract() -> Non
 
 
 def test_use_tool_accepts_valid_factor_goal_from_discovered_schema() -> None:
-    from vestry.orchestrator.tool_contract import ToolCatalogSpec
     from vestry.orchestrator.tool_invocation import resolve_effective_tool_call
     from vestry.orchestrator.tool_pool import ToolRegistry
     from vestry.orchestrator.tool_runtime_state import (
@@ -493,16 +502,13 @@ def test_use_tool_accepts_valid_factor_goal_from_discovered_schema() -> None:
         for schema in schemas
         if schema["name"] == "propose_goal_definition_change"
     )
-    target = ToolDef(
-        name="propose_goal_definition_change",
-        input_schema=definition_tool["parameters"],
+    target = _proposal_tool_def(
+        definition_tool,
         handler=handlers["propose_goal_definition_change"],
-        description_builder=definition_tool["description"],
-        catalog=ToolCatalogSpec(
-            namespace="ledger",
-            contract_version="1",
-            exposure="searchable",
-        ),
+    )
+    target = replace(
+        target,
+        catalog=replace(target.catalog, exposure="searchable"),
     )
     registry = ToolRegistry((target,))
     runtime_state = ToolRuntimeState()
@@ -541,9 +547,11 @@ def test_use_tool_accepts_valid_factor_goal_from_discovered_schema() -> None:
         call_id="goal-definition-create",
         wire_tool_name="use_tool",
         wire_arguments={"tool_ref": target.tool_ref, "arguments": payload},
-        registry=registry,
+        snapshot=compile_tool_execution_snapshot(
+            registry,
+            ToolPoolRequest(provider="xai"),
+        ),
         runtime_state=runtime_state,
-        provider="xai",
     )
 
     assert resolved.effective_tool_name == "propose_goal_definition_change"
@@ -604,7 +612,7 @@ def test_goal_read_and_write_tools_use_the_searchable_capability_path() -> None:
     search = CapabilitySearchIndex(catalog)
     direct_names = {
         tool["name"]
-        for tool in response_registry.tools
+        for tool in response_registry.provider_tools()
         if tool.get("type") == "function"
     }
     for name in goal_tools:

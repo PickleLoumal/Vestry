@@ -526,7 +526,7 @@ async def test_bookkeeping_suggest_defaults_tool_handler(
         quant_agent=SimpleNamespace(),
         proposal_service=proposal_service,
     )
-    assert "bookkeeping_suggest_defaults" in registry.custom_tool_handlers
+    assert "bookkeeping_suggest_defaults" in registry.handlers
 
     async def fake_suggest(_self, **kwargs: object):
         _ = kwargs
@@ -552,7 +552,7 @@ async def test_bookkeeping_suggest_defaults_tool_handler(
         fake_suggest,
     )
 
-    out = await registry.custom_tool_handlers["bookkeeping_suggest_defaults"](
+    out = await registry.handlers["bookkeeping_suggest_defaults"](
         {
             "query": "\u8bb0\u8d26:x",
             "amount": 10.0,
@@ -628,6 +628,6 @@ async def test_bookkeeping_suggest_defaults_requires_query() -> None:
         proposal_service=proposal_service,
     )
     with pytest.raises(ValueError, match="query"):
-        await registry.custom_tool_handlers["bookkeeping_suggest_defaults"](
+        await registry.handlers["bookkeeping_suggest_defaults"](
             {"query": ""},
         )

@@ -49,7 +49,10 @@ def _turn_context():
 async def test_agent_turn_executor_injects_bookkeeping_schema_into_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.orchestrator.tool_pool import (
+        ToolRegistry,
+        compile_tool_execution_snapshot,
+    )
     from vestry.runtime.loop.execution import AgentTurnExecutor
     from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
 
@@ -60,11 +63,10 @@ async def test_agent_turn_executor_injects_bookkeeping_schema_into_prompt(
             self,
             *,
             client,
-            custom_tool_handlers,
             tool_registry=None,
             **kwargs,
         ):
-            del client, custom_tool_handlers, tool_registry, kwargs
+            del client, tool_registry, kwargs
 
         async def run(self, **kwargs):
             del kwargs
@@ -90,7 +92,7 @@ async def test_agent_turn_executor_injects_bookkeeping_schema_into_prompt(
     )
 
     service = AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=compile_tool_execution_snapshot(ToolRegistry(())),
         system_prompt_builder=_prompt_builder,
         bookkeeping_schema_provider=_bookkeeping_schema_provider,
     )
@@ -108,7 +110,10 @@ async def test_agent_turn_executor_injects_active_goals_into_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.orchestrator.prompts.fragments import ActiveGoalSummary
-    from vestry.orchestrator.tools import ResponseToolRegistry
+    from vestry.orchestrator.tool_pool import (
+        ToolRegistry,
+        compile_tool_execution_snapshot,
+    )
     from vestry.runtime.loop.execution import AgentTurnExecutor
     from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
 
@@ -119,11 +124,10 @@ async def test_agent_turn_executor_injects_active_goals_into_prompt(
             self,
             *,
             client,
-            custom_tool_handlers,
             tool_registry=None,
             **kwargs,
         ):
-            del client, custom_tool_handlers, tool_registry, kwargs
+            del client, tool_registry, kwargs
 
         async def run(self, **kwargs):
             del kwargs
@@ -157,7 +161,7 @@ async def test_agent_turn_executor_injects_active_goals_into_prompt(
     )
 
     service = AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=compile_tool_execution_snapshot(ToolRegistry(())),
         system_prompt_builder=_prompt_builder,
         active_goal_provider=_active_goal_provider,
     )
@@ -173,6 +177,7 @@ def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
     from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
 
     assert "bookkeeping_suggest_defaults" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "current session **`Date` as `as_of`**" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "propose_transaction" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "ask_user_question" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "top_account_confidence" in UNIFIED_AGENT_SYSTEM_PROMPT
@@ -374,7 +379,7 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
         proposal_service=proposal_service,
     )
 
-    await registry.custom_tool_handlers["propose_transaction"](
+    await registry.handlers["propose_transaction"](
         {
             "type": "expense",
             "amount": 1900.0,

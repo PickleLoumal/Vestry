@@ -1265,11 +1265,15 @@ def _tool_def(
         description_builder=description,
         semantics=ToolSemanticsSpec(
             is_enabled=_onboarding_tool_enabled(name),
-            is_read_only=lambda _request: read_only,
         ),
         catalog=ToolCatalogSpec(
             namespace="onboarding",
             permission_class="read" if read_only else "write",
+            open_input_schema_paths=(
+                ("$.properties.draft",)
+                if name.endswith("_draft_update")
+                else ()
+            ),
             resource_claims=()
             if read_only
             else (ResourceClaim("onboarding_profile", "*", "write"),),
@@ -1388,7 +1392,6 @@ def make_onboarding_tool_defs(
             ),
             semantics=ToolSemanticsSpec(
                 is_enabled=_onboarding_tool_enabled(ONBOARDING_STAGE_REVIEW_TOOL_NAME),
-                is_read_only=lambda _request: False,
             ),
             catalog=ToolCatalogSpec(
                 namespace="onboarding",
@@ -1433,7 +1436,6 @@ def make_onboarding_tool_defs(
             ),
             semantics=ToolSemanticsSpec(
                 is_enabled=_onboarding_tool_enabled(ONBOARDING_COMPLETE_TOOL_NAME),
-                is_read_only=lambda _request: False,
             ),
             catalog=ToolCatalogSpec(
                 namespace="onboarding",

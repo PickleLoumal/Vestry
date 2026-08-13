@@ -17,7 +17,11 @@ from vestry.orchestrator.tool_contract import (
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import ToolPermissionContext
-from vestry.orchestrator.tool_pool import ToolPoolRequest
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    compile_tool_execution_snapshot,
+)
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 
 
@@ -39,6 +43,14 @@ def _permission_context(tool, *, mode: str, automation_id: str | None = None):
             automation_id=automation_id,
         ),
     )
+
+
+def test_automation_tool_contract_compiles_for_sidecar_startup() -> None:
+    tool_defs = _defs(AsyncMock())
+
+    snapshot = compile_tool_execution_snapshot(ToolRegistry(tool_defs))
+
+    assert snapshot.get_tool_def("automation_manage") is not None
 
 
 def test_chat_can_query_and_confirm_management_but_attempt_cannot() -> None:
