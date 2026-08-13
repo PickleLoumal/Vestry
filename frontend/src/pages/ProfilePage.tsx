@@ -4,12 +4,16 @@ import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { TimezoneMapSelectDialog } from '@/components/profile/TimezoneMapSelectDialog'
 import { getTimezoneDisplayParts } from '@/components/profile/timezoneDisplay'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
+import {
+  SETTINGS_GROUP_DIVIDER_CLASS,
+  SETTINGS_GROUP_SURFACE_CLASS,
+} from '@/components/settings/settingsSurface'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
-import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { useUserAuth } from '@/contexts/UserAuthContext'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { UserApiError } from '@/lib/userClient'
 import {
   type AccountResponse,
@@ -347,7 +351,9 @@ export function ProfilePage() {
                 onEdit={() => fileInputRef.current?.click()}
               />
 
-              <div className="w-full divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200">
+              <div
+                className={`${SETTINGS_GROUP_SURFACE_CLASS} ${SETTINGS_GROUP_DIVIDER_CLASS} w-full`}
+              >
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <label
                     className="text-sm font-normal text-zinc-900"
@@ -424,7 +430,7 @@ export function ProfilePage() {
 
             <Card
               data-profile-card
-              className="w-full rounded-[16px] border-zinc-200 bg-white shadow-none"
+              className={`${SETTINGS_GROUP_SURFACE_CLASS} w-full shadow-none`}
             >
               <div className="flex flex-col gap-4 px-4 py-3">
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">

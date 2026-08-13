@@ -1,4 +1,8 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import {
+  SETTINGS_GROUP_DIVIDER_CLASS,
+  SETTINGS_GROUP_SURFACE_CLASS,
+} from '@/components/settings/settingsSurface'
 import { Button } from '@/components/ui/Button'
 import {
   AlertDialog,
@@ -104,7 +108,7 @@ function CsvImportHistory({
       {error ? (
         <div
           role="alert"
-          className="mt-4 flex items-center gap-2 overflow-hidden rounded-[16px] border border-zinc-200 p-4 text-sm text-zinc-600"
+          className={`${SETTINGS_GROUP_SURFACE_CLASS} mt-4 flex items-center gap-2 p-4 text-sm text-zinc-600`}
         >
           <span>{error}</span>
           <Button type="button" variant="outline" size="sm" disabled={loading} onClick={onRetry}>
@@ -114,7 +118,7 @@ function CsvImportHistory({
       ) : null}
 
       {sessions.length > 0 ? (
-        <div className="mt-4 divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200">
+        <div className={`${SETTINGS_GROUP_SURFACE_CLASS} ${SETTINGS_GROUP_DIVIDER_CLASS} mt-4`}>
           {sessions.map((session) => {
             const rowBusy = actionPending || deletingSessionId === session.id
             return (
@@ -158,7 +162,7 @@ function CsvImportHistory({
           })}
         </div>
       ) : !loading && !error ? (
-        <p className="mt-4 overflow-hidden rounded-[16px] border border-zinc-200 p-4 text-sm text-zinc-500">
+        <p className={`${SETTINGS_GROUP_SURFACE_CLASS} mt-4 p-4 text-sm text-zinc-500`}>
           No CSV imports yet.
         </p>
       ) : null}
@@ -315,10 +319,7 @@ export function CsvImportPage() {
               <h1 className="text-2xl font-medium tracking-[-0.03em] text-zinc-900">CSV imports</h1>
             </header>
 
-            <section
-              aria-labelledby="csv-upload-heading"
-              className="overflow-hidden rounded-[16px] border border-zinc-200"
-            >
+            <section aria-labelledby="csv-upload-heading" className={SETTINGS_GROUP_SURFACE_CLASS}>
               <div className="p-4 sm:p-5">
                 <h2
                   id="csv-upload-heading"

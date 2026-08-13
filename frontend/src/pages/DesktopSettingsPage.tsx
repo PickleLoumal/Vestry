@@ -1,5 +1,6 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
+import { SETTINGS_GROUP_SURFACE_CLASS } from '@/components/settings/settingsSurface'
 import { Switch } from '@/components/ui/switch'
 import type { DesktopMenuBarPreferences } from '@/types/vestry-desktop'
 import { ComputerIcon } from '@hugeicons/core-free-icons'
@@ -64,7 +65,7 @@ export function DesktopSettingsPage() {
             </p>
           </header>
 
-          <section className="overflow-hidden rounded-[16px] border border-zinc-200">
+          <section className={SETTINGS_GROUP_SURFACE_CLASS}>
             <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
               <div>
                 <SettingsRowTitle description="Adds Vestry to the macOS menu bar using a native system menu.">
@@ -84,7 +85,7 @@ export function DesktopSettingsPage() {
             </div>
 
             {preferences && !supported ? (
-              <p className="border-t border-zinc-200 px-4 py-3 text-sm text-zinc-500">
+              <p className="border-t border-black/[0.06] px-4 py-3 text-sm text-zinc-500">
                 The native menu bar integration is available on macOS.
               </p>
             ) : null}
