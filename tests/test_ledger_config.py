@@ -88,6 +88,7 @@ def test_cors_origins_use_json_list_environment_contract() -> None:
         "http://127.0.0.1:8642",
         "http://localhost:5173",
     ]
+    assert settings.cors_allowed_origin_regex is not None
 
 
 def test_destructive_admin_reset_is_disabled_by_default() -> None:
