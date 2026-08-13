@@ -129,10 +129,40 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 
 ### Shared workspace shell
 
-- The app-shell top toolbar keeps its center desktop drag region flexible with
-  only a compact minimum gap. When horizontal space tightens, that gap shrinks
-  before the spend toolbar so the complete financial summary can move left and
-  remain visible; do not restore a large fixed minimum spacer.
+- The app-shell financial summary uses its intrinsic content width and stays
+  aligned to the right edge of the toolbar row. Keep `max-w-full` so it can
+  still contract on narrow desktop widths; do not stretch it with `flex-1` or
+  restore a large fixed minimum spacer.
+- The desktop app sidebar follows the recovered Codex shell contract from the
+  original packaged bundle, not the simplified component-library harness.
+  Docked and floating modes render one complete content slot (account header,
+  primary navigation, Chats, and Help), share the persisted `275px` preferred
+  width and resize primitive, and never add a modal scrim to hover peek.
+- Collapsed-sidebar peek uses the Codex interaction model: a `12px` left-edge
+  threshold, `100ms` titlebar-trigger hover intent, pointer-X containment while
+  the cursor remains within the preferred panel width, popup hold-open, and a
+  post-collapse guard. Shell widths at or below `720px` auto-collapse and
+  restore only while automatic mode remains authoritative. Motion uses the
+  shared spring and becomes immediate under reduced motion.
+- The desktop toolbar's left side is the workspace tab strip. Ordinary sidebar,
+  breadcrumb, search, and in-page navigation replace the active tab's route and
+  identity; they never append a tab. The `+` control is the sole tab-creation
+  action and opens a distinct New chat tab with its own canonical `session` URL.
+  Each tab has a stable id; switching tabs keys the route subtree by that id while
+  chat transcripts remain resident in the existing session-keyed store. Closing
+  an inactive tab leaves the active route untouched; closing the active tab
+  selects its right neighbor, otherwise its left; closing the last tab replaces
+  it with a fresh New chat. Tabs use the route's canonical sidebar icon and
+  expose arrow/Home/End navigation plus Delete. Keep the page-owned `45px`
+  workspace header below the tab strip; a tab label does not replace page
+  breadcrumbs or actions.
+- The Electron titlebar is draggable by default across every unoccupied pixel.
+  Only the exact interactive bounds of the sidebar toggle, Back/Forward,
+  rendered tabs and their close controls, `+`, and toolbar descendants with
+  hover, click, focus, or selection behavior are non-draggable. Display-only
+  financial-toolbar values, separators, surfaces, and empty space remain
+  draggable. Never mark a whole tab strip or toolbar container as
+  `electron-no-drag`; an absent control contributes no hidden no-drag region.
 - Ledger workspace headers use one `45px` desktop chrome. Reuse the shared
   workspace-header implementation and its `electron-drag-region`; do not tune
   page headers independently.
@@ -187,7 +217,8 @@ Build Vestry as a quiet, dense, desktop financial workspace:
   `PeriodSelector`; do not leave it on an unscoped latest-N query. Keep Search
   and Filter on the full Transactions workspace. Render Recent transactions as
   an independent sibling card below Current cycle spending; do not embed its
-  ledger rows inside the spending card. Keep Quick actions above both cards.
+  ledger rows inside the spending card. Overview omits Quick actions; Current
+  cycle spending leads the right rail.
 - The trend card offers a Net worth / Expenses / Income metric toggle in the card
   header (`headerEnd`). Metric switching changes the plotted series only — the
   date range still comes from the page `PeriodSelector`. Expense view inverts the
@@ -548,7 +579,7 @@ Two catalogs, one picker component:
 | --- | --- |
 | GLM 5.2 | Off / High / Max. Normalize compatibility aliases: Minimal→Off, Low/Medium→High, XHigh→Max. |
 | GLM 5.1 | Off / High only (thinking on/off; no `reasoning_effort` on the wire) |
-| DeepSeek V4 Flash / Pro | Off / High / Max. Thinking defaults are always made explicit in the canonical mode id. |
+| DeepSeek V4 Flash / Pro | Off / Low / High / Max. Medium / XHigh compatibility values resolve to High; thinking defaults are always explicit in the canonical mode id. |
 | GLM 4.7 Flash / FlashX | **No Effort NavRow**. Mode id is the provider model string |
 
 - Switching Model clamps Effort to what the target supports (`coerceEffortForProvider`).
@@ -2255,6 +2286,9 @@ on the page.
 - Changing the period must refetch / filter the request list with the same
   `start_date` / `end_date` as the summary — never leave the table on an
   unfiltered “latest N” while the chart respects the period.
+- Summary KPI comparisons come from `/ai/usage` for the immediately preceding
+  equal-length period. The browser does not rebuild prior totals or calculate
+  percentages; it renders only the returned percentage and direction arrow.
 - Prefer stale-while-revalidate on period change so the chart/table do not
   flash empty. Chart domain bounds come from the loaded response, not from a
   cleared local placeholder.
@@ -2495,10 +2529,13 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Filtered journal empty uses `FilterMailIcon` dual-tone at `20px`; period empty uses `TransactionIcon`; both sit optically mid-column (not flush under the KPI strip).
 - [ ] Overview trend empty uses `Chart03Icon` dual-tone; trend header uses skeletons instead of “No change in this range”.
 - [ ] Overview date-aware KPIs, totals, comparisons, and trend series consume one `/quant/overview-period` response; stock values are not rebuilt from flows.
-- [ ] Overview Quick actions sit above Current cycle spending and the independent Recent transactions card, which uses the selected period.
+- [ ] Overview omits Quick actions; Current cycle spending leads the right rail, and the independent Recent transactions card uses the selected period.
 - [ ] True empty, filtered empty, loading, and error are rendered as distinct states: true empty may include the first-action CTA, filtered empty does not, loading preserves the real card/header shell, and errors use `VestryStatusPill` rather than bare text.
 - [ ] Zero-row Goals, Subscriptions, and Installments omit KPI/filter/calendar/data chrome; Accounts, Overview, Memory, and Automations center their applicable empty content and CTA inside the remaining content region.
 - [ ] Global search uses one server-ranked actor-scoped request with client filtering disabled and no per-domain fanout.
+- [ ] Docked and floating desktop sidebars render the same complete content slot; peek is non-modal, resizable, hover-intent driven, responsive at `720px`, and reduced-motion safe.
+- [ ] Desktop workspace tabs sit above the page header; only `+` creates a tab, ordinary navigation replaces the active tab, chat tabs retain distinct session ids, and active/inactive/last-tab close semantics remain deterministic.
+- [ ] Electron titlebar and toolbar display-only surfaces remain draggable; only exact hover, click, focus, or selection targets opt out with `electron-no-drag`.
 - [ ] Categories is primary Core Ledger navigation; Settings redirects and no category/CSV tree DnD or drag handle remains.
 - [ ] Budget history uses one batched request, explicit assumed-plan identity, completed-month averages, keyboard-selectable bars, and scrollable month menus.
 - [ ] Accounts KPI row is Net worth · Cash · Liabilities · Accounts (not Burn / Runway).
@@ -2510,7 +2547,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Model · Effort is one connected `ChatModelEffortPicker` cascade; it does not auto-open a submenu or dismiss on option select.
 - [ ] Chat/Automations catalogs offer GLM 5.1/5.2 and DeepSeek V4 Flash/Pro; AI Models settings also offer GLM 4.7 Flash/FlashX and never show Default chat model.
 - [ ] GLM 4.7 hides the Effort row; GLM 5.2 uses canonical Off / High / Max ids (`glm-5.2-effort-none`, `glm-5.2-effort-high`, `glm-5.2-effort-max`).
-- [ ] DeepSeek V4 uses canonical Off / High / Max ids, suppresses unsupported `tool_choice` while thinking, and preserves tool-turn `reasoning_content` for continuation.
+- [ ] DeepSeek V4 uses canonical Off / Low / High / Max ids, maps legacy Medium / XHigh to High, suppresses unsupported `tool_choice` while thinking, and preserves tool-turn `reasoning_content` for continuation.
 - [ ] Settings header subtitles are full-width; Privacy copy does not name EU/Germany hosting.
 - [ ] AI usage PeriodSelector filters chart **and** request table; pager is Previous / Page X of Y / Next with Vestry selection for page size.
 - [ ] Period variants are named by time-window semantics; every period clock tooltip shows the saved region/city plus current UTC offset.
