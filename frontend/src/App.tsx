@@ -64,6 +64,12 @@ const GoalsPage = lazy(() => import('./pages/GoalsPage'))
 const GoalDetailPage = lazy(() =>
   import('./pages/GoalsPage').then((module) => ({ default: module.GoalDetailPage }))
 )
+const PluginsPage = lazy(() =>
+  import('./pages/PluginsPage').then((module) => ({ default: module.PluginsPage }))
+)
+const PluginDetailPage = lazy(() =>
+  import('./pages/PluginsPage').then((module) => ({ default: module.PluginDetailPage }))
+)
 const ChatPage = lazy(() => import('./pages/ChatPage'))
 const ChangelogPage = lazy(() =>
   import('./pages/ChangelogPage').then((module) => ({ default: module.ChangelogPage }))
@@ -193,6 +199,8 @@ function AppContent() {
                 <Route path="/transactions" element={<TransactionsPage />} />
                 <Route path="/goals" element={<GoalsPage />} />
                 <Route path="/goals/:goalId" element={<GoalDetailPage />} />
+                <Route path="/plugins" element={<PluginsPage />} />
+                <Route path="/plugins/:pluginId" element={<PluginDetailPage />} />
                 <Route
                   path="/chat"
                   element={
