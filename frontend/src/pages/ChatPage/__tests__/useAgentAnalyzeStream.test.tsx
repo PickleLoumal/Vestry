@@ -46,6 +46,14 @@ vi.mock('../chatModelSelection', () => ({
 
 vi.mock('../utils', () => ({ getTimeCode: () => '10:00:00' }))
 
+const automationApiMocks = vi.hoisted(() => ({
+  runAutomationNow: vi.fn(async () => undefined),
+}))
+
+vi.mock('@/features/automations/api', () => ({
+  runAutomationNow: automationApiMocks.runAutomationNow,
+}))
+
 // ChatStreamProvider now reads the authed user (user-scoped session reset), so
 // the provider-backed harness must supply a UserAuthContext value.
 vi.mock('@/contexts/UserAuthContext', () => ({
@@ -125,6 +133,7 @@ interface HarnessOptions {
   chatHistory?: ChatMessage[]
   currentRoute?: string | null
   modelPreference?: string
+  sessionId?: string
 }
 
 const setInput = vi.fn()
@@ -139,20 +148,21 @@ class TestBroadcastChannel {
 
 function useHarness(options: HarnessOptions = {}) {
   const stream = useChatStream()
+  const sessionId = options.sessionId ?? SESSION_ID
   useEffect(() => {
-    stream.connect(SESSION_ID)
-  }, [stream.connect])
+    stream.connect(sessionId)
+  }, [sessionId, stream.connect])
   useEffect(() => {
     if (options.chatHistory) {
-      stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(options.chatHistory))
+      stream.store.dispatch(sessionId, chatPageActions.replaceHistory(options.chatHistory))
     }
-  }, [options.chatHistory, stream.store])
+  }, [options.chatHistory, sessionId, stream.store])
   const analyze = useAgentAnalyzeStream({
     input: options.input ?? '',
     setInput,
     mentions: [],
     setMentions,
-    sessionId: SESSION_ID,
+    sessionId,
     currentRoute: options.currentRoute,
     modelPreference: options.modelPreference ?? 'reasoning',
     onThreadForked: (threadId) => {
@@ -218,6 +228,7 @@ describe('useAgentAnalyzeStream — send', () => {
     setInput.mockClear()
     setMentions.mockClear()
     onThreadForked.mockClear()
+    automationApiMocks.runAutomationNow.mockClear()
   })
 
   afterEach(() => {
@@ -343,6 +354,8 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
     wsMocks.FakeChatWsClient.latest = null
     setInput.mockClear()
     setMentions.mockClear()
+    onThreadForked.mockClear()
+    automationApiMocks.runAutomationNow.mockClear()
   })
 
   it('edit forks before the target turn and starts a regular turn in the fork', async () => {
@@ -430,6 +443,29 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
+  })
+
+  it('regenerate queues a new Automation run for an Automation attempt session', async () => {
+    const automationId = 'd0cde512-06d7-41d8-8c84-64e1f4581b1d'
+    const sessionId = `automation:${automationId}:run:e98dbda0-b550-48d3-b8bb-54d8c259586e:attempt:2`
+    const history = [userMessage(1, 'consolidate profile', 'int-1'), strategistMessage(2, 'int-1')]
+    const { result } = renderHook(() => useHarness({ chatHistory: history, sessionId }), {
+      wrapper,
+    })
+    await completeInitialReplay()
+    act(() => {
+      result.current.stream.store.dispatch(sessionId, chatPageActions.replaceHistory(history))
+    })
+
+    await act(async () => {
+      await result.current.analyze.handleRegenerate(2)
+    })
+
+    expect(automationApiMocks.runAutomationNow).toHaveBeenCalledWith(automationId)
+    expect(wsMocks.FakeChatWsClient.latest?.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'thread/fork' })
+    )
+    expect(onThreadForked).not.toHaveBeenCalled()
   })
 })
 

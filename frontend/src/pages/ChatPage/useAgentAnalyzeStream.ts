@@ -1,5 +1,8 @@
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
+import { runAutomationNow } from '@/features/automations/api'
+import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { type Dispatch, type SetStateAction, useCallback } from 'react'
+import { toast } from 'sonner'
 import { chatModelReasoningEffort, getModelById } from './chatModelSelection'
 import { chatPageActions } from './chatPageReducer'
 import type { ChatMention } from './mentions/types'
@@ -63,6 +66,24 @@ const mentionsStillPresent = (query: string, mentions: ChatMention[] | undefined
 const codexEffort = (modelPreference: string): string => {
   const effort = chatModelReasoningEffort(modelPreference)
   return effort === 'off' ? 'none' : effort
+}
+
+const AUTOMATION_ATTEMPT_SESSION_PATTERN =
+  /^automation:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):run:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:attempt:[1-9][0-9]*$/i
+
+const automationIdFromAttemptSession = (sessionId: string): string | null =>
+  AUTOMATION_ATTEMPT_SESSION_PATTERN.exec(sessionId)?.[1] ?? null
+
+const queueAutomationRerun = async (automationId: string): Promise<void> => {
+  try {
+    await runAutomationNow(automationId)
+    invalidateChatSessionList()
+    toast.success('Automation run queued')
+  } catch (error) {
+    toast.error('Could not queue this Automation run', {
+      description: error instanceof Error ? error.message : 'Try again in a moment.',
+    })
+  }
 }
 
 export function useAgentAnalyzeStream({
@@ -174,6 +195,13 @@ export function useAgentAnalyzeStream({
       if (!target?.interactionId) {
         return
       }
+
+      const sourceAutomationId = automationIdFromAttemptSession(sessionId)
+      if (sourceAutomationId) {
+        await queueAutomationRerun(sourceAutomationId)
+        return
+      }
+
       let userIndex = targetIndex - 1
       while (userIndex >= 0 && chatHistory[userIndex]?.role !== 'user') {
         userIndex -= 1
