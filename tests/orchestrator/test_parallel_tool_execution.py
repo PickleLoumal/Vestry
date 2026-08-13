@@ -9,6 +9,34 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseTextDelta,
     ResponseToolCall,
 )
+from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    compile_tool_execution_snapshot,
+)
+
+
+def _snapshot(handlers, *, tool_defs=None, request=None):
+    defs = tool_defs or tuple(
+        ToolDef(
+            name=name,
+            input_schema={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
+            handler=handler,
+            description_builder=f"Run {name}.",
+            display=ToolDisplaySpec(capability_kind="read"),
+        )
+        for name, handler in handlers.items()
+    )
+    return compile_tool_execution_snapshot(
+        ToolRegistry(tuple(defs)),
+        request if isinstance(request, ToolPoolRequest) else None,
+        handlers=handlers,
+    )
 
 
 class _FakeResponsesClient:
@@ -105,10 +133,7 @@ async def test_loop_starts_complete_calls_before_provider_completion() -> None:
 
     loop = ModelToolLoop(
         client=_StreamingClient(),
-        custom_tool_handlers={
-            "tool_a": _tool_a,
-            "tool_b": _tool_b,
-        },
+        tool_registry=_snapshot({"tool_a": _tool_a, "tool_b": _tool_b}),
     )
 
     _ = [
@@ -169,7 +194,7 @@ async def test_tool_result_streams_while_provider_turn_is_still_open() -> None:
 
     stream = ModelToolLoop(
         client=_GatedClient(),
-        custom_tool_handlers={"fast_tool": _fast_tool},
+        tool_registry=_snapshot({"fast_tool": _fast_tool}),
     ).run(
         model="gemini-test",
         input=[{"role": "user", "content": "run"}],
@@ -189,11 +214,11 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
         ResourceClaim,
         ToolCatalogSpec,
         ToolDef,
+        ToolDisplaySpec,
         ToolPermissionSpec,
         ToolSemanticsSpec,
     )
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import ModelToolLoop
 
     checkpoint_written = asyncio.Event()
@@ -238,7 +263,6 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
         handler=_submit_checkpoint,
         description_builder="Materialize one run-owned checkpoint.",
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _arguments: False,
             can_execute_online=lambda _arguments: True,
         ),
         permissions=ToolPermissionSpec(check_permissions=lambda _context: "allow"),
@@ -248,12 +272,12 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
                 ResourceClaim("run_checkpoint", str(arguments["row"]), "write"),
             ),
         ),
+        display=ToolDisplaySpec(capability_kind="action"),
     )
-    registry = ResponseToolRegistry(
-        tools=[tool_def.render_tool()],
-        custom_tool_handlers={tool_def.name: _submit_checkpoint},
+    registry = _snapshot(
+        {tool_def.name: _submit_checkpoint},
         tool_defs=(tool_def,),
-        request_ctx=build_vestry_loop_tool_pool_request(
+        request=build_vestry_loop_tool_pool_request(
             provider="gemini", model="gemini-test"
         ),
     )
@@ -267,7 +291,6 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
         ).run(
             model="gemini-test",
             input=[{"role": "user", "content": "checkpoint"}],
-            tools=registry.tools,
             tool_goal_complete=checkpoint_written.is_set,
         )
     ]
@@ -279,13 +302,14 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
 @pytest.mark.asyncio
 async def test_ordinary_write_remains_sealed_until_provider_completion() -> None:
     from vestry.orchestrator.tool_contract import (
+        ResourceClaim,
         ToolCatalogSpec,
         ToolDef,
+        ToolDisplaySpec,
         ToolPermissionSpec,
         ToolSemanticsSpec,
     )
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import ModelToolLoop
 
     provider_completed = False
@@ -337,15 +361,18 @@ async def test_ordinary_write_remains_sealed_until_provider_completion() -> None
         },
         handler=external_write,
         description_builder="Perform an external write.",
-        semantics=ToolSemanticsSpec(is_read_only=lambda _arguments: False),
+        semantics=ToolSemanticsSpec(),
         permissions=ToolPermissionSpec(check_permissions=lambda _context: "allow"),
-        catalog=ToolCatalogSpec(permission_class="write"),
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(ResourceClaim("external", "*", "write"),),
+        ),
+        display=ToolDisplaySpec(capability_kind="action"),
     )
-    registry = ResponseToolRegistry(
-        tools=[tool_def.render_tool()],
-        custom_tool_handlers={tool_def.name: external_write},
+    registry = _snapshot(
+        {tool_def.name: external_write},
         tool_defs=(tool_def,),
-        request_ctx=build_vestry_loop_tool_pool_request(
+        request=build_vestry_loop_tool_pool_request(
             provider="gemini", model="gemini-test"
         ),
     )
@@ -358,7 +385,6 @@ async def test_ordinary_write_remains_sealed_until_provider_completion() -> None
         ).run(
             model="gemini-test",
             input=[{"role": "user", "content": "write"}],
-            tools=registry.tools,
         )
     ]
 
@@ -367,7 +393,6 @@ async def test_ordinary_write_remains_sealed_until_provider_completion() -> None
 async def test_model_tool_loop_parallel_tools_emit_deterministic_events() -> None:
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeCompleted,
@@ -432,32 +457,8 @@ async def test_model_tool_loop_parallel_tools_emit_deterministic_events() -> Non
         active -= 1
         return {"summary": "ran tool_b"}
 
-    registry = ResponseToolRegistry(
-        tools=[
-            {
-                "type": "function",
-                "name": "tool_a",
-                "description": "Run tool a.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": False,
-                },
-                "strict": False,
-            },
-            {
-                "type": "function",
-                "name": "tool_b",
-                "description": "Run tool b.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": False,
-                },
-                "strict": False,
-            },
-        ],
-        custom_tool_handlers={"tool_a": _tool_a, "tool_b": _tool_b},
+    registry = _snapshot(
+        {"tool_a": _tool_a, "tool_b": _tool_b},
         tool_defs=(
             ToolDef(
                 name="tool_a",
@@ -469,6 +470,7 @@ async def test_model_tool_loop_parallel_tools_emit_deterministic_events() -> Non
                 handler=_tool_a,
                 description_builder="Run tool a.",
                 semantics=ToolSemanticsSpec(),
+                display=ToolDisplaySpec(capability_kind="read"),
             ),
             ToolDef(
                 name="tool_b",
@@ -480,9 +482,10 @@ async def test_model_tool_loop_parallel_tools_emit_deterministic_events() -> Non
                 handler=_tool_b,
                 description_builder="Run tool b.",
                 semantics=ToolSemanticsSpec(),
+                display=ToolDisplaySpec(capability_kind="read"),
             ),
         ),
-        request_ctx=build_vestry_loop_tool_pool_request(
+        request=build_vestry_loop_tool_pool_request(
             provider="gemini", model="gemini-test"
         ),
     )
@@ -498,7 +501,6 @@ async def test_model_tool_loop_parallel_tools_emit_deterministic_events() -> Non
         async for event in loop.run(
             model="gemini-test",
             input=[{"role": "user", "content": "Run both tools"}],
-            tools=registry.tools,
         )
     ]
     non_reasoning_events = events
@@ -510,6 +512,8 @@ async def test_model_tool_loop_parallel_tools_emit_deterministic_events() -> Non
         "RuntimeToolStart",
         "RuntimeToolEnd",
         "RuntimeToolEnd",
+        "RuntimeAssistantMessageStart",
+        "RuntimeAssistantMessageDelta",
         "RuntimeTextDelta",
         "RuntimeCompleted",
     ]
@@ -522,8 +526,8 @@ async def test_model_tool_loop_parallel_tools_emit_deterministic_events() -> Non
         for event in non_reasoning_events[3:5]
         if isinstance(event, RuntimeToolEnd)
     ] == ["call_2", "call_1"]
-    assert non_reasoning_events[5] == RuntimeTextDelta(text="Parallel tools completed.")
-    assert non_reasoning_events[6] == RuntimeCompleted(
+    assert non_reasoning_events[7] == RuntimeTextDelta(text="Parallel tools completed.")
+    assert non_reasoning_events[8] == RuntimeCompleted(
         response_id="resp_2",
         usage={
             "input_tokens": 14,
@@ -539,7 +543,6 @@ async def test_model_tool_loop_does_not_execute_calls_after_permission_pause() -
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
     from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeToolEnd,
@@ -596,43 +599,8 @@ async def test_model_tool_loop_does_not_execute_calls_after_permission_pause() -
         assert call_id == "call_ask_1"
         return {"arguments": arguments}
 
-    registry = ResponseToolRegistry(
-        tools=[
-            {
-                "type": "function",
-                "name": "tool_a",
-                "description": "Run tool a.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": False,
-                },
-                "strict": False,
-            },
-            {
-                "type": "function",
-                "name": "approval_tool",
-                "description": "Approval-gated tool.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": False,
-                },
-                "strict": False,
-            },
-            {
-                "type": "function",
-                "name": "tool_b",
-                "description": "Run tool b.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": False,
-                },
-                "strict": False,
-            },
-        ],
-        custom_tool_handlers={
+    registry = _snapshot(
+        {
             "tool_a": _tool_a,
             "approval_tool": _approval_tool,
             "tool_b": _tool_b,
@@ -648,6 +616,7 @@ async def test_model_tool_loop_does_not_execute_calls_after_permission_pause() -
                 handler=_tool_a,
                 description_builder="Run tool a.",
                 semantics=ToolSemanticsSpec(),
+                display=ToolDisplaySpec(capability_kind="read"),
             ),
             ToolDef(
                 name="approval_tool",
@@ -659,6 +628,10 @@ async def test_model_tool_loop_does_not_execute_calls_after_permission_pause() -
                 handler=_approval_tool,
                 description_builder="Approval-gated tool.",
                 semantics=ToolSemanticsSpec(requires_user_interaction=True),
+                display=ToolDisplaySpec(
+                    capability_kind="action",
+                    interaction_kind="permission",
+                ),
             ),
             ToolDef(
                 name="tool_b",
@@ -670,9 +643,10 @@ async def test_model_tool_loop_does_not_execute_calls_after_permission_pause() -
                 handler=_tool_b,
                 description_builder="Run tool b.",
                 semantics=ToolSemanticsSpec(),
+                display=ToolDisplaySpec(capability_kind="read"),
             ),
         ),
-        request_ctx=build_vestry_loop_tool_pool_request(
+        request=build_vestry_loop_tool_pool_request(
             provider="gemini", model="gemini-test"
         ),
     )
@@ -691,7 +665,6 @@ async def test_model_tool_loop_does_not_execute_calls_after_permission_pause() -
                 "content": "Run tool a, then request approval, then tool b",
             }
         ],
-        tools=registry.tools,
         metadata={
             "session_id": "sess-1",
             "actor": "tester",

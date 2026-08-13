@@ -44,6 +44,11 @@ from vestry.infrastructure.clients.responses_types import (
 )
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import resolve_provider_api_key
+from vestry.runtime.provider_tool_projection import (
+    project_provider_tools,
+    requires_gemini_json_schema,
+    sanitize_gemini_schema,
+)
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
 logger = get_logger(__name__)
@@ -291,6 +296,10 @@ class GeminiResponsesClient:
     def enabled(self) -> bool:
         return bool(self._api_key())
 
+    @property
+    def tool_projection_variant(self) -> str:
+        return "vertex" if self._use_vertex else "generative_language"
+
     def _api_key(self) -> str | None:
         return resolve_provider_api_key(
             "gemini",
@@ -336,78 +345,11 @@ class GeminiResponsesClient:
 
     @staticmethod
     def _sanitize_schema(schema: dict[str, Any]) -> dict[str, Any]:
-        """Strip JSON Schema fields that Gemini's API does not accept."""
-        _ALLOWED = {
-            "type",
-            "description",
-            "format",
-            "nullable",
-            "enum",
-            "maxItems",
-            "minItems",
-            "properties",
-            "required",
-            "items",
-            "anyOf",
-        }
-        out: dict[str, Any] = {}
-        for key, value in schema.items():
-            if key not in _ALLOWED:
-                continue
-            if key == "properties" and isinstance(value, dict):
-                out[key] = {
-                    k: GeminiResponsesClient._sanitize_schema(v)
-                    if isinstance(v, dict) else v
-                    for k, v in value.items()
-                }
-            elif key == "anyOf" and isinstance(value, list):
-                out[key] = [
-                    GeminiResponsesClient._sanitize_schema(item)
-                    for item in value
-                    if isinstance(item, dict)
-                ]
-            elif key == "items" and isinstance(value, dict):
-                out[key] = GeminiResponsesClient._sanitize_schema(value)
-            elif key == "enum" and isinstance(value, list):
-                # Gemini's Schema.enum is `repeated string` and is only valid on
-                # string-typed fields. Non-string enums (e.g. integer enums like
-                # [3, 6, 12, 24]) are rejected with a 400 even when `type` is
-                # "integer". Drop the enum in that case and rely on the field's
-                # `description` plus runtime validation.
-                if all(isinstance(v, str) for v in value):
-                    out[key] = value
-                # else: silently drop — caller must enforce allowed values.
-            elif key == "type" and isinstance(value, list):
-                # JSON Schema allows `"type": ["string", "null"]` for nullable
-                # fields, but Gemini's Schema proto has a single-valued `type`
-                # and rejects arrays with "Proto field is not repeating, cannot
-                # start list". Translate to the Gemini-native form: pick the
-                # first non-"null" type and set `nullable: true` if "null" was
-                # present.
-                non_null = [v for v in value if v != "null"]
-                if non_null:
-                    out["type"] = non_null[0]
-                if "null" in value:
-                    out["nullable"] = True
-            else:
-                out[key] = value
-        return out
+        return sanitize_gemini_schema(schema)
 
     @staticmethod
     def _requires_parameters_json_schema(schema: object) -> bool:
-        if isinstance(schema, dict):
-            if "$defs" in schema or "$ref" in schema:
-                return True
-            return any(
-                GeminiResponsesClient._requires_parameters_json_schema(value)
-                for value in schema.values()
-            )
-        if isinstance(schema, list):
-            return any(
-                GeminiResponsesClient._requires_parameters_json_schema(value)
-                for value in schema
-            )
-        return False
+        return requires_gemini_json_schema(schema)
 
     def _tools_to_gemini(
         self,
@@ -415,30 +357,12 @@ class GeminiResponsesClient:
     ) -> list[dict[str, Any]] | None:
         if not tools:
             return None
-        declarations: list[dict[str, Any]] = []
-        gemini_tools: list[dict[str, Any]] = []
-        for tool in tools:
-            if tool.get("type") == "web_search":
-                search_tool_name = (
-                    "googleSearch" if self._use_vertex else "google_search"
-                )
-                gemini_tools.append({search_tool_name: {}})
-                continue
-            if tool.get("type") == "function":
-                decl: dict[str, Any] = {
-                    "name": tool["name"],
-                    "description": tool.get("description", ""),
-                }
-                params = tool.get("parameters")
-                if params:
-                    if self._requires_parameters_json_schema(params):
-                        decl["parametersJsonSchema"] = params
-                    else:
-                        decl["parameters"] = self._sanitize_schema(params)
-                declarations.append(decl)
-        if declarations:
-            gemini_tools.append({"functionDeclarations": declarations})
-        return gemini_tools or None
+        projected = project_provider_tools(
+            "gemini",
+            tools,
+            gemini_vertex=self._use_vertex,
+        ).mutable_declarations()
+        return projected or None
 
     @staticmethod
     def _structured_response_schema(

@@ -7,9 +7,8 @@ output to canonical attribution evidence.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field, replace
-from types import MappingProxyType
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from vestry.agents.ledger.tools import (
@@ -24,14 +23,14 @@ from vestry.orchestrator.tool_contract import (
     ToolDef,
 )
 from vestry.orchestrator.tool_pool import (
-    RequestScopedToolPool,
+    ToolExecutionSnapshot,
     ToolPoolRequest,
     ToolRegistry,
-    assemble_tool_pool,
+    compile_tool_execution_snapshot,
 )
 from vestry.orchestrator.tool_search import (
+    CapabilitySearchHandler,
     apply_catalog_exposure_policy,
-    build_tool_search_handler,
 )
 from vestry.orchestrator.tools.handlers import (
     build_budget_handlers,
@@ -93,62 +92,6 @@ if TYPE_CHECKING:
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
 EvidenceExtractor = Callable[[dict[str, Any]], list[dict[str, Any]]]
 EvidenceSource = Literal["quant", "calc", "scout"]
-
-
-@dataclass(frozen=True, slots=True)
-class ResponseToolRegistry:
-    tools: list[dict[str, Any]]
-    custom_tool_handlers: dict[str, ToolHandler]
-    tool_defs: tuple[ToolDef, ...] = ()
-    request_ctx: ToolPoolRequest | None = None
-    _by_name: Mapping[str, ToolDef] = field(
-        init=False,
-        repr=False,
-        compare=False,
-    )
-    _by_ref: Mapping[str, ToolDef] = field(
-        init=False,
-        repr=False,
-        compare=False,
-    )
-
-    def __post_init__(self) -> None:
-        by_name: dict[str, ToolDef] = {}
-        by_ref: dict[str, ToolDef] = {}
-        for tool_def in self.tool_defs:
-            by_name.setdefault(tool_def.name, tool_def)
-            by_ref.setdefault(tool_def.tool_ref, tool_def)
-            for alias in tool_def.semantics.aliases:
-                by_name.setdefault(alias, tool_def)
-        object.__setattr__(self, "_by_name", MappingProxyType(by_name))
-        object.__setattr__(self, "_by_ref", MappingProxyType(by_ref))
-
-    def get_tool_def(self, name: str) -> ToolDef | None:
-        return self._by_name.get(name)
-
-    def get_tool_def_by_ref(self, tool_ref: str) -> ToolDef | None:
-        return self._by_ref.get(tool_ref)
-
-
-def _all_custom_tool_handlers(registry: ToolRegistry) -> dict[str, ToolHandler]:
-    handlers: dict[str, ToolHandler] = {}
-    for tool_def in registry.tool_defs:
-        handler = tool_def.custom_handler
-        if handler is not None:
-            handlers[tool_def.name] = handler
-    return handlers
-
-
-def _validate_production_tool_contracts(tool_defs: tuple[ToolDef, ...]) -> None:
-    missing = sorted(
-        tool_def.name
-        for tool_def in tool_defs
-        if tool_def.display.capability_kind is None
-    )
-    if missing:
-        raise ValueError(
-            "registered tools are missing capability metadata: " + ", ".join(missing)
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -310,15 +253,18 @@ def create_tool_registry(
             )
         )
     tool_defs = list(apply_catalog_exposure_policy(tool_defs))
-    base_registry = ToolRegistry(tool_defs=tuple(tool_defs))
-    tool_search_handler = build_tool_search_handler(base_registry)
+    tool_search_handler = CapabilitySearchHandler()
     finalized_tool_defs = (
         *tool_defs,
         _tool_search_def(handler=tool_search_handler),
         _use_tool_def(),
     )
-    _validate_production_tool_contracts(finalized_tool_defs)
-    return ToolRegistry(tool_defs=finalized_tool_defs)
+    registry = ToolRegistry(tool_defs=finalized_tool_defs)
+    tool_search_handler.bind_registry(registry)
+    # Production construction compiles once with the default request so an
+    # incoherent ToolDef fails before any provider request can be emitted.
+    compile_tool_execution_snapshot(registry)
+    return registry
 
 
 def create_request_tool_pool(
@@ -330,7 +276,7 @@ def create_request_tool_pool(
     dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     onboarding_facade_factory: OnboardingFacadeFactory | None = None,
-) -> RequestScopedToolPool:
+) -> ToolExecutionSnapshot:
     registry = create_tool_registry(
         quant_agent=quant_agent,
         proposal_service=proposal_service,
@@ -339,7 +285,7 @@ def create_request_tool_pool(
         automation_service=automation_service,
         onboarding_facade_factory=onboarding_facade_factory,
     )
-    return assemble_tool_pool(registry, request_ctx)
+    return compile_tool_execution_snapshot(registry, request_ctx)
 
 
 def create_all_tools(
@@ -351,7 +297,7 @@ def create_all_tools(
     dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     onboarding_facade_factory: OnboardingFacadeFactory | None = None,
-) -> ResponseToolRegistry:
+) -> ToolExecutionSnapshot:
     registry = create_tool_registry(
         quant_agent=quant_agent,
         proposal_service=proposal_service,
@@ -360,10 +306,4 @@ def create_all_tools(
         automation_service=automation_service,
         onboarding_facade_factory=onboarding_facade_factory,
     )
-    tool_pool = assemble_tool_pool(registry, request_ctx)
-    return ResponseToolRegistry(
-        tools=list(tool_pool.rendered_tools),
-        custom_tool_handlers=_all_custom_tool_handlers(registry),
-        tool_defs=registry.tool_defs,
-        request_ctx=tool_pool.request,
-    )
+    return compile_tool_execution_snapshot(registry, request_ctx)

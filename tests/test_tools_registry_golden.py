@@ -93,9 +93,9 @@ def _serialize(reg) -> dict:
     }
     return {
         "tool_names": sorted(td.name for td in reg.tool_defs),
-        "handler_keys": sorted(reg.custom_tool_handlers),
+        "handler_keys": sorted(reg.handlers),
         "exposed_tool_names": sorted(
-            t["name"] for t in reg.tools if t.get("type") == "function"
+            t["name"] for t in reg.provider_tools() if t.get("type") == "function"
         ),
         "tools": tools,
         "evidence_configs": evidence,
@@ -142,24 +142,31 @@ def test_registered_tools_publish_explicit_capability_and_surface_contracts():
     assert question.result_surface == "interaction"
 
 
+def test_legacy_quant_get_accounts_is_not_registered() -> None:
+    registry = _build_registry()
+
+    assert "quant_get_accounts" not in {tool.name for tool in registry.tool_defs}
+    assert "quant_get_accounts" not in registry.handlers
+
+
 def test_every_model_capability_has_exactly_one_supported_addressing_path():
     registry = _build_registry()
     from vestry.orchestrator.tool_pool import (
         ToolPoolRequest,
         ToolRegistry,
-        assemble_tool_pool,
+        compile_tool_execution_snapshot,
     )
 
     catalog = ToolRegistry(registry.tool_defs)
     provider_function_names = {
-        tool["name"] for tool in registry.tools if tool.get("type") == "function"
+        tool["name"] for tool in registry.provider_tools() if tool.get("type") == "function"
     }
     assert {"tool_search", "use_tool"}.issubset(provider_function_names)
 
     for tool_def in registry.tool_defs:
         if tool_def.catalog.exposure == "direct":
             if not tool_def.is_native:
-                scoped = assemble_tool_pool(
+                scoped = compile_tool_execution_snapshot(
                     catalog,
                     ToolPoolRequest(
                         mode="chat",

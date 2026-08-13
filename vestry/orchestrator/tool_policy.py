@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from vestry.orchestrator.tool_contract import ToolDef
-from vestry.orchestrator.tool_pool import ToolPoolRequest
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    tool_pool_request_from_payload,
+    tool_pool_request_payload,
+)
+from vestry.runtime.json_types import freeze_json_value
 from vestry.runtime.loop_state import ResponsesLoopState
 
 PermissionDecisionType = Literal["allow", "ask", "deny", "passthrough"]
@@ -38,6 +44,8 @@ class PendingToolPermission:
     wire_tool_name: str
     effective_tool_name: str
     tool_ref: str
+    tool_snapshot_id: str
+    tool_pool_request: Mapping[str, Any]
     arguments: dict[str, Any]
     previous_response_id: str
     provider: str
@@ -56,6 +64,16 @@ class PendingToolPermission:
     raw_arguments: str | None = None
 
     def __post_init__(self) -> None:
+        if not self.tool_snapshot_id.startswith("sha256:"):
+            raise ValueError("Pending tool permission requires a tool snapshot id")
+        canonical_request = freeze_json_value(
+            tool_pool_request_payload(
+                tool_pool_request_from_payload(self.tool_pool_request)
+            )
+        )
+        if not isinstance(canonical_request, Mapping):
+            raise TypeError("Pending tool permission request must be a JSON object")
+        object.__setattr__(self, "tool_pool_request", canonical_request)
         object.__setattr__(self, "arguments", dict(self.arguments))
         object.__setattr__(
             self,
@@ -308,10 +326,11 @@ class ToolPermissionRule:
         ):
             return False
 
-        if self.read_only is not None:
-            is_read_only = bool(semantics.is_read_only(context.request_ctx))
-            if is_read_only is not self.read_only:
-                return False
+        if (
+            self.read_only is not None
+            and context.tool_def.is_read_only is not self.read_only
+        ):
+            return False
 
         if self.open_world is not None:
             is_open_world = bool(semantics.is_open_world(context.request_ctx))
@@ -393,7 +412,7 @@ class AutomationToolPolicyEngine:
                 rule_id="automation-tool-not-enabled",
             )
 
-        if bool(context.tool_def.semantics.is_read_only(context.request_ctx)):
+        if context.tool_def.is_read_only:
             return PermissionDecision.allow()
 
         for raw_grant in context.request_ctx.automation_grants:
@@ -414,7 +433,7 @@ class AutomationToolPolicyEngine:
         raw_grant: object,
         context: ToolPermissionContext,
     ) -> bool:
-        if not isinstance(raw_grant, dict):
+        if not isinstance(raw_grant, Mapping):
             return False
         if raw_grant.get("tool_name") != context.tool_name:
             return False
@@ -422,7 +441,7 @@ class AutomationToolPolicyEngine:
         if not isinstance(actions, (list, tuple, set)) or "invoke" not in actions:
             return False
         raw_scope = raw_grant.get("resource_scope", raw_grant.get("scope", {}))
-        if not isinstance(raw_scope, dict):
+        if not isinstance(raw_scope, Mapping):
             return False
         for key, expected in raw_scope.items():
             actual = (

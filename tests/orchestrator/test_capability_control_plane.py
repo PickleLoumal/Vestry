@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from vestry.infrastructure.clients.responses_types import (
@@ -12,13 +14,22 @@ from vestry.orchestrator.tool_contract import (
     ToolDef,
     ToolPermissionSpec,
     ToolSemanticsSpec,
+    mark_runtime_tool_handler_wrapper,
 )
 from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
-    resolve_effective_tool_call,
+)
+from vestry.orchestrator.tool_invocation import (
+    resolve_effective_tool_call as _resolve_effective_tool_call,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
-from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    compile_tool_execution_snapshot,
+)
+from vestry.orchestrator.tool_pool import (
+    ToolRegistry as _ToolRegistry,
+)
 from vestry.orchestrator.tool_runtime_state import (
     DiscoveredCapability,
     ToolRuntimeState,
@@ -28,6 +39,78 @@ from vestry.orchestrator.tool_search import build_tool_search_handler
 
 async def _handler(arguments: dict[str, object]) -> dict[str, object]:
     return {"arguments": arguments}
+
+
+def _open_object_schema_paths(value: object, path: str = "$") -> tuple[str, ...]:
+    paths: list[str] = []
+    if isinstance(value, dict):
+        if (
+            value.get("type") == "object"
+            and value.get("additionalProperties") is not False
+            and not isinstance(value.get("additionalProperties"), dict)
+        ):
+            paths.append(path)
+        for key, item in value.items():
+            paths.extend(_open_object_schema_paths(item, f"{path}.{key}"))
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            paths.extend(_open_object_schema_paths(item, f"{path}[{index}]"))
+    return tuple(paths)
+
+
+def ToolRegistry(
+    tool_defs: tuple[ToolDef, ...] | None = None,
+    **kwargs: object,
+) -> _ToolRegistry:
+    """Build valid catalog fixtures for invocation-focused tests."""
+
+    raw_defs = tool_defs
+    if raw_defs is None:
+        raw_defs = kwargs["tool_defs"]  # type: ignore[assignment]
+    return _ToolRegistry(
+        tuple(
+            replace(
+                tool_def,
+                catalog=replace(
+                    tool_def.catalog,
+                    open_input_schema_paths=tuple(
+                        dict.fromkeys(
+                            (
+                                *tool_def.catalog.open_input_schema_paths,
+                                *_open_object_schema_paths(tool_def.input_schema),
+                            )
+                        )
+                    ),
+                ),
+                display=(
+                    replace(tool_def.display, capability_kind="read")
+                    if tool_def.display.capability_kind is None
+                    else tool_def.display
+                ),
+            )
+            for tool_def in raw_defs
+        )
+    )
+
+
+def resolve_effective_tool_call(
+    *,
+    registry: _ToolRegistry,
+    runtime_state: ToolRuntimeState,
+    provider: str | None = None,
+    enabled_tool_names: frozenset[str] = frozenset(),
+    request_ctx: ToolPoolRequest | None = None,
+    **kwargs: object,
+):
+    request = request_ctx or ToolPoolRequest(
+        provider=provider,
+        enabled_tool_names=enabled_tool_names,
+    )
+    return _resolve_effective_tool_call(
+        snapshot=compile_tool_execution_snapshot(registry, request),
+        runtime_state=runtime_state,
+        **kwargs,
+    )
 
 
 def test_catalog_exposes_versioned_refs_and_stable_schema_digests() -> None:
@@ -51,8 +134,8 @@ def test_catalog_exposes_versioned_refs_and_stable_schema_digests() -> None:
 
     assert tool.tool_ref == "travel_scenario_compare@3"
     assert tool.schema_digest.startswith("sha256:")
-    assert registry.resolve_ref(tool.tool_ref) is tool
-    assert registry.get("trip_compare") is tool
+    assert registry.resolve_ref(tool.tool_ref).tool_ref == tool.tool_ref
+    assert registry.get("trip_compare").tool_ref == tool.tool_ref
     assert registry.catalog_revision.startswith("sha256:")
 
 
@@ -153,7 +236,7 @@ def test_use_tool_resolves_to_granted_target_and_validates_target_schema() -> No
     assert resolved.effective_tool_name == target.name
     assert resolved.tool_ref == target.tool_ref
     assert resolved.arguments == {"budget": 5000}
-    assert resolved.tool_def is target
+    assert resolved.tool_def.tool_ref == target.tool_ref
 
 
 def test_use_tool_accepts_bare_name_after_versioned_discovery_grant() -> None:
@@ -705,7 +788,6 @@ def test_use_tool_chat_discovery_grant_preserves_tool_owned_enablement() -> None
 
 def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
     from vestry.orchestrator.tool_scheduler import BufferedToolCall
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
     from vestry.runtime.loop.model_loop import ModelToolLoop
 
@@ -728,11 +810,7 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
     state = ToolRuntimeState()
     loop = ModelToolLoop(
         client=object(),
-        tool_registry=ResponseToolRegistry(
-            tools=[],
-            custom_tool_handlers={},
-            tool_defs=capability_registry.tool_defs,
-        ),
+        tool_registry=compile_tool_execution_snapshot(capability_registry),
         tool_runtime_state=state,
     )
     raw_grant = {
@@ -857,7 +935,6 @@ def test_use_tool_requires_fresh_search_after_catalog_revision_changes() -> None
 
 async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
     from vestry.orchestrator.tool_search import build_tool_search_handler
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
 
@@ -932,18 +1009,22 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
             return stream()
 
     client = Client()
-    registry = ResponseToolRegistry(
-        tools=[search.render_tool(), use_tool.render_tool()],
-        custom_tool_handlers={
-            "tool_search": search_handler,
-            target.name: target_handler,
-        },
-        tool_defs=all_defs,
-        request_ctx=ToolPoolRequest(
+    compiled = compile_tool_execution_snapshot(
+        ToolRegistry(all_defs),
+        ToolPoolRequest(
             provider="glm",
             mode="chat",
             enabled_tool_names=frozenset({"tool_search", "use_tool"}),
         ),
+    )
+    registry = compiled.with_runtime_handlers(
+        {
+            target.name: target_handler,
+            "tool_search": mark_runtime_tool_handler_wrapper(
+                search_handler,
+                origin=search.custom_handler,
+            ),
+        }
     )
     events = [
         event
@@ -952,7 +1033,6 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
         ).run(
             model="glm-test",
             input=[{"role": "user", "content": "compare a trip"}],
-            tools=registry.tools,
         )
     ]
 
@@ -977,7 +1057,6 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
 
 async def test_repeated_tool_searches_follow_codex_and_execute_normally(
 ) -> None:
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
 
@@ -1033,15 +1112,22 @@ async def test_repeated_tool_searches_follow_codex_and_execute_normally(
             return stream()
 
     client = Client()
-    registry = ResponseToolRegistry(
-        tools=[search.render_tool(), use_tool.render_tool()],
-        custom_tool_handlers={"tool_search": search_handler},
-        tool_defs=(*targets, search, use_tool),
-        request_ctx=ToolPoolRequest(
+    compiled = compile_tool_execution_snapshot(
+        ToolRegistry((*targets, search, use_tool)),
+        ToolPoolRequest(
             provider="glm",
             mode="chat",
             enabled_tool_names=frozenset({"tool_search", "use_tool"}),
         ),
+    )
+    registry = compiled.with_runtime_handlers(
+        {
+            **{target.name: target.custom_handler for target in targets},
+            "tool_search": mark_runtime_tool_handler_wrapper(
+                search_handler,
+                origin=search.custom_handler,
+            ),
+        }
     )
 
     events = [
@@ -1052,7 +1138,6 @@ async def test_repeated_tool_searches_follow_codex_and_execute_normally(
         ).run(
             model="glm-test",
             input=[{"role": "user", "content": "compare tools"}],
-            tools=registry.tools,
         )
     ]
 
@@ -1072,7 +1157,6 @@ def test_direct_and_use_tool_apply_the_same_target_permission_policy() -> None:
     from dataclasses import replace
 
     from vestry.infrastructure.clients.responses_types import ResponseToolCall
-    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.loop.model_loop import ModelToolLoop
 
     target = ToolDef(
@@ -1087,10 +1171,8 @@ def test_direct_and_use_tool_apply_the_same_target_permission_policy() -> None:
     )
 
     def buffered(tool_def: ToolDef, state: ToolRuntimeState, item: ResponseToolCall):
-        registry = ResponseToolRegistry(
-            tools=[],
-            custom_tool_handlers={tool_def.name: _handler},
-            tool_defs=(tool_def,),
+        registry = compile_tool_execution_snapshot(
+            ToolRegistry((tool_def,)),
         )
         return ModelToolLoop(
             client=object(),

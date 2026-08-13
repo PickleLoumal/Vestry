@@ -40,6 +40,7 @@ from vestry.application.services.quant_tool_contract import (
     quant_tool_output_schema,
     validate_quant_tool_result,
 )
+from vestry.domain.financial_scenarios import HISTORICAL_DRAWDOWN_SCENARIOS
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
@@ -69,7 +70,6 @@ from vestry.orchestrator.tools.model_projection import (
     project_formula_for_model,
     project_goal_result_for_model,
     project_merchant_spending_summary_for_model,
-    project_quant_accounts_for_model,
     project_subscriptions_for_model,
     project_transactions_query_for_model,
     project_upcoming_payments_for_model,
@@ -814,7 +814,16 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                         "(currency code or pair key → rate vs ledger reporting currency)."
                     ),
                 },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": (
+                        "Required user-local YYYY-MM-DD analysis date. It anchors "
+                        "cash flow, balances, MTD comparisons, resilience, and scope."
+                    ),
+                },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -832,9 +841,21 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 "include_breakdown": {
                     "type": "boolean",
                     "default": False,
-                    "description": "Include per-account asset/liability breakdown.",
+                    "description": (
+                        "Include per-account asset/liability breakdown. Aggregate "
+                        "financial structure is returned whenever available."
+                    ),
+                },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": (
+                        "Required user-local YYYY-MM-DD position date. It is passed "
+                        "to the ledger query and persisted in query_scope for replay."
+                    ),
                 },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -876,7 +897,8 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "description": (
                         "Comparison baseline: prev_period for the immediately preceding "
                         "equal-length window, or yoy for the prior-year same window. "
-                        "Omit to disable comparison."
+                        "Requires a bounded relative period or both start_date and "
+                        "end_date. Omit to disable comparison."
                     ),
                 },
                 "categories": {
@@ -967,7 +989,8 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "description": (
                         "Comparison baseline: prev_period for the immediately preceding "
                         "equal-length window, or yoy for the prior-year same window. "
-                        "Omit to disable comparison."
+                        "Requires a bounded relative period or both start_date and "
+                        "end_date. Omit to disable comparison."
                     ),
                 },
                 "categories": {
@@ -1032,7 +1055,16 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "default": 6,
                     "description": "Number of recent calendar months to include (most recent first in series).",
                 },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": (
+                        "Required user-local YYYY-MM-DD analysis cut-off. It anchors "
+                        "both the ledger window and persisted query_scope."
+                    ),
+                },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -1089,10 +1121,12 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "expense_amount": {
                     "type": "number",
+                    "exclusiveMinimum": 0,
                     "description": "Purchase amount in expense_currency.",
                 },
                 "expense_currency": {
                     "type": "string",
+                    "pattern": "^[A-Z]{3}$",
                     "description": (
                         "Optional ISO currency code for expense_amount. When omitted, "
                         "the Settings reporting currency is used."
@@ -1100,11 +1134,17 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 },
                 "fx_rate": {
                     "type": "number",
-                    "default": 1.0,
-                    "description": "Multiply amount by this to reach ledger reporting currency (1.0 if already reporting currency).",
+                    "exclusiveMinimum": 0,
+                    "description": (
+                        "Multiply amount by this to reach ledger reporting currency. "
+                        "Required when expense_currency differs from the ledger "
+                        "reporting currency; omitted same-currency expenses use 1.0."
+                    ),
                 },
                 "safety_margin_pct": {
                     "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
                     "default": 0.05,
                     "description": "Extra buffer fraction (e.g. 0.05 = 5%) applied in affordability logic.",
                 },
@@ -1127,24 +1167,11 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "scenario": {
                     "type": "string",
+                    "enum": list(HISTORICAL_DRAWDOWN_SCENARIOS),
                     "default": "2020_covid",
                     "description": "Built-in crisis scenario identifier (e.g. 2020_covid, 2008_gfc).",
                 },
             },
-            "additionalProperties": False,
-        },
-    ),
-    _function_tool(
-        name="quant_get_accounts",
-        description=(
-            "Legacy read for canonical expense category names from the ledger. It does "
-            "not return financial accounts, balances, hierarchy metadata, or transaction "
-            "totals. Use ledger_accounts_read for the chart of accounts and "
-            "quant_get_balance for balance-sheet totals."
-        ),
-        parameters={
-            "type": "object",
-            "properties": {},
             "additionalProperties": False,
         },
     ),
@@ -1349,8 +1376,8 @@ _CASHFLOW_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="cashflow_project_runway",
         description=(
-            "Deterministic runway projection (base / optimistic / pessimistic paths) via "
-            "the Cashflower engine. Omit numeric inputs to pull liquid assets, income, "
+            "Deterministic runway projection with base and sensitivity-band paths. "
+            "Omit numeric inputs to pull liquid assets, income, "
             "and expenses from the ledger; pass overrides only when the user gives "
             "explicit figures."
         ),
@@ -1374,11 +1401,6 @@ _CASHFLOW_TOOLS: list[dict[str, Any]] = [
                 "monthly_burn": {
                     "type": "number",
                     "description": "Optional: override burn rate if different from expense.",
-                },
-                "scenarios": {
-                    "type": "array",
-                    "items": {"type": "object"},
-                    "description": "Additional what-if scenarios.",
                 },
             },
             "additionalProperties": False,
@@ -1559,6 +1581,7 @@ _RISK_TOOLS: list[dict[str, Any]] = [
                 },
                 "scenario": {
                     "type": "string",
+                    "enum": list(HISTORICAL_DRAWDOWN_SCENARIOS),
                     "default": "2020_covid",
                     "description": "Historical stress id (same naming as quant_analyze_drawdown).",
                 },
@@ -2162,7 +2185,6 @@ def _results_spec_for(name: str) -> ToolResultSpec:
             validate_output = _quant_output_validator(name)
             model_projector = {
                 "quant_get_budget_diagnostics": project_budget_diagnostics_for_model,
-                "quant_get_accounts": project_quant_accounts_for_model,
                 "quant_account_snapshot": project_account_snapshot_for_model,
                 "quant_eval_formula": project_formula_for_model,
             }.get(name)
@@ -2206,6 +2228,22 @@ def _custom_tool_def(
         input_schema=dict(tool_schema.get("parameters") or {}),
         handler=handler,
         description_builder=description,
+        catalog=ToolCatalogSpec(
+            open_input_schema_paths={
+                "cashflow_simulate_life_event": (
+                    "$.properties.event_params",
+                ),
+                "risk_portfolio_analysis": (
+                    "$.properties.historical_returns",
+                ),
+                "risk_optimize_allocation": (
+                    "$.properties.historical_returns",
+                ),
+                "propose_installment": (
+                    "$.properties.conversion_context",
+                ),
+            }.get(name, ()),
+        ),
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),
             group=group,
@@ -2274,7 +2312,6 @@ def _bookkeeping_suggest_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: True,
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
@@ -2351,7 +2388,6 @@ def _ledger_read_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: True,
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
@@ -2414,7 +2450,6 @@ def _ask_user_question_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: True,
             requires_user_interaction=True,
         ),
         permissions=ToolPermissionSpec(),
@@ -2471,7 +2506,6 @@ def _remember_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: False,
             requires_user_interaction=False,
         ),
         permissions=ToolPermissionSpec(),
@@ -2511,7 +2545,6 @@ def _proposal_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: False,
             requires_user_interaction=False,
         ),
         permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
@@ -2533,6 +2566,11 @@ def _proposal_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             permission_class="write",
+            open_input_schema_paths=(
+                ("$.properties.conversion_context",)
+                if name == "propose_installment"
+                else ()
+            ),
             resource_claims=_write_claim(
                 "ledger",
                 "ledger_id",
@@ -2559,7 +2597,6 @@ def _proposal_lookup_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: True,
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
@@ -2673,6 +2710,7 @@ def _use_tool_def() -> ToolDef:
             namespace="runtime",
             exposure="direct",
             permission_class="dynamic",
+            open_input_schema_paths=("$.properties.arguments",),
         ),
         display=ToolDisplaySpec(
             user_facing_name="Use capability",
@@ -2780,7 +2818,10 @@ def _native_tool_defs() -> tuple[ToolDef, ...]:
             input_schema={},
             handler=NativeToolAdapter(name="code_interpreter"),
             description_builder="Run sandboxed code for analysis tasks.",
-            semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+            catalog=ToolCatalogSpec(
+                namespace="provider",
+                permission_class="write",
+            ),
             display=ToolDisplaySpec(
                 user_facing_name="Code Interpreter",
                 group="native",

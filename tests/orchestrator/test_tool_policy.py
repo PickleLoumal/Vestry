@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from vestry.orchestrator.tool_contract import (
+    ToolCatalogSpec,
     ToolDef,
     ToolPermissionSpec,
     ToolSemanticsSpec,
@@ -80,7 +81,7 @@ def test_policy_rules_can_deny_specific_tools() -> None:
         input_schema={},
         handler=_noop_handler,
         description_builder="Execute code.",
-        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+        catalog=ToolCatalogSpec(permission_class="write"),
     )
 
     decision = engine.evaluate(_context_for(tool))
@@ -120,7 +121,7 @@ def test_automation_policy_allows_matching_mutating_grant() -> None:
         name="dream_profile_commit",
         input_schema={"type": "object", "properties": {}},
         handler=_noop_handler,
-        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+        catalog=ToolCatalogSpec(permission_class="write"),
     )
     engine = AutomationToolPolicyEngine()
 
@@ -146,7 +147,7 @@ def test_automation_policy_rejects_grant_without_invoke_action() -> None:
         name="write_account_note",
         input_schema={"type": "object", "properties": {}},
         handler=_noop_handler,
-        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+        catalog=ToolCatalogSpec(permission_class="write"),
     )
 
     decision = AutomationToolPolicyEngine().evaluate(
@@ -198,7 +199,7 @@ def test_automation_policy_asks_when_resource_scope_does_not_match() -> None:
         name="write_account_note",
         input_schema={"type": "object", "properties": {}},
         handler=_noop_handler,
-        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+        catalog=ToolCatalogSpec(permission_class="write"),
     )
     engine = AutomationToolPolicyEngine()
 
@@ -224,7 +225,7 @@ def test_automation_grant_cannot_override_explicit_tool_denial() -> None:
         name="dangerous_write",
         input_schema={"type": "object", "properties": {}},
         handler=_noop_handler,
-        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+        catalog=ToolCatalogSpec(permission_class="write"),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _context: PermissionDecision.deny(
                 reason="Globally disabled",
@@ -249,7 +250,7 @@ def test_automation_passthrough_checker_cannot_bypass_grant_requirement() -> Non
         name="future_mutating_tool",
         input_schema={"type": "object", "properties": {}},
         handler=_noop_handler,
-        semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+        catalog=ToolCatalogSpec(permission_class="write"),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _context: PermissionDecision.passthrough(
                 reason="No global decision",
