@@ -49,6 +49,189 @@ def test_quant_balance_contract_rejects_arbitrary_nested_payload() -> None:
     assert schema["properties"]["balance"]["$ref"].endswith("/QuantBalance")
 
 
+def test_quant_balance_contract_accepts_installment_commitments() -> None:
+    from vestry.application.services.quant_tool_contract import (
+        make_quant_query_scope,
+        validate_quant_tool_result,
+    )
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    scope = make_quant_query_scope(
+        ledger_id="ledger-quant-contract",
+        tool_name="quant_get_balance",
+        as_of="2026-08-13",
+        timezone="Asia/Hong_Kong",
+        reporting_currency="HKD",
+        arguments={"include_breakdown": True},
+    )
+    result = validate_quant_tool_result(
+        "quant_get_balance",
+        {
+            "availability": "available",
+            "query_scope": scope,
+            "scope_fingerprint": scope["scope_fingerprint"],
+            "summary_text": "Balance retrieved.",
+            "reporting_currency": "HKD",
+            "claim_constraints": [],
+            "balance": {
+                "total_assets": 120_000.0,
+                "total_liabilities": 25_000.0,
+                "net_worth": 95_000.0,
+                "liquid_assets": 40_000.0,
+                "currency": "HKD",
+                "financial_structure": {
+                    "liquid_assets": 40_000.0,
+                    "other_debt": 25_000.0,
+                    "installment_commitments": 8_000.0,
+                },
+            },
+        },
+    )
+
+    assert (
+        result["balance"]["financial_structure"]["installment_commitments"]
+        == 8_000.0
+    )
+    evidence = _attach_evidence("quant_get_balance", result)["evidence"]
+    commitment = next(
+        item for item in evidence if item["label"] == "Installment Commitments"
+    )
+    assert commitment["locator"] == (
+        "balance.financial_structure.installment_commitments"
+    )
+
+
+def test_quant_balance_contract_rejects_negative_installment_commitments() -> None:
+    from pydantic import ValidationError
+
+    from vestry.application.services.quant_tool_contract import (
+        make_quant_query_scope,
+        validate_quant_tool_result,
+    )
+
+    scope = make_quant_query_scope(
+        ledger_id="ledger-negative-installment",
+        tool_name="quant_get_balance",
+        as_of="2026-08-13",
+        timezone="Asia/Hong_Kong",
+        reporting_currency="HKD",
+        arguments={},
+    )
+
+    with pytest.raises(ValidationError):
+        validate_quant_tool_result(
+            "quant_get_balance",
+            {
+                "availability": "available",
+                "query_scope": scope,
+                "scope_fingerprint": scope["scope_fingerprint"],
+                "summary_text": "Balance retrieved.",
+                "reporting_currency": "HKD",
+                "claim_constraints": [],
+                "balance": {
+                    "total_assets": 10_000.0,
+                    "total_liabilities": 1_000.0,
+                    "net_worth": 9_000.0,
+                    "liquid_assets": 5_000.0,
+                    "currency": "HKD",
+                    "financial_structure": {
+                        "liquid_assets": 5_000.0,
+                        "installment_commitments": -1.0,
+                    },
+                },
+            },
+        )
+
+
+def test_quant_balance_contract_rejects_scope_currency_mismatch() -> None:
+    from pydantic import ValidationError
+
+    from vestry.application.services.quant_tool_contract import (
+        make_quant_query_scope,
+        validate_quant_tool_result,
+    )
+
+    scope = make_quant_query_scope(
+        ledger_id="ledger-currency-mismatch",
+        tool_name="quant_get_balance",
+        as_of="2026-08-13",
+        timezone="Asia/Hong_Kong",
+        reporting_currency="USD",
+        arguments={"as_of": "2026-08-13"},
+    )
+
+    with pytest.raises(ValidationError, match="reporting currency"):
+        validate_quant_tool_result(
+            "quant_get_balance",
+            {
+                "availability": "available",
+                "query_scope": scope,
+                "scope_fingerprint": scope["scope_fingerprint"],
+                "summary_text": "Balance retrieved.",
+                "reporting_currency": "USD",
+                "claim_constraints": [],
+                "balance": {
+                    "total_assets": 10_000.0,
+                    "total_liabilities": 1_000.0,
+                    "net_worth": 9_000.0,
+                    "liquid_assets": 5_000.0,
+                    "currency": "EUR",
+                },
+            },
+        )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"expense_amount": 0.0},
+        {"expense_amount": -1.0},
+        {"expense_amount": 100.0, "fx_rate": 0.0},
+        {"expense_amount": 100.0, "safety_margin_pct": -0.01},
+        {"expense_amount": 100.0, "safety_margin_pct": 1.01},
+        {"expense_amount": 100.0, "expense_currency": "usd"},
+    ],
+)
+def test_spending_tool_schema_rejects_invalid_financial_inputs(
+    arguments: dict[str, object],
+) -> None:
+    from vestry.orchestrator.tool_contract import ToolDef
+    from vestry.orchestrator.tool_invocation import (
+        ToolInvocationResolutionError,
+        validate_tool_arguments,
+    )
+    from vestry.orchestrator.tools.spec import _QUANT_TOOLS
+
+    schema = next(
+        tool["parameters"]
+        for tool in _QUANT_TOOLS
+        if tool["name"] == "quant_simulate_spending"
+    )
+    tool_def = ToolDef(
+        name="quant_simulate_spending",
+        input_schema=schema,
+        handler=None,
+    )
+
+    with pytest.raises(ToolInvocationResolutionError):
+        validate_tool_arguments(tool_def, arguments)
+
+
+def test_runway_tool_does_not_advertise_unimplemented_cashflower_scenarios() -> None:
+    import inspect
+
+    from vestry.agents.quant.engines.cashflow import CashFlowEngine
+    from vestry.orchestrator.tools.spec import _CASHFLOW_TOOLS
+
+    tool = next(
+        item for item in _CASHFLOW_TOOLS if item["name"] == "cashflow_project_runway"
+    )
+
+    assert "scenarios" not in tool["parameters"]["properties"]
+    assert "Cashflower" not in tool["description"]
+    assert "scenarios" not in inspect.signature(CashFlowEngine.project_runway).parameters
+
+
 class _StubSqlRepo:
     def __init__(self, ledger_id: str = "ledger-quant-test") -> None:
         self.cashflow_calls: list[int] = []
@@ -158,6 +341,87 @@ class _StubSqlRepo:
                 },
             ],
         }
+
+
+class _InstallmentBalanceRepo(_StubSqlRepo):
+    async def get_net_worth(self, avg_monthly_expense: float | None = None):
+        _ = avg_monthly_expense
+        return {
+            "net_worth": 95_000.0,
+            "total_assets": 120_000.0,
+            "total_liabilities": 25_000.0,
+            "reporting_currency": "HKD",
+            "assets_breakdown": [],
+            "financial_structure": {
+                "operational_net_worth": 103_000.0,
+                "liquidity_coverage": {
+                    "state": "unavailable",
+                    "months": None,
+                    "liquid_assets": 40_000.0,
+                    "average_monthly_expense": None,
+                    "reason": "missing_expense_baseline",
+                },
+                "debt_quality_score": 0.0,
+                "mortgage_debt": 0.0,
+                "other_debt": 25_000.0,
+                "installment_commitments": 8_000.0,
+                "liquid_assets": 40_000.0,
+                "diagnosis_tags": [],
+            },
+        }
+
+
+@pytest.mark.asyncio
+async def test_balance_default_includes_aggregate_financial_structure() -> None:
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    result = await build_quant_handlers(
+        SimpleNamespace(sql_repo=_InstallmentBalanceRepo())
+    )["quant_get_balance"]({})
+
+    assert result["balance"]["financial_structure"][
+        "installment_commitments"
+    ] == 8_000.0
+    commitment = next(
+        item for item in result["evidence"] if item["label"] == "Installment Commitments"
+    )
+    assert commitment["quantity"]["decimal_value"] == "8000.0"
+    assert commitment["quantity"]["currency"] == "HKD"
+
+
+@pytest.mark.asyncio
+async def test_balance_as_of_is_executed_and_scoped_at_the_same_date() -> None:
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    class _HistoricalBalanceRepo(_InstallmentBalanceRepo):
+        received_as_of: date | None = None
+
+        async def get_net_worth(
+            self,
+            avg_monthly_expense: float | None = None,
+            *,
+            as_of: date | None = None,
+        ):
+            self.received_as_of = as_of
+            return await super().get_net_worth(avg_monthly_expense)
+
+    repo = _HistoricalBalanceRepo()
+    result = await build_quant_handlers(SimpleNamespace(sql_repo=repo))[
+        "quant_get_balance"
+    ]({"as_of": "2026-07-31"})
+
+    assert repo.received_as_of == date(2026, 7, 31)
+    assert result["query_scope"]["as_of"] == "2026-07-31"
+    assert result["query_scope"]["arguments"]["as_of"] == "2026-07-31"
+
+    from vestry.orchestrator.tools.spec import _QUANT_TOOLS
+
+    balance_schema = next(
+        tool["parameters"]
+        for tool in _QUANT_TOOLS
+        if tool["name"] == "quant_get_balance"
+    )
+    assert "as_of" in balance_schema["required"]
 
 
 class _StubCashflowEngine:
@@ -426,6 +690,8 @@ async def test_expense_tool_compares_categories_across_equal_periods() -> None:
                     "prev_total": 120.0,
                     "change_amount": 110.0,
                     "change_pct": 91.67,
+                    "percentage_state": "available",
+                    "percentage_unavailable_reason": None,
                 },
             }
 
@@ -508,6 +774,37 @@ async def test_cashflow_tool_publishes_monthly_and_window_net_evidence() -> None
 
 
 @pytest.mark.asyncio
+async def test_cashflow_as_of_is_executed_and_scoped_at_the_same_date() -> None:
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    class _HistoricalCashflowRepo(_StubSqlRepo):
+        received_window = None
+
+        async def get_monthly_cashflow(self, months: int = 6, *, window=None):
+            self.received_window = window
+            return await super().get_monthly_cashflow(months, window=window)
+
+    repo = _HistoricalCashflowRepo()
+    result = await build_quant_handlers(SimpleNamespace(sql_repo=repo))[
+        "quant_get_cashflow"
+    ]({"months": 2, "as_of": "2026-07-31"})
+
+    assert repo.received_window.as_of == date(2026, 7, 31)
+    assert result["cash_flow_window"]["as_of"] == "2026-07-31"
+    assert result["query_scope"]["as_of"] == "2026-07-31"
+    assert result["query_scope"]["arguments"]["as_of"] == "2026-07-31"
+
+    from vestry.orchestrator.tools.spec import _QUANT_TOOLS
+
+    cashflow_schema = next(
+        tool["parameters"]
+        for tool in _QUANT_TOOLS
+        if tool["name"] == "quant_get_cashflow"
+    )
+    assert "as_of" in cashflow_schema["required"]
+
+
+@pytest.mark.asyncio
 async def test_spending_simulation_handler_publishes_currency_evidence() -> None:
     """The real nested simulation result must survive the Chat tool boundary."""
     from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
@@ -563,6 +860,43 @@ async def test_spending_simulation_handler_publishes_currency_evidence() -> None
 
 
 @pytest.mark.asyncio
+async def test_drawdown_impl_matches_quant_agent_use_sql_contract() -> None:
+    import inspect
+
+    from vestry.agents.quant.agent import QuantAgent
+    from vestry.agents.quant.tools import quant_analyze_drawdown_impl
+
+    assert "use_sql" in inspect.signature(
+        QuantAgent.analyze_historical_drawdown
+    ).parameters
+
+    class _Agent:
+        sql_repo = _StubSqlRepo()
+
+        def __init__(self) -> None:
+            self.call: dict[str, object] | None = None
+
+        async def analyze_historical_drawdown(
+            self,
+            *,
+            scenario: str,
+            use_sql: bool,
+        ) -> dict[str, object]:
+            self.call = {"scenario": scenario, "use_sql": use_sql}
+            return {"scenario_id": scenario}
+
+    agent = _Agent()
+    result = await quant_analyze_drawdown_impl(
+        agent,
+        scenario="2008_gfc",
+        use_sql=True,
+    )
+
+    assert agent.call == {"scenario": "2008_gfc", "use_sql": True}
+    assert result["scenario_id"] == "2008_gfc"
+
+
+@pytest.mark.asyncio
 async def test_empty_cashflow_emits_availability_without_zero_facts() -> None:
     from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
 
@@ -586,3 +920,106 @@ async def test_empty_cashflow_emits_availability_without_zero_facts() -> None:
     assert [item["label"] for item in out["evidence"]] == ["Data availability"]
     assert out["evidence"][0]["display_value"] == "Empty"
     assert out["evidence"][0]["quantity"] is None
+
+
+@pytest.mark.asyncio
+async def test_missing_account_snapshot_returns_normalized_empty_envelope() -> None:
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    out = await build_quant_handlers(
+        SimpleNamespace(sql_repo=_StubSqlRepo())
+    )["quant_account_snapshot"]({})
+
+    assert out["availability"] == "empty"
+    assert out["health"]["status"] == "empty"
+    assert out["health"]["user_action_required"] == "select_account"
+    assert out["query_scope"]["tool_name"] == "quant_account_snapshot"
+    assert out["account"] is None
+    assert [item["label"] for item in out["evidence"]] == ["Data availability"]
+    assert out["evidence"][0]["quantity"] is None
+
+
+@pytest.mark.asyncio
+async def test_zero_filled_cashflow_without_transactions_is_empty() -> None:
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    class _ZeroFilledRepo(_StubSqlRepo):
+        async def get_monthly_cashflow(self, months: int = 6, *, window=None):
+            periods = window.periods if window is not None else ("2026-05",)
+            return [
+                {
+                    "period": period,
+                    "income": 0.0,
+                    "expense": 0.0,
+                    "net": 0.0,
+                    "is_partial": False,
+                    "transaction_count": 0,
+                }
+                for period in periods
+            ]
+
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
+
+    result = await build_quant_handlers(
+        SimpleNamespace(sql_repo=_ZeroFilledRepo())
+    )["quant_get_cashflow"]({"months": 3})
+
+    assert result["availability"] == "empty"
+    assert result["health"]["status"] == "empty"
+    assert [item["label"] for item in result["evidence"]] == ["Data availability"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool_name", "total_key", "list_key"),
+    [
+        ("quant_get_expenses", "total_expense", "categories"),
+        ("quant_get_income", "total_income", "sources"),
+    ],
+)
+async def test_empty_flow_breakdown_has_typed_empty_availability(
+    tool_name: str,
+    total_key: str,
+    list_key: str,
+) -> None:
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    class _EmptyFlowRepo(_StubSqlRepo):
+        @staticmethod
+        def _result() -> dict[str, object]:
+            return {
+                "period": "2026-07-01 to 2026-07-31",
+                "start_date": "2026-07-01",
+                "end_date": "2026-07-31",
+                total_key: 0.0,
+                list_key: [],
+                "currency": "HKD",
+                "source_transaction_count": 0,
+                "matched_transaction_count": 0,
+                "filters": {
+                    "categories": None,
+                    "exclude_categories": None,
+                    "min_amount": None,
+                    "max_amount": None,
+                    "group_by": "category",
+                    "sort_by": "amount",
+                    "category_match": "exact",
+                    "category_view": "full_path",
+                    "exclude_from_ei": True,
+                },
+            }
+
+        async def get_expenses_by_period(self, **_arguments):
+            return self._result()
+
+        async def get_income_by_period(self, **_arguments):
+            return self._result()
+
+    result = await build_quant_handlers(
+        SimpleNamespace(sql_repo=_EmptyFlowRepo())
+    )[tool_name]({})
+
+    assert result["availability"] == "empty"
+    assert result["health"]["status"] == "empty"
+    assert [item["label"] for item in result["evidence"]] == ["Data availability"]

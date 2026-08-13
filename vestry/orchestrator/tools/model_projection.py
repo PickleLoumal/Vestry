@@ -1823,24 +1823,6 @@ def project_merchant_spending_summary_for_model(output: Any) -> Any:
     }
 
 
-def project_quant_accounts_for_model(output: Any) -> Any:
-    """Expose the bounded category-name catalog without its bare count."""
-
-    if not isinstance(output, dict):
-        return output
-    return {
-        "tool_name": output.get("tool_name"),
-        "summary_text": output.get("summary_text")
-        or "Expense category names were retrieved from the ledger.",
-        "availability": output.get("availability"),
-        "categories": [
-            str(category)
-            for category in (output.get("categories") or [])
-            if str(category).strip()
-        ],
-    }
-
-
 def project_account_snapshot_for_model(output: Any) -> Any:
     """Keep account identity beside the existing balance evidence ref."""
 
@@ -2150,7 +2132,6 @@ __all__ = [
     "project_card_statement_for_model",
     "project_formula_for_model",
     "project_goal_result_for_model",
-    "project_quant_accounts_for_model",
     "project_subscriptions_for_model",
     "project_transactions_query_for_model",
     "project_upcoming_payments_for_model",

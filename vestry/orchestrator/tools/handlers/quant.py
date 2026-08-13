@@ -39,7 +39,6 @@ _SUMMARY_TEXT: dict[str, str] = {
     ),
     "quant_simulate_spending": "Spending affordability simulation completed.",
     "quant_analyze_drawdown": "Historical drawdown analysis completed.",
-    "quant_get_accounts": "Expense category names were retrieved from the ledger.",
     "quant_account_snapshot": "The selected account snapshot was retrieved.",
     "quant_eval_formula": "Requested financial formulas were evaluated.",
 }
@@ -405,24 +404,10 @@ def build_quant_handlers(quant_agent) -> dict[str, Any]:
             ),
         )
 
-    async def quant_get_accounts(_arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await _quant_tools().quant_get_accounts_impl(agent=quant_agent)
-        return _attach_evidence(
-            "quant_get_accounts",
-            await _contractualize_quant_result(
-                tool_name="quant_get_accounts",
-                arguments={},
-                result=result,
-                quant_agent=quant_agent,
-            ),
-        )
-
     async def quant_account_snapshot(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await _quant_tools().quant_account_snapshot_impl(
             agent=quant_agent, **arguments
         )
-        if result.get("error") is True:
-            return result
         return _attach_evidence(
             "quant_account_snapshot",
             await _contractualize_quant_result(
@@ -456,7 +441,6 @@ def build_quant_handlers(quant_agent) -> dict[str, Any]:
         "quant_get_budget_diagnostics": quant_get_budget_diagnostics,
         "quant_simulate_spending": quant_simulate_spending,
         "quant_analyze_drawdown": quant_analyze_drawdown,
-        "quant_get_accounts": quant_get_accounts,
         "quant_account_snapshot": quant_account_snapshot,
         "quant_eval_formula": quant_eval_formula,
     }

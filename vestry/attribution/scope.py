@@ -9,6 +9,7 @@ from typing import Any
 
 _LEGACY_SCOPE_FINGERPRINT_LENGTH = 24
 _SHA256_HEX_LENGTH = hashlib.sha256().digest_size * 2
+_QUERY_IDENTITY_FIELDS = frozenset({"tool_name", "arguments"})
 
 
 def canonical_scope_payload(scope: Mapping[str, Any]) -> dict[str, Any]:
@@ -65,6 +66,19 @@ def scope_payload_with_fingerprint(
     }
 
 
+def financial_semantic_scope_payload(scope: Mapping[str, Any]) -> dict[str, Any]:
+    """Remove producer-call identity while retaining financial query semantics."""
+
+    payload = canonical_scope_payload(scope)
+    return canonical_scope_payload(
+        {
+            key: value
+            for key, value in payload.items()
+            if key not in _QUERY_IDENTITY_FIELDS
+        }
+    )
+
+
 def formula_scope_payload(
     scopes: Sequence[Mapping[str, Any]],
     *,
@@ -87,7 +101,9 @@ def formula_scope_payload(
         )
         if fingerprint != expected:
             raise ValueError("formula input scope fingerprint is invalid")
-        unique.setdefault(fingerprint, payload)
+        semantic_payload = financial_semantic_scope_payload(payload)
+        semantic_fingerprint = scope_fingerprint(semantic_payload)
+        unique.setdefault(semantic_fingerprint, semantic_payload)
     normalized_relation = relation.strip().lower()
     if normalized_relation not in {"same_scope", "comparison"}:
         raise ValueError("formula scope relation is invalid")

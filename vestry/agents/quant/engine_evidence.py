@@ -167,78 +167,27 @@ def extract_balance_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
             }
         )
 
-    return _materialize_observations(rows)
-
-
-def extract_deep_scan_balance_evidence(
-    payload: dict[str, Any],
-) -> list[EvidenceObservation]:
-    metrics = payload.get("metrics")
-    metrics_locator = "metrics"
-    if not isinstance(metrics, dict):
-        report = payload.get("report")
-        metrics = report.get("metrics") if isinstance(report, dict) else None
-        metrics_locator = "report.metrics"
-    if not isinstance(metrics, dict):
-        return []
-
-    nw = metrics.get("net_worth")
-    if not isinstance(nw, dict):
-        return []
-
-    currency = str(nw.get("reporting_currency") or _payload_currency(payload))
-
-    structure = nw.get("financial_structure")
-    liquid_assets = (
-        structure.get("liquid_assets") if isinstance(structure, dict) else None
+    structure = bal.get("financial_structure")
+    commitments = _coerce_decimal(
+        structure.get("installment_commitments")
+        if isinstance(structure, dict)
+        else None
     )
-
-    specs = [
-        (
-            "Net Worth",
-            "net_worth",
-            nw.get("net_worth"),
-            f"{metrics_locator}.net_worth.net_worth",
-        ),
-        (
-            "Total Assets",
-            "total_assets",
-            nw.get("total_assets"),
-            f"{metrics_locator}.net_worth.total_assets",
-        ),
-        (
-            "Total Liabilities",
-            "total_liabilities",
-            nw.get("total_liabilities"),
-            f"{metrics_locator}.net_worth.total_liabilities",
-        ),
-        (
-            "Liquid Assets",
-            "liquid_assets",
-            liquid_assets,
-            f"{metrics_locator}.net_worth.financial_structure.liquid_assets",
-        ),
-    ]
-
-    rows: list[dict[str, Any]] = []
-    for label, metric_type, raw, locator in specs:
-        value = _coerce_decimal(raw)
-        if value is None:
-            continue
+    if commitments is not None:
         rows.append(
             {
                 "source": "quant",
                 "kind": "metric",
-                "label": label,
-                "numeric_value": value,
-                "display_value": _fmt_currency(value, currency),
+                "label": "Installment Commitments",
+                "numeric_value": commitments,
+                "display_value": _fmt_currency(commitments, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
-                "locator": locator,
-                "api_endpoint": "quant_deep_scan",
+                "locator": "balance.financial_structure.installment_commitments",
+                "api_endpoint": "ledger_sql/get_net_worth",
                 "group": "balance",
-                "metadata": {"metric_type": metric_type},
+                "metadata": {"metric_type": "installment_commitments"},
             }
         )
 
@@ -504,9 +453,8 @@ def extract_runway_projection_evidence(
                 "scope": "derived",
                 "locator": "base_scenario_months",
                 "calculation_method": (
-                    "Cashflower projection using current income and expense "
-                    "assumptions "
-                    "(base scenario)."
+                    "Deterministic liquid-assets / observed-burn runway "
+                    "with sensitivity bands"
                 ),
             }
         )
@@ -601,6 +549,7 @@ def extract_life_event_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                 "display_value": f"{currency} {monthly:,.2f}/月".strip(),
                 "unit": "currency",
                 "currency": currency or None,
+                "per_unit": "month",
                 "scope": "derived",
                 "locator": "monthly_impact",
             }
@@ -913,18 +862,21 @@ def extract_drawdown_evidence(payload: dict[str, Any]) -> list[EvidenceObservati
 
     loss_pct = _coerce_decimal(payload.get("peak_to_trough_loss_pct"))
     if loss_pct is not None:
+        loss_percent = loss_pct * 100
         rows.append(
             {
                 "source": "calc",
                 "kind": "simulation",
                 "label": f"Peak-to-Trough Loss ({scenario})",
-                "numeric_value": loss_pct * 100 if abs(loss_pct) < 1 else loss_pct,
-                "display_value": _fmt_pct_precise(
-                    loss_pct * 100 if abs(loss_pct) < 1 else loss_pct
-                ),
+                "numeric_value": loss_percent,
+                "display_value": _fmt_pct_precise(loss_percent),
                 "unit": "percent",
                 "scope": "derived",
                 "locator": "peak_to_trough_loss_pct",
+                "metadata": {
+                    "source_unit": "ratio",
+                    "unit_conversion": "multiply_by_100",
+                },
             }
         )
 
@@ -946,35 +898,41 @@ def extract_drawdown_evidence(payload: dict[str, Any]) -> list[EvidenceObservati
 
     mdd = _coerce_decimal(payload.get("max_drawdown"))
     if mdd is not None:
+        mdd_percent = mdd * 100
         rows.append(
             {
                 "source": "calc",
                 "kind": "ratio",
                 "label": f"Max Drawdown ({scenario})",
-                "numeric_value": mdd * 100 if abs(mdd) < 1 else mdd,
-                "display_value": _fmt_pct_precise(mdd * 100 if abs(mdd) < 1 else mdd),
+                "numeric_value": mdd_percent,
+                "display_value": _fmt_pct_precise(mdd_percent),
                 "unit": "percent",
                 "scope": "derived",
                 "locator": "max_drawdown",
+                "metadata": {
+                    "source_unit": "ratio",
+                    "unit_conversion": "multiply_by_100",
+                },
             }
         )
 
     worst_month = _coerce_decimal(payload.get("worst_month_return_pct"))
     if worst_month is not None:
+        worst_month_percent = worst_month * 100
         rows.append(
             {
                 "source": "calc",
                 "kind": "simulation",
                 "label": f"Worst Month ({scenario})",
-                "numeric_value": worst_month * 100
-                if abs(worst_month) < 1
-                else worst_month,
-                "display_value": _fmt_pct_precise(
-                    worst_month * 100 if abs(worst_month) < 1 else worst_month
-                ),
+                "numeric_value": worst_month_percent,
+                "display_value": _fmt_pct_precise(worst_month_percent),
                 "unit": "percent",
                 "scope": "derived",
                 "locator": "worst_month_return_pct",
+                "metadata": {
+                    "source_unit": "ratio",
+                    "unit_conversion": "multiply_by_100",
+                },
             }
         )
 
@@ -995,16 +953,21 @@ def extract_drawdown_evidence(payload: dict[str, Any]) -> list[EvidenceObservati
 
     vol = _coerce_decimal(payload.get("volatility_annualized"))
     if vol is not None:
+        volatility_percent = vol * 100
         rows.append(
             {
                 "source": "calc",
                 "kind": "ratio",
                 "label": "Annualized Volatility",
-                "numeric_value": vol * 100 if abs(vol) < 1 else vol,
-                "display_value": _fmt_pct_precise(vol * 100 if abs(vol) < 1 else vol),
+                "numeric_value": volatility_percent,
+                "display_value": _fmt_pct_precise(volatility_percent),
                 "unit": "percent",
                 "scope": "derived",
                 "locator": "volatility_annualized",
+                "metadata": {
+                    "source_unit": "ratio",
+                    "unit_conversion": "multiply_by_100",
+                },
             }
         )
 
@@ -1031,6 +994,7 @@ def extract_debt_score_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                 "display_value": _fmt_currency(mp, currency),
                 "unit": "currency",
                 "currency": currency or None,
+                "per_unit": "month",
                 "scope": "derived",
                 "locator": "monthly_mortgage_payment",
                 "calculation_method": "Amortization schedule",
@@ -1048,6 +1012,7 @@ def extract_debt_score_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                 "display_value": _fmt_currency(tds, currency) + "/月",
                 "unit": "currency",
                 "currency": currency or None,
+                "per_unit": "month",
                 "scope": "derived",
                 "locator": "total_debt_service",
             }
@@ -1171,55 +1136,56 @@ def extract_prepay_vs_invest_evidence(
 def extract_macro_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
     rows: list[dict[str, Any]] = []
 
+    def ratio_percent_row(
+        *,
+        label: str,
+        value: Decimal,
+        locator: str,
+    ) -> dict[str, Any]:
+        percentage_points = value * Decimal("100")
+        return {
+            "source": "scout",
+            "kind": "metric",
+            "label": label,
+            "numeric_value": percentage_points,
+            "display_value": _fmt_pct_precise(percentage_points),
+            "unit": "percent",
+            "scope": "external_market",
+            "locator": locator,
+            "metadata": {
+                "source_unit": "ratio",
+                "unit_conversion": "multiply_by_100",
+            },
+        }
+
     inflation = _coerce_decimal(payload.get("inflation_rate"))
     if inflation is not None:
         rows.append(
-            {
-                "source": "scout",
-                "kind": "metric",
-                "label": "Inflation Rate (CPI)",
-                "numeric_value": inflation,
-                "display_value": _fmt_pct_precise(inflation)
-                if inflation > 1
-                else _fmt_pct_precise(inflation * 100),
-                "unit": "percent",
-                "scope": "external_market",
-                "locator": "inflation_rate",
-            }
+            ratio_percent_row(
+                label="Inflation Rate (CPI)",
+                value=inflation,
+                locator="inflation_rate",
+            )
         )
 
     rfr = _coerce_decimal(payload.get("risk_free_rate"))
     if rfr is not None:
         rows.append(
-            {
-                "source": "scout",
-                "kind": "metric",
-                "label": "Risk-Free Rate (10Y Treasury)",
-                "numeric_value": rfr,
-                "display_value": _fmt_pct_precise(rfr)
-                if rfr > 1
-                else _fmt_pct_precise(rfr * 100),
-                "unit": "percent",
-                "scope": "external_market",
-                "locator": "risk_free_rate",
-            }
+            ratio_percent_row(
+                label="Risk-Free Rate (10Y Treasury)",
+                value=rfr,
+                locator="risk_free_rate",
+            )
         )
 
     gdp = _coerce_decimal(payload.get("gdp_growth"))
     if gdp is not None:
         rows.append(
-            {
-                "source": "scout",
-                "kind": "metric",
-                "label": "GDP Growth",
-                "numeric_value": gdp,
-                "display_value": _fmt_pct_precise(gdp)
-                if abs(gdp) > 1
-                else _fmt_pct_precise(gdp * 100),
-                "unit": "percent",
-                "scope": "external_market",
-                "locator": "gdp_growth",
-            }
+            ratio_percent_row(
+                label="GDP Growth",
+                value=gdp,
+                locator="gdp_growth",
+            )
         )
 
     fx_rates = payload.get("fx_rates")
@@ -1292,6 +1258,7 @@ def extract_burn_stats_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                 "display_value": f"{currency} {mean:,.2f}/月".strip(),
                 "unit": "currency",
                 "currency": currency or None,
+                "per_unit": "month",
                 "scope": "user_financial",
                 "locator": "mean",
                 "calculation_method": "Mean of monthly net outflow",
@@ -1309,6 +1276,7 @@ def extract_burn_stats_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                 "display_value": f"{currency} {median:,.2f}/月".strip(),
                 "unit": "currency",
                 "currency": currency or None,
+                "per_unit": "month",
                 "scope": "user_financial",
                 "locator": "median",
             }
@@ -1325,6 +1293,7 @@ def extract_burn_stats_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                 "display_value": f"{currency} {std:,.2f}".strip(),
                 "unit": "currency",
                 "currency": currency or None,
+                "per_unit": "month",
                 "scope": "derived",
                 "locator": "std",
             }
@@ -1541,7 +1510,6 @@ __all__ = [
     "extract_bankruptcy_prob_evidence",
     "extract_burn_stats_evidence",
     "extract_debt_score_evidence",
-    "extract_deep_scan_balance_evidence",
     "extract_drawdown_evidence",
     "extract_formula_evidence",
     "extract_fx_rate_evidence",

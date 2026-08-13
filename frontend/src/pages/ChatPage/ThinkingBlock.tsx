@@ -879,20 +879,6 @@ const extractToolDisplayData = (
     }
   }
 
-  // ── quant_get_accounts — category list ──
-  if (prefix === 'quant_get_accounts') {
-    const categories = Array.isArray(meta.categories) ? (meta.categories as string[]) : []
-    const count = typeof meta.count === 'number' ? meta.count : categories.length
-    if (count > 0) {
-      out.indicatorValues.push({ indicator: 'Categories', value: String(count) })
-    }
-    if (categories.length > 0) {
-      out.reasoning =
-        categories.slice(0, 8).join(' · ') +
-        (categories.length > 8 ? ` +${categories.length - 8}` : '')
-    }
-  }
-
   // ── quant_simulate_spending — health status ──
   if (prefix === 'quant_simulate_spending') {
     const h = asRecord(meta.health)
@@ -1157,7 +1143,6 @@ const TOOL_DEFAULT_SUMMARY_LABELS = new Set(
     'Cash flow analysis',
     'Spending simulation',
     'Drawdown analysis',
-    'Account schema',
     'Formula evaluation',
     'Live market snapshot',
     'FX rates',

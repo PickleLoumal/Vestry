@@ -115,6 +115,41 @@ class QuantToolResultEnvelope(BaseModel):
     def validate_scope_identity(self) -> QuantToolResultEnvelope:
         if self.scope_fingerprint != self.query_scope.scope_fingerprint:
             raise ValueError("quant result scope fingerprint mismatch")
+        expected_currency = self.query_scope.reporting_currency
+        payload = self.model_dump(mode="python")
+
+        def nested_currency(*path: str) -> str | None:
+            value: Any = payload
+            for key in path:
+                if not isinstance(value, dict):
+                    return None
+                value = value.get(key)
+            if not isinstance(value, str):
+                return None
+            normalized = value.strip().upper()
+            return normalized if normalized else None
+
+        currency_paths = (
+            ("reporting_currency",),
+            ("balance", "currency"),
+            ("expense_breakdown", "currency"),
+            ("income_breakdown", "currency"),
+            ("budget_diagnostics", "currency"),
+            ("report", "simulation", "reporting_currency"),
+            ("report", "metrics", "net_worth", "reporting_currency"),
+            ("report", "meta", "analysis_scope", "reporting_currency"),
+        )
+        mismatched = [
+            ".".join(path)
+            for path in currency_paths
+            if (currency := nested_currency(*path)) is not None
+            and currency != expected_currency
+        ]
+        if mismatched:
+            raise ValueError(
+                "quant result reporting currency differs from query scope at "
+                + ", ".join(mismatched)
+            )
         return self
 
 
@@ -145,6 +180,7 @@ class QuantCashFlowRow(_StrictQuantModel):
     expense: FiniteNumber
     net: FiniteNumber
     is_partial: bool = False
+    transaction_count: int = Field(default=0, ge=0)
 
 
 class QuantCashFlowWindow(_StrictQuantModel):
@@ -179,6 +215,7 @@ class QuantFinancialStructure(_StrictQuantModel):
     debt_quality_score: FiniteNumber | None = None
     mortgage_debt: FiniteNumber | None = None
     other_debt: FiniteNumber | None = None
+    installment_commitments: FiniteNumber = Field(default=0, ge=0)
     diagnosis_tags: list[str] = Field(default_factory=list)
 
 
@@ -257,7 +294,9 @@ class QuantPeriodComparison(_StrictQuantModel):
     previous_start_date: str | None
     previous_end_date: str | None
     prev_total: FiniteNumber
-    change_pct: FiniteNumber
+    change_pct: FiniteNumber | None
+    percentage_state: Literal["available", "unavailable"]
+    percentage_unavailable_reason: Literal["zero_baseline"] | None
     change_amount: FiniteNumber
     categories: list[QuantCategoryComparison] = Field(default_factory=list)
 
@@ -267,6 +306,8 @@ class QuantExpenseBreakdown(_StrictQuantModel):
     start_date: str | None
     end_date: str | None
     total_expense: FiniteNumber
+    source_transaction_count: int = Field(default=0, ge=0)
+    matched_transaction_count: int = Field(default=0, ge=0)
     categories: list[QuantCategoryAmount]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     filters: QuantBreakdownFilters
@@ -280,6 +321,8 @@ class QuantIncomeBreakdown(_StrictQuantModel):
     start_date: str | None
     end_date: str | None
     total_income: FiniteNumber
+    source_transaction_count: int = Field(default=0, ge=0)
+    matched_transaction_count: int = Field(default=0, ge=0)
     sources: list[QuantCategoryAmount]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     filters: QuantBreakdownFilters
@@ -335,10 +378,15 @@ class QuantBudgetDiagnostics(_StrictQuantModel):
 
 class QuantDeepScanSummary(_StrictQuantModel):
     net_worth: FiniteNumber | None = None
+    total_assets: FiniteNumber | None = None
+    total_liabilities: FiniteNumber | None = None
     reporting_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     liquid_assets: FiniteNumber | None = None
     liquidity_coverage_months: FiniteNumber | None = None
     liquidity_coverage_state: str | None = None
+    zero_income_emergency_coverage_months: FiniteNumber | None = None
+    avg_burn: FiniteNumber | None = None
+    volatility: str | None = None
     net_burn_runway_months: FiniteNumber | None = None
     net_burn_runway_state: str | None = None
     net_burn_runway_status: str | None = None
@@ -496,13 +544,8 @@ class QuantDrawdownResult(QuantToolResultEnvelope, HistoricalDrawdownAnalysis):
     pass
 
 
-class QuantAccountsResult(QuantToolResultEnvelope):
-    categories: list[str]
-    count: int = Field(ge=0)
-
-
 class QuantAccountSnapshotResult(QuantToolResultEnvelope):
-    account: QuantAccountSnapshot
+    account: QuantAccountSnapshot | None = None
 
 
 class QuantFormulaResults(QuantToolResultEnvelope):
@@ -519,7 +562,6 @@ _RESULT_MODELS: dict[str, type[QuantToolResultEnvelope]] = {
     "quant_get_budget_diagnostics": QuantBudgetDiagnosticsResult,
     "quant_simulate_spending": QuantSimulationResult,
     "quant_analyze_drawdown": QuantDrawdownResult,
-    "quant_get_accounts": QuantAccountsResult,
     "quant_account_snapshot": QuantAccountSnapshotResult,
     "quant_eval_formula": QuantFormulaResults,
 }
