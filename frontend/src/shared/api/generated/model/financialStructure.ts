@@ -16,6 +16,8 @@ export interface FinancialStructure {
   debt_quality_score: number
   mortgage_debt: number
   other_debt: number
+  /** Remaining installment commitments not yet posted into account balances */
+  installment_commitments?: number
   liquid_assets: number
   diagnosis_tags: string[]
 }

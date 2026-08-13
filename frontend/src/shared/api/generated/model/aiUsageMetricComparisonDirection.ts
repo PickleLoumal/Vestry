@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type TransactionDefaultsRecentMatchScore = number | null
+export type AiUsageMetricComparisonDirection = 'up' | 'down' | 'flat' | null

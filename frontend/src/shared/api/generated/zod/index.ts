@@ -243,6 +243,11 @@ export const getAiUsageAiUsageGetResponseTotalsVoyageCreditMicrocreditsMin = 0
 export const getAiUsageAiUsageGetResponseTotalsDeepseekCreditMicrocreditsDefault = 0
 export const getAiUsageAiUsageGetResponseTotalsDeepseekCreditMicrocreditsMin = 0
 
+export const getAiUsageAiUsageGetResponseComparisonRequestsPercentMinOne = 0
+export const getAiUsageAiUsageGetResponseComparisonTotalTokensPercentMinOne = 0
+export const getAiUsageAiUsageGetResponseComparisonShadowCreditMicrocreditsPercentMinOne = 0
+export const getAiUsageAiUsageGetResponseComparisonShadowCostUsdTicksPercentMinOne = 0
+
 export const getAiUsageAiUsageGetResponseDailyItemRequestsDefault = 0
 export const getAiUsageAiUsageGetResponseDailyItemRequestsMin = 0
 
@@ -341,6 +346,48 @@ export const getAiUsageAiUsageGetResponse = zod.object({
       .number()
       .min(getAiUsageAiUsageGetResponseTotalsDeepseekCreditMicrocreditsMin)
       .optional(),
+  }),
+  comparison: zod.object({
+    start_date: zod.union([zod.string(), zod.null()]).optional(),
+    end_date: zod.union([zod.string(), zod.null()]).optional(),
+    requests: zod.object({
+      percent: zod
+        .union([
+          zod.number().min(getAiUsageAiUsageGetResponseComparisonRequestsPercentMinOne),
+          zod.null(),
+        ])
+        .optional(),
+      direction: zod.union([zod.enum(['up', 'down', 'flat']), zod.null()]).optional(),
+    }),
+    total_tokens: zod.object({
+      percent: zod
+        .union([
+          zod.number().min(getAiUsageAiUsageGetResponseComparisonTotalTokensPercentMinOne),
+          zod.null(),
+        ])
+        .optional(),
+      direction: zod.union([zod.enum(['up', 'down', 'flat']), zod.null()]).optional(),
+    }),
+    shadow_credit_microcredits: zod.object({
+      percent: zod
+        .union([
+          zod
+            .number()
+            .min(getAiUsageAiUsageGetResponseComparisonShadowCreditMicrocreditsPercentMinOne),
+          zod.null(),
+        ])
+        .optional(),
+      direction: zod.union([zod.enum(['up', 'down', 'flat']), zod.null()]).optional(),
+    }),
+    shadow_cost_usd_ticks: zod.object({
+      percent: zod
+        .union([
+          zod.number().min(getAiUsageAiUsageGetResponseComparisonShadowCostUsdTicksPercentMinOne),
+          zod.null(),
+        ])
+        .optional(),
+      direction: zod.union([zod.enum(['up', 'down', 'flat']), zod.null()]).optional(),
+    }),
   }),
   daily: zod.array(
     zod.object({
@@ -2708,7 +2755,7 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostBody = zod
       .optional(),
     transaction_type: zod.enum(['expense', 'income', 'transfer']),
   })
-  .describe('Sensitive manual-entry text sent to the GLM-backed suggestion service.')
+  .describe('Sensitive manual-entry text sent to the bookkeeping suggestion service.')
 
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseMatchCountMin = 0
 
@@ -2732,8 +2779,8 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTo
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMinOne = 0
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMaxOne = 1
 
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTitleConfidenceDefault =
-  'none'
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemCurrencyRegExp =
+  new RegExp('^[A-Z]{3}$')
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMinOne = 0
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMaxOne = 1
 
@@ -2746,9 +2793,14 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTo
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinFour = 0
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxFour = 1
 
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseScopeFingerprintRegExp =
+  new RegExp('^[a-f0-9]{64}$')
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseSourceRevisionRegExp =
+  new RegExp('^[a-f0-9]{64}$')
+
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse = zod
   .object({
-    summary: zod.string(),
+    summary: zod.string().min(1),
     confidence: zod.enum(['none', 'low', 'medium', 'high']),
     top_account_confidence: zod.enum(['none', 'low', 'medium', 'high']),
     top_category_confidence: zod.enum(['none', 'low', 'medium', 'high']),
@@ -2762,161 +2814,141 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
       'amount_only_fallback',
       'amount_only',
       'category_profile',
-      'glm_rerank',
+      'llm_rerank',
     ]),
-    top_account: zod
-      .union([
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            count: zod
+    top_account: zod.union([
+      zod.object({
+        id: zod.string().min(1),
+        name: zod.string().min(1),
+        count: zod
+          .number()
+          .min(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountCountMin),
+        score: zod
+          .union([
+            zod
               .number()
               .min(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountCountMin
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinOne
+              )
+              .max(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxOne
               ),
-            score: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinOne
-                  )
-                  .max(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxOne
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .describe('Canonical account candidate selected from safe ledger choices.'),
-        zod.null(),
-      ])
-      .optional(),
-    top_category: zod
-      .union([
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            path: zod.string(),
-            count: zod
+            zod.null(),
+          ])
+          .optional(),
+      }),
+      zod.null(),
+    ]),
+    top_category: zod.union([
+      zod.object({
+        id: zod.string().min(1),
+        name: zod.string(),
+        path: zod.string(),
+        count: zod
+          .number()
+          .min(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryCountMin
+          ),
+        score: zod
+          .union([
+            zod
               .number()
               .min(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryCountMin
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinOne
+              )
+              .max(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxOne
               ),
-            score: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinOne
-                  )
-                  .max(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxOne
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .describe('Canonical leaf-category candidate selected from safe ledger choices.'),
-        zod.null(),
-      ])
-      .optional(),
-    top_accounts: zod
-      .array(
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            count: zod
+            zod.null(),
+          ])
+          .optional(),
+      }),
+      zod.null(),
+    ]),
+    top_accounts: zod.array(
+      zod.object({
+        id: zod.string().min(1),
+        name: zod.string().min(1),
+        count: zod
+          .number()
+          .min(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemCountMin
+          ),
+        score: zod
+          .union([
+            zod
               .number()
               .min(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemCountMin
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMinOne
+              )
+              .max(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMaxOne
               ),
-            score: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMinOne
-                  )
-                  .max(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMaxOne
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .describe('Canonical account candidate selected from safe ledger choices.')
-      )
-      .optional(),
-    top_categories: zod
-      .array(
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            path: zod.string(),
-            count: zod
+            zod.null(),
+          ])
+          .optional(),
+      })
+    ),
+    top_categories: zod.array(
+      zod.object({
+        id: zod.string().min(1),
+        name: zod.string(),
+        path: zod.string(),
+        count: zod
+          .number()
+          .min(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemCountMin
+          ),
+        score: zod
+          .union([
+            zod
               .number()
               .min(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemCountMin
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMinOne
+              )
+              .max(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMaxOne
               ),
-            score: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMinOne
-                  )
-                  .max(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMaxOne
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .describe('Canonical leaf-category candidate selected from safe ledger choices.')
-      )
-      .optional(),
-    suggested_tags: zod.array(zod.string()).optional(),
-    suggested_title: zod.union([zod.string(), zod.null()]).optional(),
-    title_confidence: zod
-      .enum(['none', 'low', 'medium', 'high'])
-      .default(
-        suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTitleConfidenceDefault
-      ),
-    recent_matches: zod
-      .array(
-        zod
-          .object({
-            description: zod.string(),
-            amount: zod.string(),
-            currency: zod.string(),
-            date: zod.string(),
-            source_account_id: zod.union([zod.string(), zod.null()]).optional(),
-            source_account: zod.union([zod.string(), zod.null()]).optional(),
-            category_id: zod.union([zod.string(), zod.null()]).optional(),
-            category_path: zod.union([zod.string(), zod.null()]).optional(),
-            score: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMinOne
-                  )
-                  .max(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMaxOne
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-            matched_terms: zod.array(zod.string()).optional(),
-          })
-          .describe('Compact evidence row supporting a deterministic bookkeeping suggestion.')
-      )
-      .optional(),
+            zod.null(),
+          ])
+          .optional(),
+      })
+    ),
+    suggested_tags: zod.array(zod.string()),
+    suggested_title: zod.union([zod.string(), zod.null()]),
+    title_confidence: zod.enum(['none', 'low', 'medium', 'high']),
+    recent_matches: zod.array(
+      zod.object({
+        transaction_id: zod.string().min(1),
+        description: zod.string(),
+        amount: zod.string(),
+        currency: zod
+          .string()
+          .regex(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemCurrencyRegExp
+          ),
+        date: zod.string(),
+        score: zod
+          .union([
+            zod
+              .number()
+              .min(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMinOne
+              )
+              .max(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMaxOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+        source_account: zod.union([zod.string(), zod.null()]).optional(),
+        category_id: zod.union([zod.string(), zod.null()]).optional(),
+        category_path: zod.union([zod.string(), zod.null()]).optional(),
+        matched_terms: zod.array(zod.string()).optional(),
+      })
+    ),
+    matched_transaction_ids: zod.array(zod.string()),
     description_signal: zod.string(),
     match_strategy: zod.enum([
       'none',
@@ -2925,54 +2957,58 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
       'amount_only_fallback',
       'amount_only',
       'category_profile',
-      'glm_rerank',
+      'llm_rerank',
     ]),
-    overall_score: zod
-      .union([
-        zod
-          .number()
-          .min(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMinOne)
-          .max(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    top_account_score: zod
-      .union([
-        zod
-          .number()
-          .min(
-            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinFour
-          )
-          .max(
-            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxFour
-          ),
-        zod.null(),
-      ])
-      .optional(),
-    top_category_score: zod
-      .union([
-        zod
-          .number()
-          .min(
-            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinFour
-          )
-          .max(
-            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxFour
-          ),
-        zod.null(),
-      ])
-      .optional(),
-    matched_terms: zod.array(zod.string()).optional(),
+    overall_score: zod.union([
+      zod
+        .number()
+        .min(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMinOne)
+        .max(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMaxOne),
+      zod.null(),
+    ]),
+    top_account_score: zod.union([
+      zod
+        .number()
+        .min(
+          suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinFour
+        )
+        .max(
+          suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxFour
+        ),
+      zod.null(),
+    ]),
+    top_category_score: zod.union([
+      zod
+        .number()
+        .min(
+          suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinFour
+        )
+        .max(
+          suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxFour
+        ),
+      zod.null(),
+    ]),
+    matched_terms: zod.array(zod.string()),
     candidate_source: zod.enum([
       'none',
       'recent_rows',
       'expanded_history',
       'category_profile',
-      'glm_canonical',
+      'model_canonical',
     ]),
     tag_confidence: zod.enum(['none', 'low', 'medium', 'high']),
+    ledger_id: zod.string().min(1),
+    as_of: zod.string(),
+    scope_fingerprint: zod
+      .string()
+      .regex(
+        suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseScopeFingerprintRegExp
+      ),
+    source_revision: zod
+      .string()
+      .regex(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseSourceRevisionRegExp),
   })
-  .describe('Validated GLM defaults with deterministic ledger-history fallback.')
+  .describe('HTTP projection of the canonical bookkeeping-defaults result.')
 
 /**
  * Return one transaction using the same projection as the journal list.

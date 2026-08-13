@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type TransactionDefaultsCategorySuggestionScore = number | null
+export type BookkeepingRankedCategoryScore = number | null

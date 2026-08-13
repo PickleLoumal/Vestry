@@ -20,4 +20,6 @@ export interface CashFlowItem {
   net: number
   /** True when the calendar month is incomplete at the analysis as-of date */
   is_partial?: boolean
+  /** Posted income/expense transaction count in this period */
+  transaction_count?: number
 }

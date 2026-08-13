@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type TransactionDefaultsAccountSuggestionScore = number | null
+export type BookkeepingMatchedTransactionSourceAccountId = string | null

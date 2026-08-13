@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type TransactionDefaultsRecentMatchSourceAccountId = string | null
+export type AiUsageMetricComparisonPercent = number | null

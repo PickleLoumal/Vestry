@@ -5,7 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { TransactionDefaultsCategorySuggestion } from './transactionDefaultsCategorySuggestion'
+import type { BookkeepingRankedCategory } from './bookkeepingRankedCategory'
 
-export type TransactionDefaultsSuggestionResponseTopCategory =
-  TransactionDefaultsCategorySuggestion | null
+export type TransactionDefaultsSuggestionResponseTopCategory = BookkeepingRankedCategory | null

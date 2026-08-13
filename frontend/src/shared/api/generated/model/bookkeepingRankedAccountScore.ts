@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type TransactionDefaultsRecentMatchCategoryId = string | null
+export type BookkeepingRankedAccountScore = number | null

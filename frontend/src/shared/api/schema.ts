@@ -4022,6 +4022,17 @@ export interface components {
             /** Destination Accounts */
             destination_accounts: components["schemas"]["AccountOption"][];
         };
+        /** AiUsageComparison */
+        AiUsageComparison: {
+            /** Start Date */
+            start_date?: string | null;
+            /** End Date */
+            end_date?: string | null;
+            requests: components["schemas"]["AiUsageMetricComparison"];
+            total_tokens: components["schemas"]["AiUsageMetricComparison"];
+            shadow_credit_microcredits: components["schemas"]["AiUsageMetricComparison"];
+            shadow_cost_usd_ticks: components["schemas"]["AiUsageMetricComparison"];
+        };
         /** AiUsageDailyPoint */
         AiUsageDailyPoint: {
             /**
@@ -4081,6 +4092,13 @@ export interface components {
             deepseek_credit_microcredits: number;
             /** Date */
             date: string;
+        };
+        /** AiUsageMetricComparison */
+        AiUsageMetricComparison: {
+            /** Percent */
+            percent?: number | null;
+            /** Direction */
+            direction?: ("up" | "down" | "flat") | null;
         };
         /** AiUsageRecentRow */
         AiUsageRecentRow: {
@@ -4162,6 +4180,7 @@ export interface components {
             /** End Date */
             end_date?: string | null;
             totals: components["schemas"]["AiUsageTotals"];
+            comparison: components["schemas"]["AiUsageComparison"];
             /** Daily */
             daily: components["schemas"]["AiUsageDailyPoint"][];
             /** Recent */
@@ -4782,6 +4801,55 @@ export interface components {
              * Format: binary
              */
             file: string;
+        };
+        /** BookkeepingMatchedTransaction */
+        BookkeepingMatchedTransaction: {
+            /** Transaction Id */
+            transaction_id: string;
+            /** Description */
+            description: string;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /** Date */
+            date: string;
+            /** Score */
+            score?: number | null;
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /** Source Account */
+            source_account?: string | null;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category Path */
+            category_path?: string | null;
+            /** Matched Terms */
+            matched_terms?: string[];
+        };
+        /** BookkeepingRankedAccount */
+        BookkeepingRankedAccount: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Count */
+            count: number;
+            /** Score */
+            score?: number | null;
+        };
+        /** BookkeepingRankedCategory */
+        BookkeepingRankedCategory: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Count */
+            count: number;
+            /** Score */
+            score?: number | null;
         };
         /**
          * BudgetComparisonItem
@@ -5475,6 +5543,12 @@ export interface components {
              * @default false
              */
             is_partial: boolean;
+            /**
+             * Transaction Count
+             * @description Posted income/expense transaction count in this period
+             * @default 0
+             */
+            transaction_count: number;
         };
         /**
          * CategoryBulkDeleteRequest
@@ -7935,6 +8009,12 @@ export interface components {
             mortgage_debt: number;
             /** Other Debt */
             other_debt: number;
+            /**
+             * Installment Commitments
+             * @description Remaining installment commitments not yet posted into account balances
+             * @default 0
+             */
+            installment_commitments: number;
             /** Liquid Assets */
             liquid_assets: number;
             /** Diagnosis Tags */
@@ -13536,64 +13616,8 @@ export interface components {
             message: string;
         };
         /**
-         * TransactionDefaultsAccountSuggestion
-         * @description Canonical account candidate selected from safe ledger choices.
-         */
-        TransactionDefaultsAccountSuggestion: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Count */
-            count: number;
-            /** Score */
-            score?: number | null;
-        };
-        /**
-         * TransactionDefaultsCategorySuggestion
-         * @description Canonical leaf-category candidate selected from safe ledger choices.
-         */
-        TransactionDefaultsCategorySuggestion: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Path */
-            path: string;
-            /** Count */
-            count: number;
-            /** Score */
-            score?: number | null;
-        };
-        /**
-         * TransactionDefaultsRecentMatch
-         * @description Compact evidence row supporting a deterministic bookkeeping suggestion.
-         */
-        TransactionDefaultsRecentMatch: {
-            /** Description */
-            description: string;
-            /** Amount */
-            amount: string;
-            /** Currency */
-            currency: string;
-            /** Date */
-            date: string;
-            /** Source Account Id */
-            source_account_id?: string | null;
-            /** Source Account */
-            source_account?: string | null;
-            /** Category Id */
-            category_id?: string | null;
-            /** Category Path */
-            category_path?: string | null;
-            /** Score */
-            score?: number | null;
-            /** Matched Terms */
-            matched_terms?: string[];
-        };
-        /**
          * TransactionDefaultsSuggestionRequest
-         * @description Sensitive manual-entry text sent to the GLM-backed suggestion service.
+         * @description Sensitive manual-entry text sent to the bookkeeping suggestion service.
          */
         TransactionDefaultsSuggestionRequest: {
             /** Query */
@@ -13608,7 +13632,7 @@ export interface components {
         };
         /**
          * TransactionDefaultsSuggestionResponse
-         * @description Validated GLM defaults with deterministic ledger-history fallback.
+         * @description HTTP projection of the canonical bookkeeping-defaults result.
          */
         TransactionDefaultsSuggestionResponse: {
             /** Summary */
@@ -13634,50 +13658,59 @@ export interface components {
              * Match Basis
              * @enum {string}
              */
-            match_basis: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "glm_rerank";
-            top_account?: components["schemas"]["TransactionDefaultsAccountSuggestion"] | null;
-            top_category?: components["schemas"]["TransactionDefaultsCategorySuggestion"] | null;
+            match_basis: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "llm_rerank";
+            top_account: components["schemas"]["BookkeepingRankedAccount"] | null;
+            top_category: components["schemas"]["BookkeepingRankedCategory"] | null;
             /** Top Accounts */
-            top_accounts?: components["schemas"]["TransactionDefaultsAccountSuggestion"][];
+            top_accounts: components["schemas"]["BookkeepingRankedAccount"][];
             /** Top Categories */
-            top_categories?: components["schemas"]["TransactionDefaultsCategorySuggestion"][];
+            top_categories: components["schemas"]["BookkeepingRankedCategory"][];
             /** Suggested Tags */
-            suggested_tags?: string[];
+            suggested_tags: string[];
             /** Suggested Title */
-            suggested_title?: string | null;
+            suggested_title: string | null;
             /**
              * Title Confidence
-             * @default none
              * @enum {string}
              */
             title_confidence: "none" | "low" | "medium" | "high";
             /** Recent Matches */
-            recent_matches?: components["schemas"]["TransactionDefaultsRecentMatch"][];
+            recent_matches: components["schemas"]["BookkeepingMatchedTransaction"][];
+            /** Matched Transaction Ids */
+            matched_transaction_ids: string[];
             /** Description Signal */
             description_signal: string;
             /**
              * Match Strategy
              * @enum {string}
              */
-            match_strategy: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "glm_rerank";
+            match_strategy: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "llm_rerank";
             /** Overall Score */
-            overall_score?: number | null;
+            overall_score: number | null;
             /** Top Account Score */
-            top_account_score?: number | null;
+            top_account_score: number | null;
             /** Top Category Score */
-            top_category_score?: number | null;
+            top_category_score: number | null;
             /** Matched Terms */
-            matched_terms?: string[];
+            matched_terms: string[];
             /**
              * Candidate Source
              * @enum {string}
              */
-            candidate_source: "none" | "recent_rows" | "expanded_history" | "category_profile" | "glm_canonical";
+            candidate_source: "none" | "recent_rows" | "expanded_history" | "category_profile" | "model_canonical";
             /**
              * Tag Confidence
              * @enum {string}
              */
             tag_confidence: "none" | "low" | "medium" | "high";
+            /** Ledger Id */
+            ledger_id: string;
+            /** As Of */
+            as_of: string;
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /** Source Revision */
+            source_revision: string;
         };
         /**
          * TransactionDeleteResponse

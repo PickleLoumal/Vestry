@@ -15,5 +15,5 @@ export const TransactionDefaultsSuggestionResponseCandidateSource = {
   recent_rows: 'recent_rows',
   expanded_history: 'expanded_history',
   category_profile: 'category_profile',
-  glm_canonical: 'glm_canonical',
+  model_canonical: 'model_canonical',
 } as const

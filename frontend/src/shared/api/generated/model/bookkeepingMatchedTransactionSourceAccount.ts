@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type TransactionDefaultsRecentMatchCategoryPath = string | null
+export type BookkeepingMatchedTransactionSourceAccount = string | null

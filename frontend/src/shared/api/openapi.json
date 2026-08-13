@@ -19309,6 +19309,53 @@
         "title": "AccountsForTypeResponse",
         "description": "Response with accounts suitable for a transaction type."
       },
+      "AiUsageComparison": {
+        "properties": {
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "requests": {
+            "$ref": "#/components/schemas/AiUsageMetricComparison"
+          },
+          "total_tokens": {
+            "$ref": "#/components/schemas/AiUsageMetricComparison"
+          },
+          "shadow_credit_microcredits": {
+            "$ref": "#/components/schemas/AiUsageMetricComparison"
+          },
+          "shadow_cost_usd_ticks": {
+            "$ref": "#/components/schemas/AiUsageMetricComparison"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "requests",
+          "total_tokens",
+          "shadow_credit_microcredits",
+          "shadow_cost_usd_ticks"
+        ],
+        "title": "AiUsageComparison"
+      },
       "AiUsageDailyPoint": {
         "properties": {
           "requests": {
@@ -19388,6 +19435,41 @@
           "date"
         ],
         "title": "AiUsageDailyPoint"
+      },
+      "AiUsageMetricComparison": {
+        "properties": {
+          "percent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down",
+                  "flat"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AiUsageMetricComparison"
       },
       "AiUsageRecentRow": {
         "properties": {
@@ -19677,6 +19759,9 @@
           "totals": {
             "$ref": "#/components/schemas/AiUsageTotals"
           },
+          "comparison": {
+            "$ref": "#/components/schemas/AiUsageComparison"
+          },
           "daily": {
             "items": {
               "$ref": "#/components/schemas/AiUsageDailyPoint"
@@ -19719,6 +19804,7 @@
         "type": "object",
         "required": [
           "totals",
+          "comparison",
           "daily",
           "recent"
         ],
@@ -21228,6 +21314,190 @@
           "file"
         ],
         "title": "Body_upload_user_avatar_auth_me_avatar_post"
+      },
+      "BookkeepingMatchedTransaction": {
+        "properties": {
+          "transaction_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Transaction Id"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "source_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account Id"
+          },
+          "source_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Path"
+          },
+          "matched_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Terms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "transaction_id",
+          "description",
+          "amount",
+          "currency",
+          "date"
+        ],
+        "title": "BookkeepingMatchedTransaction"
+      },
+      "BookkeepingRankedAccount": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "title": "BookkeepingRankedAccount"
+      },
+      "BookkeepingRankedCategory": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "path",
+          "count"
+        ],
+        "title": "BookkeepingRankedCategory"
       },
       "BudgetComparisonItem": {
         "properties": {
@@ -22934,6 +23204,13 @@
             "title": "Is Partial",
             "description": "True when the calendar month is incomplete at the analysis as-of date",
             "default": false
+          },
+          "transaction_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Transaction Count",
+            "description": "Posted income/expense transaction count in this period",
+            "default": 0
           }
         },
         "type": "object",
@@ -30232,6 +30509,13 @@
           "other_debt": {
             "type": "number",
             "title": "Other Debt"
+          },
+          "installment_commitments": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Installment Commitments",
+            "description": "Remaining installment commitments not yet posted into account balances",
+            "default": 0.0
           },
           "liquid_assets": {
             "type": "number",
@@ -45434,183 +45718,6 @@
         "title": "TransactionCreateResponse",
         "description": "Response schema for transaction creation."
       },
-      "TransactionDefaultsAccountSuggestion": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Count"
-          },
-          "score": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 1.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "count"
-        ],
-        "title": "TransactionDefaultsAccountSuggestion",
-        "description": "Canonical account candidate selected from safe ledger choices."
-      },
-      "TransactionDefaultsCategorySuggestion": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "path": {
-            "type": "string",
-            "title": "Path"
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Count"
-          },
-          "score": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 1.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "path",
-          "count"
-        ],
-        "title": "TransactionDefaultsCategorySuggestion",
-        "description": "Canonical leaf-category candidate selected from safe ledger choices."
-      },
-      "TransactionDefaultsRecentMatch": {
-        "properties": {
-          "description": {
-            "type": "string",
-            "title": "Description"
-          },
-          "amount": {
-            "type": "string",
-            "title": "Amount"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "date": {
-            "type": "string",
-            "title": "Date"
-          },
-          "source_account_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Account Id"
-          },
-          "source_account": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Account"
-          },
-          "category_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category Id"
-          },
-          "category_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category Path"
-          },
-          "score": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 1.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
-          },
-          "matched_terms": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Matched Terms"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "description",
-          "amount",
-          "currency",
-          "date"
-        ],
-        "title": "TransactionDefaultsRecentMatch",
-        "description": "Compact evidence row supporting a deterministic bookkeeping suggestion."
-      },
       "TransactionDefaultsSuggestionRequest": {
         "properties": {
           "query": {
@@ -45652,12 +45759,13 @@
           "transaction_type"
         ],
         "title": "TransactionDefaultsSuggestionRequest",
-        "description": "Sensitive manual-entry text sent to the GLM-backed suggestion service."
+        "description": "Sensitive manual-entry text sent to the bookkeeping suggestion service."
       },
       "TransactionDefaultsSuggestionResponse": {
         "properties": {
           "summary": {
             "type": "string",
+            "minLength": 1,
             "title": "Summary"
           },
           "confidence": {
@@ -45704,14 +45812,14 @@
               "amount_only_fallback",
               "amount_only",
               "category_profile",
-              "glm_rerank"
+              "llm_rerank"
             ],
             "title": "Match Basis"
           },
           "top_account": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TransactionDefaultsAccountSuggestion"
+                "$ref": "#/components/schemas/BookkeepingRankedAccount"
               },
               {
                 "type": "null"
@@ -45721,7 +45829,7 @@
           "top_category": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TransactionDefaultsCategorySuggestion"
+                "$ref": "#/components/schemas/BookkeepingRankedCategory"
               },
               {
                 "type": "null"
@@ -45730,14 +45838,14 @@
           },
           "top_accounts": {
             "items": {
-              "$ref": "#/components/schemas/TransactionDefaultsAccountSuggestion"
+              "$ref": "#/components/schemas/BookkeepingRankedAccount"
             },
             "type": "array",
             "title": "Top Accounts"
           },
           "top_categories": {
             "items": {
-              "$ref": "#/components/schemas/TransactionDefaultsCategorySuggestion"
+              "$ref": "#/components/schemas/BookkeepingRankedCategory"
             },
             "type": "array",
             "title": "Top Categories"
@@ -45768,15 +45876,21 @@
               "medium",
               "high"
             ],
-            "title": "Title Confidence",
-            "default": "none"
+            "title": "Title Confidence"
           },
           "recent_matches": {
             "items": {
-              "$ref": "#/components/schemas/TransactionDefaultsRecentMatch"
+              "$ref": "#/components/schemas/BookkeepingMatchedTransaction"
             },
             "type": "array",
             "title": "Recent Matches"
+          },
+          "matched_transaction_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Transaction Ids"
           },
           "description_signal": {
             "type": "string",
@@ -45791,7 +45905,7 @@
               "amount_only_fallback",
               "amount_only",
               "category_profile",
-              "glm_rerank"
+              "llm_rerank"
             ],
             "title": "Match Strategy"
           },
@@ -45848,7 +45962,7 @@
               "recent_rows",
               "expanded_history",
               "category_profile",
-              "glm_canonical"
+              "model_canonical"
             ],
             "title": "Candidate Source"
           },
@@ -45861,6 +45975,25 @@
               "high"
             ],
             "title": "Tag Confidence"
+          },
+          "ledger_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Ledger Id"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Scope Fingerprint"
+          },
+          "source_revision": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source Revision"
           }
         },
         "additionalProperties": false,
@@ -45872,13 +46005,30 @@
           "top_category_confidence",
           "match_count",
           "match_basis",
+          "top_account",
+          "top_category",
+          "top_accounts",
+          "top_categories",
+          "suggested_tags",
+          "suggested_title",
+          "title_confidence",
+          "recent_matches",
+          "matched_transaction_ids",
           "description_signal",
           "match_strategy",
+          "overall_score",
+          "top_account_score",
+          "top_category_score",
+          "matched_terms",
           "candidate_source",
-          "tag_confidence"
+          "tag_confidence",
+          "ledger_id",
+          "as_of",
+          "scope_fingerprint",
+          "source_revision"
         ],
         "title": "TransactionDefaultsSuggestionResponse",
-        "description": "Validated GLM defaults with deterministic ledger-history fallback."
+        "description": "HTTP projection of the canonical bookkeeping-defaults result."
       },
       "TransactionDeleteResponse": {
         "properties": {
