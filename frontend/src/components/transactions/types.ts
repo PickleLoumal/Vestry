@@ -145,30 +145,6 @@ export interface AccountsForTypeResponse {
   destination_accounts: AccountOption[]
 }
 
-export type BookkeepingSuggestionConfidence = 'none' | 'low' | 'medium' | 'high'
-
-export interface BookkeepingSuggestionOption {
-  id: string
-  name: string
-  path?: string | null
-  count: number
-  score?: number | null
-}
-
-export interface BookkeepingSuggestionsResponse {
-  confidence: BookkeepingSuggestionConfidence
-  top_account_confidence: BookkeepingSuggestionConfidence
-  top_category_confidence: BookkeepingSuggestionConfidence
-  tag_confidence: BookkeepingSuggestionConfidence
-  title_confidence?: BookkeepingSuggestionConfidence
-  match_count: number
-  match_basis: string
-  top_account: BookkeepingSuggestionOption | null
-  top_category: BookkeepingSuggestionOption | null
-  suggested_tags: string[]
-  suggested_title?: string | null
-}
-
 /** A single category x month cell (reporting currency). */
 export interface CategoryMatrixCell {
   period: string

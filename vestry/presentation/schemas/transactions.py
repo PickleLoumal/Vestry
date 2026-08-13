@@ -12,6 +12,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from vestry.application.services.bookkeeping_defaults_contract import (
+    BookkeepingDefaultsResult,
+)
 from vestry.ledger.currencies import normalize_currency_code
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 
@@ -142,7 +145,7 @@ class TransactionParseRequest(BaseModel):
 
 
 class TransactionDefaultsSuggestionRequest(BaseModel):
-    """Sensitive manual-entry text sent to the GLM-backed suggestion service."""
+    """Sensitive manual-entry text sent to the bookkeeping suggestion service."""
 
     model_config = ConfigDict(strict=False, extra="forbid")
 
@@ -169,96 +172,8 @@ class TransactionParseResponse(BaseModel):
     confidence: float = Field(default=1.0, ge=0, le=1)
 
 
-SuggestionConfidence = Literal["none", "low", "medium", "high"]
-SuggestionMatchStrategy = Literal[
-    "none",
-    "text_similarity",
-    "tag_similarity",
-    "amount_only_fallback",
-    "amount_only",
-    "category_profile",
-    "glm_rerank",
-]
-SuggestionCandidateSource = Literal[
-    "none",
-    "recent_rows",
-    "expanded_history",
-    "category_profile",
-    "glm_canonical",
-]
-
-
-class TransactionDefaultsAccountSuggestion(BaseModel):
-    """Canonical account candidate selected from safe ledger choices."""
-
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    id: str
-    name: str
-    count: int = Field(ge=0)
-    score: float | None = Field(default=None, ge=0, le=1)
-
-
-class TransactionDefaultsCategorySuggestion(BaseModel):
-    """Canonical leaf-category candidate selected from safe ledger choices."""
-
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    id: str
-    name: str
-    path: str
-    count: int = Field(ge=0)
-    score: float | None = Field(default=None, ge=0, le=1)
-
-
-class TransactionDefaultsRecentMatch(BaseModel):
-    """Compact evidence row supporting a deterministic bookkeeping suggestion."""
-
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    description: str
-    amount: str
-    currency: str
-    date: str
-    source_account_id: str | None = None
-    source_account: str | None = None
-    category_id: str | None = None
-    category_path: str | None = None
-    score: float | None = Field(default=None, ge=0, le=1)
-    matched_terms: list[str] = Field(default_factory=list)
-
-
-class TransactionDefaultsSuggestionResponse(BaseModel):
-    """Validated GLM defaults with deterministic ledger-history fallback."""
-
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    summary: str
-    confidence: SuggestionConfidence
-    top_account_confidence: SuggestionConfidence
-    top_category_confidence: SuggestionConfidence
-    match_count: int = Field(ge=0)
-    match_basis: SuggestionMatchStrategy
-    top_account: TransactionDefaultsAccountSuggestion | None = None
-    top_category: TransactionDefaultsCategorySuggestion | None = None
-    top_accounts: list[TransactionDefaultsAccountSuggestion] = Field(
-        default_factory=list
-    )
-    top_categories: list[TransactionDefaultsCategorySuggestion] = Field(
-        default_factory=list
-    )
-    suggested_tags: list[str] = Field(default_factory=list)
-    suggested_title: str | None = None
-    title_confidence: SuggestionConfidence = "none"
-    recent_matches: list[TransactionDefaultsRecentMatch] = Field(default_factory=list)
-    description_signal: str
-    match_strategy: SuggestionMatchStrategy
-    overall_score: float | None = Field(default=None, ge=0, le=1)
-    top_account_score: float | None = Field(default=None, ge=0, le=1)
-    top_category_score: float | None = Field(default=None, ge=0, le=1)
-    matched_terms: list[str] = Field(default_factory=list)
-    candidate_source: SuggestionCandidateSource
-    tag_confidence: SuggestionConfidence
+class TransactionDefaultsSuggestionResponse(BookkeepingDefaultsResult):
+    """HTTP projection of the canonical bookkeeping-defaults result."""
 
 
 class TransactionUpdateRequest(BaseModel):

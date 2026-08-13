@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import ValidationError
 
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.transaction_defaults_suggestion import (
@@ -84,7 +85,7 @@ def _get_ledger_repo() -> LedgerRepository:
 
 
 def _get_defaults_service() -> TransactionDefaultsSuggestionService:
-    """Get the safe GLM-backed bookkeeping-defaults service."""
+    """Get the canonical model-assisted bookkeeping-defaults service."""
     return TransactionDefaultsSuggestionService()
 
 
@@ -508,6 +509,11 @@ async def suggest_transaction_defaults(
                 transaction_type=request.transaction_type,
             )
         return TransactionDefaultsSuggestionResponse.model_validate(result)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Transaction defaults service returned an invalid response.",
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

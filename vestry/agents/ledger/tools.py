@@ -2719,7 +2719,10 @@ def create_ledger_proposal_tools(
                 "properties": {
                     "as_of": {
                         "type": "string",
-                        "description": "Explicit ledger business date (YYYY-MM-DD).",
+                        "description": (
+                            "Required ledger business date (YYYY-MM-DD). Use the Date from "
+                            "the current session context so the read is reproducible."
+                        ),
                     },
                     "query": {
                         "type": "string",
@@ -2743,7 +2746,7 @@ def create_ledger_proposal_tools(
                         "description": "Transaction kind filter; default is no filter beyond history.",
                     },
                 },
-                "required": ["query"],
+                "required": ["as_of", "query"],
                 "additionalProperties": False,
             },
         ),

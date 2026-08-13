@@ -56,6 +56,7 @@ def _fallback() -> dict[str, Any]:
         "suggested_title": None,
         "title_confidence": "none",
         "recent_matches": [],
+        "matched_transaction_ids": ["transaction-1", "transaction-2", "transaction-3"],
         "description_signal": "Client coffee",
         "match_strategy": "text_similarity",
         "overall_score": 0.84,
@@ -64,6 +65,10 @@ def _fallback() -> dict[str, Any]:
         "matched_terms": ["coffee"],
         "candidate_source": "recent_rows",
         "tag_confidence": "medium",
+        "ledger_id": "ledger-1",
+        "as_of": "2026-08-08",
+        "scope_fingerprint": "a" * 64,
+        "source_revision": "b" * 64,
     }
 
 
@@ -207,7 +212,7 @@ async def test_model_selects_only_canonical_candidates_with_binding_mode() -> No
 
 
 @pytest.mark.asyncio
-async def test_glm_title_only_response_keeps_deterministic_suggestions() -> None:
+async def test_model_title_only_response_keeps_deterministic_suggestions() -> None:
     """A title-only rerank must not erase account/category/tag evidence."""
     fallback = _fallback()
     fallback["suggested_title"] = None
@@ -239,7 +244,7 @@ async def test_glm_title_only_response_keeps_deterministic_suggestions() -> None
 
     assert result["suggested_title"] == "Morning coffee"
     assert result["title_confidence"] == "medium"
-    # Deterministic evidence survives the GLM null picks.
+    # Deterministic evidence survives the model's null picks.
     assert result["top_account"] == fallback["top_account"]
     assert result["top_account_confidence"] == "medium"
     assert result["top_category"] == fallback["top_category"]
@@ -249,7 +254,7 @@ async def test_glm_title_only_response_keeps_deterministic_suggestions() -> None
 
 
 @pytest.mark.asyncio
-async def test_glm_discards_invented_ids_and_tags() -> None:
+async def test_model_discards_invented_ids_and_tags() -> None:
     fallback = _fallback()
     llm = _FakeLLM(
         {
@@ -307,14 +312,14 @@ async def test_high_confidence_deterministic_skips_llm() -> None:
 
 
 @pytest.mark.asyncio
-async def test_missing_glm_configuration_returns_deterministic_fallback() -> None:
+async def test_missing_model_configuration_returns_deterministic_fallback() -> None:
     fallback = _fallback()
 
     class _DisabledLLM(_FakeLLM):
         enabled = False
 
         async def chat(self, **_kwargs: Any) -> str:
-            raise AssertionError("disabled GLM must not be called")
+            raise AssertionError("disabled model must not be called")
 
     service = TransactionDefaultsSuggestionService(
         deterministic_service=_DeterministicDefaults(fallback),
@@ -332,7 +337,7 @@ async def test_missing_glm_configuration_returns_deterministic_fallback() -> Non
 
 
 @pytest.mark.asyncio
-async def test_backend_markers_are_removed_even_when_glm_is_disabled() -> None:
+async def test_backend_markers_are_removed_even_when_model_is_disabled() -> None:
     fallback = _fallback()
     fallback["suggested_tags"] = ["subscription", "credit-card-payment"]
     fallback["tag_confidence"] = "high"
@@ -341,7 +346,7 @@ async def test_backend_markers_are_removed_even_when_glm_is_disabled() -> None:
         enabled = False
 
         async def chat(self, **_kwargs: Any) -> str:
-            raise AssertionError("disabled GLM must not be called")
+            raise AssertionError("disabled model must not be called")
 
     service = TransactionDefaultsSuggestionService(
         deterministic_service=_DeterministicDefaults(fallback),
@@ -361,7 +366,7 @@ async def test_backend_markers_are_removed_even_when_glm_is_disabled() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("response", ["not-json", "[]"])
-async def test_glm_invalid_response_degrades_to_deterministic_fallback(
+async def test_model_invalid_response_degrades_to_deterministic_fallback(
     response: str,
 ) -> None:
     fallback = _fallback()

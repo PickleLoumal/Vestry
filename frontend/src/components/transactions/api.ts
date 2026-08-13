@@ -7,6 +7,7 @@
 
 import { customFetch } from '@/shared/api/fetcher'
 import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
+import type { TransactionDefaultsSuggestionResponse } from '@/shared/api/generated/model/transactionDefaultsSuggestionResponse'
 import { paymentOccurrenceKeys } from '@/shared/api/paymentOccurrences'
 import type { QuantDeepScanRequest, QuantReport } from '@/shared/api/types'
 import {
@@ -18,7 +19,6 @@ import {
 } from '@tanstack/react-query'
 import type {
   AccountsForTypeResponse,
-  BookkeepingSuggestionsResponse,
   CategoryMatrixResponse,
   TransactionCategoryBreakdownResponse,
   TransactionCreateRequest,
@@ -454,7 +454,7 @@ export function useAccountsForType(type: TransactionType, options?: { enabled?: 
   })
 }
 
-/** GLM 5.2 no-thinking suggestions constrained by canonical ledger choices. */
+/** Model-assisted suggestions constrained by canonical ledger choices. */
 export function useBookkeepingSuggestions({
   query,
   amount,
@@ -470,7 +470,7 @@ export function useBookkeepingSuggestions({
     queryKey: [...transactionKeys.all, 'suggest-defaults', query, amount, type] as const,
     enabled: enabled && query.trim().length >= 2 && amount != null && amount > 0,
     queryFn: async () =>
-      customFetch<BookkeepingSuggestionsResponse>('/transactions/suggest-defaults', {
+      customFetch<TransactionDefaultsSuggestionResponse>('/transactions/suggest-defaults', {
         method: 'POST',
         body: {
           query: query.trim(),

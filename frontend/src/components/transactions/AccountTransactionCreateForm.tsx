@@ -2089,6 +2089,18 @@ export function AccountTransactionCreateForm({
               ) : (
                 <span className="text-[13px] font-normal text-zinc-500">Quick suggestions</span>
               )}
+              {suggestionsReady && suggestionsQuery.isError ? (
+                <output className="inline-flex items-center gap-1 text-[12px] text-zinc-400">
+                  Suggestions unavailable
+                  <button
+                    type="button"
+                    className="rounded-full px-1.5 py-0.5 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                    onClick={() => void suggestionsQuery.refetch()}
+                  >
+                    Retry
+                  </button>
+                </output>
+              ) : null}
               {suggestedAccount ? (
                 <SuggestionCandidate
                   label={`Use suggested account: ${suggestedAccount.name}`}
