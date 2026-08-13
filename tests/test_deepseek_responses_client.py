@@ -69,6 +69,16 @@ def recorded_credit_usage(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any
     return calls
 
 
+def test_deepseek_v4_reasoning_effort_matches_current_api_contract() -> None:
+    def options(effort: str) -> dict[str, Any]:
+        return {"provider_options": {"thinking": True, "reasoning_effort": effort}}
+
+    assert deepseek_module._reasoning_effort(options("low")) == "low"
+    assert deepseek_module._reasoning_effort(options("medium")) == "high"
+    assert deepseek_module._reasoning_effort(options("xhigh")) == "high"
+    assert deepseek_module._reasoning_effort(options("max")) == "max"
+
+
 @pytest.mark.asyncio
 async def test_deepseek_v4_stream_replays_reasoning_and_tool_chain_exactly(
     recorded_credit_usage: list[dict[str, Any]],
@@ -931,6 +941,73 @@ async def test_deepseek_fails_closed_on_tool_free_dsml_and_deduplicates_native_c
         for event in native_events
         if isinstance(event, ResponseTextDelta)
     )
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_deepseek_tool_free_closeout_corrects_dsml_retry_and_returns_answer(
+) -> None:
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        ProviderRetryPolicy,
+        RuntimeTextDelta,
+    )
+
+    token = f"{chr(0xFF5C)}DSML{chr(0xFF5C)}"
+    dsml = (
+        f'<{token}tool_calls><{token}invoke name="quant_get_balance">'
+        f"</{token}invoke></{token}tool_calls>"
+    )
+    requests: list[dict[str, Any]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads((await request.aread()).decode())
+        requests.append(body)
+        has_correction = any(
+            message.get("role") == "user"
+            and "Do not emit DSML" in str(message.get("content") or "")
+            for message in body["messages"]
+        )
+        content = (
+            "Final answer from the available evidence."
+            if has_correction
+            else dsml
+        )
+        chunk = {
+            "choices": [
+                {
+                    "delta": {"content": content},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 8},
+        }
+        payload = f"data: {json.dumps(chunk, ensure_ascii=False)}\n\ndata: [DONE]\n\n"
+        return httpx.Response(200, content=payload.encode())
+
+    client = DeepSeekResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            provider_retry_policy=ProviderRetryPolicy(
+                max_attempts=2,
+                base_delay_seconds=0,
+                max_delay_seconds=0,
+            ),
+        ).run(
+            model="deepseek-v4-pro",
+            input=[{"role": "user", "content": "Deliver the final answer."}],
+            metadata={"provider": "deepseek"},
+            extra_body={"provider_options": {"thinking": False}},
+        )
+    ]
+
+    assert len(requests) == 2
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
+        "Final answer from the available evidence."
+    ]
     await client.close()
 
 

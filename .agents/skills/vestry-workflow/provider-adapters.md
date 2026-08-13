@@ -307,6 +307,17 @@ at two total attempts. The runtime must honor an exception's stricter
 `max_attempts` even when its global provider policy allows more. A malformed
 candidate must never be published as the final answer.
 
+When DSML appears on a tool-free final-synthesis turn, keep the same fail-closed
+boundary and central retry path. The one allowed retry appends a bounded
+runtime-owned correction that says the turn has no tools and requires only the
+user-facing answer. Do not add a provider-local retry loop, re-enable tools,
+execute the leaked call, or replay the identical request without correction.
+
+DeepSeek V4's stable model IDs may roll to dated provider versions without an
+ID change (for example V4 Pro 0813). Keep Vestry on the stable IDs and follow
+the current API contract: canonical thinking efforts are `low`, `high`, and
+`max`; compatibility values `medium` and `xhigh` both normalize to `high`.
+
 ### JSON mode is not native JSON Schema
 
 DeepSeek's public JSON mode guarantees a JSON object, not Vestry's requested

@@ -19,8 +19,18 @@ _GLM_REASONING_EFFORT_ALIASES = {
     "xhigh": "max",
     "max": "max",
 }
-_DEEPSEEK_REASONING_EFFORTS = ("none", "high", "max")
+# DeepSeek V4's stable API exposes low/high/max. The provider accepts the
+# compatibility spellings medium/xhigh as high.
+_DEEPSEEK_REASONING_EFFORTS = ("none", "low", "high", "max")
 _DEEPSEEK_REASONING_EFFORT_SET = frozenset(_DEEPSEEK_REASONING_EFFORTS)
+_DEEPSEEK_REASONING_EFFORT_ALIASES = {
+    "none": "none",
+    "low": "low",
+    "medium": "high",
+    "high": "high",
+    "xhigh": "high",
+    "max": "max",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +40,7 @@ class ChatModelMode:
     provider_model: str
     label: str
     thinking: bool
-    # Provider-specific effort, normalized to none/high/max at resolution time.
+    # Provider-specific effort, normalized to the provider's canonical levels.
     reasoning_effort: str | None = None
 
 
@@ -188,6 +198,11 @@ _LEGACY_CHAT_MODEL_MODE_IDS = {
         f"glm-5.2-effort-{alias}": f"glm-5.2-effort-{effective}"
         for alias, effective in _GLM_REASONING_EFFORT_ALIASES.items()
     },
+    **{
+        f"{model}-effort-{alias}": f"{model}-effort-{effective}"
+        for model in ("deepseek-v4-flash", "deepseek-v4-pro")
+        for alias, effective in _DEEPSEEK_REASONING_EFFORT_ALIASES.items()
+    },
 }
 
 
@@ -216,6 +231,11 @@ def resolve_chat_turn_model(
     candidates = tuple(
         mode for mode in CHAT_MODEL_MODES if mode.provider_model == requested_model
     )
+    if candidates and candidates[0].provider is ProviderName.DEEPSEEK:
+        requested_effort = _DEEPSEEK_REASONING_EFFORT_ALIASES.get(
+            requested_effort,
+            requested_effort,
+        )
     for mode in candidates:
         effective_effort = mode.reasoning_effort or (
             "high" if mode.thinking else "none"

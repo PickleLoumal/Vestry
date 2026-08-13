@@ -54,6 +54,7 @@ from vestry.runtime.provider_credentials import (
     MeteredProviderCredential,
     resolve_metered_provider_credential,
 )
+from vestry.runtime.provider_tool_projection import project_provider_tools
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
 logger = get_logger(__name__)
@@ -96,6 +97,10 @@ class _DeepSeekOutputProtocolError(RuntimeError):
     retryable = True
     max_attempts = 2
     usage_recorded = True
+
+    def __init__(self, message: str, *, retry_context: str | None = None) -> None:
+        self.retry_context = retry_context
+        super().__init__(message)
 
 
 class _DeepSeekTerminalCompletionError(RuntimeError):
@@ -199,10 +204,10 @@ _MAX_RETAINED_CONVERSATIONS = 64
 _CONTINUATION_SCHEMA_VERSION = 2
 _CONTINUATION_PROVIDER = "deepseek"
 _DEEPSEEK_REASONING_EFFORT_ALIASES = {
-    "low": "high",
+    "low": "low",
     "medium": "high",
     "high": "high",
-    "xhigh": "max",
+    "xhigh": "high",
     "max": "max",
 }
 _DSML_FULLWIDTH_PIPE = "\uff5c"
@@ -1139,24 +1144,10 @@ class DeepSeekResponsesClient:
     ) -> list[dict[str, Any]] | None:
         if not tools:
             return None
-        declarations: list[dict[str, Any]] = []
-        for tool in tools:
-            if tool.get("type") != "function":
-                continue
-            name = tool.get("name")
-            if not isinstance(name, str) or not name:
-                continue
-            declarations.append(
-                {
-                    "type": "function",
-                    "function": {
-                        "name": name,
-                        "description": tool.get("description", "") or "",
-                        "parameters": tool.get("parameters")
-                        or {"type": "object", "properties": {}},
-                    },
-                }
-            )
+        declarations = project_provider_tools(
+            "deepseek",
+            tools,
+        ).mutable_declarations()
         if not declarations:
             return None
         tool_count = len(declarations)
@@ -2082,7 +2073,15 @@ class DeepSeekResponsesClient:
         )
         if rejected_dsml_sources:
             raise _DeepSeekOutputProtocolError(
-                "DeepSeek emitted an invalid DSML tool-call block"
+                "DeepSeek emitted an invalid DSML tool-call block",
+                retry_context=(
+                    "The previous output used DSML tool-call control syntax, but "
+                    "this provider turn has no tools. Do not emit DSML or call any "
+                    "tool. Return only the user-facing final answer using the "
+                    "evidence already present in the conversation."
+                    if not allowed_tool_names
+                    else None
+                ),
             )
         if finish_reason == "tool_calls" and not assistant_tool_calls:
             raise _DeepSeekOutputProtocolError(

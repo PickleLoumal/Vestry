@@ -3,6 +3,7 @@ from vestry.orchestrator.chat_model_modes import (
     expand_automation_provider_options,
     provider_options_for_chat_model_mode,
     resolve_chat_model_mode,
+    resolve_chat_turn_model,
 )
 from vestry.runtime.providers.contracts import ProviderName
 
@@ -70,6 +71,14 @@ def test_resolve_deepseek_v4_modes_and_provider_options() -> None:
     assert off.thinking is False
     assert provider_options_for_chat_model_mode(off.id) == {"thinking": False}
 
+    low = resolve_chat_model_mode("deepseek-v4-pro-effort-low")
+    assert low.provider_model == "deepseek-v4-pro"
+    assert low.thinking is True
+    assert provider_options_for_chat_model_mode(low.id) == {
+        "thinking": True,
+        "reasoning_effort": "low",
+    }
+
     maximum = resolve_chat_model_mode("deepseek-v4-pro-effort-max")
     assert maximum.provider is ProviderName.DEEPSEEK
     assert maximum.provider_model == "deepseek-v4-pro"
@@ -78,6 +87,12 @@ def test_resolve_deepseek_v4_modes_and_provider_options() -> None:
         "thinking": True,
         "reasoning_effort": "max",
     }
+    assert resolve_chat_model_mode("deepseek-v4-pro-effort-xhigh").id == (
+        "deepseek-v4-pro-effort-high"
+    )
+    assert resolve_chat_turn_model("deepseek-v4-pro", "medium").id == (
+        "deepseek-v4-pro-effort-high"
+    )
 
 
 def test_resolve_qwen_modes_and_official_sampling_options() -> None:

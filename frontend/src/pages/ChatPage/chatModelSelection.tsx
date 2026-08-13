@@ -15,8 +15,9 @@ const BrandIcon = ({ src, size = 16 }: { src: string; size?: number }) => (
   />
 )
 
+export const CHAT_REASONING_EFFORTS = ['off', 'low', 'high', 'max'] as const
 export const GLM_REASONING_EFFORTS = ['off', 'high', 'max'] as const
-export type ChatReasoningEffort = (typeof GLM_REASONING_EFFORTS)[number]
+export type ChatReasoningEffort = (typeof CHAT_REASONING_EFFORTS)[number]
 
 export type ModelSelection = {
   id: string
@@ -47,6 +48,7 @@ const deepseekModeIds = (
   model: 'deepseek-v4-flash' | 'deepseek-v4-pro'
 ): ChatModelProvider['effortModeIds'] => ({
   off: `${model}-effort-none`,
+  low: `${model}-effort-low`,
   high: `${model}-effort-high`,
   max: `${model}-effort-max`,
 })
@@ -143,6 +145,10 @@ const LEGACY_TO_CANONICAL: Record<string, string> = {
   'glm-5.2-effort-low': 'glm-5.2-effort-high',
   'glm-5.2-effort-medium': 'glm-5.2-effort-high',
   'glm-5.2-effort-xhigh': 'glm-5.2-effort-max',
+  'deepseek-v4-flash-effort-medium': 'deepseek-v4-flash-effort-high',
+  'deepseek-v4-flash-effort-xhigh': 'deepseek-v4-flash-effort-high',
+  'deepseek-v4-pro-effort-medium': 'deepseek-v4-pro-effort-high',
+  'deepseek-v4-pro-effort-xhigh': 'deepseek-v4-pro-effort-high',
 }
 
 function canonicalizeModelId(id: string): string {
@@ -162,7 +168,7 @@ function providerAndEffortForMode(
 ): { provider: ChatModelProvider; effort: ChatReasoningEffort | null } | null {
   const canonical = canonicalizeModelId(id)
   for (const provider of catalog) {
-    for (const effort of GLM_REASONING_EFFORTS) {
+    for (const effort of CHAT_REASONING_EFFORTS) {
       if (provider.effortModeIds[effort] === canonical) {
         return { provider, effort }
       }
@@ -214,7 +220,7 @@ export function providerForChatModel(
 
 export function chatModelIsThinking(id: string): boolean {
   const resolved = providerAndEffortForMode(id)
-  return resolved?.effort === 'high' || resolved?.effort === 'max'
+  return resolved?.effort !== null && resolved?.effort !== undefined && resolved.effort !== 'off'
 }
 
 export function chatModelReasoningEffort(id: string): ChatReasoningEffort {
@@ -222,7 +228,7 @@ export function chatModelReasoningEffort(id: string): ChatReasoningEffort {
 }
 
 export function effortOptionsForProvider(provider: ChatModelProvider): ChatReasoningEffort[] {
-  return GLM_REASONING_EFFORTS.filter((effort) => provider.effortModeIds[effort] !== undefined)
+  return CHAT_REASONING_EFFORTS.filter((effort) => provider.effortModeIds[effort] !== undefined)
 }
 
 export function chatModelIdForEffort(
@@ -241,6 +247,8 @@ export function chatReasoningEffortLabel(effort: ChatReasoningEffort): string {
   switch (effort) {
     case 'off':
       return 'Off'
+    case 'low':
+      return 'Low'
     case 'high':
       return 'High'
     case 'max':
@@ -260,7 +268,7 @@ export function coerceEffortForProvider(
 }
 
 export function chatModelModeIdsForProvider(provider: ChatModelProvider): string[] {
-  const ids = GLM_REASONING_EFFORTS.flatMap((effort) => {
+  const ids = CHAT_REASONING_EFFORTS.flatMap((effort) => {
     const id = provider.effortModeIds[effort]
     return id ? [id] : []
   })
