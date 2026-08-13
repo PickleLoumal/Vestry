@@ -73,7 +73,7 @@ function coerceProposalGroupVersion(raw: unknown): number | null {
 
 function chatLocationWantsFreshSession(search: string) {
   const q = new URLSearchParams(search)
-  return q.get('new') === '1' || q.get('new') === 'true'
+  return q.get('new') === '1' || q.get('new') === 'true' || q.get('fresh') === '1'
 }
 
 function chatLocationPrefill(search: string) {
@@ -463,9 +463,10 @@ export function useChatPageController({
     bindSession(sessionId, { fresh: !initialSessionId })
   }, [location.search, initialSessionId, sessionId, bindSession])
 
-  // Automation results and other product surfaces deep-link into the standard
-  // Chat runtime with `?session=<id>`. This works both on a cold mount and when
-  // Chat is already mounted, then strips the query so refreshes remain clean.
+  // `session` is the canonical document identity for a chat workspace tab.
+  // Keep it in the URL so switching between tabs cannot collapse distinct
+  // conversations back into one global `/chat` location. `fresh=1` is only a
+  // one-shot creation instruction and is removed after the resident store is reset.
   useEffect(() => {
     if (fixedSessionId) return
     const requestedSessionId = chatLocationSessionId(location.search)
@@ -473,22 +474,24 @@ export function useChatPageController({
       handledSessionLinkRef.current = null
       return
     }
-    if (
-      chatLocationWantsFreshSession(location.search) ||
-      handledSessionLinkRef.current === requestedSessionId
-    ) {
-      return
-    }
+    if (handledSessionLinkRef.current === requestedSessionId) return
+    const fresh = chatLocationWantsFreshSession(location.search)
     didBindInitialRef.current = true
     handledSessionLinkRef.current = requestedSessionId
     setInput('')
     setComposerMentions([])
     setEditingMessageDraft(null)
     setActiveSession(requestedSessionId)
-    bindSession(requestedSessionId)
-    navigate('/chat', { replace: true })
+    bindSession(requestedSessionId, { fresh })
+    if (fresh) {
+      navigate(`/chat?session=${encodeURIComponent(requestedSessionId)}`, {
+        replace: true,
+        state: location.state,
+      })
+    }
   }, [
     location.search,
+    location.state,
     bindSession,
     navigate,
     setActiveSession,
@@ -496,11 +499,10 @@ export function useChatPageController({
     fixedSessionId,
   ])
 
-  // "New session" deep-link (?new=1). The sidebar button navigates here while
-  // ChatPage is ALREADY mounted, so this must react to live `location.search`
-  // changes — a once-only initial-bind guard would swallow it (the reported
-  // "New session 无效" bug). Allocate a fresh id, reset the composer, and strip
-  // the query so a refresh doesn't re-trigger a brand-new session.
+  // Legacy "New session" deep-link (?new=1). Older product surfaces can invoke
+  // it while ChatPage is already mounted, so this must react to live
+  // `location.search`. Allocate a fresh id, reset the composer, and replace the
+  // one-shot query with the canonical session URL.
   //
   // Prefill must be written to draft storage BEFORE setActiveSession: the
   // sessionId-scoped draft restore effect runs on the next render and would
@@ -510,9 +512,11 @@ export function useChatPageController({
     if (!chatLocationWantsFreshSession(location.search)) {
       return
     }
+    if (chatLocationSessionId(location.search)) return
     const prefill = chatLocationPrefill(location.search)
     didBindInitialRef.current = true
     const newId = crypto.randomUUID()
+    handledSessionLinkRef.current = newId
     setStorageItem(draftStorageKey(newId, userId), JSON.stringify({ input: prefill, mentions: [] }))
     setActiveSession(newId)
     bindSession(newId, { fresh: true })
@@ -520,9 +524,13 @@ export function useChatPageController({
     setComposerMentions([])
     setEditingMessageDraft(null)
     if (prefill) setComposerFocusKey((previous) => previous + 1)
-    navigate('/chat', { replace: true })
+    navigate(`/chat?session=${encodeURIComponent(newId)}`, {
+      replace: true,
+      state: location.state,
+    })
   }, [
     location.search,
+    location.state,
     bindSession,
     navigate,
     setActiveSession,

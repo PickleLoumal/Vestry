@@ -25,6 +25,13 @@ export const ArrowDown01Icon: IconSvgElement = [path('M6 9L12 15L18 9', '0')]
 
 export const ArrowUp01Icon: IconSvgElement = [path('M6 15L12 9L18 15', '0')]
 
+export const ArrowDown02Icon: IconSvgElement = [
+  path('M12 5V19', '0'),
+  path('M6 13L12 19L18 13', '1'),
+]
+
+export const ArrowUp02Icon: IconSvgElement = [path('M12 19V5', '0'), path('M6 11L12 5L18 11', '1')]
+
 export const ArrowDownIcon: IconSvgElement = ArrowDown01Icon
 
 export const ArrowUpIcon: IconSvgElement = ArrowUp01Icon

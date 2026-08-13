@@ -115,11 +115,13 @@ describe('AppLayoutSpendToolbar', () => {
     })
   })
 
-  it('keeps the spend toolbar outside the Electron drag region', () => {
+  it('keeps display-only toolbar content inside the Electron drag region', () => {
     render(<AppLayoutSpendToolbar />)
 
     const toolbar = screen.getByTestId('expense-kpi-toolbar-panel').parentElement
-    expect(toolbar).toHaveAttribute('data-electron-no-drag')
-    expect(toolbar).toHaveClass('electron-no-drag')
+    expect(toolbar).toHaveAttribute('data-electron-toolbar-drag-surface')
+    expect(toolbar).toHaveClass('electron-drag-region')
+    expect(toolbar).not.toHaveClass('electron-no-drag')
+    expect(toolbar).not.toHaveAttribute('data-electron-no-drag')
   })
 })

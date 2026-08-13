@@ -480,6 +480,40 @@ describe('ChatSessionSidebar', () => {
     expect(screen.queryByRole('button', { name: 'Archive session' })).not.toBeInTheDocument()
   })
 
+  it('delays the first session preview and switches an engaged preview immediately', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({ id: 'hover-first', title: 'First hover target' }),
+      sessionSummary({ id: 'hover-second', title: 'Second hover target' }),
+    ])
+
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+      />
+    )
+
+    const firstRow = (await screen.findByText('First hover target')).closest('.group')
+    const secondRow = screen.getByText('Second hover target').closest('.group')
+    expect(firstRow).not.toBeNull()
+    expect(secondRow).not.toBeNull()
+
+    fireEvent.pointerEnter(firstRow as HTMLElement)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+    act(() => vi.advanceTimersByTime(449))
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(1))
+    expect(within(screen.getByRole('tooltip')).getByText('First hover target')).toBeInTheDocument()
+
+    fireEvent.pointerLeave(firstRow as HTMLElement)
+    fireEvent.pointerEnter(secondRow as HTMLElement)
+    expect(within(screen.getByRole('tooltip')).getByText('Second hover target')).toBeInTheDocument()
+  })
+
   it('uses the Electron native session menu when the desktop bridge is available', async () => {
     let resolveMenu!: (action: 'rename') => void
     const showSessionContextMenu = vi.fn(

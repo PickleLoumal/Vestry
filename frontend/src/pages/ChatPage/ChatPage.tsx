@@ -349,8 +349,6 @@ export default function ChatPage({
     handleUserScrollIntent,
     beginLayoutChange,
     finishLayoutChange,
-    handleSessionSelect,
-    handleNewSession,
     handleSessionDeleted,
     handleApproveProposalGroup,
     handleApproveProposalGroupItem,
@@ -777,20 +775,10 @@ export default function ChatPage({
     setChatSessionApi({
       sessionId,
       sessionRefreshTrigger,
-      onSessionSelect: handleSessionSelect,
-      onNewSession: handleNewSession,
       onSessionDeleted: handleSessionDeleted,
     })
     return () => setChatSessionApi(null)
-  }, [
-    sessionId,
-    sessionRefreshTrigger,
-    handleSessionSelect,
-    handleNewSession,
-    handleSessionDeleted,
-    isOnboarding,
-    setChatSessionApi,
-  ])
+  }, [sessionId, sessionRefreshTrigger, handleSessionDeleted, isOnboarding, setChatSessionApi])
 
   const renderComposerStack = ({
     composerPlaceholderVariant = 'followUp',

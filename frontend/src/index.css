@@ -114,12 +114,15 @@
     height: max(env(titlebar-area-height, 40px), 40px);
   }
 
-  /* Sidebar toggle vertical alignment. AppLayout owns the horizontal inset so
-     fullscreen can remove the now-invisible traffic-light safe area. */
-  .electron-titlebar-toggle-pos {
+  /* Titlebar control vertical alignment. AppLayout owns the horizontal inset
+     so fullscreen can remove the now-invisible traffic-light safe area. */
+  .electron-titlebar-control-pos {
     top: calc((max(env(titlebar-area-height, 40px), 40px) - 32px) / 2);
-    -webkit-app-region: no-drag;
     pointer-events: auto;
+  }
+
+  .electron-titlebar-toggle-pos {
+    -webkit-app-region: no-drag;
   }
 
   .electron-no-drag,

@@ -1,0 +1,127 @@
+import { Cancel01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { type KeyboardEvent, useRef } from 'react'
+
+import { cn } from '@/lib/utils'
+import { APP_LAYOUT_TOOLBAR_SURFACE_CLASS } from './appLayoutToolbarSurface'
+import type { WorkspaceTab } from './workspaceTabs'
+
+function focusTab(tabId: string, refs: Map<string, HTMLButtonElement>) {
+  requestAnimationFrame(() => refs.get(tabId)?.focus())
+}
+
+export function WorkspaceTabStrip({
+  activeTabId,
+  className,
+  onCloseTab,
+  onCreateTab,
+  onSelectTab,
+  tabs,
+}: {
+  activeTabId: string
+  className?: string
+  onCloseTab: (tab: WorkspaceTab) => string
+  onCreateTab: () => string
+  onSelectTab: (tab: WorkspaceTab) => void
+  tabs: WorkspaceTab[]
+}) {
+  const tabRefs = useRef(new Map<string, HTMLButtonElement>())
+
+  const selectAndFocus = (tab: WorkspaceTab) => {
+    onSelectTab(tab)
+    focusTab(tab.id, tabRefs.current)
+  }
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, tab: WorkspaceTab) => {
+    const index = tabs.findIndex((candidate) => candidate.id === tab.id)
+    let target: WorkspaceTab | undefined
+
+    if (event.key === 'ArrowRight') target = tabs[(index + 1) % tabs.length]
+    if (event.key === 'ArrowLeft') target = tabs[(index - 1 + tabs.length) % tabs.length]
+    if (event.key === 'Home') target = tabs[0]
+    if (event.key === 'End') target = tabs[tabs.length - 1]
+
+    if (target) {
+      event.preventDefault()
+      selectAndFocus(target)
+      return
+    }
+
+    if (event.key === 'Delete') {
+      event.preventDefault()
+      focusTab(onCloseTab(tab), tabRefs.current)
+    }
+  }
+
+  return (
+    <div
+      className={cn(
+        'electron-drag-region pointer-events-auto flex h-9 min-w-0 flex-1 items-center gap-1.5',
+        className
+      )}
+      data-electron-drag-region
+      data-workspace-tab-strip
+    >
+      <div
+        role="tablist"
+        aria-label="Workspace tabs"
+        className="scrollbar-hide flex min-w-0 items-center gap-1 overflow-x-auto py-0.5"
+      >
+        {tabs.map((tab) => {
+          const active = tab.id === activeTabId
+          return (
+            <div
+              key={tab.id}
+              role="presentation"
+              className="group/tab relative h-9 min-w-[8.5rem] max-w-60 shrink-0"
+              data-workspace-tab-item={tab.id}
+            >
+              <button
+                ref={(node) => {
+                  if (node) tabRefs.current.set(tab.id, node)
+                  else tabRefs.current.delete(tab.id)
+                }}
+                id={`workspace-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-controls="workspace-tab-panel"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                data-workspace-tab={tab.id}
+                className={cn(
+                  'electron-no-drag flex h-9 w-full items-center gap-2 border border-transparent px-3 pr-8 text-[13px] font-medium tracking-[-0.01em] outline-none transition-[background-color,border-color,color,box-shadow] focus-visible:ring-2 focus-visible:ring-zinc-300',
+                  active
+                    ? cn(APP_LAYOUT_TOOLBAR_SURFACE_CLASS, 'text-zinc-900')
+                    : 'rounded-[10px] text-zinc-500 hover:bg-zinc-200/35 hover:text-zinc-900'
+                )}
+                onClick={() => onSelectTab(tab)}
+                onKeyDown={(event) => handleTabKeyDown(event, tab)}
+              >
+                <HugeiconsIcon icon={tab.icon} size={15} strokeWidth={1.6} className="shrink-0" />
+                <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={`Close ${tab.label} tab`}
+                className="electron-no-drag absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-zinc-400 opacity-0 outline-none transition-[background-color,color,opacity] hover:bg-zinc-200/60 hover:text-zinc-800 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-zinc-300 group-hover/tab:opacity-100"
+                onClick={() => focusTab(onCloseTab(tab), tabRefs.current)}
+              >
+                <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={1.8} aria-hidden />
+              </button>
+            </div>
+          )
+        })}
+      </div>
+      <button
+        type="button"
+        aria-label="New workspace tab"
+        title="New tab"
+        className="electron-no-drag flex size-8 shrink-0 items-center justify-center rounded-[9px] text-zinc-500 outline-none transition-colors hover:bg-zinc-200/40 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-300"
+        onClick={() => focusTab(onCreateTab(), tabRefs.current)}
+      >
+        <HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.7} aria-hidden />
+      </button>
+    </div>
+  )
+}

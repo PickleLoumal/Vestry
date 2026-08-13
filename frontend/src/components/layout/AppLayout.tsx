@@ -1,5 +1,6 @@
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { PerformanceMonitor } from '@/components/dev/PerformanceMonitor'
+import { TransactionEditorDialog } from '@/components/transactions/TransactionEditorDialog'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -10,6 +11,8 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useUnreadAutomationRunCount } from '@/features/automations/hooks'
+import { useCategories } from '@/features/categories/hooks'
+import { GettingStartedChecklist } from '@/features/guidance/GettingStartedChecklist'
 import { useDreamProfileStatus } from '@/hooks/useCuratedMemory'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { cn } from '@/lib/utils'
@@ -22,12 +25,12 @@ import {
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import {
+  AddMoneyCircleIcon,
   BookOpen02Icon,
   BubbleChatIcon,
   Calendar03Icon,
   CreditCardChangeIcon,
   DashboardSpeed01Icon,
-  HelpCircleIcon,
   Home03Icon,
   Layers01Icon,
   LayoutAlignLeftIcon,
@@ -35,8 +38,8 @@ import {
   LogoutSquare01Icon,
   Menu01Icon,
   MoreHorizontalIcon,
+  PackageOpenIcon,
   PencilEdit02Icon,
-  PlusSignIcon,
   Settings02Icon,
   Target02Icon,
   TransactionIcon,
@@ -44,6 +47,7 @@ import {
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion'
 import type { CSSProperties, MouseEvent, MutableRefObject } from 'react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
@@ -52,6 +56,7 @@ import { AppGlobalSearch } from '@/components/layout/AppGlobalSearch'
 import { AppLayoutSpendToolbar } from '@/components/layout/AppLayoutSpendToolbar'
 import { AppSidebarResizeHandle } from '@/components/layout/AppSidebarResizeHandle'
 import { DesktopNavigationControls } from '@/components/layout/DesktopNavigationControls'
+import { WorkspaceTabStrip } from '@/components/layout/WorkspaceTabStrip'
 import type {
   AppLayoutChatOutletContext,
   ChatSessionPanelApi,
@@ -60,8 +65,13 @@ import { setAppSidebarResizing } from '@/components/layout/appSidebarResizeLifec
 import {
   type ElectronTitlebarGeometry,
   type ElectronTitlebarRect,
+  TITLEBAR_NAVIGATION_WIDTH_PX,
+  TITLEBAR_TOGGLE_WIDTH_PX,
+  TITLEBAR_TRAILING_GAP_PX,
   resolveElectronTitlebarGeometry,
 } from '@/components/layout/electronTitlebarGeometry'
+import { useWorkspaceTabs } from '@/components/layout/useWorkspaceTabs'
+import { workspaceChatHref } from '@/components/layout/workspaceTabs'
 
 type SidebarIcon = any
 
@@ -110,13 +120,13 @@ const SIDEBAR_DEFAULT_WIDTH = 275
 const SIDEBAR_MIN_WIDTH = 240
 const SIDEBAR_MAX_WIDTH = 520
 const SIDEBAR_COLLAPSE_THRESHOLD = 120
-const SIDEBAR_TOGGLE_MS = 300
-/** Delay before dismissing the collapsed-desktop peek so the cursor can reach the panel. */
-const SIDEBAR_PEEK_CLOSE_MS = 160
+const SIDEBAR_AUTO_COLLAPSE_WIDTH = 720
+const SIDEBAR_PEEK_INTENT_MS = 100
 /** Left-edge hit target width while the desktop sidebar is collapsed. */
 const SIDEBAR_PEEK_EDGE_PX = 12
 /** Matches Tailwind `pl-2` — desktop shell gutter when the sidebar is fully hidden. */
 const DESKTOP_SHELL_GUTTER_PX = 8
+const SIDEBAR_SPRING = { type: 'spring', duration: 0.5, bounce: 0.1 } as const
 type WindowControlsOverlayLike = {
   readonly visible?: boolean
   getTitlebarAreaRect: () => ElectronTitlebarRect
@@ -193,6 +203,7 @@ function ChatListControlsPopover({
   onGroupModeChange,
   onDateFilterChange,
   onTagFilterChange,
+  onOpenChange,
 }: {
   groupMode: ChatSessionGroupMode
   dateFilter: ChatSessionDateFilter
@@ -200,24 +211,33 @@ function ChatListControlsPopover({
   onGroupModeChange: (value: ChatSessionGroupMode) => void
   onDateFilterChange: (value: ChatSessionDateFilter) => void
   onTagFilterChange: (value: string) => void
+  onOpenChange?: (open: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
   const hasActiveFilter = dateFilter !== 'all' || tagFilter !== 'all' || groupMode !== 'date'
   const selectGroupMode = (value: ChatSessionGroupMode) => {
     onGroupModeChange(value)
     setOpen(false)
+    onOpenChange?.(false)
   }
   const selectDateFilter = (value: ChatSessionDateFilter) => {
     onDateFilterChange(value)
     setOpen(false)
+    onOpenChange?.(false)
   }
   const selectTagFilter = (value: string) => {
     onTagFilterChange(value)
     setOpen(false)
+    onOpenChange?.(false)
+  }
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen)
+    onOpenChange?.(nextOpen)
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -318,6 +338,11 @@ function buildSidebarSections({
           icon: WorkflowCircle06Icon,
           badgeCount: unreadAutomationRuns,
         },
+        {
+          text: 'Plugins',
+          href: '/plugins',
+          icon: PackageOpenIcon,
+        },
       ],
     },
     {
@@ -339,9 +364,11 @@ function buildSidebarSections({
 function SidebarAccountMenu({
   collapsed,
   onNavigate,
+  onOpenChange,
 }: {
   collapsed: boolean
   onNavigate: () => void
+  onOpenChange?: (open: boolean) => void
 }) {
   const { me, logout, status } = useUserAuth()
   const navigate = useNavigate()
@@ -351,6 +378,11 @@ function SidebarAccountMenu({
   })
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
+
+  const handleAccountMenuOpenChange = (nextOpen: boolean) => {
+    setAccountMenuOpen(nextOpen)
+    onOpenChange?.(nextOpen)
+  }
 
   const avatarUrl = me?.avatarUrl?.trim() ?? ''
 
@@ -382,6 +414,7 @@ function SidebarAccountMenu({
 
   async function handleLogout() {
     setAccountMenuOpen(false)
+    onOpenChange?.(false)
     await logout()
     onNavigate()
     navigate('/login')
@@ -397,6 +430,7 @@ function SidebarAccountMenu({
         className={accountMenuItemClass}
         onClick={() => {
           setAccountMenuOpen(false)
+          onOpenChange?.(false)
           onNavigate()
         }}
       >
@@ -413,6 +447,7 @@ function SidebarAccountMenu({
           className={accountMenuItemClass}
           onClick={() => {
             setAccountMenuOpen(false)
+            onOpenChange?.(false)
             onNavigate()
           }}
         >
@@ -427,6 +462,32 @@ function SidebarAccountMenu({
           ) : null}
         </Link>
       ) : null}
+      <VestrySelectionMenuSeparator />
+      <button
+        type="button"
+        className={accountMenuItemClass}
+        onClick={() => {
+          setAccountMenuOpen(false)
+          onOpenChange?.(false)
+          requestBetaFeedback('help_menu')
+        }}
+      >
+        <HugeiconsIcon icon={BubbleChatIcon} size={15} strokeWidth={1.6} aria-hidden />
+        Contact us
+      </button>
+      <button
+        type="button"
+        className={accountMenuItemClass}
+        onClick={() => {
+          setAccountMenuOpen(false)
+          onOpenChange?.(false)
+          window.open('https://vestry-docs.vercel.app/docs', '_blank', 'noopener,noreferrer')
+        }}
+      >
+        <HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} aria-hidden />
+        Docs
+      </button>
+      <VestrySelectionMenuSeparator />
       <button
         type="button"
         className={accountMenuItemClass}
@@ -442,7 +503,7 @@ function SidebarAccountMenu({
 
   if (collapsed) {
     return (
-      <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
+      <Popover open={accountMenuOpen} onOpenChange={handleAccountMenuOpenChange}>
         <PopoverTrigger asChild>
           <button
             type="button"
@@ -468,7 +529,7 @@ function SidebarAccountMenu({
   }
 
   return (
-    <Popover open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
+    <Popover open={accountMenuOpen} onOpenChange={handleAccountMenuOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -501,73 +562,27 @@ function SidebarAccountMenu({
   )
 }
 
-function SidebarHelpFooter({ collapsed }: { collapsed: boolean }) {
-  const [helpMenuOpen, setHelpMenuOpen] = useState(false)
-
-  if (collapsed) return null
-
-  return (
-    <div className="absolute right-2 bottom-2 z-[130] flex items-center justify-end">
-      <Popover open={helpMenuOpen} onOpenChange={setHelpMenuOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            title="Help"
-            aria-label="Help"
-            className="flex size-7 shrink-0 items-center justify-center rounded-[9px] text-zinc-400/70 outline-none ring-offset-[#FCFCFC] transition-colors hover:text-zinc-600 focus-visible:ring-2 focus-visible:ring-zinc-300"
-          >
-            <HugeiconsIcon icon={HelpCircleIcon} size={14} strokeWidth={1.5} aria-hidden />
-          </button>
-        </PopoverTrigger>
-        <VestrySelectionMenuContent
-          align="end"
-          side="top"
-          sideOffset={8}
-          className="w-40 pt-1 pb-1"
-        >
-          <VestrySelectionMenuOption
-            label="Contact us"
-            selected={false}
-            showCheck={false}
-            icon={<HugeiconsIcon icon={BubbleChatIcon} size={15} strokeWidth={1.6} />}
-            onSelect={() => {
-              setHelpMenuOpen(false)
-              requestBetaFeedback('help_menu')
-            }}
-          />
-          <VestrySelectionMenuOption
-            label="Docs"
-            selected={false}
-            showCheck={false}
-            icon={<HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} />}
-            onSelect={() => {
-              setHelpMenuOpen(false)
-              window.open('https://vestry-docs.vercel.app/docs', '_blank', 'noopener,noreferrer')
-            }}
-          />
-        </VestrySelectionMenuContent>
-      </Popover>
-    </div>
-  )
-}
-
 function SidebarHeader({
   collapsed,
   onNavigate,
+  onAddTransaction,
   marketData,
   marketLoading,
   onDialogOpenChange,
+  onPopupOpenChange,
 }: {
   collapsed: boolean
   onNavigate: () => void
+  onAddTransaction: () => void
   marketData?: MarketDataResponse | null
   marketLoading: boolean
   onDialogOpenChange?: (open: boolean) => void
+  onPopupOpenChange?: (open: boolean) => void
 }) {
   if (collapsed) {
     return (
       <div className="flex shrink-0 flex-col items-center gap-1 px-4 pt-3">
-        <SidebarAccountMenu collapsed onNavigate={onNavigate} />
+        <SidebarAccountMenu collapsed onNavigate={onNavigate} onOpenChange={onPopupOpenChange} />
         <AppGlobalSearch
           collapsed
           triggerAppearance="icon"
@@ -575,14 +590,17 @@ function SidebarHeader({
           marketLoading={marketLoading}
           onDialogOpenChange={onDialogOpenChange}
         />
-        <Link
-          to="/transactions?new=1"
+        <button
+          type="button"
           aria-label="Add transaction"
-          onClick={onNavigate}
+          onClick={() => {
+            onNavigate()
+            onAddTransaction()
+          }}
           className="electron-no-drag flex size-7 items-center justify-center rounded-[10px] border border-zinc-200/80 bg-white text-zinc-500 shadow-[0_1px_2px_rgba(0,0,0,0.04)] outline-none transition-colors hover:bg-zinc-50 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-300"
         >
-          <HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.8} aria-hidden />
-        </Link>
+          <HugeiconsIcon icon={AddMoneyCircleIcon} size={15} strokeWidth={1.8} aria-hidden />
+        </button>
       </div>
     )
   }
@@ -592,7 +610,11 @@ function SidebarHeader({
       data-sidebar-account-header
       className="electron-no-drag flex h-10 shrink-0 items-center gap-1 px-2 pt-1"
     >
-      <SidebarAccountMenu collapsed={false} onNavigate={onNavigate} />
+      <SidebarAccountMenu
+        collapsed={false}
+        onNavigate={onNavigate}
+        onOpenChange={onPopupOpenChange}
+      />
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <AppGlobalSearch
           triggerAppearance="icon"
@@ -600,14 +622,17 @@ function SidebarHeader({
           marketLoading={marketLoading}
           onDialogOpenChange={onDialogOpenChange}
         />
-        <Link
-          to="/transactions?new=1"
+        <button
+          type="button"
           aria-label="Add transaction"
-          onClick={onNavigate}
+          onClick={() => {
+            onNavigate()
+            onAddTransaction()
+          }}
           className="electron-no-drag flex size-7 shrink-0 items-center justify-center rounded-[10px] border border-zinc-200/80 bg-white text-zinc-500 shadow-[0_1px_2px_rgba(0,0,0,0.04)] outline-none transition-colors hover:bg-zinc-50 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-300"
         >
-          <HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.8} aria-hidden />
-        </Link>
+          <HugeiconsIcon icon={AddMoneyCircleIcon} size={15} strokeWidth={1.8} aria-hidden />
+        </button>
       </div>
     </div>
   )
@@ -794,161 +819,334 @@ function SidebarNavSections({
   )
 }
 
-type DesktopSidebarPeekApi = {
-  open: () => void
-  scheduleClose: () => void
-  close: () => void
-}
-
-/**
- * Isolated peek layer: open/close state lives here so hover does not re-render
- * AppLayout + Outlet (the main source of previous jank).
- */
-function DesktopSidebarPeek({
-  apiRef,
-  sidebarWidth,
-  pathname,
-  sections,
-  onNavigate,
-  marketData,
-  marketLoading,
-}: {
-  apiRef: MutableRefObject<DesktopSidebarPeekApi | null>
-  sidebarWidth: number
-  pathname: string
-  sections: SidebarSection[]
-  onNavigate: () => void
+type AppSidebarContentProps = {
+  activeSessionId: string
+  chatDateFilter: ChatSessionDateFilter
+  chatGroupMode: ChatSessionGroupMode
+  chatListCollapsed: boolean
+  chatTagFilter: string
   marketData?: MarketDataResponse | null
   marketLoading: boolean
+  onAddTransaction: () => void
+  onAutomationSelect: (automationId: string) => void
+  onDateFilterChange: (value: ChatSessionDateFilter) => void
+  onGroupModeChange: (value: ChatSessionGroupMode) => void
+  onNavigate: () => void
+  onNewSession: () => void
+  onSessionDeleted: (sessionId: string) => void
+  onSessionSelect: (sessionId: string) => void | Promise<void>
+  onSessionTitleChange: (sessionId: string, title: string) => void
+  onTagFilterChange: (value: string) => void
+  pathname: string
+  refreshTrigger: number
+  sections: SidebarSection[]
+  setChatListCollapsed: (value: boolean | ((current: boolean) => boolean)) => void
+}
+
+function AppSidebarContent({
+  activeSessionId,
+  chatDateFilter,
+  chatGroupMode,
+  chatListCollapsed,
+  chatTagFilter,
+  marketData,
+  marketLoading,
+  onAddTransaction,
+  onAutomationSelect,
+  onBlockingDialogOpenChange,
+  onDateFilterChange,
+  onGroupModeChange,
+  onNavigate,
+  onNewSession,
+  onPopupOpenChange,
+  onSessionDeleted,
+  onSessionSelect,
+  onSessionTitleChange,
+  onTagFilterChange,
+  pathname,
+  refreshTrigger,
+  sections,
+  setChatListCollapsed,
+}: AppSidebarContentProps & {
+  onBlockingDialogOpenChange?: (open: boolean) => void
+  onPopupOpenChange?: (open: boolean) => void
+}) {
+  const chatListHeader = (
+    <div className="flex h-7 shrink-0 items-center gap-1 px-1.5" data-chat-list-header>
+      <button
+        type="button"
+        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[8px] px-1 py-1 text-left outline-none transition-colors hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-400"
+        aria-label={chatListCollapsed ? 'Expand chats' : 'Collapse chats'}
+        aria-controls="app-sidebar-chat-list"
+        aria-expanded={!chatListCollapsed}
+        onClick={() => setChatListCollapsed((collapsed) => !collapsed)}
+      >
+        <h3 className="globalnav-sidebar-section-title !mb-0 overflow-hidden whitespace-nowrap">
+          Chats
+        </h3>
+        <HugeiconsIcon
+          icon={ArrowDown01Icon}
+          size={12}
+          strokeWidth={1.8}
+          className={cn(
+            'shrink-0 text-zinc-400 opacity-0 transition-[transform,opacity] duration-150 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100',
+            chatListCollapsed && '-rotate-90'
+          )}
+          aria-hidden
+        />
+      </button>
+      <ChatListControlsPopover
+        groupMode={chatGroupMode}
+        dateFilter={chatDateFilter}
+        tagFilter={chatTagFilter}
+        onGroupModeChange={onGroupModeChange}
+        onDateFilterChange={onDateFilterChange}
+        onTagFilterChange={onTagFilterChange}
+        onOpenChange={onPopupOpenChange}
+      />
+      <button
+        type="button"
+        aria-label="Start new chat session"
+        className="flex size-6 shrink-0 items-center justify-center bg-transparent text-zinc-500 opacity-0 outline-none transition-[color,opacity] hover:text-zinc-900 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-zinc-400 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100"
+        onClick={onNewSession}
+      >
+        <HugeiconsIcon icon={PencilEdit02Icon} size={15} strokeWidth={1.6} aria-hidden />
+      </button>
+    </div>
+  )
+
+  return (
+    <div className="relative flex h-full min-h-0 w-full min-w-0 flex-col pb-1">
+      <SidebarHeader
+        collapsed={false}
+        onNavigate={onNavigate}
+        onAddTransaction={onAddTransaction}
+        marketData={marketData}
+        marketLoading={marketLoading}
+        onDialogOpenChange={onBlockingDialogOpenChange}
+        onPopupOpenChange={onPopupOpenChange}
+      />
+      <SidebarNavSections
+        pathname={pathname}
+        onNavigate={onNavigate}
+        sections={sections}
+        collapsed={false}
+        currentSessionId={activeSessionId}
+        className="pt-2"
+      />
+      <div className="group/chat-list flex min-h-0 flex-1 flex-col px-2">
+        <StableChatSessionSidebar
+          variant="embedded"
+          groupMode={chatGroupMode}
+          dateFilter={chatDateFilter}
+          tagFilter={chatTagFilter}
+          currentSessionId={activeSessionId}
+          refreshTrigger={refreshTrigger}
+          ordinaryListCollapsed={chatListCollapsed}
+          ordinaryHeader={chatListHeader}
+          onSessionSelect={onSessionSelect}
+          onNewSession={onNewSession}
+          onSessionDeleted={onSessionDeleted}
+          onSessionArchived={onSessionDeleted}
+          onAutomationSelect={onAutomationSelect}
+          onSessionTitleChange={onSessionTitleChange}
+        />
+      </div>
+      <GettingStartedChecklist className="absolute inset-x-2 bottom-2 z-[120] w-auto" />
+    </div>
+  )
+}
+
+type DesktopSidebarPeekApi = {
+  close: () => void
+  setTriggerHovered: (hovered: boolean) => void
+}
+
+function DesktopSidebarPeek({
+  apiRef,
+  contentProps,
+  getCurrentSize,
+  onResizeEnd,
+  onResizingChange,
+  postCollapseGuardRef,
+  setSize,
+}: {
+  apiRef: MutableRefObject<DesktopSidebarPeekApi | null>
+  contentProps: AppSidebarContentProps
+  getCurrentSize: () => number
+  onResizeEnd: (size: number) => void
+  onResizingChange: (resizing: boolean) => void
+  postCollapseGuardRef: MutableRefObject<boolean>
+  setSize: (size: number) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [mounted, setMounted] = useState(false)
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const globalSearchOpenRef = useRef(false)
+  const openRef = useRef(false)
+  const pointerXRef = useRef<number | null>(null)
+  const triggerHoveredRef = useRef(false)
+  const triggerIntentRef = useRef(false)
+  const popupOpenRef = useRef(false)
+  const blockingDialogOpenRef = useRef(false)
+  const resizingRef = useRef(false)
+  const intentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const shouldReduceMotion = Boolean(useReducedMotion())
 
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimerRef.current == null) return
-    clearTimeout(closeTimerRef.current)
-    closeTimerRef.current = null
+  const updateOpenState = useCallback(() => {
+    const pointerX = pointerXRef.current
+    const atEdge = pointerX != null && pointerX >= 0 && pointerX <= SIDEBAR_PEEK_EDGE_PX
+    const insidePanel = pointerX != null && pointerX >= 0 && pointerX <= getCurrentSize()
+
+    const nextOpen = blockingDialogOpenRef.current
+      ? false
+      : openRef.current
+        ? insidePanel || popupOpenRef.current || triggerIntentRef.current || resizingRef.current
+        : !postCollapseGuardRef.current && (atEdge || triggerIntentRef.current)
+
+    if (nextOpen === openRef.current) return
+    openRef.current = nextOpen
+    setOpen(nextOpen)
+  }, [getCurrentSize, postCollapseGuardRef])
+
+  const clearIntentTimer = useCallback(() => {
+    if (intentTimerRef.current == null) return
+    window.clearTimeout(intentTimerRef.current)
+    intentTimerRef.current = null
   }, [])
 
-  const openPeek = useCallback(() => {
-    if (globalSearchOpenRef.current) return
-    clearCloseTimer()
-    setMounted(true)
-    setOpen(true)
-  }, [clearCloseTimer])
-
-  const closePeek = useCallback(() => {
-    clearCloseTimer()
-    setOpen(false)
-  }, [clearCloseTimer])
-
-  const scheduleClosePeek = useCallback(() => {
-    clearCloseTimer()
-    closeTimerRef.current = setTimeout(() => {
-      setOpen(false)
-      closeTimerRef.current = null
-    }, SIDEBAR_PEEK_CLOSE_MS)
-  }, [clearCloseTimer])
-
-  const handleGlobalSearchOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      globalSearchOpenRef.current = nextOpen
-      if (nextOpen) closePeek()
+  const setTriggerHovered = useCallback(
+    (hovered: boolean) => {
+      triggerHoveredRef.current = hovered
+      clearIntentTimer()
+      if (!hovered || openRef.current || postCollapseGuardRef.current) {
+        triggerIntentRef.current = false
+        updateOpenState()
+        return
+      }
+      intentTimerRef.current = window.setTimeout(() => {
+        intentTimerRef.current = null
+        if (!triggerHoveredRef.current || blockingDialogOpenRef.current) return
+        triggerIntentRef.current = true
+        updateOpenState()
+      }, SIDEBAR_PEEK_INTENT_MS)
     },
-    [closePeek]
+    [clearIntentTimer, postCollapseGuardRef, updateOpenState]
+  )
+
+  const close = useCallback(() => {
+    clearIntentTimer()
+    triggerIntentRef.current = false
+    openRef.current = false
+    setOpen(false)
+  }, [clearIntentTimer])
+
+  const handleBlockingDialogOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      blockingDialogOpenRef.current = nextOpen
+      if (nextOpen) close()
+      else updateOpenState()
+    },
+    [close, updateOpenState]
+  )
+
+  const handlePopupOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      popupOpenRef.current = nextOpen
+      updateOpenState()
+    },
+    [updateOpenState]
+  )
+
+  const handleResizingChange = useCallback(
+    (resizing: boolean) => {
+      resizingRef.current = resizing
+      onResizingChange(resizing)
+      updateOpenState()
+    },
+    [onResizingChange, updateOpenState]
   )
 
   useEffect(() => {
-    apiRef.current = {
-      open: openPeek,
-      scheduleClose: scheduleClosePeek,
-      close: closePeek,
-    }
+    apiRef.current = { close, setTriggerHovered }
     return () => {
       apiRef.current = null
     }
-  }, [apiRef, openPeek, scheduleClosePeek, closePeek])
+  }, [apiRef, close, setTriggerHovered])
+
+  useEffect(() => {
+    const handlePointerMove = (event: globalThis.PointerEvent) => {
+      pointerXRef.current = event.clientX
+      if (postCollapseGuardRef.current) {
+        const target = event.target
+        const stillOnTrigger =
+          target instanceof Element && target.closest('[data-app-shell-sidebar-trigger]') != null
+        if (!stillOnTrigger) postCollapseGuardRef.current = false
+      }
+      updateOpenState()
+    }
+    window.addEventListener('pointermove', handlePointerMove, { capture: true, passive: true })
+    return () => window.removeEventListener('pointermove', handlePointerMove, { capture: true })
+  }, [postCollapseGuardRef, updateOpenState])
 
   useEffect(() => {
     if (!open) return
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') closePeek()
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') close()
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, closePeek])
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [close, open])
 
-  useEffect(() => () => clearCloseTimer(), [clearCloseTimer])
+  useEffect(() => () => clearIntentTimer(), [clearIntentTimer])
 
   return (
     <>
       <div
         aria-hidden
         data-app-sidebar-peek-trigger
-        className="electron-no-drag pointer-events-auto fixed bottom-0 left-0 z-[246] hidden md:block"
-        style={{
-          top: 'max(env(titlebar-area-height, 40px), 40px)',
-          width: SIDEBAR_PEEK_EDGE_PX,
-        }}
-        onPointerEnter={openPeek}
-        onPointerLeave={scheduleClosePeek}
+        className="pointer-events-none fixed inset-y-0 left-0 hidden md:block"
+        style={{ width: SIDEBAR_PEEK_EDGE_PX }}
       />
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label="Dismiss navigation"
+      <motion.div
+        data-app-sidebar-peek-layer
         aria-hidden={!open}
+        inert={open ? undefined : true}
         className={cn(
-          'electron-no-drag fixed inset-0 z-[245] hidden bg-black/20 md:block',
-          'transition-opacity duration-150 ease-out',
-          open ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+          'electron-no-drag fixed inset-y-0 left-0 z-[250] hidden min-h-0 md:block',
+          open ? 'pointer-events-auto' : 'pointer-events-none',
+          resizingRef.current && 'cursor-col-resize'
         )}
-        onClick={closePeek}
-        onPointerEnter={scheduleClosePeek}
-      />
-      <aside
-        data-app-sidebar-peek
-        aria-label="Navigation"
-        aria-hidden={!open}
-        style={{
-          ['--app-sidebar-width' as string]: `${sidebarWidth}px`,
-          top: 'calc(max(env(titlebar-area-height, 40px), 40px) + 6px)',
-          width: 'min(var(--app-sidebar-width), calc(100vw - 28px))',
-          contain: 'layout paint style',
-          willChange: open ? 'transform' : 'auto',
-        }}
-        className={cn(
-          'electron-no-drag fixed bottom-2 left-2 z-[250] hidden flex-col overflow-hidden rounded-[12px] border border-zinc-200/80 bg-white md:flex',
-          'shadow-[0_8px_28px_rgba(0,0,0,0.12)]',
-          'transition-transform duration-150 ease-out',
-          open
-            ? 'pointer-events-auto translate-x-0'
-            : 'pointer-events-none -translate-x-[calc(100%+0.75rem)]'
-        )}
-        onPointerEnter={openPeek}
-        onPointerLeave={scheduleClosePeek}
+        style={{ width: 'var(--app-sidebar-width)' }}
+        initial={false}
+        animate={{ opacity: open ? 1 : 0, x: open || shouldReduceMotion ? 0 : -8 }}
+        transition={shouldReduceMotion ? { duration: 0 } : SIDEBAR_SPRING}
       >
-        <div className="flex h-full min-h-0 w-full min-w-0 flex-col pb-2">
-          <SidebarHeader
-            collapsed={false}
-            onNavigate={onNavigate}
-            marketData={marketData}
-            marketLoading={marketLoading}
-            onDialogOpenChange={handleGlobalSearchOpenChange}
+        <aside
+          data-app-sidebar-peek
+          aria-label="Navigation"
+          aria-hidden={!open}
+          className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg bg-[#FCFCFC] shadow-[0.5px_0_0_0_rgba(0,0,0,0.08),0_20px_25px_-5px_rgba(0,0,0,0.10),0_8px_10px_-6px_rgba(0,0,0,0.10)]"
+        >
+          <motion.div
+            className="electron-titlebar-h shrink-0"
+            initial={false}
+            animate={{ x: open || shouldReduceMotion ? 0 : 8 }}
+            transition={shouldReduceMotion ? { duration: 0 } : SIDEBAR_SPRING}
           />
-          {mounted ? (
-            <SidebarNavSections
-              pathname={pathname}
-              onNavigate={onNavigate}
-              sections={sections}
-              collapsed={false}
-              className="pt-2"
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <AppSidebarContent
+              {...contentProps}
+              onBlockingDialogOpenChange={handleBlockingDialogOpenChange}
+              onPopupOpenChange={handlePopupOpenChange}
             />
-          ) : null}
-        </div>
-      </aside>
+          </div>
+        </aside>
+        <AppSidebarResizeHandle
+          defaultSize={SIDEBAR_DEFAULT_WIDTH}
+          getCurrentSize={getCurrentSize}
+          setSize={setSize}
+          onResizeEnd={onResizeEnd}
+          onResizingChange={handleResizingChange}
+        />
+      </motion.div>
     </>
   )
 }
@@ -956,6 +1154,7 @@ function DesktopSidebarPeek({
 export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [dockedSidebarContentMounted, setDockedSidebarContentMounted] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
   const [sidebarResizing, setSidebarResizing] = useState(false)
   const [chatSessionApi, setChatSessionApi] = useState<ChatSessionPanelApi | null>(null)
@@ -963,17 +1162,46 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const [chatDateFilter, setChatDateFilter] = useState<ChatSessionDateFilter>('all')
   const [chatTagFilter, setChatTagFilter] = useState('all')
   const [chatListCollapsed, setChatListCollapsed] = useState(false)
+  const [createTransactionOpen, setCreateTransactionOpen] = useState(false)
   /** Live width during drag — updated without React so Outlet does not re-render. */
   const liveSidebarWidthRef = useRef(sidebarWidth)
   const appliedSidebarWidthRef = useRef(sidebarWidth)
-  const sidebarElRef = useRef<HTMLElement | null>(null)
+  const appShellRef = useRef<HTMLDivElement | null>(null)
   const sidebarPeekApiRef = useRef<DesktopSidebarPeekApi | null>(null)
+  const sidebarPostCollapseGuardRef = useRef(false)
+  const sidebarAutomaticRef = useRef(true)
+  const sidebarCompactRef = useRef<boolean | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
+  const workspaceTabs = useWorkspaceTabs(chatSessionApi?.sessionId)
   const isDesktopShell =
     isLocalAppMode() || (typeof window !== 'undefined' && Boolean(window.vestryDesktop))
+  const shouldReduceMotion = Boolean(useReducedMotion())
   const titlebarGeometry = useElectronTitlebarGeometry(isDesktopShell)
+  const preferredSidebarWidthMotion = useMotionValue(sidebarWidth)
+  const dockedSidebarVisibility = useMotionValue(sidebarCollapsed ? 0 : 1)
+  const dockedSidebarAnimatedWidth = useTransform(
+    [preferredSidebarWidthMotion, dockedSidebarVisibility],
+    ([preferredWidth, visibility]) => Number(preferredWidth) * Number(visibility)
+  )
+  const mainColumnPaddingLeft = useTransform(
+    dockedSidebarVisibility,
+    [0, 1],
+    [DESKTOP_SHELL_GUTTER_PX, 0]
+  )
+  const toolbarPaddingLeft = useTransform(
+    dockedSidebarVisibility,
+    [0, 1],
+    [titlebarGeometry.toolbarClearPx, 0]
+  )
+  const titlebarLeftChromeWidth = useTransform(
+    [preferredSidebarWidthMotion, dockedSidebarVisibility],
+    ([preferredWidth, visibility]) =>
+      titlebarGeometry.toolbarClearPx +
+      (Number(preferredWidth) - titlebarGeometry.toolbarClearPx) * Number(visibility)
+  )
   const unreadAutomationRunCountQuery = useUnreadAutomationRunCount()
+  const categoriesQuery = useCategories()
   const unreadAutomationRunCount = unreadAutomationRunCountQuery.data ?? 0
   const sidebarSections = useMemo(
     () =>
@@ -993,7 +1221,12 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
 
   const handlePrimaryNavigate = useCallback(() => {
     setMobileMenuOpen(false)
+  }, [])
+
+  const handleAddTransaction = useCallback(() => {
+    setMobileMenuOpen(false)
     sidebarPeekApiRef.current?.close()
+    setCreateTransactionOpen(true)
   }, [])
 
   const handleFallbackChatNavigate = useCallback(
@@ -1011,27 +1244,17 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   )
 
   const handleSidebarSessionSelect = useCallback(
-    async (sessionId: string) => {
+    (sessionId: string) => {
       setMobileMenuOpen(false)
-      sidebarPeekApiRef.current?.close()
-      if (location.pathname === '/chat' && chatSessionApi) {
-        await chatSessionApi.onSessionSelect(sessionId)
-        return
-      }
-      navigate(`/chat?session=${encodeURIComponent(sessionId)}`)
+      navigate(workspaceChatHref(sessionId))
     },
-    [chatSessionApi, location.pathname, navigate]
+    [navigate]
   )
 
   const handleSidebarNewSession = useCallback(() => {
     setMobileMenuOpen(false)
-    sidebarPeekApiRef.current?.close()
-    if (location.pathname === '/chat' && chatSessionApi) {
-      chatSessionApi.onNewSession()
-      return
-    }
-    navigate('/chat?new=1')
-  }, [chatSessionApi, location.pathname, navigate])
+    navigate(workspaceChatHref(crypto.randomUUID(), true))
+  }, [navigate])
 
   const handleSidebarSessionDeleted = useCallback(
     (sessionId: string) => {
@@ -1058,89 +1281,57 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const activeSidebarSessionId =
     location.pathname === '/chat' ? (chatSessionApi?.sessionId ?? '') : ''
 
-  const chatListHeader = useMemo(
-    () => (
-      <div className="flex h-7 shrink-0 items-center gap-1 px-1.5" data-chat-list-header>
-        <button
-          type="button"
-          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[8px] px-1 py-1 text-left outline-none transition-colors hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-400"
-          aria-label={chatListCollapsed ? 'Expand chats' : 'Collapse chats'}
-          aria-controls="app-sidebar-chat-list"
-          aria-expanded={!chatListCollapsed}
-          onClick={() => setChatListCollapsed((collapsed) => !collapsed)}
-        >
-          <h3 className="globalnav-sidebar-section-title !mb-0 overflow-hidden whitespace-nowrap">
-            Chats
-          </h3>
-          <HugeiconsIcon
-            icon={ArrowDown01Icon}
-            size={12}
-            strokeWidth={1.8}
-            className={cn(
-              'shrink-0 text-zinc-400 opacity-0 transition-[transform,opacity] duration-150 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100',
-              chatListCollapsed && '-rotate-90'
-            )}
-            aria-hidden
-          />
-        </button>
-        <ChatListControlsPopover
-          groupMode={chatGroupMode}
-          dateFilter={chatDateFilter}
-          tagFilter={chatTagFilter}
-          onGroupModeChange={setChatGroupMode}
-          onDateFilterChange={setChatDateFilter}
-          onTagFilterChange={setChatTagFilter}
-        />
-        <button
-          type="button"
-          aria-label="Start new chat session"
-          className="flex size-6 shrink-0 items-center justify-center bg-transparent text-zinc-500 opacity-0 outline-none transition-[color,opacity] hover:text-zinc-900 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-zinc-400 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100"
-          onClick={handleSidebarNewSession}
-        >
-          <HugeiconsIcon icon={PencilEdit02Icon} size={15} strokeWidth={1.6} aria-hidden />
-        </button>
-      </div>
-    ),
-    [chatDateFilter, chatGroupMode, chatListCollapsed, chatTagFilter, handleSidebarNewSession]
-  )
-
   const toggleSidebarCollapsed = useCallback(() => {
     sidebarPeekApiRef.current?.close()
-    setSidebarCollapsed((prev) => !prev)
+    sidebarAutomaticRef.current = false
+    setSidebarCollapsed((collapsed) => {
+      sidebarPostCollapseGuardRef.current = !collapsed
+      return !collapsed
+    })
   }, [])
 
   useEffect(() => {
     liveSidebarWidthRef.current = sidebarWidth
     appliedSidebarWidthRef.current = sidebarWidth
-  }, [sidebarWidth])
+    preferredSidebarWidthMotion.set(sidebarWidth)
+  }, [preferredSidebarWidthMotion, sidebarWidth])
 
-  const applyLiveSidebarWidth = useCallback((width: number) => {
+  const applyPreferredSidebarWidth = useCallback((width: number) => {
     liveSidebarWidthRef.current = width
     if (appliedSidebarWidthRef.current === width) return
     appliedSidebarWidthRef.current = width
-    sidebarElRef.current?.style.setProperty('--app-sidebar-width', `${width}px`)
+    appShellRef.current?.style.setProperty('--app-sidebar-width', `${width}px`)
   }, [])
 
   const getSidebarShellWidth = useCallback(() => {
-    const measured = sidebarElRef.current?.parentElement?.getBoundingClientRect().width ?? 0
+    const measured = appShellRef.current?.getBoundingClientRect().width ?? 0
     return measured > 0 ? measured : window.innerWidth
   }, [])
 
-  const setLiveSidebarSize = useCallback(
+  const setLiveDockedSidebarSize = useCallback(
     (size: number) => {
       const open = size >= SIDEBAR_COLLAPSE_THRESHOLD
       setSidebarCollapsed(!open)
       if (!open) return
-      applyLiveSidebarWidth(clampSidebarWidth(size, getSidebarShellWidth()))
+      const width = clampSidebarWidth(size, getSidebarShellWidth())
+      applyPreferredSidebarWidth(width)
+      preferredSidebarWidthMotion.set(width)
     },
-    [applyLiveSidebarWidth, getSidebarShellWidth]
+    [applyPreferredSidebarWidth, getSidebarShellWidth, preferredSidebarWidthMotion]
+  )
+
+  const setLiveFloatingSidebarSize = useCallback(
+    (size: number) => {
+      applyPreferredSidebarWidth(clampSidebarWidth(size, getSidebarShellWidth()))
+    },
+    [applyPreferredSidebarWidth, getSidebarShellWidth]
   )
 
   const commitSidebarSize = useCallback(
     (size: number) => {
       if (size < SIDEBAR_COLLAPSE_THRESHOLD) return
       const width = clampSidebarWidth(size, getSidebarShellWidth())
-      applyLiveSidebarWidth(width)
+      applyPreferredSidebarWidth(width)
       setSidebarWidth(width)
       try {
         window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(width))
@@ -1148,7 +1339,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         /* Persistence is non-critical UI state. */
       }
     },
-    [applyLiveSidebarWidth, getSidebarShellWidth]
+    [applyPreferredSidebarWidth, getSidebarShellWidth]
   )
 
   const handleSidebarResizingChange = useCallback((resizing: boolean) => {
@@ -1158,24 +1349,90 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
 
   useEffect(() => () => setAppSidebarResizing(false), [])
 
+  useEffect(() => {
+    const visibility = sidebarCollapsed ? 0 : 1
+    if (!sidebarCollapsed) setDockedSidebarContentMounted(true)
+    if (shouldReduceMotion) {
+      dockedSidebarVisibility.set(visibility)
+      setDockedSidebarContentMounted(!sidebarCollapsed)
+      return
+    }
+    const controls = animate(dockedSidebarVisibility, visibility, SIDEBAR_SPRING)
+    if (sidebarCollapsed) {
+      void controls.then(() => {
+        if (dockedSidebarVisibility.get() <= 0.001) setDockedSidebarContentMounted(false)
+      })
+    }
+    return () => controls.stop()
+  }, [dockedSidebarVisibility, shouldReduceMotion, sidebarCollapsed])
+
+  useEffect(() => {
+    if (!isDesktopShell) return
+    const shell = appShellRef.current
+    if (!shell) return
+
+    const syncWidth = (width: number) => {
+      if (!(width > 0)) return
+      const compact = width <= SIDEBAR_AUTO_COLLAPSE_WIDTH
+      if (sidebarCompactRef.current === compact) return
+      sidebarCompactRef.current = compact
+      if (!sidebarAutomaticRef.current) return
+      sidebarPostCollapseGuardRef.current = false
+      sidebarPeekApiRef.current?.close()
+      setSidebarCollapsed(compact)
+    }
+
+    const initialWidth = shell.getBoundingClientRect().width || window.innerWidth
+    syncWidth(initialWidth)
+
+    if (typeof ResizeObserver === 'undefined') {
+      const handleWindowResize = () =>
+        syncWidth(shell.getBoundingClientRect().width || window.innerWidth)
+      window.addEventListener('resize', handleWindowResize)
+      return () => window.removeEventListener('resize', handleWindowResize)
+    }
+
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? shell.getBoundingClientRect().width
+      syncWidth(width)
+    })
+    observer.observe(shell)
+    return () => observer.disconnect()
+  }, [isDesktopShell])
+
   // Prefer the live ref while dragging so incidental shell re-renders do not
   // snap width back to the pre-drag React state.
-  const sidebarStyle = {
+  const appShellStyle = {
     '--app-sidebar-width': `${sidebarResizing ? liveSidebarWidthRef.current : sidebarWidth}px`,
   } as CSSProperties
 
-  const mainColumnStyle: CSSProperties | undefined = isDesktopShell
-    ? {
-        paddingLeft: sidebarCollapsed ? DESKTOP_SHELL_GUTTER_PX : 0,
-        transition: sidebarResizing ? undefined : `padding-left ${SIDEBAR_TOGGLE_MS}ms ease-in-out`,
-      }
-    : undefined
-  const toolbarRowStyle: CSSProperties | undefined = isDesktopShell
-    ? {
-        paddingLeft: sidebarCollapsed ? titlebarGeometry.toolbarClearPx : 0,
-        transition: sidebarResizing ? undefined : `padding-left ${SIDEBAR_TOGGLE_MS}ms ease-in-out`,
-      }
-    : undefined
+  const mainColumnStyle = isDesktopShell ? { paddingLeft: mainColumnPaddingLeft } : undefined
+  const toolbarRowStyle = isDesktopShell ? { paddingLeft: toolbarPaddingLeft } : undefined
+
+  const sidebarContentProps: AppSidebarContentProps = {
+    activeSessionId: activeSidebarSessionId,
+    chatDateFilter,
+    chatGroupMode,
+    chatListCollapsed,
+    chatTagFilter,
+    marketData,
+    marketLoading,
+    onAddTransaction: handleAddTransaction,
+    onAutomationSelect: handleSidebarAutomationSelect,
+    onDateFilterChange: setChatDateFilter,
+    onGroupModeChange: setChatGroupMode,
+    onNavigate: handlePrimaryNavigate,
+    onNewSession: handleSidebarNewSession,
+    onSessionDeleted: handleSidebarSessionDeleted,
+    onSessionSelect: handleSidebarSessionSelect,
+    onSessionTitleChange: workspaceTabs.titleChatSession,
+    onTagFilterChange: setChatTagFilter,
+    pathname: location.pathname,
+    refreshTrigger:
+      (chatSessionApi?.sessionRefreshTrigger ?? 0) + unreadAutomationRunCountQuery.dataUpdatedAt,
+    sections: sidebarSections,
+    setChatListCollapsed,
+  }
 
   if (location.pathname === '/onboarding') {
     return (
@@ -1191,16 +1448,50 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   }
 
   return (
-    <div className="relative flex h-screen w-full overflow-hidden bg-[#FCFCFC] text-zinc-900 font-sans">
+    <div
+      ref={appShellRef}
+      data-app-shell
+      style={appShellStyle}
+      className="relative flex h-screen w-full overflow-hidden bg-[#FCFCFC] text-zinc-900 font-sans"
+    >
       {isDesktopShell ? (
-        /* Titlebar chrome above the main content. Drag only the
-           traffic-light gutter — never the toggle/navigation controls.
-           Horizontal positions come from titlebarGeometry. */
-        <div className="electron-titlebar-h pointer-events-none absolute inset-x-0 top-0 z-[400] hidden md:block">
+        /* Native drag regions must not overlap controls at all: Electron's
+           titlebar hit test runs before ordinary DOM stacking. The three drag
+           surfaces below cover only the unoccupied pixels around the toggle
+           and navigation controls. */
+        <motion.div
+          className="electron-titlebar-h pointer-events-none absolute top-0 left-0 z-[400] hidden md:block"
+          style={{ width: titlebarLeftChromeWidth }}
+        >
           <div
             aria-hidden
             className="electron-drag-region pointer-events-auto absolute inset-y-0 left-0"
-            style={{ width: Math.max(0, titlebarGeometry.toggleLeftPx) }}
+            data-electron-titlebar-drag-surface
+            data-electron-titlebar-left-drag-surface="leading"
+            style={{ width: titlebarGeometry.toggleLeftPx }}
+          />
+          <div
+            aria-hidden
+            className="electron-drag-region pointer-events-auto absolute inset-y-0"
+            data-electron-titlebar-drag-surface
+            data-electron-titlebar-left-drag-surface="between-controls"
+            style={{
+              left: titlebarGeometry.toggleLeftPx + TITLEBAR_TOGGLE_WIDTH_PX,
+              width:
+                titlebarGeometry.navigationLeftPx -
+                titlebarGeometry.toggleLeftPx -
+                TITLEBAR_TOGGLE_WIDTH_PX,
+            }}
+          />
+          <div
+            aria-hidden
+            className="electron-drag-region pointer-events-auto absolute inset-y-0 right-0"
+            data-electron-titlebar-drag-surface
+            data-electron-titlebar-left-drag-surface="trailing"
+            style={{
+              left: titlebarGeometry.navigationLeftPx + TITLEBAR_NAVIGATION_WIDTH_PX,
+              minWidth: TITLEBAR_TRAILING_GAP_PX,
+            }}
           />
           <Button
             type="button"
@@ -1208,15 +1499,16 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             size="icon"
             aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-expanded={!sidebarCollapsed}
+            data-app-shell-sidebar-trigger
             style={{ left: titlebarGeometry.toggleLeftPx }}
             onClick={toggleSidebarCollapsed}
             onPointerEnter={() => {
-              if (sidebarCollapsed) sidebarPeekApiRef.current?.open()
+              if (sidebarCollapsed) sidebarPeekApiRef.current?.setTriggerHovered(true)
             }}
             onPointerLeave={() => {
-              if (sidebarCollapsed) sidebarPeekApiRef.current?.scheduleClose()
+              if (sidebarCollapsed) sidebarPeekApiRef.current?.setTriggerHovered(false)
             }}
-            className="electron-no-drag electron-titlebar-toggle-pos pointer-events-auto absolute z-[1] size-8 rounded-[9px] bg-transparent text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500"
+            className="electron-no-drag electron-titlebar-control-pos electron-titlebar-toggle-pos pointer-events-auto absolute z-[1] size-8 rounded-[9px] bg-transparent text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500"
           >
             <HugeiconsIcon
               icon={sidebarCollapsed ? LayoutAlignLeftIcon : LayoutAlignRightIcon}
@@ -1225,22 +1517,22 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             />
           </Button>
           <div
-            className="electron-no-drag electron-titlebar-toggle-pos pointer-events-auto absolute z-[1]"
+            className="electron-titlebar-control-pos pointer-events-auto absolute z-[1]"
             style={{ left: titlebarGeometry.navigationLeftPx }}
           >
             <DesktopNavigationControls />
           </div>
-        </div>
+        </motion.div>
       ) : null}
-      {isDesktopShell && sidebarCollapsed ? (
+      {isDesktopShell && sidebarCollapsed && !dockedSidebarContentMounted ? (
         <DesktopSidebarPeek
           apiRef={sidebarPeekApiRef}
-          sidebarWidth={sidebarWidth}
-          pathname={location.pathname}
-          sections={sidebarSections}
-          onNavigate={handlePrimaryNavigate}
-          marketData={marketData}
-          marketLoading={marketLoading}
+          contentProps={sidebarContentProps}
+          getCurrentSize={() => liveSidebarWidthRef.current}
+          setSize={setLiveFloatingSidebarSize}
+          onResizeEnd={commitSidebarSize}
+          onResizingChange={handleSidebarResizingChange}
+          postCollapseGuardRef={sidebarPostCollapseGuardRef}
         />
       ) : null}
       {/* ==========================================
@@ -1259,20 +1551,15 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       />
 
       <div className="flex min-h-0 min-w-0 flex-1">
-        <aside
-          ref={sidebarElRef}
+        <motion.aside
           data-app-sidebar
-          style={sidebarStyle}
+          style={isDesktopShell ? { width: dockedSidebarAnimatedWidth } : undefined}
           className={cn(
             // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
-            'fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#FCFCFC] transition-[width,transform] ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
+            'fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#FCFCFC] transition-transform ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
             isDesktopShell ? 'pt-14 md:pt-0' : 'pt-14',
-            // Desktop shell: collapse means fully hidden (Linear-style); web keeps the icon rail.
-            sidebarCollapsed
-              ? isDesktopShell
-                ? 'md:w-0'
-                : 'md:w-[65px]'
-              : 'md:w-[var(--app-sidebar-width)]',
+            !isDesktopShell &&
+              (sidebarCollapsed ? 'md:w-[65px]' : 'md:w-[var(--app-sidebar-width)]'),
             sidebarResizing ? 'transition-transform md:transition-none' : 'duration-300',
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           )}
@@ -1305,11 +1592,20 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             defaultSize={SIDEBAR_DEFAULT_WIDTH}
             disabled={sidebarCollapsed && !sidebarResizing}
             getCurrentSize={() => liveSidebarWidthRef.current}
-            setSize={setLiveSidebarSize}
+            setSize={setLiveDockedSidebarSize}
             onResizeEnd={commitSidebarSize}
             onResizingChange={handleSidebarResizingChange}
           />
-          <div
+          <motion.div
+            style={
+              isDesktopShell
+                ? {
+                    minWidth: 'var(--app-sidebar-width)',
+                    width: 'var(--app-sidebar-width)',
+                    opacity: dockedSidebarVisibility,
+                  }
+                : undefined
+            }
             className={cn(
               'flex h-full min-h-0 w-full min-w-0 flex-col pb-1',
               // Desktop shell: keep content at natural width so collapsing
@@ -1318,70 +1614,55 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 'md:w-[var(--app-sidebar-width)] md:min-w-[var(--app-sidebar-width)]'
             )}
           >
-            {/* Collapsed desktop: nav lives in DesktopSidebarPeek only. */}
-            {!(isDesktopShell && sidebarCollapsed) ? (
-              <>
-                <SidebarHeader
-                  collapsed={sidebarCollapsed && !isDesktopShell}
-                  onNavigate={handlePrimaryNavigate}
-                  marketData={marketData}
-                  marketLoading={marketLoading}
-                />
-                <SidebarNavSections
-                  pathname={location.pathname}
-                  onNavigate={handlePrimaryNavigate}
-                  sections={sidebarSections}
-                  collapsed={sidebarCollapsed && !isDesktopShell}
-                  currentSessionId={activeSidebarSessionId}
-                  className="pt-2"
-                />
-                {!(sidebarCollapsed && !isDesktopShell) ? (
-                  <div className="group/chat-list flex min-h-0 flex-1 flex-col px-2">
-                    <StableChatSessionSidebar
-                      variant="embedded"
-                      groupMode={chatGroupMode}
-                      dateFilter={chatDateFilter}
-                      tagFilter={chatTagFilter}
-                      currentSessionId={activeSidebarSessionId}
-                      refreshTrigger={
-                        (chatSessionApi?.sessionRefreshTrigger ?? 0) +
-                        unreadAutomationRunCountQuery.dataUpdatedAt
-                      }
-                      ordinaryListCollapsed={chatListCollapsed}
-                      ordinaryHeader={chatListHeader}
-                      onSessionSelect={handleSidebarSessionSelect}
-                      onNewSession={handleSidebarNewSession}
-                      onSessionDeleted={handleSidebarSessionDeleted}
-                      onSessionArchived={handleSidebarSessionDeleted}
-                      onAutomationSelect={handleSidebarAutomationSelect}
-                    />
-                  </div>
-                ) : null}
-                <SidebarHelpFooter collapsed={sidebarCollapsed && !isDesktopShell} />
-              </>
+            {/* The complete content slot lives in exactly one desktop container at a time. */}
+            {!(isDesktopShell && !dockedSidebarContentMounted) ? (
+              sidebarCollapsed && !isDesktopShell ? (
+                <>
+                  <SidebarHeader
+                    collapsed
+                    onNavigate={handlePrimaryNavigate}
+                    onAddTransaction={handleAddTransaction}
+                    marketData={marketData}
+                    marketLoading={marketLoading}
+                  />
+                  <SidebarNavSections
+                    pathname={location.pathname}
+                    onNavigate={handlePrimaryNavigate}
+                    sections={sidebarSections}
+                    collapsed
+                    currentSessionId={activeSidebarSessionId}
+                    className="pt-2"
+                  />
+                </>
+              ) : (
+                <AppSidebarContent {...sidebarContentProps} />
+              )
             ) : null}
-          </div>
-        </aside>
+          </motion.div>
+        </motion.aside>
 
         {/* ==========================================
           MAIN CONTENT AREA (Outlet)
           ========================================== */}
-        <div
+        <motion.div
           style={mainColumnStyle}
           className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#FCFCFC] pr-2 pb-2 md:z-10"
         >
-          {/* Toolbar below titlebar chrome (z-400). The shell remains
-              pointer-events-none; the financial toolbar re-enables hits. */}
+          {/* Toolbar below titlebar chrome (z-400). Do not make this full-width
+              wrapper draggable: when the sidebar is collapsed it sits beneath
+              the sidebar toggle. Each rendered toolbar surface owns its own
+              drag/no-drag regions instead. */}
           <div
+            data-app-shell-workspace-toolbar
             className={cn(
               'relative z-40 shrink-0 overflow-visible pb-0',
-              isDesktopShell ? 'pointer-events-none pt-[5px] md:z-[310]' : 'pt-2.5 md:z-[100]'
+              isDesktopShell ? 'pointer-events-auto pt-[5px] md:z-[310]' : 'pt-2.5 md:z-[100]'
             )}
           >
-            <div
+            <motion.div
               style={toolbarRowStyle}
               className={cn(
-                'flex w-full min-w-0 flex-row items-center gap-2',
+                'flex w-full min-w-0 flex-row items-center',
                 isDesktopShell ? 'mb-1' : 'mb-3.5'
               )}
             >
@@ -1393,8 +1674,21 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               >
                 <HugeiconsIcon icon={Menu01Icon} size={15} strokeWidth={1.6} aria-hidden />
               </button>
-              <AppLayoutSpendToolbar className="electron-no-drag pointer-events-auto relative hidden h-9 min-w-0 flex-1 md:flex" />
-            </div>
+              <WorkspaceTabStrip
+                className="hidden md:flex"
+                tabs={workspaceTabs.tabs}
+                activeTabId={workspaceTabs.activeTabId}
+                onSelectTab={workspaceTabs.selectTab}
+                onCreateTab={workspaceTabs.createTab}
+                onCloseTab={workspaceTabs.closeTab}
+              />
+              <div
+                aria-hidden
+                className="electron-drag-region pointer-events-auto hidden h-9 w-2 shrink-0 md:block"
+                data-electron-toolbar-drag-gap
+              />
+              <AppLayoutSpendToolbar className="electron-drag-region pointer-events-auto relative ml-auto hidden h-9 w-fit max-w-full min-w-0 flex-none md:flex" />
+            </motion.div>
           </div>
 
           <div
@@ -1403,15 +1697,27 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               sidebarResizing && 'pointer-events-none'
             )}
           >
-            <main className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.05),0_5px_14px_-4px_rgba(0,0,0,0.14)]">
+            <main
+              id="workspace-tab-panel"
+              role="tabpanel"
+              aria-labelledby={`workspace-tab-${workspaceTabs.activeTabId}`}
+              className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.05),0_5px_14px_-4px_rgba(0,0,0,0.14)]"
+            >
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <StableLayoutOutlet context={layoutOutletContext} />
+                <StableLayoutOutlet key={workspaceTabs.activeTabId} context={layoutOutletContext} />
               </div>
             </main>
           </div>
           <PerformanceMonitor />
-        </div>
+        </motion.div>
       </div>
+      <TransactionEditorDialog
+        open={createTransactionOpen}
+        categories={categoriesQuery.data?.items ?? []}
+        fxRates={marketData?.fx_rates}
+        fxRatesLoading={marketLoading}
+        onOpenChange={setCreateTransactionOpen}
+      />
     </div>
   )
 }
