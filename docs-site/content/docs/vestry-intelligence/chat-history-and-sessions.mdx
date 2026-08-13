@@ -1,6 +1,6 @@
 ---
 title: Chat history and sessions
-description: Continue, restore, organize, branch, archive, and delete work with Vestry while understanding what remains historical and what can still change.
+description: Continue, queue, steer, restore, organize, branch, archive, and delete work while understanding what is durable and what remains local.
 ---
 
 A session keeps one continuing line of work with Vestry together. It preserves the conversation, completed answers, Evidence, tool activity, permissions, and proposals needed to understand how that work developed.
@@ -72,13 +72,47 @@ Chat history is also separate from Memory and Dream. History preserves how a con
 
 Switching to another session does not stop the active turn. Vestry can continue the server-owned work and show the session as **Running** in the sidebar.
 
-A temporary network interruption also does not require the completed part of the turn to be sent again. Runtime events are saved before they are delivered to the interface, so Vestry can replay missed activity after the connection returns.
+A temporary network interruption also does not require the completed part of the turn to be sent again. The main transcript is committed as canonical turn and item records. Live delivery and reconnect replay project those same records, so one accepted user item, tool row, answer, and terminal state do not become parallel copies after recovery.
 
 Long-running tools can publish ordered progress from durable, idempotent checkpoints before the provider finishes. A checkpoint records committed work; it is not itself permission for an ordinary write tool to expose a half-finished mutation. When a supported tool resumes, it continues from the saved frontier instead of intentionally repeating an accepted action.
 
-The Working timeline coalesces high-frequency progress while preserving causal order, stable tool-row identity, and terminal states. Unchanged completed rows remain settled instead of being remounted for every streamed update. A smoother timeline is presentation behavior; the saved runtime events and final result remain the recovery source of truth.
+The Working timeline coalesces high-frequency progress while preserving causal order, stable tool-row identity, and terminal states. Unchanged completed rows remain settled instead of being remounted for every streamed update. Runtime events can still support progress, accounting, and other sidecars, but the canonical turn/item transcript owns the visible live-and-restored conversation.
 
 Use **Stop** when you intend to cancel the active execution. Leaving the session and stopping the turn are different actions.
+
+## Send a follow-up while Vestry is working
+
+When the current turn is active, the composer supports two delivery policies.
+
+| Policy | What happens |
+| --- | --- |
+| Queue | The message waits and starts as the next turn after the current turn completes. |
+| Steer | The message is submitted into the active turn without first stopping it. |
+
+Use **Queue** for a separate follow-up that depends on the current answer. Use **Steer** when the new instruction should affect the work already in progress.
+
+The selected Queue or Steer preference applies to new submissions while a turn is active. A queued row also provides **Steer** when you decide that one waiting message should join the current turn immediately.
+
+### Manage queued follow-ups
+
+Before a queued message is committed as a canonical user item, you can:
+
+- drag it to change the order;
+- edit it and return the revised text to the composer;
+- delete it;
+- steer it into the active turn;
+- open it in a separate side chat;
+- retry it after a send failure.
+
+Opening a queued message in a side chat forks a separate session and starts the message there. It removes the row from the original queue only when that handoff succeeds.
+
+Selecting **Stop** interrupts the current turn and pauses the remaining queue. Select **Resume** when you want the next waiting message to start. If one queued send fails, retry, edit, or delete that row before the queue can continue.
+
+### Understand queue durability
+
+Queued follow-ups are saved locally for the signed-in user and synchronized between open Vestry windows on the same browser or desktop profile. They can survive refresh and window handoff when IndexedDB, BroadcastChannel, and Web Locks are available.
+
+They are not yet part of server-side chat history. A queued or pending Steer message becomes durable session history only after the server commits its canonical user item. Until then, clearing the local application profile or using another device does not guarantee that the unsent queue will appear there.
 
 ## Continue after a permission request
 
@@ -94,7 +128,9 @@ This distinction is separate from proposal approval. Tool permission authorizes 
 
 Select a session from the sidebar to restore its active conversation in chronological order.
 
-Current sessions are rebuilt by replaying the same durable runtime events used for live updates. Older sessions that predate that event history are restored from saved interactions. Both paths are designed to restore the same user-facing result:
+Sessions are rebuilt from the same canonical turn and item records used for live presentation. Legacy history was materialized into that contract during migration and is not selected as a second runtime history source.
+
+The replay restores:
 
 - requests on the active branch;
 - canonical answers;
@@ -102,6 +138,10 @@ Current sessions are rebuilt by replaying the same durable runtime events used f
 - tool and permission history;
 - proposals associated with those answers;
 - completion or failure state.
+
+The server-owned active-turn snapshot is restored at the same replay boundary. A turn that already completed, failed, or was interrupted cannot become Running again merely because an older event arrives after reconnect.
+
+Locally queued follow-ups are then reconciled beside the restored server transcript. A queue row whose canonical user item already committed is retired instead of being submitted twice.
 
 Reopening restores saved work. It does not rerun the analysis. Ask a new question or regenerate the relevant answer when you need current ledger data, refreshed web information, or a different assumption.
 
@@ -115,7 +155,7 @@ A restored session combines a historical answer with several pieces of state tha
 | Canonical answer | Whether a proposal still needs attention |
 | Evidence and attribution | Current feedback selection |
 | Saved tool-result proofs | Latest saved post-hoc verification |
-| Tool-permission history | Read and unread state |
+| Tool-permission history | Acknowledged read and unread state |
 
 The answer and its Evidence describe what Vestry published at that time. A proposal card can later show that its item was approved, rejected, edited, failed, or is no longer actionable because proposal state is read from the feature that owns it.
 
@@ -194,7 +234,7 @@ The session list separates execution, attention, and approval state.
 | Unread | A completion, failure, or tool-permission request was saved after the latest activity you viewed. |
 | Needs approve | A proposal associated with the session currently requires a decision. |
 
-Streaming text and ordinary progress updates do not make a session unread. The read position advances only through attention activity that the interface has actually restored and rendered.
+Streaming text and ordinary progress updates do not make a session unread. Completion, failure, interruption, and tool-permission requests are attention events. The read cursor advances monotonically only through durable attention that the interface has restored, rendered, and acknowledged.
 
 A session can be **Unread** without needing approval, or require approval after its answer has already been read. These states should not be interpreted as one combined condition.
 
@@ -238,7 +278,7 @@ Use archive for completed work that remains useful as a record. See [Archived ch
 Sessions are scoped to their signed-in owner. Permanent deletion removes the owner-scoped conversational material associated with the selected session, including:
 
 - saved interactions and session metadata;
-- replay events and read state;
+- canonical turn/item records and read state;
 - session-scoped tool-result proofs;
 - feedback associated with its answers;
 - post-hoc verification records;
