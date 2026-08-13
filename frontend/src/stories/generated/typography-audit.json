@@ -390,47 +390,47 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          1213,
-          1222,
-          1241,
-          1251,
-          1268,
-          1287,
-          1297,
-          1307,
-          1316,
-          1328,
-          1338,
-          1348,
-          1357,
-          1366,
-          1378,
-          1388,
-          1397,
-          1406,
-          1416,
-          1425,
-          1434,
-          1444,
-          1453,
-          1462,
-          1472,
-          1482,
-          1491,
-          1501,
-          1511,
-          1519,
-          1528,
-          1537,
-          1546,
-          1555,
-          1575,
-          1581,
-          1587,
-          1593,
-          1599,
-          1604,
-          1610
+          1198,
+          1207,
+          1226,
+          1236,
+          1253,
+          1272,
+          1282,
+          1292,
+          1301,
+          1313,
+          1323,
+          1333,
+          1342,
+          1351,
+          1363,
+          1373,
+          1382,
+          1391,
+          1401,
+          1410,
+          1419,
+          1429,
+          1438,
+          1447,
+          1457,
+          1467,
+          1476,
+          1486,
+          1496,
+          1504,
+          1513,
+          1522,
+          1531,
+          1540,
+          1560,
+          1566,
+          1572,
+          1578,
+          1584,
+          1589,
+          1595
         ]
       },
       {
@@ -450,21 +450,21 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          1214,
-          1252,
-          1288,
-          1367,
-          1389,
-          1398,
-          1426,
-          1436,
-          1454,
-          1464,
-          1492,
-          1649,
-          1661,
-          1718,
-          2194
+          1199,
+          1237,
+          1273,
+          1352,
+          1374,
+          1383,
+          1411,
+          1421,
+          1439,
+          1449,
+          1477,
+          1634,
+          1646,
+          1703,
+          2179
         ]
       }
     ]
@@ -487,8 +487,8 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          1017,
-          1732
+          1003,
+          1717
         ]
       }
     ]
@@ -504,10 +504,37 @@
         "lines": [
           566,
           586,
-          2101,
-          2115,
-          2202,
-          2208
+          2086,
+          2100,
+          2187,
+          2193
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "tabular-nums",
+    "kind": "utility",
+    "scope": "Chat chrome and activity",
+    "count": 4,
+    "sources": [
+      {
+        "source": "src/pages/ChatPage/ChatPageSummary.tsx",
+        "lines": [
+          249
+        ]
+      },
+      {
+        "source": "src/pages/ChatPage/mentions/AccountMentionPlugin.tsx",
+        "lines": [
+          67
+        ]
+      },
+      {
+        "source": "src/pages/ChatPage/ThinkingBlock.tsx",
+        "lines": [
+          306,
+          2160
         ]
       }
     ]
@@ -521,31 +548,10 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          1243,
-          1502,
-          2016,
-          2088
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "tabular-nums",
-    "kind": "utility",
-    "scope": "Chat chrome and activity",
-    "count": 3,
-    "sources": [
-      {
-        "source": "src/pages/ChatPage/ChatPageSummary.tsx",
-        "lines": [
-          249
-        ]
-      },
-      {
-        "source": "src/pages/ChatPage/ThinkingBlock.tsx",
-        "lines": [
-          306,
-          2175
+          1228,
+          1487,
+          2001,
+          2073
         ]
       }
     ]
@@ -590,8 +596,8 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          1205,
-          1637
+          1190,
+          1622
         ]
       }
     ]
@@ -605,8 +611,8 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          1635,
-          1688
+          1620,
+          1673
         ]
       }
     ]
@@ -666,7 +672,7 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          2170
+          2155
         ]
       }
     ]
@@ -681,7 +687,7 @@
         "source": "src/pages/ChatPage/ChatSessionSidebar.tsx",
         "lines": [
           371,
-          1032
+          1042
         ]
       }
     ]
@@ -755,8 +761,8 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          2005,
-          2010
+          1990,
+          1995
         ]
       }
     ]
@@ -770,8 +776,8 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          1204,
-          1231
+          1189,
+          1216
         ]
       }
     ]
@@ -785,7 +791,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          999
+          987
         ]
       }
     ]
@@ -799,7 +805,7 @@
       {
         "source": "src/pages/ChatPage/ChatSessionSidebar.tsx",
         "lines": [
-          985
+          995
         ]
       }
     ]
@@ -827,7 +833,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          999
+          987
         ]
       }
     ]
@@ -855,7 +861,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          1033
+          1021
         ]
       }
     ]
@@ -870,20 +876,6 @@
         "source": "src/pages/ChatPage/AgentActivityPill.tsx",
         "lines": [
           26
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "font-light",
-    "kind": "utility",
-    "scope": "Chat chrome and activity",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/ChatPage/mentions/AccountMentionPlugin.tsx",
-        "lines": [
-          66
         ]
       }
     ]
@@ -925,7 +917,7 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          1274
+          1259
         ]
       }
     ]
@@ -1023,7 +1015,7 @@
       {
         "source": "src/pages/ChatPage/ChatSessionSidebar.tsx",
         "lines": [
-          1055
+          1065
         ]
       }
     ]
@@ -1037,7 +1029,7 @@
       {
         "source": "src/pages/ChatPage/mentions/AccountMentionPlugin.tsx",
         "lines": [
-          318
+          322
         ]
       }
     ]
@@ -1093,7 +1085,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          823
+          811
         ]
       }
     ]
@@ -1121,7 +1113,7 @@
       {
         "source": "src/pages/ChatPage/ChatSessionSidebar.tsx",
         "lines": [
-          1279
+          1289
         ]
       }
     ]
@@ -1177,7 +1169,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          1126
+          1114
         ]
       }
     ]
@@ -1219,7 +1211,7 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          2072
+          2057
         ]
       }
     ]
@@ -1233,7 +1225,7 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          2070
+          2055
         ]
       }
     ]
@@ -1275,7 +1267,7 @@
       {
         "source": "src/pages/ChatPage/ChatSessionSidebar.tsx",
         "lines": [
-          985
+          995
         ]
       }
     ]
@@ -1317,7 +1309,7 @@
       {
         "source": "src/pages/ChatPage/ChatSessionSidebar.tsx",
         "lines": [
-          1197
+          1207
         ]
       }
     ]
@@ -1359,7 +1351,7 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          1047
+          1033
         ]
       }
     ]
@@ -1373,7 +1365,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          1088
+          1076
         ]
       }
     ]
@@ -1471,7 +1463,7 @@
       {
         "source": "src/pages/ChatPage/ChatSessionSidebar.tsx",
         "lines": [
-          1074
+          1084
         ]
       }
     ]
@@ -1485,7 +1477,7 @@
       {
         "source": "src/pages/ChatPage/ChatSessionSidebar.tsx",
         "lines": [
-          1065
+          1075
         ]
       }
     ]
@@ -1499,7 +1491,7 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          1033
+          1021
         ]
       }
     ]
@@ -1653,7 +1645,7 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          2214
+          2199
         ]
       }
     ]
@@ -1667,7 +1659,7 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          2027
+          2012
         ]
       }
     ]
@@ -1681,7 +1673,21 @@
       {
         "source": "src/pages/ChatPage/ThinkingBlock.tsx",
         "lines": [
-          2084
+          2069
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "tracking-[0.16em]",
+    "kind": "utility",
+    "scope": "Chat chrome and activity",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/ChatPage/mentions/AccountMentionPlugin.tsx",
+        "lines": [
+          66
         ]
       }
     ]
@@ -1695,13 +1701,13 @@
       {
         "source": "src/pages/ChatPage/ChatPage.tsx",
         "lines": [
-          1013
+          1001
         ]
       }
     ]
   },
   {
-    "signature": "tracking-normal text-inherit",
+    "signature": "tracking-normal text-zinc-900",
     "kind": "utility",
     "scope": "Chat chrome and activity",
     "count": 1,
@@ -1709,7 +1715,7 @@
       {
         "source": "src/pages/ChatPage/mentions/AccountMentionPlugin.tsx",
         "lines": [
-          330
+          335
         ]
       }
     ]
@@ -1729,7 +1735,7 @@
       {
         "source": "src/components/accounts/AccountsSummaryKpiRow.tsx",
         "lines": [
-          130
+          138
         ]
       },
       {
@@ -1853,7 +1859,7 @@
       {
         "source": "src/components/transactions/TransactionActivityTable.tsx",
         "lines": [
-          175
+          183
         ]
       },
       {
@@ -1916,7 +1922,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          648
+          639
         ]
       },
       {
@@ -1928,23 +1934,23 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          104,
-          131,
-          148,
-          280
+          79,
+          106,
+          123,
+          255
         ]
       },
       {
         "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
         "lines": [
-          317,
-          499
+          318,
+          500
         ]
       },
       {
         "source": "src/pages/SubscriptionsPage/index.tsx",
         "lines": [
-          458
+          457
         ]
       }
     ]
@@ -2073,12 +2079,12 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          582,
-          1228,
-          1299,
-          1308,
-          1402,
-          1499
+          585,
+          1231,
+          1302,
+          1311,
+          1405,
+          1502
         ]
       },
       {
@@ -2096,119 +2102,10 @@
     ]
   },
   {
-    "signature": "text-sm text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 26,
-    "sources": [
-      {
-        "source": "src/components/accounts/AccountsOverviewSection.tsx",
-        "lines": [
-          159,
-          304
-        ]
-      },
-      {
-        "source": "src/components/budgeting/BudgetUtilizationHistory.tsx",
-        "lines": [
-          353
-        ]
-      },
-      {
-        "source": "src/components/installments/InstallmentConfirmationSheet.tsx",
-        "lines": [
-          94,
-          150,
-          194
-        ]
-      },
-      {
-        "source": "src/components/memory/DreamProfileDiffView.tsx",
-        "lines": [
-          305
-        ]
-      },
-      {
-        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
-        "lines": [
-          95
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
-        "lines": [
-          485
-        ]
-      },
-      {
-        "source": "src/features/onboarding/OnboardingPage.tsx",
-        "lines": [
-          203
-        ]
-      },
-      {
-        "source": "src/pages/AccountDetailPage/index.tsx",
-        "lines": [
-          1813,
-          1828,
-          1843,
-          1858,
-          1873,
-          1983
-        ]
-      },
-      {
-        "source": "src/pages/AiModelsPage.tsx",
-        "lines": [
-          210
-        ]
-      },
-      {
-        "source": "src/pages/AutomationDetailPage.tsx",
-        "lines": [
-          133
-        ]
-      },
-      {
-        "source": "src/pages/CsvImportPage/index.tsx",
-        "lines": [
-          130,
-          161
-        ]
-      },
-      {
-        "source": "src/pages/DesktopSettingsPage.tsx",
-        "lines": [
-          87
-        ]
-      },
-      {
-        "source": "src/pages/DreamMemoryPage.tsx",
-        "lines": [
-          439
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          108,
-          396
-        ]
-      },
-      {
-        "source": "src/pages/SkillsPage.tsx",
-        "lines": [
-          807,
-          826
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-sm",
     "kind": "utility",
     "scope": "Core application",
-    "count": 25,
+    "count": 26,
     "sources": [
       {
         "source": "src/components/accounts/CategoryMatrixTable.tsx",
@@ -2318,11 +2215,126 @@
         ]
       },
       {
+        "source": "src/pages/PluginsPage/index.tsx",
+        "lines": [
+          416
+        ]
+      },
+      {
         "source": "src/pages/SubscriptionDetailPage/index.tsx",
         "lines": [
           313,
           480,
           493
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-sm text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 26,
+    "sources": [
+      {
+        "source": "src/components/accounts/AccountsOverviewSection.tsx",
+        "lines": [
+          159,
+          304
+        ]
+      },
+      {
+        "source": "src/components/budgeting/BudgetUtilizationHistory.tsx",
+        "lines": [
+          353
+        ]
+      },
+      {
+        "source": "src/components/installments/InstallmentConfirmationSheet.tsx",
+        "lines": [
+          94,
+          150,
+          194
+        ]
+      },
+      {
+        "source": "src/components/memory/DreamProfileDiffView.tsx",
+        "lines": [
+          305
+        ]
+      },
+      {
+        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
+        "lines": [
+          95
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
+        "lines": [
+          485
+        ]
+      },
+      {
+        "source": "src/features/onboarding/OnboardingPage.tsx",
+        "lines": [
+          203
+        ]
+      },
+      {
+        "source": "src/pages/AccountDetailPage/index.tsx",
+        "lines": [
+          1813,
+          1828,
+          1843,
+          1858,
+          1873,
+          1983
+        ]
+      },
+      {
+        "source": "src/pages/AiModelsPage.tsx",
+        "lines": [
+          210
+        ]
+      },
+      {
+        "source": "src/pages/AutomationDetailPage.tsx",
+        "lines": [
+          133
+        ]
+      },
+      {
+        "source": "src/pages/CsvImportPage/index.tsx",
+        "lines": [
+          130,
+          161
+        ]
+      },
+      {
+        "source": "src/pages/DesktopSettingsPage.tsx",
+        "lines": [
+          87
+        ]
+      },
+      {
+        "source": "src/pages/DreamMemoryPage.tsx",
+        "lines": [
+          439
+        ]
+      },
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          108,
+          399
+        ]
+      },
+      {
+        "source": "src/pages/SkillsPage.tsx",
+        "lines": [
+          807,
+          826
         ]
       }
     ]
@@ -2504,7 +2516,7 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          740
+          730
         ]
       }
     ]
@@ -2513,7 +2525,7 @@
     "signature": "text-[12px] text-zinc-400",
     "kind": "utility",
     "scope": "Core application",
-    "count": 22,
+    "count": 23,
     "sources": [
       {
         "source": "src/components/accounts/AccountsRoster.tsx",
@@ -2548,7 +2560,8 @@
       {
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
-          971
+          971,
+          2093
         ]
       },
       {
@@ -2688,7 +2701,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          552
+          547
         ]
       },
       {
@@ -2700,7 +2713,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          598
+          601
         ]
       },
       {
@@ -2798,7 +2811,7 @@
       {
         "source": "src/components/transactions/TransactionActivityTable.tsx",
         "lines": [
-          184
+          192
         ]
       },
       {
@@ -2823,94 +2836,6 @@
     ]
   },
   {
-    "signature": "text-xs text-zinc-400",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 20,
-    "sources": [
-      {
-        "source": "src/components/accounts/AccountsLeftRail.tsx",
-        "lines": [
-          78
-        ]
-      },
-      {
-        "source": "src/components/codex/CodexCommandMenu.tsx",
-        "lines": [
-          144
-        ]
-      },
-      {
-        "source": "src/components/contracts/ContractRenderer.tsx",
-        "lines": [
-          125
-        ]
-      },
-      {
-        "source": "src/components/contracts/DeepContextCard.tsx",
-        "lines": [
-          157,
-          202
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
-        "lines": [
-          179
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvFileDropzone.tsx",
-        "lines": [
-          143,
-          188
-        ]
-      },
-      {
-        "source": "src/pages/AccountsPage/index.tsx",
-        "lines": [
-          488
-        ]
-      },
-      {
-        "source": "src/pages/AiUsagePage.tsx",
-        "lines": [
-          376
-        ]
-      },
-      {
-        "source": "src/pages/ArchivedChatsPage.tsx",
-        "lines": [
-          160,
-          176
-        ]
-      },
-      {
-        "source": "src/pages/CsvImportPage/index.tsx",
-        "lines": [
-          101
-        ]
-      },
-      {
-        "source": "src/pages/GoalsPage/index.tsx",
-        "lines": [
-          999,
-          1333
-        ]
-      },
-      {
-        "source": "src/pages/ToolPlaygroundPage.tsx",
-        "lines": [
-          700,
-          968,
-          1163,
-          1267,
-          1279
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[13px]",
     "kind": "utility",
     "scope": "Core application",
@@ -2919,7 +2844,7 @@
       {
         "source": "src/components/accounts/AccountsWorkspaceHeader.tsx",
         "lines": [
-          116
+          117
         ]
       },
       {
@@ -2949,8 +2874,8 @@
       {
         "source": "src/components/transactions/TransactionActivityTable.tsx",
         "lines": [
-          176,
-          385
+          184,
+          390
         ]
       },
       {
@@ -3086,7 +3011,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          279
+          269
         ]
       },
       {
@@ -3100,6 +3025,88 @@
         "lines": [
           743,
           767
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-xs text-zinc-400",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 19,
+    "sources": [
+      {
+        "source": "src/components/accounts/AccountsLeftRail.tsx",
+        "lines": [
+          78
+        ]
+      },
+      {
+        "source": "src/components/codex/CodexCommandMenu.tsx",
+        "lines": [
+          144
+        ]
+      },
+      {
+        "source": "src/components/contracts/ContractRenderer.tsx",
+        "lines": [
+          125
+        ]
+      },
+      {
+        "source": "src/components/contracts/DeepContextCard.tsx",
+        "lines": [
+          157,
+          202
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
+        "lines": [
+          179
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvFileDropzone.tsx",
+        "lines": [
+          143,
+          188
+        ]
+      },
+      {
+        "source": "src/pages/AccountsPage/index.tsx",
+        "lines": [
+          488
+        ]
+      },
+      {
+        "source": "src/pages/ArchivedChatsPage.tsx",
+        "lines": [
+          160,
+          176
+        ]
+      },
+      {
+        "source": "src/pages/CsvImportPage/index.tsx",
+        "lines": [
+          101
+        ]
+      },
+      {
+        "source": "src/pages/GoalsPage/index.tsx",
+        "lines": [
+          1002,
+          1336
+        ]
+      },
+      {
+        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "lines": [
+          700,
+          968,
+          1163,
+          1267,
+          1279
         ]
       }
     ]
@@ -3133,19 +3140,19 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          891,
-          904,
-          1118,
-          1217,
-          1329,
-          1507,
-          1514
+          894,
+          907,
+          1121,
+          1220,
+          1332,
+          1510,
+          1517
         ]
       },
       {
         "source": "src/pages/InstallmentsPage/index.tsx",
         "lines": [
-          476
+          475
         ]
       },
       {
@@ -3213,8 +3220,8 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          339,
-          1656
+          342,
+          1659
         ]
       },
       {
@@ -3375,8 +3382,8 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          691,
-          700
+          682,
+          691
         ]
       }
     ]
@@ -3433,7 +3440,89 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          741
+          731
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[12px] text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 14,
+    "sources": [
+      {
+        "source": "src/components/accounts/AccountAssignmentPicker.tsx",
+        "lines": [
+          181
+        ]
+      },
+      {
+        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
+        "lines": [
+          110
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
+        "lines": [
+          81,
+          150,
+          164
+        ]
+      },
+      {
+        "source": "src/components/goals/GoalFundingBindingDialog.tsx",
+        "lines": [
+          226
+        ]
+      },
+      {
+        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
+        "lines": [
+          115
+        ]
+      },
+      {
+        "source": "src/components/timeline/StatementTimeline.tsx",
+        "lines": [
+          64
+        ]
+      },
+      {
+        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
+        "lines": [
+          314
+        ]
+      },
+      {
+        "source": "src/components/transactions/CategoryPicker.tsx",
+        "lines": [
+          103
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportReviewBulkBar.tsx",
+        "lines": [
+          451
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
+        "lines": [
+          1824
+        ]
+      },
+      {
+        "source": "src/pages/AccountDetailPage/index.tsx",
+        "lines": [
+          990
+        ]
+      },
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          643
         ]
       }
     ]
@@ -3533,7 +3622,7 @@
       {
         "source": "src/components/timeline/StatementTimeline.tsx",
         "lines": [
-          69
+          78
         ]
       },
       {
@@ -3697,7 +3786,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          459
+          454
         ]
       },
       {
@@ -3832,7 +3921,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1448
+          1451
         ]
       }
     ]
@@ -3878,7 +3967,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          594
+          588
         ]
       }
     ]
@@ -3948,89 +4037,13 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          937
+          934
         ]
       },
       {
         "source": "src/pages/quant/SpendingSummaryCard.tsx",
         "lines": [
           80
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[12px] text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 13,
-    "sources": [
-      {
-        "source": "src/components/accounts/AccountAssignmentPicker.tsx",
-        "lines": [
-          181
-        ]
-      },
-      {
-        "source": "src/components/accounts/BalanceReconciliationDialog.tsx",
-        "lines": [
-          110
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingArchiveDialog.tsx",
-        "lines": [
-          81,
-          150,
-          164
-        ]
-      },
-      {
-        "source": "src/components/goals/GoalFundingBindingDialog.tsx",
-        "lines": [
-          226
-        ]
-      },
-      {
-        "source": "src/components/memory/DreamProfileSignalsPanel.tsx",
-        "lines": [
-          115
-        ]
-      },
-      {
-        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
-        "lines": [
-          314
-        ]
-      },
-      {
-        "source": "src/components/transactions/CategoryPicker.tsx",
-        "lines": [
-          103
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportReviewBulkBar.tsx",
-        "lines": [
-          451
-        ]
-      },
-      {
-        "source": "src/features/csv-import/CsvImportReviewWorkspace.tsx",
-        "lines": [
-          1824
-        ]
-      },
-      {
-        "source": "src/pages/AccountDetailPage/index.tsx",
-        "lines": [
-          990
-        ]
-      },
-      {
-        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
-        "lines": [
-          643
         ]
       }
     ]
@@ -4199,13 +4212,13 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          305
+          295
         ]
       },
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1410
+          1413
         ]
       },
       {
@@ -4437,7 +4450,7 @@
       {
         "source": "src/components/layout/AppLayoutSpendToolbar.tsx",
         "lines": [
-          41
+          42
         ]
       },
       {
@@ -4477,7 +4490,7 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          916
+          906
         ]
       },
       {
@@ -4652,8 +4665,8 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1613,
-          1720
+          1616,
+          1723
         ]
       }
     ]
@@ -4674,6 +4687,12 @@
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
           1206
+        ]
+      },
+      {
+        "source": "src/components/ui/OverviewKpiCard.tsx",
+        "lines": [
+          75
         ]
       },
       {
@@ -4704,10 +4723,9 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          581,
-          582,
-          583,
-          589
+          576,
+          577,
+          583
         ]
       }
     ]
@@ -4841,20 +4859,20 @@
         "source": "src/pages/InstallmentsPage/index.tsx",
         "lines": [
           370,
-          457
+          456
         ]
       },
       {
         "source": "src/pages/quant/OverviewRecentActivity.tsx",
         "lines": [
-          54
+          128
         ]
       },
       {
         "source": "src/pages/SubscriptionsPage/index.tsx",
         "lines": [
           334,
-          443
+          442
         ]
       }
     ]
@@ -4917,7 +4935,7 @@
       {
         "source": "src/pages/SubscriptionsPage/index.tsx",
         "lines": [
-          422
+          421
         ]
       }
     ]
@@ -4948,9 +4966,9 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          584,
-          585,
-          586
+          578,
+          579,
+          580
         ]
       }
     ]
@@ -4986,14 +5004,14 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          898,
-          900,
-          977,
-          979,
-          994,
-          995,
-          1042,
-          1043
+          901,
+          903,
+          980,
+          982,
+          997,
+          998,
+          1045,
+          1046
         ]
       },
       {
@@ -5047,7 +5065,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          458
+          453
         ]
       },
       {
@@ -5109,7 +5127,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          494
+          489
         ]
       },
       {
@@ -5127,7 +5145,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1127
+          1130
         ]
       },
       {
@@ -5313,49 +5331,13 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          646
+          637
         ]
       },
       {
         "source": "src/pages/MemoryManagerPage.tsx",
         "lines": [
           113
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[13px] font-medium text-zinc-700",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 8,
-    "sources": [
-      {
-        "source": "src/components/subscriptions/SubscriptionPreviewDialog.tsx",
-        "lines": [
-          82,
-          103,
-          302
-        ]
-      },
-      {
-        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
-        "lines": [
-          471
-        ]
-      },
-      {
-        "source": "src/pages/quant/OverviewQuickActions.tsx",
-        "lines": [
-          67
-        ]
-      },
-      {
-        "source": "src/pages/SubscriptionDetailPage/index.tsx",
-        "lines": [
-          411,
-          423,
-          443
         ]
       }
     ]
@@ -5429,10 +5411,10 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          887,
-          919,
-          1114,
-          1209
+          890,
+          922,
+          1117,
+          1212
         ]
       }
     ]
@@ -5458,7 +5440,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          452
+          447
         ]
       },
       {
@@ -5528,6 +5510,36 @@
     ]
   },
   {
+    "signature": "text-[13px] font-medium text-zinc-700",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 7,
+    "sources": [
+      {
+        "source": "src/components/subscriptions/SubscriptionPreviewDialog.tsx",
+        "lines": [
+          82,
+          103,
+          302
+        ]
+      },
+      {
+        "source": "src/components/tool-permission/ToolPermissionCard/installment/index.tsx",
+        "lines": [
+          471
+        ]
+      },
+      {
+        "source": "src/pages/SubscriptionDetailPage/index.tsx",
+        "lines": [
+          411,
+          423,
+          443
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-sm font-medium",
     "kind": "utility",
     "scope": "Core application",
@@ -5542,8 +5554,8 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          402,
-          1421
+          405,
+          1424
         ]
       },
       {
@@ -5700,7 +5712,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1166
+          1169
         ]
       },
       {
@@ -5738,13 +5750,13 @@
       {
         "source": "src/pages/InstallmentsPage/index.tsx",
         "lines": [
-          482
+          481
         ]
       },
       {
         "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
         "lines": [
-          263
+          264
         ]
       },
       {
@@ -5977,7 +5989,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          746
+          749
         ]
       },
       {
@@ -6010,8 +6022,8 @@
       {
         "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
         "lines": [
-          213,
-          247
+          214,
+          248
         ]
       },
       {
@@ -6223,7 +6235,7 @@
       {
         "source": "src/components/budgeting/BudgetPaceKpiRow.tsx",
         "lines": [
-          112
+          122
         ]
       },
       {
@@ -6418,7 +6430,7 @@
       {
         "source": "src/components/transactions/TransactionActivityTable.tsx",
         "lines": [
-          546
+          552
         ]
       }
     ]
@@ -6507,7 +6519,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          274
+          264
         ]
       }
     ]
@@ -6521,7 +6533,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          548
+          543
         ]
       },
       {
@@ -6600,7 +6612,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          288
+          278
         ]
       }
     ]
@@ -6666,7 +6678,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1594
+          1597
         ]
       }
     ]
@@ -6737,7 +6749,7 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          260
+          235
         ]
       }
     ]
@@ -6901,7 +6913,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          681
+          672
         ]
       }
     ]
@@ -7010,6 +7022,33 @@
     ]
   },
   {
+    "signature": "text-[12px] tabular-nums text-zinc-400",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 4,
+    "sources": [
+      {
+        "source": "src/components/accounts/CreditCardRepaymentDialog.tsx",
+        "lines": [
+          358
+        ]
+      },
+      {
+        "source": "src/components/timeline/StatementTimeline.tsx",
+        "lines": [
+          60,
+          80
+        ]
+      },
+      {
+        "source": "src/components/transactions/TransactionList.tsx",
+        "lines": [
+          920
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[12px] text-zinc-500 hover:text-zinc-700",
     "kind": "utility",
     "scope": "Core application",
@@ -7040,7 +7079,7 @@
       {
         "source": "src/components/layout/AppLayout.tsx",
         "lines": [
-          739
+          801
         ]
       },
       {
@@ -7503,6 +7542,22 @@
     ]
   },
   {
+    "signature": "font-medium text-token-foreground",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 3,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/index.tsx",
+        "lines": [
+          214,
+          229,
+          404
+        ]
+      }
+    ]
+  },
+  {
     "signature": "font-medium text-zinc-700",
     "kind": "utility",
     "scope": "Core application",
@@ -7618,6 +7673,22 @@
     ]
   },
   {
+    "signature": "font-weight: 500",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 3,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/PluginsPage.css",
+        "lines": [
+          33,
+          39,
+          63
+        ]
+      }
+    ]
+  },
+  {
     "signature": "tabular-nums text-zinc-600",
     "kind": "utility",
     "scope": "Core application",
@@ -7632,7 +7703,7 @@
       {
         "source": "src/components/transactions/TransactionActivityTable.tsx",
         "lines": [
-          488
+          495
         ]
       },
       {
@@ -7878,14 +7949,14 @@
       {
         "source": "src/components/layout/AppLayoutSpendToolbar.tsx",
         "lines": [
-          31
+          32
         ]
       },
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          858,
-          897
+          848,
+          887
         ]
       }
     ]
@@ -8038,32 +8109,6 @@
         "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
         "lines": [
           1832
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[12px] tabular-nums text-zinc-400",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 3,
-    "sources": [
-      {
-        "source": "src/components/accounts/CreditCardRepaymentDialog.tsx",
-        "lines": [
-          358
-        ]
-      },
-      {
-        "source": "src/components/timeline/StatementTimeline.tsx",
-        "lines": [
-          71
-        ]
-      },
-      {
-        "source": "src/components/transactions/TransactionList.tsx",
-        "lines": [
-          920
         ]
       }
     ]
@@ -8647,9 +8692,9 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          607,
-          613,
-          625
+          598,
+          604,
+          616
         ]
       }
     ]
@@ -8753,8 +8798,8 @@
       {
         "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
         "lines": [
-          300,
-          485
+          301,
+          486
         ]
       }
     ]
@@ -8929,22 +8974,7 @@
       {
         "source": "src/pages/quant/OverviewSidebar.tsx",
         "lines": [
-          308
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "font-family: \"OpenAI Sans\"",
-    "kind": "css",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/codex/ChatGPTMigrationAnnouncement.tsx",
-        "lines": [
-          36,
-          44
+          325
         ]
       }
     ]
@@ -9018,7 +9048,7 @@
       {
         "source": "src/pages/legal/PrivacyNoticePage.tsx",
         "lines": [
-          91
+          100
         ]
       },
       {
@@ -9050,26 +9080,6 @@
     ]
   },
   {
-    "signature": "font-normal text-zinc-700",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/pages/AiUsagePage.tsx",
-        "lines": [
-          597
-        ]
-      },
-      {
-        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
-        "lines": [
-          535
-        ]
-      }
-    ]
-  },
-  {
     "signature": "font-sans text-[13px] font-normal tracking-[-0.01em]",
     "kind": "utility",
     "scope": "Core application",
@@ -9078,13 +9088,13 @@
       {
         "source": "src/components/layout/AppLayoutSpendToolbar.tsx",
         "lines": [
-          96
+          98
         ]
       },
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          853
+          843
         ]
       }
     ]
@@ -9160,6 +9170,36 @@
     ]
   },
   {
+    "signature": "font-size: 13px",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/PluginsPage.css",
+        "lines": [
+          44,
+          58
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-size: 14px",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/PluginsPage.css",
+        "lines": [
+          21,
+          48
+        ]
+      }
+    ]
+  },
+  {
     "signature": "font-size: var(--vestry-type-display-size)",
     "kind": "css",
     "scope": "Core application",
@@ -9170,36 +9210,6 @@
         "lines": [
           238,
           334
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "font-style: normal",
-    "kind": "css",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/codex/ChatGPTMigrationAnnouncement.tsx",
-        "lines": [
-          37,
-          45
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "font-weight: 400",
-    "kind": "css",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/codex/ChatGPTMigrationAnnouncement.tsx",
-        "lines": [
-          38,
-          68
         ]
       }
     ]
@@ -9280,6 +9290,36 @@
         "lines": [
           415,
           478
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "line-height: 1.2",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/PluginsPage.css",
+        "lines": [
+          34,
+          40
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "line-height: 1.5",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/PluginsPage.css",
+        "lines": [
+          23,
+          49
         ]
       }
     ]
@@ -9379,7 +9419,7 @@
       {
         "source": "src/pages/quant/OverviewWealthSpendPanel.tsx",
         "lines": [
-          248
+          249
         ]
       }
     ]
@@ -9490,26 +9530,6 @@
         "lines": [
           99,
           138
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[11px] font-normal tabular-nums",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/accounts/AccountsSummaryKpiRow.tsx",
-        "lines": [
-          29
-        ]
-      },
-      {
-        "source": "src/pages/quant/OverviewKpiRow.tsx",
-        "lines": [
-          1089
         ]
       }
     ]
@@ -9633,7 +9653,7 @@
       {
         "source": "src/components/budgeting/BudgetPaceKpiRow.tsx",
         "lines": [
-          127
+          138
         ]
       },
       {
@@ -9688,7 +9708,7 @@
       {
         "source": "src/components/budgeting/BudgetPaceKpiRow.tsx",
         "lines": [
-          168
+          174
         ]
       },
       {
@@ -10070,6 +10090,26 @@
     ]
   },
   {
+    "signature": "text-[13px] font-medium tracking-[-0.01em]",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/components/layout/WorkspaceTabStrip.tsx",
+        "lines": [
+          92
+        ]
+      },
+      {
+        "source": "src/features/guidance/GettingStartedChecklist.tsx",
+        "lines": [
+          94
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[13px] font-medium tracking-tight text-zinc-900",
     "kind": "utility",
     "scope": "Core application",
@@ -10263,8 +10303,8 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          862,
-          901
+          852,
+          891
         ]
       }
     ]
@@ -10335,6 +10375,21 @@
         "lines": [
           155,
           164
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-[14px] font-normal tracking-tight text-zinc-900 tabular-nums",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/components/timeline/StatementTimeline.tsx",
+        "lines": [
+          56,
+          75
         ]
       }
     ]
@@ -10430,26 +10485,6 @@
         "lines": [
           111,
           115
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/accounts/AccountsTrajectoryPanel.tsx",
-        "lines": [
-          92
-        ]
-      },
-      {
-        "source": "src/components/installments/InstallmentStatRail.tsx",
-        "lines": [
-          26
         ]
       }
     ]
@@ -10605,6 +10640,21 @@
     ]
   },
   {
+    "signature": "text-base",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/index.tsx",
+        "lines": [
+          273,
+          451
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-base font-medium text-foreground",
     "kind": "utility",
     "scope": "Core application",
@@ -10639,7 +10689,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1300
+          1303
         ]
       }
     ]
@@ -10653,8 +10703,8 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          547,
-          570
+          542,
+          565
         ]
       }
     ]
@@ -10704,7 +10754,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          572
+          567
         ]
       }
     ]
@@ -10718,8 +10768,8 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1423,
-          1426
+          1426,
+          1429
         ]
       }
     ]
@@ -10733,8 +10783,8 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1454,
-          1468
+          1457,
+          1471
         ]
       }
     ]
@@ -10808,7 +10858,7 @@
       {
         "source": "src/components/layout/AppLayout.tsx",
         "lines": [
-          391
+          424
         ]
       },
       {
@@ -11035,6 +11085,21 @@
     ]
   },
   {
+    "signature": "text-sm text-token-text-secondary",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/index.tsx",
+        "lines": [
+          230,
+          406
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-sm text-zinc-200",
     "kind": "utility",
     "scope": "Core application",
@@ -11190,26 +11255,6 @@
     ]
   },
   {
-    "signature": "text-xs font-medium text-zinc-400",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/pages/AiUsagePage.tsx",
-        "lines": [
-          372
-        ]
-      },
-      {
-        "source": "src/pages/ToolPlaygroundPage.tsx",
-        "lines": [
-          910
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-xs font-mono text-zinc-500",
     "kind": "utility",
     "scope": "Core application",
@@ -11329,7 +11374,7 @@
       {
         "source": "src/pages/InstallmentsPage/index.tsx",
         "lines": [
-          477
+          476
         ]
       }
     ]
@@ -11413,8 +11458,8 @@
       {
         "source": "src/components/layout/AppLayout.tsx",
         "lines": [
-          1183,
-          1194
+          1477,
+          1492
         ]
       }
     ]
@@ -11692,15 +11737,15 @@
     ]
   },
   {
-    "signature": "font-family: \"OpenAI Sans\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
+    "signature": "font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
     "kind": "css",
     "scope": "Core application",
     "count": 1,
     "sources": [
       {
-        "source": "src/components/codex/ChatGPTMigrationAnnouncement.tsx",
+        "source": "src/pages/PluginsPage/PluginsPage.css",
         "lines": [
-          66
+          20
         ]
       }
     ]
@@ -11980,7 +12025,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          499
+          494
         ]
       }
     ]
@@ -12050,7 +12095,7 @@
       {
         "source": "src/components/accounts/AccountsWorkspaceHeader.tsx",
         "lines": [
-          89
+          90
         ]
       }
     ]
@@ -12064,7 +12109,7 @@
       {
         "source": "src/components/accounts/AccountsWorkspaceHeader.tsx",
         "lines": [
-          61
+          62
         ]
       }
     ]
@@ -12372,7 +12417,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          601
+          592
         ]
       }
     ]
@@ -12457,6 +12502,20 @@
         "source": "src/components/accounts/StatementBreakdownDialog.tsx",
         "lines": [
           102
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-normal text-zinc-700",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/quant/OverviewAutomationPreview.tsx",
+        "lines": [
+          535
         ]
       }
     ]
@@ -12644,15 +12703,43 @@
     ]
   },
   {
-    "signature": "font-size: 14px",
+    "signature": "font-size: 1.25rem",
     "kind": "css",
     "scope": "Core application",
     "count": 1,
     "sources": [
       {
-        "source": "src/components/codex/ChatGPTMigrationAnnouncement.tsx",
+        "source": "src/pages/PluginsPage/PluginsPage.css",
         "lines": [
-          67
+          32
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-size: 16px",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/PluginsPage.css",
+        "lines": [
+          53
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-size: 24px",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/PluginsPage.css",
+        "lines": [
+          38
         ]
       }
     ]
@@ -12672,15 +12759,15 @@
     ]
   },
   {
-    "signature": "font-weight: 500 700",
+    "signature": "font-weight: 400",
     "kind": "css",
     "scope": "Core application",
     "count": 1,
     "sources": [
       {
-        "source": "src/components/codex/ChatGPTMigrationAnnouncement.tsx",
+        "source": "src/pages/PluginsPage/PluginsPage.css",
         "lines": [
-          46
+          67
         ]
       }
     ]
@@ -12723,20 +12810,6 @@
         "source": "src/pages/ChangelogPage/index.tsx",
         "lines": [
           305
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "font: 14px/1.5 \"OpenAI Sans\", sans-serif",
-    "kind": "css",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/codex/ChatGPTMigrationAnnouncement.tsx",
-        "lines": [
-          101
         ]
       }
     ]
@@ -12854,15 +12927,43 @@
     ]
   },
   {
-    "signature": "line-height: 1.5",
+    "signature": "line-height: 1.625",
     "kind": "css",
     "scope": "Core application",
     "count": 1,
     "sources": [
       {
-        "source": "src/components/codex/ChatGPTMigrationAnnouncement.tsx",
+        "source": "src/pages/PluginsPage/PluginsPage.css",
         "lines": [
-          69
+          71
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "line-height: 1.75",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/PluginsPage.css",
+        "lines": [
+          54
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "line-height: calc(1.25 / 0.875)",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/PluginsPage.css",
+        "lines": [
+          59
         ]
       }
     ]
@@ -13610,6 +13711,20 @@
     ]
   },
   {
+    "signature": "text-[11px] font-normal tabular-nums",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/components/ui/OverviewKpiCard.tsx",
+        "lines": [
+          31
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[11px] font-normal tabular-nums text-zinc-500 hover:text-zinc-900 disabled:text-zinc-300",
     "kind": "utility",
     "scope": "Core application",
@@ -13716,7 +13831,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          267
+          270
         ]
       }
     ]
@@ -13842,7 +13957,7 @@
       {
         "source": "src/pages/quant/OverviewKpiRow.tsx",
         "lines": [
-          368
+          343
         ]
       }
     ]
@@ -14150,7 +14265,7 @@
       {
         "source": "src/components/layout/AppLayout.tsx",
         "lines": [
-          378
+          410
         ]
       }
     ]
@@ -14472,7 +14587,7 @@
       {
         "source": "src/pages/quant/OverviewSidebar.tsx",
         "lines": [
-          297
+          314
         ]
       }
     ]
@@ -14557,20 +14672,6 @@
         "source": "src/features/onboarding/CsvOnboardingFlow.tsx",
         "lines": [
           639
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[13px] font-medium tracking-[-0.01em]",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/features/guidance/GettingStartedChecklist.tsx",
-        "lines": [
-          94
         ]
       }
     ]
@@ -15018,7 +15119,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1025
+          1028
         ]
       }
     ]
@@ -15032,7 +15133,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1052
+          1055
         ]
       }
     ]
@@ -15243,20 +15344,6 @@
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
           2090
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[14px] font-normal tracking-tight text-zinc-900 tabular-nums",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/timeline/StatementTimeline.tsx",
-        "lines": [
-          66
         ]
       }
     ]
@@ -15906,6 +15993,20 @@
     ]
   },
   {
+    "signature": "text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/components/accounts/AccountsTrajectoryPanel.tsx",
+        "lines": [
+          92
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[28px] font-light leading-none tracking-[-0.08em] text-zinc-300",
     "kind": "utility",
     "scope": "Core application",
@@ -15915,20 +16016,6 @@
         "source": "src/components/common/CurrencyPicker.tsx",
         "lines": [
           212
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[28px] font-light leading-none tracking-tight tabular-nums text-zinc-900",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/subscriptions/SubscriptionStatRail.tsx",
-        "lines": [
-          17
         ]
       }
     ]
@@ -16270,20 +16357,6 @@
     ]
   },
   {
-    "signature": "text-2xl font-medium tracking-[-0.04em] tabular-nums text-zinc-900",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/pages/AiUsagePage.tsx",
-        "lines": [
-          373
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-2xl font-medium tracking-[0.08em] text-white/90",
     "kind": "utility",
     "scope": "Core application",
@@ -16586,7 +16659,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1225
+          1228
         ]
       }
     ]
@@ -16634,6 +16707,20 @@
     ]
   },
   {
+    "signature": "text-base leading-[18px]",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/index.tsx",
+        "lines": [
+          20
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-base leading-7 text-zinc-600",
     "kind": "utility",
     "scope": "Core application",
@@ -16676,6 +16763,20 @@
     ]
   },
   {
+    "signature": "text-base text-token-text-secondary",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/index.tsx",
+        "lines": [
+          491
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-center text-[10px] font-medium leading-none tabular-nums text-zinc-700",
     "kind": "utility",
     "scope": "Core application",
@@ -16684,7 +16785,7 @@
       {
         "source": "src/components/layout/AppLayout.tsx",
         "lines": [
-          779
+          841
         ]
       }
     ]
@@ -17062,7 +17163,7 @@
       {
         "source": "src/components/transactions/TransactionActivityTable.tsx",
         "lines": [
-          518
+          526
         ]
       }
     ]
@@ -17202,7 +17303,21 @@
       {
         "source": "src/components/layout/AppLayout.tsx",
         "lines": [
-          480
+          515
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-left text-sm text-token-foreground",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/index.tsx",
+        "lines": [
+          93
         ]
       }
     ]
@@ -17230,7 +17345,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          578
+          573
         ]
       }
     ]
@@ -17315,6 +17430,34 @@
         "source": "src/components/accounts/AccountsOverviewSection.tsx",
         "lines": [
           156
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-lg leading-6 font-medium",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/index.tsx",
+        "lines": [
+          374
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-lg leading-6 font-medium text-token-foreground",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/index.tsx",
+        "lines": [
+          341
         ]
       }
     ]
@@ -17754,6 +17897,20 @@
     ]
   },
   {
+    "signature": "text-size-chat leading-relaxed text-token-text-secondary",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/index.tsx",
+        "lines": [
+          533
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-sm [&_p]:leading-relaxed",
     "kind": "utility",
     "scope": "Core application",
@@ -18098,7 +18255,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          282
+          285
         ]
       }
     ]
@@ -18127,6 +18284,20 @@
         "source": "src/components/memory/DreamProfilePreview.tsx",
         "lines": [
           67
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "text-sm leading-relaxed text-token-text-secondary",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/PluginsPage/index.tsx",
+        "lines": [
+          215
         ]
       }
     ]
@@ -18378,7 +18549,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1420
+          1423
         ]
       }
     ]
@@ -18392,7 +18563,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1417
+          1420
         ]
       }
     ]
@@ -18636,6 +18807,20 @@
     ]
   },
   {
+    "signature": "text-xs font-medium text-zinc-400",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/pages/ToolPlaygroundPage.tsx",
+        "lines": [
+          910
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-xs font-medium text-zinc-400 hover:text-zinc-700 focus-visible:text-zinc-700",
     "kind": "utility",
     "scope": "Core application",
@@ -18742,7 +18927,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          579
+          574
         ]
       }
     ]
@@ -18784,7 +18969,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          415
+          418
         ]
       }
     ]
@@ -18798,7 +18983,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          285
+          288
         ]
       }
     ]
@@ -18812,7 +18997,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          737
+          740
         ]
       }
     ]
@@ -18938,7 +19123,7 @@
       {
         "source": "src/pages/AiUsagePage.tsx",
         "lines": [
-          674
+          665
         ]
       }
     ]
@@ -18994,7 +19179,7 @@
       {
         "source": "src/components/transactions/TransactionActivityTable.tsx",
         "lines": [
-          18
+          26
         ]
       }
     ]
@@ -19022,7 +19207,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          226
+          228
         ]
       }
     ]
@@ -19050,7 +19235,7 @@
       {
         "source": "src/pages/GoalsPage/index.tsx",
         "lines": [
-          1604
+          1607
         ]
       }
     ]
@@ -19257,9 +19442,9 @@
       {
         "source": "src/index.css",
         "lines": [
-          161,
-          184,
-          442
+          164,
+          187,
+          445
         ]
       }
     ]
@@ -19279,14 +19464,14 @@
       {
         "source": "src/index.css",
         "lines": [
-          174,
-          624,
-          681,
-          714,
-          721,
-          733,
-          740,
-          811
+          177,
+          627,
+          684,
+          717,
+          724,
+          736,
+          743,
+          814
         ]
       }
     ]
@@ -19318,10 +19503,10 @@
       {
         "source": "src/index.css",
         "lines": [
-          160,
-          383,
-          440,
-          884
+          163,
+          386,
+          443,
+          887
         ]
       }
     ]
@@ -19335,10 +19520,10 @@
       {
         "source": "src/index.css",
         "lines": [
-          621,
-          678,
-          737,
-          744
+          624,
+          681,
+          740,
+          747
         ]
       }
     ]
@@ -19352,10 +19537,10 @@
       {
         "source": "src/index.css",
         "lines": [
-          622,
-          679,
-          738,
-          745
+          625,
+          682,
+          741,
+          748
         ]
       }
     ]
@@ -19369,10 +19554,10 @@
       {
         "source": "src/index.css",
         "lines": [
-          623,
-          680,
-          739,
-          746
+          626,
+          683,
+          742,
+          749
         ]
       }
     ]
@@ -19418,9 +19603,9 @@
       {
         "source": "src/index.css",
         "lines": [
-          718,
-          730,
-          808
+          721,
+          733,
+          811
         ]
       }
     ]
@@ -19441,7 +19626,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          768
+          771
         ]
       }
     ]
@@ -19462,7 +19647,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          384
+          387
         ]
       }
     ]
@@ -19476,9 +19661,9 @@
       {
         "source": "src/index.css",
         "lines": [
-          719,
-          731,
-          809
+          722,
+          734,
+          812
         ]
       }
     ]
@@ -19492,9 +19677,9 @@
       {
         "source": "src/index.css",
         "lines": [
-          720,
-          732,
-          810
+          723,
+          735,
+          813
         ]
       }
     ]
@@ -19515,7 +19700,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          385
+          388
         ]
       }
     ]
@@ -19559,8 +19744,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          703,
-          758
+          706,
+          761
         ]
       }
     ]
@@ -19574,8 +19759,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          704,
-          759
+          707,
+          762
         ]
       }
     ]
@@ -19595,7 +19780,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          443
+          446
         ]
       }
     ]
@@ -19609,8 +19794,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          706,
-          761
+          709,
+          764
         ]
       }
     ]
@@ -19624,8 +19809,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          698,
-          747
+          701,
+          750
         ]
       }
     ]
@@ -19639,8 +19824,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          705,
-          760
+          708,
+          763
         ]
       }
     ]
@@ -19654,7 +19839,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          182
+          185
         ]
       }
     ]
@@ -19668,7 +19853,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          165
+          168
         ]
       }
     ]
@@ -19696,7 +19881,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          441
+          444
         ]
       }
     ]
@@ -19738,7 +19923,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          183
+          186
         ]
       }
     ]
@@ -19752,7 +19937,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          751
+          754
         ]
       }
     ]
@@ -19766,7 +19951,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          711
+          714
         ]
       }
     ]
@@ -19780,7 +19965,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          773
+          776
         ]
       }
     ]
@@ -19794,7 +19979,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          752
+          755
         ]
       }
     ]
@@ -19808,7 +19993,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          712
+          715
         ]
       }
     ]
@@ -19822,7 +20007,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          166
+          169
         ]
       }
     ]
@@ -19836,7 +20021,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          769
+          772
         ]
       }
     ]
@@ -19850,7 +20035,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          774
+          777
         ]
       }
     ]
@@ -19878,7 +20063,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          754
+          757
         ]
       }
     ]
@@ -19892,7 +20077,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          185
+          188
         ]
       }
     ]
@@ -19920,7 +20105,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          444
+          447
         ]
       }
     ]
@@ -19934,7 +20119,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          167
+          170
         ]
       }
     ]
@@ -19962,7 +20147,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          781
+          784
         ]
       }
     ]
@@ -19976,7 +20161,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          753
+          756
         ]
       }
     ]
@@ -19990,7 +20175,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          713
+          716
         ]
       }
     ]
