@@ -265,9 +265,11 @@ async def edit_curated_memory(
             memory_id=memory_id,
             new_title=body.new_title,
             new_body=body.new_body,
-            confidence=body.confidence or 0.8,
+            confidence=(
+                body.confidence if body.confidence is not None else 0.8
+            ),
         )
-    except ValueError as exc:
+    except (LookupError, ValueError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return EditCuratedResponse(old_id=memory_id, new=curated_to_item(memory))
 
