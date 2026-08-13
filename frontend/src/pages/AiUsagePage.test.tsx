@@ -1,3 +1,4 @@
+import { getAiUsageAiUsageGetResponse } from '@/shared/api/generated/zod'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
@@ -50,6 +51,14 @@ const usageResponse = {
     voyage_credit_microcredits: 0,
     deepseek_credit_microcredits: 0,
   },
+  comparison: {
+    start_date: '2026-05-20',
+    end_date: '2026-06-18',
+    requests: { percent: 12.5, direction: 'up' as const },
+    total_tokens: { percent: 8.0, direction: 'down' as const },
+    shadow_credit_microcredits: { percent: 0.0, direction: 'flat' as const },
+    shadow_cost_usd_ticks: { percent: null, direction: null },
+  },
   daily: [
     {
       date: '2026-07-18',
@@ -68,7 +77,7 @@ const usageResponse = {
   ],
   recent: [
     {
-      id: 'usage-1',
+      id: '529199a6-73d0-49d4-9eb9-bd021a01331e',
       created_at: '2026-07-18T08:00:00Z',
       scenario: 'chat',
       provider: 'glm',
@@ -86,7 +95,7 @@ const usageResponse = {
       duration_ms: 400,
       run_id: 'run-1',
       session_id: 'session-1',
-      credit_receipt_id: 'credit-receipt-1',
+      credit_receipt_id: 'c3131664-dab2-4464-bd55-627778115a47',
       credit_microcredits: 83_520,
       usage_kind: 'inference',
       input_type: null,
@@ -144,24 +153,33 @@ describe('AiUsagePage', () => {
     vi.useRealTimers()
   })
 
+  it('validates backend-owned KPI comparisons through the generated API contract', () => {
+    expect(getAiUsageAiUsageGetResponse.safeParse(usageResponse).success).toBe(true)
+  })
+
   it('shows paginated requests with effort-aware model labels and period filtering', async () => {
     render(<AiUsagePage />)
 
     expect(await screen.findByRole('heading', { name: 'AI usage' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'AI usage date range' })).toBeInTheDocument()
+    expect(screen.queryByText('Successful calls')).not.toBeInTheDocument()
+    expect(screen.queryByText(/not deducted/i)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Requests up 12.5 percent')).toHaveTextContent('12.5%')
+    expect(screen.getByLabelText('Total tokens down 8.0 percent')).toHaveTextContent('8.0%')
+    expect(screen.getByLabelText('Shadow credits flat 0.0 percent')).toHaveTextContent('0.0%')
+    expect(screen.queryByText(/prior period/i)).not.toBeInTheDocument()
     const table = screen.getByRole('table')
     const tableView = within(table)
     expect(tableView.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
       'Date',
-      'Feature',
       'Model',
       'Tokens',
       'Credits',
       'Cost',
     ])
+    expect(tableView.queryByText('Feature')).not.toBeInTheDocument()
     expect(tableView.getByText('glm-5.2-max')).toBeInTheDocument()
-    expect(tableView.getByText('Chat')).toBeInTheDocument()
-    expect(tableView.getByText('Session titles')).toBeInTheDocument()
+    expect(tableView.getByText('glm-5.1')).toBeInTheDocument()
     expect(tableView.getAllByText('120').length).toBeGreaterThan(0)
     expect(tableView.getAllByText('0.084').length).toBeGreaterThan(0)
     expect(tableView.getAllByText('~$0.0002').length).toBeGreaterThan(0)
@@ -189,8 +207,8 @@ describe('AiUsagePage', () => {
     })
     // Period picker filters the request table the same way as KPIs/chart.
     await waitFor(() => {
-      expect(screen.queryByText('Session titles')).not.toBeInTheDocument()
-      expect(within(screen.getByRole('table')).getByText('Chat')).toBeInTheDocument()
+      expect(screen.queryByText('glm-5.1')).not.toBeInTheDocument()
+      expect(within(screen.getByRole('table')).getByText('glm-5.2-max')).toBeInTheDocument()
       expect(screen.getByText('Showing 1-1 of 1')).toBeInTheDocument()
     })
 
@@ -203,8 +221,8 @@ describe('AiUsagePage', () => {
       )
     })
     await waitFor(() => {
-      expect(screen.getByText('Session titles')).toBeInTheDocument()
-      expect(screen.queryByText('Chat')).not.toBeInTheDocument()
+      expect(screen.getByText('glm-5.1')).toBeInTheDocument()
+      expect(screen.queryByText('glm-5.2-max')).not.toBeInTheDocument()
       expect(screen.getByText('Showing 1-1 of 1')).toBeInTheDocument()
     })
   })

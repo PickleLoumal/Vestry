@@ -11,6 +11,7 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
+from sqlalchemy.sql.elements import TextClause
 
 from vestry.infrastructure.ai_pricing import (
     USD_TICKS_PER_DOLLAR,
@@ -818,6 +819,70 @@ def resolve_usage_date_bounds(
     return start, end, legacy
 
 
+def resolve_usage_comparison_bounds(
+    start_date: date | None,
+    end_date: date | None,
+) -> tuple[date | None, date | None]:
+    """Return the immediately preceding inclusive window with equal duration."""
+
+    if start_date is None or end_date is None:
+        return None, None
+    if start_date > end_date:
+        start_date, end_date = end_date, start_date
+    window_days = (end_date - start_date).days + 1
+    comparison_end = start_date - timedelta(days=1)
+    comparison_start = comparison_end - timedelta(days=window_days - 1)
+    return comparison_start, comparison_end
+
+
+def compare_usage_metric(current: int, previous: int) -> dict[str, Any]:
+    """Build a backend-owned percentage and direction for one usage metric."""
+
+    current_value = max(0, int(current))
+    previous_value = max(0, int(previous))
+    if current_value == previous_value:
+        return {"percent": 0.0, "direction": "flat"}
+    if previous_value == 0:
+        return {"percent": None, "direction": None}
+    direction = "up" if current_value > previous_value else "down"
+    percent = round(abs(current_value - previous_value) / previous_value * 100, 1)
+    return {"percent": percent, "direction": direction}
+
+
+_USAGE_TOTALS_SQL = """
+    SELECT
+        COUNT(usage.id)::bigint AS requests,
+        COALESCE(SUM(usage.input_tokens), 0)::bigint AS input_tokens,
+        COALESCE(SUM(usage.cached_input_tokens), 0)::bigint
+            AS cached_input_tokens,
+        COALESCE(SUM(usage.output_tokens), 0)::bigint AS output_tokens,
+        COALESCE(SUM(usage.reasoning_tokens), 0)::bigint
+            AS reasoning_tokens,
+        COALESCE(SUM(usage.total_tokens), 0)::bigint AS total_tokens,
+        COALESCE(SUM(receipt.credit_microcredits), 0)::bigint
+            AS shadow_credit_microcredits,
+        COALESCE(SUM(receipt.cost_usd_ticks), 0)::bigint
+            AS shadow_cost_usd_ticks,
+        COALESCE(SUM(receipt.credit_microcredits)
+            FILTER (WHERE receipt.provider = 'glm'), 0)::bigint
+            AS glm_credit_microcredits,
+        COALESCE(SUM(receipt.credit_microcredits)
+            FILTER (WHERE receipt.provider = 'voyage'), 0)::bigint
+            AS voyage_credit_microcredits,
+        COALESCE(SUM(receipt.credit_microcredits)
+            FILTER (WHERE receipt.provider = 'deepseek'), 0)::bigint
+            AS deepseek_credit_microcredits
+    FROM ai_usage_events AS usage
+    LEFT JOIN credit_cost_receipts AS receipt
+      ON receipt.ai_usage_event_id = usage.id
+    WHERE {where}
+"""
+
+
+def _usage_totals_statement(where: str) -> TextClause:
+    return text(_USAGE_TOTALS_SQL.format(where=where))
+
+
 async def load_ai_usage_summary(
     *,
     user_id: str,
@@ -844,6 +909,8 @@ async def load_ai_usage_summary(
         where += " AND usage.created_at::date >= :start_date"
     if end is not None:
         where += " AND usage.created_at::date <= :end_date"
+    comparison_start, comparison_end = resolve_usage_comparison_bounds(start, end)
+    comparison_totals_row: Mapping[str, Any] | None = None
 
     with (
         ledger_owner_scope(user_id),
@@ -853,45 +920,32 @@ async def load_ai_usage_summary(
             totals_row = (
                 (
                     await session.execute(
-                        text(
-                            f"""
-                        SELECT
-                            COUNT(usage.id)::bigint AS requests,
-                            COALESCE(SUM(usage.input_tokens), 0)::bigint
-                                AS input_tokens,
-                            COALESCE(SUM(usage.cached_input_tokens), 0)::bigint
-                                AS cached_input_tokens,
-                            COALESCE(SUM(usage.output_tokens), 0)::bigint
-                                AS output_tokens,
-                            COALESCE(SUM(usage.reasoning_tokens), 0)::bigint
-                                AS reasoning_tokens,
-                            COALESCE(SUM(usage.total_tokens), 0)::bigint
-                                AS total_tokens,
-                            COALESCE(SUM(receipt.credit_microcredits), 0)::bigint
-                                AS shadow_credit_microcredits,
-                            COALESCE(SUM(receipt.cost_usd_ticks), 0)::bigint
-                                AS shadow_cost_usd_ticks,
-                            COALESCE(SUM(receipt.credit_microcredits)
-                                FILTER (WHERE receipt.provider = 'glm'), 0)::bigint
-                                AS glm_credit_microcredits,
-                            COALESCE(SUM(receipt.credit_microcredits)
-                                FILTER (WHERE receipt.provider = 'voyage'), 0)::bigint
-                                AS voyage_credit_microcredits,
-                            COALESCE(SUM(receipt.credit_microcredits)
-                                FILTER (WHERE receipt.provider = 'deepseek'), 0)::bigint
-                                AS deepseek_credit_microcredits
-                        FROM ai_usage_events AS usage
-                        LEFT JOIN credit_cost_receipts AS receipt
-                          ON receipt.ai_usage_event_id = usage.id
-                        WHERE {where}
-                        """
-                        ),
+                        _usage_totals_statement(where),
                         params,
                     )
                 )
                 .mappings()
                 .one()
             )
+            if comparison_start is not None and comparison_end is not None:
+                comparison_totals_row = (
+                    (
+                        await session.execute(
+                            _usage_totals_statement(
+                                "usage.user_id = :user_id "
+                                "AND usage.created_at::date >= :comparison_start_date "
+                                "AND usage.created_at::date <= :comparison_end_date"
+                            ),
+                            {
+                                "user_id": user_id,
+                                "comparison_start_date": comparison_start,
+                                "comparison_end_date": comparison_end,
+                            },
+                        )
+                    )
+                    .mappings()
+                    .one()
+                )
             daily_rows = (
                 (
                     await session.execute(
@@ -1037,11 +1091,41 @@ async def load_ai_usage_summary(
         )
         return payload
 
+    def serialize_comparison() -> dict[str, Any]:
+        metric_keys = (
+            "requests",
+            "total_tokens",
+            "shadow_credit_microcredits",
+            "shadow_cost_usd_ticks",
+        )
+        unavailable = {"percent": None, "direction": None}
+        metrics = {
+            key: (
+                compare_usage_metric(
+                    totals_row[key] or 0,
+                    comparison_totals_row[key] or 0,
+                )
+                if comparison_totals_row is not None
+                else unavailable.copy()
+            )
+            for key in metric_keys
+        }
+        return {
+            "start_date": (
+                comparison_start.isoformat() if comparison_start is not None else None
+            ),
+            "end_date": (
+                comparison_end.isoformat() if comparison_end is not None else None
+            ),
+            **metrics,
+        }
+
     return {
         "range": legacy_range,
         "start_date": start.isoformat() if start is not None else None,
         "end_date": end.isoformat() if end is not None else None,
         "totals": serialize(totals_row),
+        "comparison": serialize_comparison(),
         "daily": [serialize(row) for row in daily_rows],
         "recent": [serialize_recent(row) for row in recent_rows],
         "recent_total": recent_total,

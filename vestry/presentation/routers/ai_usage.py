@@ -44,6 +44,20 @@ class AiUsageDailyPoint(AiUsageTotals):
     date: str
 
 
+class AiUsageMetricComparison(_UsageModel):
+    percent: float | None = Field(default=None, ge=0)
+    direction: Literal["up", "down", "flat"] | None = None
+
+
+class AiUsageComparison(_UsageModel):
+    start_date: str | None = None
+    end_date: str | None = None
+    requests: AiUsageMetricComparison
+    total_tokens: AiUsageMetricComparison
+    shadow_credit_microcredits: AiUsageMetricComparison
+    shadow_cost_usd_ticks: AiUsageMetricComparison
+
+
 class AiUsageRecentRow(_UsageModel):
     id: UUID
     created_at: str
@@ -77,6 +91,7 @@ class AiUsageResponse(_UsageModel):
     start_date: str | None = None
     end_date: str | None = None
     totals: AiUsageTotals
+    comparison: AiUsageComparison
     daily: list[AiUsageDailyPoint]
     recent: list[AiUsageRecentRow]
     recent_total: int = Field(default=0, ge=0)

@@ -14,12 +14,14 @@ from vestry.infrastructure.ai_pricing import (
 )
 from vestry.infrastructure.ai_usage import (
     NormalizedAiUsage,
+    compare_usage_metric,
     format_usage_model_label,
     normalize_ai_usage,
     normalize_usage_page,
     range_start,
     reported_active_context_tokens,
     resolve_reasoning_effort,
+    resolve_usage_comparison_bounds,
     resolve_usage_date_bounds,
 )
 from vestry.infrastructure.credit_costs import (
@@ -241,6 +243,25 @@ def test_resolve_usage_date_bounds_prefers_explicit_dates() -> None:
         end_date=date(2026, 7, 1),
         today=today,
     ) == (date(2026, 7, 1), date(2026, 7, 10), None)
+
+
+def test_usage_comparison_uses_immediately_preceding_equal_length_window() -> None:
+    assert resolve_usage_comparison_bounds(
+        date(2026, 7, 1),
+        date(2026, 7, 31),
+    ) == (date(2026, 5, 31), date(2026, 6, 30))
+    assert resolve_usage_comparison_bounds(
+        date(2026, 7, 18),
+        date(2026, 7, 18),
+    ) == (date(2026, 7, 17), date(2026, 7, 17))
+    assert resolve_usage_comparison_bounds(None, date(2026, 7, 18)) == (None, None)
+
+
+def test_usage_metric_comparison_is_backend_owned_and_zero_safe() -> None:
+    assert compare_usage_metric(150, 100) == {"percent": 50.0, "direction": "up"}
+    assert compare_usage_metric(25, 100) == {"percent": 75.0, "direction": "down"}
+    assert compare_usage_metric(100, 100) == {"percent": 0.0, "direction": "flat"}
+    assert compare_usage_metric(10, 0) == {"percent": None, "direction": None}
 
 
 def test_glm_cost_estimate_applies_cached_input_rate() -> None:
@@ -540,6 +561,14 @@ def test_ai_usage_response_accepts_native_database_uuid() -> None:
                 "voyage_credit_microcredits": 0,
                 "deepseek_credit_microcredits": 0,
             },
+            "comparison": {
+                "start_date": "2026-05-20",
+                "end_date": "2026-06-18",
+                "requests": {"percent": 12.5, "direction": "up"},
+                "total_tokens": {"percent": 8.0, "direction": "down"},
+                "shadow_credit_microcredits": {"percent": 0.0, "direction": "flat"},
+                "shadow_cost_usd_ticks": {"percent": None, "direction": None},
+            },
             "daily": [],
             "recent": [
                 {
@@ -583,3 +612,5 @@ def test_ai_usage_response_accepts_native_database_uuid() -> None:
     assert response.recent[0].cost_source == "estimated"
     assert response.recent[0].cost_usd_ticks == 2_088_000
     assert response.totals.deepseek_credit_microcredits == 0
+    assert response.comparison.requests.direction == "up"
+    assert response.comparison.total_tokens.percent == 8.0
