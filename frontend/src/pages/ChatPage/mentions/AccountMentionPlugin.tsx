@@ -9,6 +9,7 @@ import {
   CodexCommandMenuList,
 } from '@/components/codex/CodexCommandMenu'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { VestrySelectionMenuLabel } from '@/components/ui/vestry-selection-menu'
 import { type AccountResponse, useListAccountsAccountsGet } from '@/shared/api'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useQueryClient } from '@tanstack/react-query'
@@ -59,12 +60,12 @@ function accountMenuIdentity(account: AccountResponse) {
 
   return (
     <>
-      {name}
+      <span className="vestry-type-normal text-zinc-900">{name}</span>
       {last4 ? (
-        <>
-          {' '}
-          <span className="font-light">····</span> {last4}
-        </>
+        <span className="vestry-type-small ml-1.5 whitespace-nowrap text-zinc-400">
+          <span className="mr-1 tracking-[0.16em]">····</span>
+          <span className="tabular-nums">{last4}</span>
+        </span>
       ) : null}
     </>
   )
@@ -303,6 +304,9 @@ export function AccountMentionPlugin({
         transform: dropUp ? 'translateY(-100%)' : undefined,
       }}
     >
+      <div className="px-2 pt-1 [&_p]:!text-[13px]">
+        <VestrySelectionMenuLabel>Accounts</VestrySelectionMenuLabel>
+      </div>
       <CodexCommandMenuList>
         {candidates.map((account, index) => {
           const isActive = index === activeIndex
@@ -310,10 +314,10 @@ export function AccountMentionPlugin({
           return (
             <CodexCommandMenuItem
               key={account.id}
-              icon={<AccountNetworkMark account={account} muted />}
+              icon={<AccountNetworkMark account={account} className="text-zinc-900" />}
               title={accountMenuIdentity(account)}
               description={
-                <span className="flex items-center gap-2">
+                <span className="flex w-full items-center justify-end gap-2">
                   {account.is_system && account.system_purpose === 'goal_funding' ? (
                     <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
                       Goal-owned
@@ -323,11 +327,12 @@ export function AccountMentionPlugin({
                     amount={account.current_balance}
                     currency={account.currency_code}
                     options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                    className="text-current"
+                    className="vestry-type-normal text-zinc-900"
                   />
                 </span>
               }
-              descriptionClassName="tracking-normal text-inherit"
+              className="text-zinc-900 opacity-100"
+              descriptionClassName="tracking-normal text-zinc-900"
               selected={isActive}
               data-mention-row={account.id}
               onMouseEnter={() => setActiveIndex(index)}
