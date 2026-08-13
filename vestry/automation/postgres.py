@@ -283,6 +283,7 @@ class PostgresAutomationStore:
         self,
         automation: Automation,
         *,
+        expected_version: int,
         cancel_queued: bool = False,
     ) -> Automation:
         async with self._memory._connection() as conn, conn.transaction():
@@ -302,7 +303,7 @@ class PostgresAutomationStore:
                     pause_reason = $13,
                     event_cursor_at = $14,
                     updated_at = $15
-                WHERE id = $1 AND user_id = $2
+                WHERE id = $1 AND user_id = $2 AND version = $16
                 RETURNING *
                 """,
                 automation.id,
@@ -320,6 +321,7 @@ class PostgresAutomationStore:
                 automation.pause_reason,
                 automation.event_cursor_at,
                 automation.updated_at,
+                expected_version,
             )
             if row is not None and cancel_queued:
                 await conn.execute(

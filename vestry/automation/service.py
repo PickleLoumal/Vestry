@@ -139,6 +139,7 @@ class AutomationStore(Protocol):
         self,
         automation: Automation,
         *,
+        expected_version: int,
         cancel_queued: bool = False,
     ) -> Automation: ...
 
@@ -290,6 +291,24 @@ class AutomationService:
         self._session_read_service = session_read_service
         self._memory_store = memory_store
         self._capability_catalog_provider = capability_catalog_provider
+
+    async def _update_definition(
+        self,
+        automation: Automation,
+        *,
+        expected_version: int,
+        cancel_queued: bool,
+    ) -> Automation:
+        try:
+            return await self._store.update_automation(
+                automation,
+                expected_version=expected_version,
+                cancel_queued=cancel_queued,
+            )
+        except LookupError as exc:
+            raise AutomationConflictError(
+                "Automation changed; reload and retry"
+            ) from exc
 
     async def _project_session_read_state(
         self,
@@ -541,7 +560,7 @@ class AutomationService:
             if automation.status == AutomationStatus.ACTIVE:
                 next_run_at = compute_next_schedule_match(triggers, after=now)
             updated.append(
-                await self._store.update_automation(
+                await self._update_definition(
                     replace(
                         automation,
                         triggers=triggers,
@@ -550,6 +569,7 @@ class AutomationService:
                         version=automation.version + 1,
                         updated_at=now,
                     ),
+                    expected_version=automation.version,
                     cancel_queued=True,
                 )
             )
@@ -567,7 +587,7 @@ class AutomationService:
             automation_id=automation_id,
         )
         now = self._clock().astimezone(timezone.utc)
-        return await self._store.update_automation(
+        return await self._update_definition(
             replace(
                 automation,
                 status=AutomationStatus.PAUSED,
@@ -577,6 +597,7 @@ class AutomationService:
                 version=automation.version + 1,
                 updated_at=now,
             ),
+            expected_version=automation.version,
             cancel_queued=True,
         )
 
@@ -639,7 +660,7 @@ class AutomationService:
             if "meta" in changes
             else automation.meta
         )
-        updated = await self._store.update_automation(
+        updated = await self._update_definition(
             replace(
                 automation,
                 name=name,
@@ -653,6 +674,7 @@ class AutomationService:
                 version=automation.version + 1,
                 updated_at=now,
             ),
+            expected_version=automation.version,
             cancel_queued=True,
         )
         if self._memory_store is not None and name != automation.name:
@@ -743,7 +765,7 @@ class AutomationService:
         )
         now = self._clock().astimezone(timezone.utc)
         next_run_at = compute_next_schedule_match(automation.triggers, after=now)
-        return await self._store.update_automation(
+        return await self._update_definition(
             replace(
                 automation,
                 status=AutomationStatus.ACTIVE,
@@ -754,6 +776,7 @@ class AutomationService:
                 version=automation.version + 1,
                 updated_at=now,
             ),
+            expected_version=automation.version,
             cancel_queued=True,
         )
 

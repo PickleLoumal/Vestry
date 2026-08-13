@@ -299,6 +299,57 @@ async def test_grant_update_and_pause_cancel_queued_snapshots(automation_db) -> 
 
 
 @pytest.mark.asyncio
+async def test_stale_definition_update_cannot_overwrite_newer_state(
+    automation_db,
+) -> None:
+    _memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(store=store, clock=lambda: now)
+    with ledger_owner_scope(user_id):
+        created = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review my finances.",
+            triggers=schedule_trigger(
+                {
+                    "kind": "cron",
+                    "expression": "0 9 * * *",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+        )
+        first_writer = replace(
+            created,
+            name="First writer",
+            version=created.version + 1,
+            updated_at=now,
+        )
+        stale_writer = replace(
+            created,
+            name="Stale writer",
+            version=created.version + 1,
+            updated_at=now,
+        )
+
+        await store.update_automation(
+            first_writer,
+            expected_version=created.version,
+        )
+        with pytest.raises(LookupError):
+            await store.update_automation(
+                stale_writer,
+                expected_version=created.version,
+            )
+        persisted = await service.get_automation(
+            user_id=user_id,
+            automation_id=created.id,
+        )
+
+    assert persisted.name == "First writer"
+    assert persisted.version == created.version + 1
+
+
+@pytest.mark.asyncio
 async def test_new_definition_trigger_replaces_a_racing_stale_queued_run(
     automation_db,
 ) -> None:

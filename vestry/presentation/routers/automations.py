@@ -373,6 +373,8 @@ async def pause_automation(
         return AutomationResponse.model_validate(automation)
     except AutomationNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Automation not found") from exc
+    except AutomationConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post(

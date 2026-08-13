@@ -11,7 +11,7 @@ from vestry.automation.capabilities import (
     AutomationCapabilityCatalog,
 )
 from vestry.automation.models import Automation
-from vestry.automation.service import AutomationService
+from vestry.automation.service import AutomationConflictError, AutomationService
 from vestry.automation.starter_experts import STARTER_EXPERTS
 from vestry.automation.triggers import schedule_trigger
 
@@ -19,6 +19,7 @@ from vestry.automation.triggers import schedule_trigger
 class InMemoryAutomationStore:
     def __init__(self) -> None:
         self.automations: dict[UUID, Automation] = {}
+        self.reject_updates = False
 
     async def create_automation(self, automation: Automation) -> Automation:
         self.automations[automation.id] = automation
@@ -37,9 +38,15 @@ class InMemoryAutomationStore:
         self,
         automation: Automation,
         *,
+        expected_version: int,
         cancel_queued: bool = False,
     ) -> Automation:
         del cancel_queued
+        if self.reject_updates:
+            raise LookupError(str(automation.id))
+        current = self.automations.get(automation.id)
+        if current is None or current.version != expected_version:
+            raise LookupError(str(automation.id))
         self.automations[automation.id] = automation
         return automation
 
@@ -515,6 +522,39 @@ async def test_pause_stops_future_claims_without_deleting_the_schedule() -> None
     assert paused.pause_reason == "manual"
     assert paused.triggers == created.triggers
     assert paused.version == 2
+
+
+@pytest.mark.asyncio
+async def test_stale_definition_update_returns_a_conflict() -> None:
+    store = InMemoryAutomationStore()
+    service = AutomationService(
+        store=store,
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+    )
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Morning brief",
+        instruction="Summarize my financial position.",
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+    )
+    store.reject_updates = True
+
+    with pytest.raises(
+        AutomationConflictError,
+        match="Automation changed; reload and retry",
+    ):
+        await service.pause_automation(
+            user_id="user-1",
+            automation_id=created.id,
+        )
+
+    assert store.automations[created.id] == created
 
 
 @pytest.mark.asyncio
