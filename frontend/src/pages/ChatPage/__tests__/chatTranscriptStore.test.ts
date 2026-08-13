@@ -358,6 +358,14 @@ describe('ChatTranscriptStore canonical projection', () => {
       isProcessing: false,
       activeRunId: null,
     })
+    expect(store.getSnapshot('thread-1').messages).toEqual([
+      expect.objectContaining({
+        role: 'strategist',
+        interactionId: 'turn-1',
+        isLoading: false,
+        streamComplete: true,
+      }),
+    ])
   })
 
   it('restores only a genuinely active turn from authoritative session state', () => {
@@ -375,5 +383,50 @@ describe('ChatTranscriptStore canonical projection', () => {
       isProcessing: true,
       activeRunId: 'turn-1',
     })
+    expect(
+      store
+        .getSnapshot('thread-1')
+        .messages.filter(
+          (message) => message.role === 'strategist' && message.interactionId === 'turn-1'
+        )
+    ).toEqual([
+      expect.objectContaining({
+        isLoading: true,
+        streamComplete: false,
+        thinkingStartTime: 1000,
+      }),
+    ])
+  })
+
+  it('imports an active follower replica without duplicating its Working row', () => {
+    store.importReplica('thread-1', {
+      historyReady: true,
+      replaySeq: 1,
+      frames: [
+        {
+          kind: 'canonical',
+          notification: canonicalTurn('turn/started', 'inProgress'),
+          globalSeq: 1,
+        },
+      ],
+      sessionState: {
+        active_tip_turn_id: 'turn-1',
+        active_turn_id: 'turn-1',
+        feedback_votes: {},
+        interactions: [],
+      },
+    })
+
+    expect(store.getSnapshot('thread-1')).toMatchObject({
+      isProcessing: true,
+      activeRunId: 'turn-1',
+    })
+    expect(
+      store
+        .getSnapshot('thread-1')
+        .messages.filter(
+          (message) => message.role === 'strategist' && message.interactionId === 'turn-1'
+        )
+    ).toHaveLength(1)
   })
 })

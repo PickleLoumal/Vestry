@@ -627,15 +627,27 @@ export class ChatTranscriptStore {
       }
     }
 
-    // Replay is historical state, not evidence that a turn is still running.
-    // Only a live notification delivered after this snapshot/subscription
-    // boundary may make the session active again.
+    // `turn/started` in replay reconstructs the existing strategist row, while
+    // session state is the authority on whether that same turn is still live.
+    // Preserve the reconstructed runtime when the identities agree; clearing
+    // it here would make applyPendingSessionState append a duplicate Working
+    // row for the very same turn. A replay-only tail that is not authoritative
+    // must be settled so its clock cannot keep running forever.
     flushTurnThrottles(runtime.activeRun)
-    runtime.activeRun = null
+    const authoritativeActiveTurnId = runtime.pendingSessionState?.activeTurnId ?? null
+    if (runtime.activeRun?.runId !== authoritativeActiveTurnId) {
+      if (runtime.activeRun) {
+        this.dispatchSilent(
+          sessionId,
+          chatPageActions.markStreamComplete(runtime.activeRun.loadingMessageId)
+        )
+      }
+      runtime.activeRun = null
+    }
     this.patch(sessionId, {
       historyReady: true,
-      isProcessing: false,
-      activeRunId: null,
+      isProcessing: runtime.activeRun !== null,
+      activeRunId: runtime.activeRun?.runId ?? null,
     })
     this.applyPendingSessionState(sessionId)
     this.emit()
@@ -797,9 +809,12 @@ export class ChatTranscriptStore {
         this.ingestSidecarEnvelope(sessionId, structuredClone(frame.envelope))
       }
     }
-    this.completeReplay(sessionId, replica.replaySeq)
+    // Match the server WebSocket ordering: authoritative session state belongs
+    // inside the replay transaction so completeReplay can reconcile the
+    // replay-built active row instead of clearing and recreating it.
     if (replica.sessionState)
       this.applySessionState(sessionId, structuredClone(replica.sessionState))
+    this.completeReplay(sessionId, replica.replaySeq)
   }
 
   private applyCanonicalSilent(
