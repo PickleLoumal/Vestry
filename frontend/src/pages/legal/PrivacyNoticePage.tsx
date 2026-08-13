@@ -6,7 +6,7 @@ export function PrivacyNoticePage() {
     <LegalPageShell
       title="Privacy notice"
       description="How Vestry handles information in the invited beta of its macOS application."
-      updatedAt="24 July 2026"
+      updatedAt="13 August 2026"
     >
       <LegalSection title="A local-first application">
         <p>
@@ -34,13 +34,14 @@ export function PrivacyNoticePage() {
       <LegalSection title="Diagnostics and product analytics">
         <p>
           Product analytics and crash reporting are separate, optional controls and start disabled.
-          You can change either choice at any time in <strong>Settings → Privacy and diagnostics</strong>.
+          You can change either choice at any time in{' '}
+          <strong>Settings → Privacy and diagnostics</strong>.
         </p>
         <p>
           When enabled, Vestry sends allowlisted product events or scrubbed technical errors to
           Sentry&apos;s Germany-hosted service. Vestry excludes screen recordings, prompts,
-          responses, account names, transaction descriptions and amounts, uploaded files, local
-          file paths, credentials, and request bodies. Sentry events are configured for a 30-day
+          responses, account names, transaction descriptions and amounts, uploaded files, local file
+          paths, credentials, and request bodies. Sentry events are configured for a 30-day
           retention period.
         </p>
       </LegalSection>
@@ -55,15 +56,21 @@ export function PrivacyNoticePage() {
           Unsent feedback queued on your Mac is limited to 20 items and is removed after no more
           than seven days.
         </p>
+        <p>
+          Submitted feedback is sent to Vestry&apos;s hosted API and stored in Vestry PostgreSQL,
+          not in Supabase. Submitted feedback and attached diagnostics are deleted no later than 12
+          months after receipt.
+        </p>
       </LegalSection>
 
       <LegalSection title="Service providers">
         <p>
           Vestry uses service providers only to deliver features you invoke: Supabase for account
-          access and beta services, Sentry for optional diagnostics, configured AI providers for AI
-          requests, data providers for search or market-data requests, and GitHub Releases for
-          signed application updates. These providers receive standard network metadata in
-          addition to the minimum request data needed for their service.
+          access, Vestry&apos;s hosted service for feedback, Sentry for optional diagnostics,
+          configured AI providers for AI requests, data providers for search or market-data
+          requests, and GitHub Releases for signed application updates. These providers receive
+          standard network metadata in addition to the minimum request data needed for their
+          service.
         </p>
         <p>Vestry does not sell personal data or use beta data for targeted advertising.</p>
       </LegalSection>
@@ -77,6 +84,7 @@ export function PrivacyNoticePage() {
           </li>
           <li>Sentry diagnostics are retained for 30 days.</li>
           <li>Local feedback waiting to retry is retained for no more than seven days.</li>
+          <li>Submitted feedback is retained for no more than 12 months.</li>
         </ul>
         <p>
           You can reset Vestry&apos;s pseudonymous installation identifier, change diagnostics
@@ -88,7 +96,10 @@ export function PrivacyNoticePage() {
       <LegalSection title="Privacy requests">
         <p>
           Follow the steps on the{' '}
-          <Link className="font-medium text-zinc-950 underline underline-offset-4" to="/privacy-request">
+          <Link
+            className="font-medium text-zinc-950 underline underline-offset-4"
+            to="/privacy-request"
+          >
             privacy request page
           </Link>
           . Vestry may need to verify that a request comes from the account holder before acting on

@@ -754,6 +754,7 @@ test('public app config is built from independent validated release values', asy
     RELEASE_CHANNEL: 'beta',
     VITE_SUPABASE_URL: 'https://vestry.supabase.co',
     VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+    VITE_FEEDBACK_API_URL: 'https://api.vestry.test',
     VITE_SENTRY_DSN: 'https://renderer@o123.ingest.de.sentry.io/1',
     SENTRY_DESKTOP_DSN: 'https://desktop@o123.ingest.de.sentry.io/2',
     SENTRY_SIDECAR_DSN: 'https://sidecar@o123.ingest.de.sentry.io/3',
@@ -766,6 +767,7 @@ test('public app config is built from independent validated release values', asy
     config.supabasePublishableKey,
     environment.VITE_SUPABASE_PUBLISHABLE_KEY
   )
+  assert.equal(config.feedback.apiUrl, environment.VITE_FEEDBACK_API_URL)
   assert.deepEqual(config.sentry, {
     enabled: true,
     desktopDsn: environment.SENTRY_DESKTOP_DSN,

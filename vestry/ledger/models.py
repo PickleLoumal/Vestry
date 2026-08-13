@@ -25,7 +25,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -2449,4 +2449,148 @@ class LandingAccessRequestModel(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+
+
+# --- Authenticated beta feedback and notification outbox ---------------------
+
+
+class BetaFeedbackModel(Base):
+    """User-authored feedback stored by Vestry's hosted API."""
+
+    __tablename__ = "beta_feedback"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_user_id",
+            "idempotency_key",
+            name="uq_beta_feedback_owner_idempotency",
+        ),
+        CheckConstraint(
+            "category IN ('bug', 'idea', 'question', 'ai_response', 'other')",
+            name="ck_beta_feedback_category",
+        ),
+        CheckConstraint(
+            "source IN ('help_menu', 'settings', 'thumbs_down')",
+            name="ck_beta_feedback_source",
+        ),
+        CheckConstraint(
+            "reasons <@ ARRAY['incorrect', 'unclear', 'missing_context', "
+            "'tool_data_problem', 'other']::varchar[] AND cardinality(reasons) <= 5",
+            name="ck_beta_feedback_reasons",
+        ),
+        CheckConstraint(
+            "status IN ('new', 'acknowledged', 'investigating', 'resolved', 'closed')",
+            name="ck_beta_feedback_status",
+        ),
+        Index("ix_beta_feedback_owner_created", "owner_user_id", "created_at"),
+        Index("ix_beta_feedback_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_key: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    short_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    reasons: Mapped[list[str]] = mapped_column(
+        ARRAY(String(32)), nullable=False, default=list, server_default=text("'{}'")
+    )
+    context: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    allow_contact: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    diagnostics_included: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="new", server_default="new"
+    )
+    app_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    build_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    platform: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    architecture: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    locale: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    installation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    delete_after: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class BetaFeedbackDiagnosticsModel(Base):
+    """Explicitly consented, allowlisted diagnostics for one feedback item."""
+
+    __tablename__ = "beta_feedback_diagnostics"
+    __table_args__ = (
+        CheckConstraint("schema_version = 1", name="ck_beta_feedback_diagnostics_version"),
+    )
+
+    feedback_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("beta_feedback.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    schema_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class BetaFeedbackNotificationOutboxModel(Base):
+    """Durable Slack-delivery state written in the feedback transaction."""
+
+    __tablename__ = "beta_feedback_notification_outbox"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('pending', 'processing', 'delivered', 'failed')",
+            name="ck_beta_feedback_outbox_state",
+        ),
+        CheckConstraint("attempts >= 0", name="ck_beta_feedback_outbox_attempts"),
+        Index(
+            "ix_beta_feedback_outbox_due",
+            "state",
+            "next_attempt_at",
+            postgresql_where=text(
+                "attempts < 8 AND state IN ('pending', 'processing')"
+            ),
+        ),
+    )
+
+    feedback_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("beta_feedback.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    state: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="pending", server_default="pending"
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    delivered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )

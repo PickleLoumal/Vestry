@@ -966,6 +966,26 @@ class Settings(BaseSettings):
         ),
         description="Supabase Storage bucket for public user avatars.",
     )
+    slack_beta_feedback_webhook_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "slack_beta_feedback_webhook_url",
+            "SLACK_BETA_FEEDBACK_WEBHOOK_URL",
+        ),
+        description=(
+            "Server-only Slack webhook consumed by the hosted feedback outbox worker."
+        ),
+    )
+    feedback_notification_poll_seconds: float = Field(
+        default=10.0,
+        ge=1.0,
+        le=300.0,
+        validation_alias=AliasChoices(
+            "feedback_notification_poll_seconds",
+            "FEEDBACK_NOTIFICATION_POLL_SECONDS",
+        ),
+        description="Polling interval for the hosted feedback notification outbox.",
+    )
     memory_schema_bootstrap_override: bool | None = Field(
         default=None,
         validation_alias=AliasChoices(
@@ -1293,6 +1313,18 @@ class Settings(BaseSettings):
             "Defaults to local Vite dev. Required for cookie-session admin "
             "auth: browsers reject `allow_origins=['*']` together with "
             "`allow_credentials=True`, silently breaking cookie flows."
+        ),
+    )
+    cors_allowed_origin_regex: str | None = Field(
+        default=r"^http://(?:127\.0\.0\.1|localhost):[0-9]+$",
+        validation_alias=AliasChoices(
+            "cors_allowed_origin_regex",
+            "CORS_ALLOWED_ORIGIN_REGEX",
+            "VESTRY_CORS_ORIGIN_REGEX",
+        ),
+        description=(
+            "Optional CORS origin regex. The default admits Vestry's dynamic local "
+            "desktop renderer origin while bearer authentication still protects data."
         ),
     )
 

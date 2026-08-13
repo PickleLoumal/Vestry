@@ -112,7 +112,12 @@ export interface VestryDesktopApi {
     platform: string
     architecture: string
     packaged: boolean
-    feedback: { enabled: boolean; maxQueuedItems: number; queueTtlDays: number }
+    feedback: {
+      enabled: boolean
+      apiUrl: string | null
+      maxQueuedItems: number
+      queueTtlDays: number
+    }
     privacy: {
       supabaseRegion: string
       supabaseRetention: string

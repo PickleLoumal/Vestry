@@ -301,6 +301,7 @@ jobs:
           APPLE_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           SUPABASE_URL_VALUE: ${{ secrets.VITE_SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY_VALUE: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          FEEDBACK_API_URL_VALUE: ${{ secrets.VITE_FEEDBACK_API_URL }}
           RENDERER_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           RELEASES_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
@@ -315,6 +316,7 @@ jobs:
             "$SENTRY_DESKTOP_DSN_VALUE" "$SENTRY_SIDECAR_DSN_VALUE" \
             "$CERTIFICATE_PASSWORD" "$APPLE_KEY" "$APPLE_KEY_ID" "$APPLE_ISSUER" \
             "$SUPABASE_URL_VALUE" "$SUPABASE_PUBLISHABLE_KEY_VALUE" \
+            "$FEEDBACK_API_URL_VALUE" \
             "$RENDERER_DSN" "$RELEASES_TOKEN"; do
             test -n "$value" || { echo "A required desktop release secret is missing" >&2; exit 1; }
           done
@@ -360,6 +362,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_FEEDBACK_API_URL: ${{ secrets.VITE_FEEDBACK_API_URL }}
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           SENTRY_DESKTOP_DSN: ${{ secrets.SENTRY_DESKTOP_DSN }}
           SENTRY_SIDECAR_DSN: ${{ secrets.SENTRY_SIDECAR_DSN }}

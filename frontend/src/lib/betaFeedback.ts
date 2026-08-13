@@ -1,11 +1,12 @@
-import { getSupabaseClient } from '@/lib/supabaseClient'
+import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import {
   captureTelemetryEvent,
   getInstallationId,
   getLastSentryEventId,
   getRecentTelemetryEvents,
 } from '@/lib/telemetry'
-import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError } from '@supabase/supabase-js'
+import { UserApiError, userClient } from '@/lib/userClient'
+import { isLocalAppMode } from '@/shared/api/runtime'
 
 const DB_NAME = 'vestry-beta-feedback'
 const STORE_NAME = 'outbox'
@@ -52,7 +53,7 @@ export interface BetaFeedbackContext {
 export interface BetaFeedbackSubmission {
   category: BetaFeedbackCategory
   source: BetaFeedbackSource
-  /** Selected "what went wrong" tags; stored comma-joined server-side. */
+  /** Selected "what went wrong" tags; stored as a constrained PostgreSQL array. */
   reasons?: BetaFeedbackReason[]
   /** @deprecated Prefer `reasons`. Kept for older callers / queued payloads. */
   reason?: BetaFeedbackReason
@@ -231,8 +232,6 @@ async function toPayload(
       category: submission.category,
       source: submission.source,
       reasons,
-      // Legacy single-value field for older edge builds / offline queue readers.
-      reason: reasons[0],
       message: submission.message.trim(),
       allow_contact: submission.allowContact,
       installation_id: getInstallationId(),
@@ -254,34 +253,45 @@ async function toPayload(
 }
 
 async function invoke(payload: Record<string, unknown>): Promise<BetaFeedbackReceipt> {
-  const { data, error } = await getSupabaseClient().functions.invoke('submit-beta-feedback', {
-    body: payload,
+  const appInfo = await window.vestryDesktop?.getAppInfo().catch(() => null)
+  const configuredApiUrl = appInfo?.feedback.apiUrl?.trim()
+  if (isLocalAppMode() && !configuredApiUrl) {
+    throw new Error('Feedback service is not configured in this desktop build')
+  }
+  const endpoint = configuredApiUrl
+    ? `${configuredApiUrl.replace(/\/$/, '')}/feedback`
+    : '/feedback'
+  const accessToken = await getSupabaseAccessToken()
+  if (!accessToken) {
+    throw new UserApiError(401, 'Sign in before sending beta feedback', {
+      detail: 'Missing Supabase access token',
+    })
+  }
+  const data = await userClient.post<unknown>(endpoint, payload, {
+    headers: { Authorization: `Bearer ${accessToken}` },
   })
-  if (error) throw error
+  const receipt =
+    typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null
   if (
-    typeof data !== 'object' ||
-    data === null ||
-    typeof data.id !== 'string' ||
-    typeof data.shortId !== 'string' ||
-    (data.state !== 'received' && data.state !== 'queued_for_notification') ||
-    typeof data.createdAt !== 'string' ||
-    Number.isNaN(Date.parse(data.createdAt))
+    receipt === null ||
+    typeof receipt.id !== 'string' ||
+    typeof receipt.shortId !== 'string' ||
+    (receipt.state !== 'received' && receipt.state !== 'queued_for_notification') ||
+    typeof receipt.createdAt !== 'string' ||
+    Number.isNaN(Date.parse(receipt.createdAt))
   ) {
     throw new InvalidFeedbackReceiptError()
   }
-  return data as BetaFeedbackReceipt
+  return receipt as unknown as BetaFeedbackReceipt
 }
 
-function functionErrorStatus(error: unknown): number | null {
-  if (!(error instanceof FunctionsHttpError)) return null
-  const context = error.context as Response | { status?: unknown } | undefined
-  return typeof context?.status === 'number' ? context.status : null
+function apiErrorStatus(error: unknown): number | null {
+  return error instanceof UserApiError ? error.status : null
 }
 
 function isRetryableSubmissionError(error: unknown): boolean {
-  if (error instanceof FunctionsFetchError || error instanceof FunctionsRelayError) return true
-  if (error instanceof FunctionsHttpError) {
-    const status = functionErrorStatus(error)
+  if (error instanceof UserApiError) {
+    const status = apiErrorStatus(error)
     return status === 408 || status === 425 || (status !== null && status >= 500)
   }
   return (
@@ -291,15 +301,14 @@ function isRetryableSubmissionError(error: unknown): boolean {
 
 function isRetryableQueuedError(error: unknown): boolean {
   if (isRetryableSubmissionError(error)) return true
-  const status = functionErrorStatus(error)
+  const status = apiErrorStatus(error)
   return status === 401 || status === 429
 }
 
 function submissionErrorCode(error: unknown): string {
-  const status = functionErrorStatus(error)
+  const status = apiErrorStatus(error)
   if (status !== null) return `http_${status}`
-  if (error instanceof FunctionsRelayError) return 'relay_error'
-  if (error instanceof FunctionsFetchError || error instanceof TypeError) return 'network_error'
+  if (error instanceof TypeError) return 'network_error'
   return 'submission_rejected'
 }
 

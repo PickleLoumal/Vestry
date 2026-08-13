@@ -61,7 +61,12 @@ export interface AppConfig {
     sidecarDsn?: string
     environment?: 'development' | 'beta' | 'production'
   }
-  feedback?: { enabled?: boolean; maxQueuedItems?: number; queueTtlDays?: number }
+  feedback?: {
+    enabled?: boolean
+    apiUrl?: string
+    maxQueuedItems?: number
+    queueTtlDays?: number
+  }
   privacy?: {
     supabaseRegion?: string
     supabaseRetention?: string

@@ -1,5 +1,0 @@
-[functions.submit-beta-feedback]
-verify_jwt = true
-
-[functions.retry-feedback-notifications]
-verify_jwt = false

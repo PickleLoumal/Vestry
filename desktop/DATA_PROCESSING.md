@@ -35,9 +35,12 @@ financial data remains on-device while these features are enabled.
 ## Vestry-operated services
 
 - Supabase United States (AWS us-west-2): sign-in, access validation, account
-  identifiers, and beta feedback the user explicitly submits. This is the
-  published invited-beta region; a later migration must update the public
-  notice and packaged configuration before user traffic moves.
+  identifiers, and authentication events only. This is the published
+  invited-beta Auth region; a later migration must update the public notice and
+  packaged configuration before user traffic moves.
+- Vestry hosted FastAPI and PostgreSQL: beta feedback the user explicitly
+  submits, optional allowlisted diagnostics, and private notification delivery
+  state. Feedback is deleted no later than 12 months after receipt.
 - Sentry DE: optional allowlisted pseudonymous product metrics, privacy-safe AI
   usage aggregates, and scrubbed crash metadata. Screenshots, replay, native
   minidumps, local paths, attachments, prompt/response content, tool payloads,
@@ -63,8 +66,9 @@ database or API.
 ## Published notice requirements
 
 The invited-beta and stable-release Privacy Notice and Hong Kong PICS must
-identify the actual Supabase project region, the retention periods contracted
-for Supabase and Sentry, and one working privacy-request channel.
+identify the actual Supabase Auth project region, the Vestry feedback hosting
+region, the applicable retention periods, and one working privacy-request
+channel.
 Both releases are blocked until the packaged app connects only to the project
 and region named in the published notice. Provider-account features must link
 to or name the selected provider's region, retention, and deletion controls. A

@@ -32,7 +32,8 @@ Data home: `~/Library/Application Support/Vestry` (packaged) or
   Profile → "AI provider keys". Keys are encrypted in the local database
   with an installation key stored in the permission-restricted app data
   directory; the renderer can never read them back.
-- **Supabase = auth/license/feedback**: login and beta feedback use Supabase
+- **Supabase = auth/license**: login and access verification use Supabase Auth;
+  beta feedback is sent to Vestry's hosted FastAPI service
   when configured in `config/app-config.json`; the 30-day local session
   cookie plus the 14-day license grace window keep the app usable offline.
 - **AGPL-3.0**: see repo-root `LICENSE` and `THIRD_PARTY_NOTICES.md`

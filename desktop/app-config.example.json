@@ -10,6 +10,7 @@
   },
   "feedback": {
     "enabled": true,
+    "apiUrl": "https://YOUR_VESTRY_API.example",
     "maxQueuedItems": 20,
     "queueTtlDays": 7
   },

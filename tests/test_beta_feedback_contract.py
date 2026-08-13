@@ -1,87 +1,116 @@
-"""Static security contract for the hosted beta-feedback boundary."""
+"""Focused contracts for the hosted FastAPI/PostgreSQL feedback boundary."""
 
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
 from pathlib import Path
+from uuid import UUID
+
+import httpx
+import pytest
+from pydantic import ValidationError
+
+from vestry.feedback.postgres import ClaimedFeedbackNotification
+from vestry.feedback.worker import SlackFeedbackNotifier
+from vestry.presentation.schemas.feedback import FeedbackCreate
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "supabase/migrations/20260716081543_beta_feedback.sql"
-FUNCTION = ROOT / "supabase/functions/submit-beta-feedback/index.ts"
-RETRY_FUNCTION = ROOT / "supabase/functions/retry-feedback-notifications/index.ts"
+MIGRATION = ROOT / "alembic/versions/20260813_0090_beta_feedback.py"
 
 
-def test_feedback_tables_force_writes_through_the_rate_limited_function() -> None:
-    sql = MIGRATION.read_text(encoding="utf-8")
+def test_feedback_migration_owns_feedback_diagnostics_and_outbox_atomically() -> None:
+    source = MIGRATION.read_text(encoding="utf-8")
 
-    assert "alter table public.beta_feedback enable row level security" in sql
-    assert "revoke all on public.beta_feedback from public, anon, authenticated" in sql
-    assert "grant select, delete on public.beta_feedback to authenticated" in sql
-    assert "grant select, insert, delete on public.beta_feedback" not in sql
-    assert "create policy beta_feedback_owner_insert" not in sql
-    assert "using ((select auth.uid()) = user_id)" in sql
-    assert "revoke all on public.beta_feedback_notification_outbox" in sql
-    assert "revoke all on function public.set_beta_feedback_delete_after()" in sql
-    assert "before update of status on public.beta_feedback" in sql
-    assert "delete_after timestamptz not null default" in sql
-    assert "create or replace function public.purge_expired_beta_feedback()" in sql
+    assert '"beta_feedback"' in source
+    assert '"beta_feedback_diagnostics"' in source
+    assert '"beta_feedback_notification_outbox"' in source
+    assert "uq_beta_feedback_owner_idempotency" in source
+    assert "ck_beta_feedback_reasons" in source
+    assert "postgresql.ARRAY" in source
+    assert source.count('ondelete="CASCADE"') == 2
+    assert "ix_beta_feedback_outbox_due" in source
+    assert "attempts < 8 AND state IN ('pending', 'processing')" in source
 
 
-def test_feedback_insert_atomically_enqueues_a_private_notification() -> None:
-    sql = MIGRATION.read_text(encoding="utf-8")
+def test_supabase_feedback_database_and_functions_are_removed() -> None:
+    assert not (ROOT / "supabase/functions/submit-beta-feedback").exists()
+    assert not (ROOT / "supabase/functions/retry-feedback-notifications").exists()
+    assert not (ROOT / "supabase/migrations/20260716081543_beta_feedback.sql").exists()
+    assert not (
+        ROOT / "supabase/migrations/20260731090000_beta_feedback_multi_reason.sql"
+    ).exists()
 
-    assert "context jsonb" in sql
-    assert (
-        "create or replace function public.enqueue_beta_feedback_notification()"
-        in sql
+
+def test_feedback_schema_rejects_cross_field_and_diagnostic_overreach() -> None:
+    with pytest.raises(ValidationError):
+        FeedbackCreate.model_validate(
+            {
+                "idempotency_key": "00000000-0000-4000-8000-000000000001",
+                "category": "bug",
+                "source": "thumbs_down",
+                "reasons": ["incorrect"],
+                "message": "Wrong answer",
+            }
+        )
+
+    with pytest.raises(ValidationError):
+        FeedbackCreate.model_validate(
+            {
+                "idempotency_key": "00000000-0000-4000-8000-000000000001",
+                "category": "bug",
+                "source": "settings",
+                "message": "Import stopped",
+                "diagnostics": {
+                    "schema_version": 1,
+                    "error_codes": [],
+                    "recent_events": [],
+                    "account_balance": 123,
+                },
+            }
+        )
+
+
+@pytest.mark.asyncio
+async def test_slack_notification_contains_metadata_but_no_user_body() -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(json.loads(request.content))
+        return httpx.Response(200)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    notifier = SlackFeedbackNotifier(
+        webhook_url="https://hooks.slack.test/feedback",
+        client=client,
     )
-    assert "after insert on public.beta_feedback" in sql
-    assert "insert into public.beta_feedback_notification_outbox" in sql
-    assert (
-        "revoke all on function public.enqueue_beta_feedback_notification()"
-        in sql
+    item = ClaimedFeedbackNotification(
+        feedback_id=UUID("00000000-0000-4000-8000-000000000001"),
+        attempts=1,
+        short_id="FB-00000000",
+        category="question",
+        source="help_menu",
+        status="new",
+        app_version="1.0.0",
+        platform="darwin",
+        allow_contact=True,
+        diagnostics_included=False,
     )
-    assert "create or replace function public.submit_beta_feedback_record(" in sql
-    assert "pg_advisory_xact_lock" in sql
-    assert "p_diagnostics jsonb" in sql
+
+    await notifier.send(item)
+    await client.aclose()
+
+    serialized = json.dumps(captured)
+    assert "FB-00000000" in serialized
+    assert "question" in serialized
+    assert "message" not in serialized
+    assert "context" not in serialized
 
 
-def test_feedback_function_keeps_slack_body_metadata_only() -> None:
-    source = FUNCTION.read_text(encoding="utf-8")
-    slack_block = source.split("async function notifySlack", 1)[1].split(
-        "Deno.serve", 1
-    )[0]
+def test_feedback_retention_is_bounded_to_one_year() -> None:
+    source = (ROOT / "vestry/feedback/postgres.py").read_text(encoding="utf-8")
 
-    assert "feedback.message" not in slack_block
-    assert "feedback.context" not in slack_block
-    assert "feedback.short_id" in slack_block
-    assert "feedback.status" in slack_block
-    assert "SLACK_BETA_FEEDBACK_WEBHOOK_URL" in slack_block
-    assert "AbortSignal.timeout(5_000)" in slack_block
-    assert "userClient.auth.getUser()" in source
-    assert "(count ?? 0) >= 5" in source
-
-
-def test_feedback_function_validates_nested_diagnostics_and_query_failures() -> None:
-    source = FUNCTION.read_text(encoding="utf-8")
-
-    assert "validateRecentEvents" in source
-    assert "validateContext" in source
-    assert "MAX_REQUEST_BYTES" in source
-    assert "PayloadTooLargeError" in source
-    assert "Unsupported recent event key" in source
-    assert "duplicateError" in source
-    assert "countError" in source
-    assert ".from('beta_feedback_notification_outbox').insert" not in source
-    assert '.from("beta_feedback_notification_outbox").insert' not in source
-    assert '"submit_beta_feedback_record"' in source
-    assert '.from("beta_feedback").insert' not in source
-
-
-def test_slack_retry_workers_claim_rows_atomically_with_a_lease() -> None:
-    sql = MIGRATION.read_text(encoding="utf-8")
-    source = RETRY_FUNCTION.read_text(encoding="utf-8")
-
-    assert "create or replace function public.claim_beta_feedback_notifications(" in sql
-    assert "for update skip locked" in sql
-    assert "state = 'processing'" in sql
-    assert "admin.rpc(" in source
-    assert '"claim_beta_feedback_notifications"' in source
-    assert 'AbortSignal.timeout(5_000)' in source
+    assert "RETENTION_DAYS = 365" in source
+    assert "delete_after=now + timedelta(days=RETENTION_DAYS)" in source
+    assert "pg_advisory_xact_lock" in source
+    assert datetime.now(UTC).tzinfo is not None

@@ -182,6 +182,18 @@ class CurrentUser:
         return str(self.id)
 
 
+@dataclass(frozen=True, slots=True)
+class SupabaseIdentity:
+    """Verified Supabase identity without provisioning Vestry product data."""
+
+    id: UUID
+    email: str | None
+
+    @property
+    def actor(self) -> str:
+        return str(self.id)
+
+
 def _session_secret() -> str:
     """Resolve the HMAC secret used to sign session cookies.
 
@@ -324,37 +336,8 @@ def _get_supabase_verifier() -> SupabaseJwtVerifier:
 
 
 async def _get_current_user_from_supabase(authorization: str | None) -> CurrentUser:
-    if authorization is None:
-        logger.warning("supabase_auth_401", reason="missing_authorization_header")
-        raise HTTPException(status_code=401, detail="Missing Supabase access token")
-    token = _extract_bearer_token(authorization)
-    try:
-        claims = await _get_supabase_verifier().verify(token)
-    except SupabaseJwtError as exc:
-        logger.warning(
-            "supabase_auth_401",
-            reason="jwt_verify_failed",
-            error=str(exc),
-        )
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
-
-    if claims.role != "authenticated":
-        logger.warning("supabase_auth_401", reason="role_mismatch", role=claims.role)
-        raise HTTPException(
-            status_code=401,
-            detail="Supabase token is not an authenticated user token",
-        )
-
-    try:
-        auth_user_id = UUID(claims.subject)
-    except ValueError as exc:
-        logger.warning(
-            "supabase_auth_401", reason="subject_not_uuid", subject=claims.subject
-        )
-        raise HTTPException(
-            status_code=401,
-            detail="Supabase token subject is not a UUID",
-        ) from exc
+    identity = await get_supabase_identity(authorization)
+    auth_user_id = identity.id
 
     from vestry.ledger.business_date import set_actor_timezone
     from vestry.ledger.tenancy import set_ledger_owner_user_id
@@ -362,8 +345,8 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
     set_ledger_owner_user_id(str(auth_user_id))
     try:
         profile = await ProfileService().get_or_create_from_supabase_claims(
-            auth_user_id=claims.subject,
-            email=claims.email,
+            auth_user_id=identity.actor,
+            email=identity.email,
         )
     except LocalWorkspaceUserConflictError as exc:
         set_ledger_owner_user_id(None)
@@ -411,6 +394,48 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
         via="supabase",
         starter_experts_initialized=profile.starter_experts_initialized,
     )
+
+
+async def get_supabase_identity(
+    authorization: str | None = Header(default=None),
+) -> SupabaseIdentity:
+    """Verify a Supabase JWT without creating profiles, ledgers, or automations."""
+
+    if not _supabase_auth_enabled():
+        raise HTTPException(status_code=503, detail="Supabase auth is not configured")
+    if authorization is None:
+        logger.warning("supabase_auth_401", reason="missing_authorization_header")
+        raise HTTPException(status_code=401, detail="Missing Supabase access token")
+    token = _extract_bearer_token(authorization)
+    try:
+        claims = await _get_supabase_verifier().verify(token)
+    except SupabaseJwtError as exc:
+        logger.warning(
+            "supabase_auth_401",
+            reason="jwt_verify_failed",
+            error=str(exc),
+        )
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    if claims.role != "authenticated":
+        logger.warning("supabase_auth_401", reason="role_mismatch", role=claims.role)
+        raise HTTPException(
+            status_code=401,
+            detail="Supabase token is not an authenticated user token",
+        )
+
+    try:
+        auth_user_id = UUID(claims.subject)
+    except ValueError as exc:
+        logger.warning(
+            "supabase_auth_401", reason="subject_not_uuid", subject=claims.subject
+        )
+        raise HTTPException(
+            status_code=401,
+            detail="Supabase token subject is not a UUID",
+        ) from exc
+
+    return SupabaseIdentity(id=auth_user_id, email=claims.email)
 
 
 async def _ensure_starter_experts(
