@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import stat
 
 import httpx
 import pytest
@@ -12,6 +13,7 @@ from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesCl
 from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
 from vestry.runtime.provider_credentials import (
+    _local_master_key,
     decrypt_secret,
     encrypt_secret,
     normalize_user_managed_provider,
@@ -24,6 +26,20 @@ from vestry.runtime.provider_credentials import (
 def _install_master_key(monkeypatch: pytest.MonkeyPatch) -> None:
     key = base64.urlsafe_b64encode(b"k" * 32).decode("ascii")
     monkeypatch.setattr(settings, "provider_credential_encryption_key", key)
+
+
+def test_local_master_key_repairs_existing_file_permissions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path,
+) -> None:
+    upload_root = tmp_path / "uploads"
+    key_file = tmp_path / ".provider_credential_key"
+    value = base64.urlsafe_b64encode(b"k" * 32).decode("ascii")
+    key_file.write_text(value + "\n", encoding="utf-8")
+    key_file.chmod(0o644)
+    monkeypatch.setattr(settings, "user_avatar_upload_root", str(upload_root))
+
+    assert _local_master_key() == value
+    assert stat.S_IMODE(key_file.stat().st_mode) == 0o600
 
 
 def test_encrypted_secret_is_bound_to_owner_and_provider(

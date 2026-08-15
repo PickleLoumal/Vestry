@@ -142,6 +142,30 @@ def _gemini_declarations(
     return projected
 
 
+def _deepseek_responses_declarations(
+    tools: Iterable[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Project only native DeepSeek Responses tool capabilities."""
+
+    projected: list[dict[str, Any]] = []
+    for tool in tools:
+        tool_type = tool.get("type")
+        supported = tool_type in {
+            "function",
+            "web_search",
+            "web_search_2025_08_26",
+        }
+        if tool_type == "custom":
+            supported = tool.get("name") == "apply_patch"
+        if not supported:
+            continue
+        thawed = thaw_json_value(tool)
+        if not isinstance(thawed, dict):
+            raise TypeError("provider tool declaration must be a JSON object")
+        projected.append(thawed)
+    return projected
+
+
 def project_provider_tools(
     provider: str | None,
     tools: Iterable[Mapping[str, Any]],
@@ -151,9 +175,12 @@ def project_provider_tools(
     """Return the exact provider request declarations for one tool snapshot."""
 
     materialized = tuple(tools)
-    if provider in {"glm", "deepseek", "qwen"}:
+    if provider in {"glm", "qwen"}:
         wire_format: ProviderToolWireFormat = "openai_chat"
         projected = _openai_chat_declarations(materialized)
+    elif provider == "deepseek":
+        wire_format = "responses"
+        projected = _deepseek_responses_declarations(materialized)
     elif provider == "gemini":
         wire_format = "gemini"
         projected = _gemini_declarations(materialized)

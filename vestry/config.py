@@ -17,6 +17,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Repo root (parent of `vestry/`). Keeps env_file loading valid even if cwd is not project root.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
+QWEN_CONTEXT_WINDOW_MIN = 8_192
+QWEN_CONTEXT_WINDOW_MAX = 2_000_000
 
 
 def _settings_env_files() -> tuple[Path, ...]:
@@ -151,7 +153,7 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
-    # DeepSeek (OpenAI-compatible chat; orchestrator uses Responses-loop client)
+    # DeepSeek (native, stateless OpenAI Responses API)
     # =====================================================
 
     deepseek_api_key: str | None = Field(
@@ -162,7 +164,7 @@ class Settings(BaseSettings):
     deepseek_base_url: str = Field(
         default="https://api.deepseek.com",
         validation_alias=AliasChoices("deepseek_base_url", "DEEPSEEK_BASE_URL"),
-        description="DeepSeek API base URL (OpenAI-compatible)",
+        description="DeepSeek native Responses API base URL",
     )
     deepseek_provider_account_id: str = Field(
         default="deepseek-platform-default",
@@ -256,6 +258,19 @@ class Settings(BaseSettings):
             "QWEN_TLS_CA_BUNDLE",
         ),
         description="Optional private CA bundle used to verify the Qwen endpoint.",
+    )
+    qwen_context_window_override: int | None = Field(
+        default=None,
+        ge=QWEN_CONTEXT_WINDOW_MIN,
+        le=QWEN_CONTEXT_WINDOW_MAX,
+        validation_alias=AliasChoices(
+            "qwen_context_window_override",
+            "QWEN_CONTEXT_WINDOW_OVERRIDE",
+        ),
+        description=(
+            "Explicit context window exposed by the configured private Qwen "
+            "deployment. Leave unset to use exact public model metadata only."
+        ),
     )
     qwen_thinking_max_output_tokens: int = Field(
         default=81920,
@@ -1117,6 +1132,18 @@ class Settings(BaseSettings):
             "transaction-mode pooler (port 6543) connecting as vestry_memory."
         ),
     )
+    rag_db_notification_dsn: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "rag_db_notification_dsn",
+            "RAG_DB_NOTIFICATION_DSN",
+        ),
+        description=(
+            "Session-capable PostgreSQL DSN used by LISTEN/NOTIFY transports. "
+            "Required in cloud mode when RAG_DB_CLOUD_DSN uses a transaction-mode "
+            "pooler; local and custom modes reuse their primary RAG DSN."
+        ),
+    )
     rag_db_local_schema_bootstrap: bool = Field(
         default=True,
         validation_alias=AliasChoices(
@@ -1401,6 +1428,15 @@ class Settings(BaseSettings):
             # defaults and advertise both capabilities as unavailable.
             object.__setattr__(self, "use_tiered_memory", True)
             object.__setattr__(self, "use_curated_memory", True)
+        return self
+
+    @model_validator(mode="after")
+    def _require_session_notifications_for_cloud_rag(self) -> "Settings":
+        if self.rag_db_mode == "cloud" and not self.rag_db_notification_dsn:
+            raise ValueError(
+                "RAG_DB_NOTIFICATION_DSN is required in cloud mode because "
+                "RAG_DB_CLOUD_DSN may use a transaction-mode pooler"
+            )
         return self
 
     # =====================================================

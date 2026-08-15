@@ -47,7 +47,6 @@ const glm52ModeIds: ChatModelProvider['effortModeIds'] = {
 const deepseekModeIds = (
   model: 'deepseek-v4-flash' | 'deepseek-v4-pro'
 ): ChatModelProvider['effortModeIds'] => ({
-  off: `${model}-effort-none`,
   low: `${model}-effort-low`,
   high: `${model}-effort-high`,
   max: `${model}-effort-max`,
@@ -147,8 +146,10 @@ const LEGACY_TO_CANONICAL: Record<string, string> = {
   'glm-5.2-effort-xhigh': 'glm-5.2-effort-max',
   'deepseek-v4-flash-effort-medium': 'deepseek-v4-flash-effort-high',
   'deepseek-v4-flash-effort-xhigh': 'deepseek-v4-flash-effort-high',
+  'deepseek-v4-flash-effort-none': 'deepseek-v4-flash-effort-low',
   'deepseek-v4-pro-effort-medium': 'deepseek-v4-pro-effort-high',
   'deepseek-v4-pro-effort-xhigh': 'deepseek-v4-pro-effort-high',
+  'deepseek-v4-pro-effort-none': 'deepseek-v4-pro-effort-low',
 }
 
 function canonicalizeModelId(id: string): string {
@@ -264,6 +265,9 @@ export function coerceEffortForProvider(
   if (provider.effortModeIds[effort]) return effort
   if (effort !== 'off' && provider.effortModeIds.high) return 'high'
   if (provider.effortModeIds.off) return 'off'
+  if (provider.effortModeIds.low) return 'low'
+  if (provider.effortModeIds.high) return 'high'
+  if (provider.effortModeIds.max) return 'max'
   return 'off'
 }
 

@@ -68,8 +68,12 @@ def test_resolve_deepseek_v4_modes_and_provider_options() -> None:
     off = resolve_chat_model_mode("deepseek-v4-flash-effort-none")
     assert off.provider is ProviderName.DEEPSEEK
     assert off.provider_model == "deepseek-v4-flash"
-    assert off.thinking is False
-    assert provider_options_for_chat_model_mode(off.id) == {"thinking": False}
+    assert off.id == "deepseek-v4-flash-effort-low"
+    assert off.thinking is True
+    assert provider_options_for_chat_model_mode(off.id) == {
+        "thinking": True,
+        "reasoning_effort": "low",
+    }
 
     low = resolve_chat_model_mode("deepseek-v4-pro-effort-low")
     assert low.provider_model == "deepseek-v4-pro"

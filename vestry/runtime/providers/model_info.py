@@ -64,6 +64,7 @@ _GLM_52 = "https://docs.bigmodel.cn/cn/guide/models/text/glm-5.2"
 _GLM_51 = "https://docs.z.ai/guides/llm/glm-5.1"
 _GLM_47 = "https://docs.z.ai/guides/llm/glm-4.7"
 _DEEPSEEK_V4 = "https://api-docs.deepseek.com/quick_start/pricing"
+_QWEN_36_27B = "https://huggingface.co/Qwen/Qwen3.6-27B/blob/main/README.md"
 
 _MODEL_INFO: dict[tuple[str, str], ProviderModelInfo] = {
     ("xai", "grok-4.3"): _info(1_000_000, _XAI_PRICING),
@@ -79,6 +80,7 @@ _MODEL_INFO: dict[tuple[str, str], ProviderModelInfo] = {
     ("glm", "glm-4.7-flashx"): _info(200_000, _GLM_47),
     ("deepseek", "deepseek-v4-flash"): _info(1_000_000, _DEEPSEEK_V4),
     ("deepseek", "deepseek-v4-pro"): _info(1_000_000, _DEEPSEEK_V4),
+    ("qwen", "qwen3.6-27b"): _info(262_144, _QWEN_36_27B),
 }
 
 

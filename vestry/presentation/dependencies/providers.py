@@ -635,6 +635,19 @@ def get_chat_run_event_store():
 
 
 @lru_cache(maxsize=1)
+def get_automation_update_bus():
+    """Return the shared PostgreSQL Automation notification bus."""
+    from vestry.automation.updates import AutomationUpdateBus
+
+    memory = get_memory_service()
+    return (
+        AutomationUpdateBus(connection_factory=memory.notification_connection)
+        if memory is not None
+        else None
+    )
+
+
+@lru_cache(maxsize=1)
 def get_automation_service():
     """Return the durable Automation service backed by the memory database."""
     from vestry.automation.memory_store import AutomationMemoryStore

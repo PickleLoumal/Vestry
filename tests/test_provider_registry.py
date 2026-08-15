@@ -33,6 +33,7 @@ def _registry(
     glm: _Client | None = None,
     deepseek: _Client | None = None,
     qwen: _Client | None = None,
+    qwen_context_window_override: int | None = None,
 ) -> ProviderRegistry:
     return ProviderRegistry(
         defaults=ProviderDefaults(
@@ -42,6 +43,7 @@ def _registry(
             glm_model="glm-test",
             deepseek_model="deepseek-test",
             qwen_model="qwen-test",
+            qwen_context_window_override=qwen_context_window_override,
         ),
         xai_factory=lambda: xai or _Client("xai"),
         gemini_factory=lambda: gemini or _Client("gemini"),
@@ -159,6 +161,46 @@ def test_registry_does_not_guess_context_metadata_for_unknown_deployment() -> No
     )
 
     assert resolved.model_info is None
+
+
+def test_registry_resolves_qwen36_native_context_metadata() -> None:
+    resolved = _registry().resolve(
+        provider=ProviderName.QWEN,
+        provider_model="Qwen3.6-27B",
+    )
+
+    assert resolved.model_info is not None
+    assert resolved.model_info.context_window == 262_144
+    assert resolved.model_info.effective_context_window() == 249_036
+    assert resolved.model_info.auto_compact_token_limit() == 235_929
+    assert resolved.model_info.source_url.startswith(
+        "https://huggingface.co/Qwen/Qwen3.6-27B"
+    )
+
+
+def test_registry_uses_explicit_private_qwen_context_window_override() -> None:
+    registry = _registry(qwen_context_window_override=131_072)
+
+    configured = registry.resolve(provider=ProviderName.QWEN)
+    unrelated = registry.resolve(
+        provider=ProviderName.QWEN,
+        provider_model="another-private-deployment",
+    )
+
+    assert configured.model_info is not None
+    assert configured.model_info.context_window == 131_072
+    assert configured.model_info.source_url == (
+        "configuration:QWEN_CONTEXT_WINDOW_OVERRIDE"
+    )
+    assert unrelated.model_info is None
+
+
+@pytest.mark.parametrize("override", (8_191, 2_000_001))
+def test_provider_defaults_rejects_qwen_context_window_outside_config_bounds(
+    override: int,
+) -> None:
+    with pytest.raises(ValueError, match="between 8192 and 2000000"):
+        _registry(qwen_context_window_override=override)
 
 
 @pytest.mark.parametrize(
