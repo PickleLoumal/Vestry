@@ -114,6 +114,19 @@ def _meta_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return nested_meta if isinstance(nested_meta, dict) else {}
 
 
+def _meta_payload_with_locator(
+    payload: dict[str, Any],
+) -> tuple[dict[str, Any], str]:
+    meta = payload.get("meta")
+    if isinstance(meta, dict):
+        return meta, "meta"
+    report = _nested_report(payload)
+    nested_meta = report.get("meta") if isinstance(report, dict) else None
+    if isinstance(nested_meta, dict):
+        return nested_meta, "report.meta"
+    return {}, "meta"
+
+
 def _section_payload_with_locator(
     payload: dict[str, Any], key: str
 ) -> tuple[dict[str, Any] | None, str]:
@@ -1298,7 +1311,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
     if health_status in {"empty", "unavailable"}:
         return []
     metrics, metrics_locator = _metrics_payload(payload)
-    meta = _meta_payload(payload)
+    meta, meta_locator = _meta_payload_with_locator(payload)
     query_type = str(meta.get("query_type") or "").strip().lower()
     cash_flow_window_months = _coerce_int(
         meta.get("cash_flow_months")
@@ -1664,7 +1677,10 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "display_value": str(int(high_confidence_count)),
                     "unit": "count",
                     "scope": "user_financial",
-                    "locator": "meta.duplicate_scan.high_confidence_group_count",
+                    "locator": (
+                        f"{meta_locator}.duplicate_scan."
+                        "high_confidence_group_count"
+                    ),
                     "api_endpoint": "ledger_sql/duplicate_review_groups",
                     "group": "duplicate_review_scan",
                 }

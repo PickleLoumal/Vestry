@@ -218,6 +218,34 @@ def test_quant_deep_scan_does_not_publish_point_in_time_balance_evidence() -> No
     )
 
 
+def test_quant_deep_scan_resolves_duplicate_scan_from_nested_report_meta() -> None:
+    import vestry.orchestrator.tools as ot
+
+    out = ot._attach_evidence(
+        "quant_deep_scan",
+        {
+            "reporting_currency": "HKD",
+            "report": {
+                "metrics": {},
+                "meta": {
+                    "query_type": "deep_scan",
+                    "cash_flow_months": 3,
+                    "duplicate_scan": {"high_confidence_group_count": 2},
+                },
+            },
+        },
+    )
+
+    duplicate_count = next(
+        item
+        for item in out["evidence"]
+        if item["label"] == "High-confidence duplicate group count"
+    )
+    assert duplicate_count["locator"] == (
+        "report.meta.duplicate_scan.high_confidence_group_count"
+    )
+
+
 def test_cashflow_summary_evidence_carries_metric_and_window_semantics() -> None:
     rows = extract_quant_evidence(
         {
@@ -455,7 +483,15 @@ def test_attach_evidence_merges_extractors() -> None:
         ),
         (
             "risk_analyze_drawdown",
-            {"scenario_id": "x", "peak_to_trough_loss_pct": -0.3, "max_drawdown": 0.2},
+            {
+                "scenario_id": "2020_covid",
+                "scenario_start_date": "2020-02-19",
+                "scenario_end_date": "2020-03-23",
+                "peak_to_trough_loss_pct": 0.3,
+                "max_drawdown": 0.2,
+                "calculation_method": "historical_returns",
+                "source_issues": [],
+            },
             1,
         ),
         (
@@ -473,7 +509,7 @@ def test_attach_evidence_merges_extractors() -> None:
             {
                 "prepay_npv": 100.0,
                 "invest_npv": 120.0,
-                "difference": 20.0,
+                "net_benefit_invest_over_prepay": 20.0,
                 "recommendation": "invest",
                 "currency": "HKD",
             },
@@ -481,7 +517,22 @@ def test_attach_evidence_merges_extractors() -> None:
         ),
         (
             "market_macro_indicators",
-            {"inflation_rate": 3.2, "risk_free_rate": 4.1, "gdp_growth": 2.0},
+            {
+                "observations": [
+                    {
+                        "metric_id": "inflation_rate",
+                        "value_ratio": 0.032,
+                        "unit": "ratio",
+                        "entity_id": "country:US",
+                        "observation_date": "2026-07-01",
+                        "provider": "openbb",
+                        "source_key": "cpi_yoy_us",
+                    }
+                ],
+                "source": "openbb",
+                "retrieved_at": "2026-08-14T09:30:00+00:00",
+                "source_issues": [],
+            },
             1,
         ),
         ("market_fx_rates", {"base_currency": "HKD", "rates": {"HKD_USD": 0.128}}, 1),
@@ -557,7 +608,13 @@ def test_direct_extractor_functions_smoke() -> None:
     )
     assert extract_stress_test_evidence({"scenario": "s", "portfolio_return": -0.1})
     assert extract_drawdown_evidence(
-        {"scenario_id": "s", "peak_to_trough_loss_pct": -0.2}
+        {
+            "scenario_id": "2020_covid",
+            "scenario_start_date": "2020-02-19",
+            "scenario_end_date": "2020-03-23",
+            "peak_to_trough_loss_pct": 0.2,
+            "calculation_method": "historical_returns",
+        }
     )
     assert extract_market_history_evidence(
         {
@@ -576,10 +633,13 @@ def test_drawdown_ratio_boundary_one_is_rendered_as_one_hundred_percent() -> Non
     rows = extract_drawdown_evidence(
         {
             "scenario_id": "total_loss",
+            "scenario_start_date": "2020-02-19",
+            "scenario_end_date": "2020-03-23",
             "peak_to_trough_loss_pct": 1.0,
             "max_drawdown": 1.0,
             "worst_month_return_pct": -1.0,
             "volatility_annualized": 1.0,
+            "calculation_method": "historical_returns",
         }
     )
     values = {row.label: row.numeric_value for row in rows}
@@ -588,7 +648,24 @@ def test_drawdown_ratio_boundary_one_is_rendered_as_one_hundred_percent() -> Non
     assert values["Max Drawdown (total_loss)"] == Decimal("100")
     assert values["Worst Month (total_loss)"] == Decimal("-100")
     assert values["Annualized Volatility"] == Decimal("100")
-    assert extract_macro_evidence({"inflation_rate": 2.0})
+    assert {row.temporal_scope for row in rows} == {
+        "2020-02-19/2020-03-23"
+    }
+    assert extract_macro_evidence(
+        {
+            "observations": [
+                {
+                    "metric_id": "inflation_rate",
+                    "value_ratio": 0.02,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-07-01",
+                    "provider": "openbb",
+                    "source_key": "cpi_yoy_us",
+                }
+            ]
+        }
+    )
     assert extract_fx_rate_evidence(
         {"base_currency": "HKD", "rates": {"HKD_EUR": 0.11}}
     )
@@ -604,9 +681,38 @@ def test_drawdown_ratio_boundary_one_is_rendered_as_one_hundred_percent() -> Non
 def test_macro_ratio_is_published_as_canonical_percentage_points() -> None:
     rows = extract_macro_evidence(
         {
-            "inflation_rate": 0.025,
-            "risk_free_rate": 0.045,
-            "gdp_growth": 0.02,
+            "observations": [
+                {
+                    "metric_id": "inflation_rate",
+                    "value_ratio": 0.025,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-07-01",
+                    "provider": "openbb",
+                    "source_key": "cpi_yoy_us",
+                },
+                {
+                    "metric_id": "risk_free_rate",
+                    "value_ratio": 0.045,
+                    "unit": "ratio",
+                    "entity_id": "instrument:US10Y",
+                    "observation_date": "2026-08-13",
+                    "provider": "openbb",
+                    "source_key": "treasury_10y_us",
+                },
+                {
+                    "metric_id": "gdp_growth",
+                    "value_ratio": 0.02,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-04-01",
+                    "provider": "openbb",
+                    "source_key": "gdp_real_growth_yoy_us",
+                },
+            ],
+            "source": "openbb",
+            "retrieved_at": "2026-08-14T09:30:00+00:00",
+            "source_issues": [],
         }
     )
     by_label = {row.label: row for row in rows}
@@ -620,7 +726,13 @@ def test_macro_ratio_is_published_as_canonical_percentage_points() -> None:
     assert by_label["GDP Growth"].metadata == {
         "source_unit": "ratio",
         "unit_conversion": "multiply_by_100",
+        "provider": "openbb",
+        "source_key": "gdp_real_growth_yoy_us",
+        "retrieved_at": "2026-08-14T09:30:00+00:00",
+        "source_issues": [],
     }
+    assert by_label["GDP Growth"].temporal_scope == "2026-04-01"
+    assert by_label["GDP Growth"].entity_scope == "country:US"
 
 
 def test_cashflow_projection_evidence_use_explicit_income_assumption_labels() -> None:
@@ -692,21 +804,25 @@ def test_extract_market_evidence_skips_missing_optional_fields() -> None:
     assert labels == {"AAPL Price"}
 
 
-def test_extract_macro_evidence_emits_fx_rate_rows() -> None:
+def test_extract_macro_evidence_does_not_own_fx_rates() -> None:
     rows = extract_macro_evidence(
         {
-            "inflation_rate": 2.5,
+            "observations": [
+                {
+                    "metric_id": "inflation_rate",
+                    "value_ratio": 0.025,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-07-01",
+                    "provider": "openbb",
+                    "source_key": "cpi_yoy_us",
+                }
+            ],
             "fx_rates": {"HKD_USD": 0.128, "HKD_EUR": 0.118},
         }
     )
-    by_label = {r.label: r for r in rows}
 
-    assert "FX HKD_USD" in by_label
-    assert "FX HKD_EUR" in by_label
-    assert by_label["FX HKD_USD"].unit == "rate"
-    assert by_label["FX HKD_USD"].numeric_value == Decimal("0.128")
-    assert by_label["FX HKD_USD"].scope == "external_market"
-    assert by_label["FX HKD_USD"].locator == "fx_rates.HKD_USD"
+    assert [row.label for row in rows] == ["Inflation Rate (CPI)"]
 
 
 def test_extract_fx_rate_evidence_carry_rate_unit() -> None:

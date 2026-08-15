@@ -501,27 +501,6 @@ cachebox==5.2.3 \
     --hash=sha256:fb0bdcd9e28686e3b91d5210c843542858f0f10de151181aee27a7978fe4992e \
     --hash=sha256:fdb74294bdc33e39e26606919a9b2229038d5fac0edb80c9056683c08584d4a9
     # via deepdiff
-cashflower==0.10.6 \
-    --hash=sha256:00874731084d00fcb587fa2708de8e0cea9b120f1ad221c8fc6dde3eb6ac7022 \
-    --hash=sha256:092967cec07989b5535b64b63d95450a9704733f9be6d6a1e1ce8b285b7de334 \
-    --hash=sha256:0d54cf5e9493104be9212bba0411b0b0b2b19a573cad19980009012c23f3c642 \
-    --hash=sha256:127abd8b0c40ab25e3a89af55740eacb19d58d048cbe4a273a08f9e22a09ff0c \
-    --hash=sha256:30a704d22039fc8d1fdbc4aa24a1abea13885d53ca3deb056d1db7fe857b8533 \
-    --hash=sha256:35b737bf7cdd72d4730c598052e6c0b5bdebcd2d90dfbe8c995445d967682a3c \
-    --hash=sha256:480298694f12c4aadb48ab11f30efbb3a12fcb947bf72c67c67e581b1c6f13dd \
-    --hash=sha256:7c7cc1a7134b48ecb1b223169d0fbcab9b0ac9305c31f345c56e8adf374b8b24 \
-    --hash=sha256:90201be5140871145cebab9ce92c4ec5ecfb1db74d366650ee58770f797d3e9e \
-    --hash=sha256:98a30b92566835ccb21abaec4bc6af6adf5a288f6988faf019ab62b255646628 \
-    --hash=sha256:b686a838501e2af71609ec4d8cdbae704f6a535e676846ce9361b41384e494e5 \
-    --hash=sha256:baa13165c1c3389f2c757702902170040471cd10d79c56054304c09db4103a12 \
-    --hash=sha256:c08ae9c4c1d2c238eae60afd07af3fdce097bef97d3d9bb5766972f1d6fe219b \
-    --hash=sha256:c392c1883323b05b63debfd06b623ee8adc3cd58cd7e0b516a88bc2f7b76246c \
-    --hash=sha256:db7da287d20213b771d724028473f0614df1b4798aaca649e37df1798c223a47 \
-    --hash=sha256:e05fd49635409888312dccc19b8e9d6a4b9dea693881c7d007efd7305f5908d9 \
-    --hash=sha256:ee30f8e6f39c6d4d7c0be9345e3e2ab1ec6dcec2fea2e0e52f826699620764ca \
-    --hash=sha256:f1e08c428bbe44954e8f5e9d36179bfc29b3c0cdfa7a99f3a98ddf52e3d5ccff \
-    --hash=sha256:f27aed102ba7754871bca78678805967dbf4b0c0c32e3e7a561183afbf65bbcb
-    # via -r desktop/requirements-runtime.in
 cattrs==26.1.0 \
     --hash=sha256:d1e0804c42639494d469d08d4f26d6b9de9b8ab26b446db7b5f8c2e97f7c3096 \
     --hash=sha256:fa239e0f0ec0715ba34852ce813986dfed1e12117e209b816ab87401271cdd40
@@ -2350,9 +2329,7 @@ narwhals==2.24.0 \
 networkx==3.6.1 \
     --hash=sha256:26b7c357accc0c8cde558ad486283728b65b6a95d85ee1cd66bafab4c8168509 \
     --hash=sha256:d47fbf302e7d9cbbb9e2555a0d267983d2aa476bac30e90dfbe5669bd57f3762
-    # via
-    #   cashflower
-    #   riskfolio-lib
+    # via riskfolio-lib
 numpy==2.5.1 \
     --hash=sha256:08d60c810432eb83360958dea0999ac4cfb94531ea8efcbf0b7f277c2068aeb2 \
     --hash=sha256:09e9bfd8d2cf479c7d174804fb3811c53a8e9f20a37444008606b57d6b7a826d \
@@ -2402,7 +2379,6 @@ numpy==2.5.1 \
     #   -r desktop/requirements-runtime.in
     #   arch
     #   astropy
-    #   cashflower
     #   chromadb
     #   clarabel
     #   contourpy
@@ -2909,7 +2885,6 @@ pandas==3.0.5 \
     --hash=sha256:fa290c16964d4963fbfbc358928239cf3bd755b20e988ce944877def2f44471d
     # via
     #   arch
-    #   cashflower
     #   openbb-core
     #   riskfolio-lib
     #   seaborn
@@ -3246,9 +3221,7 @@ psutil==7.2.2 \
     --hash=sha256:ed0cace939114f62738d808fdcecd4c869222507e266e574799e9c0faa17d486 \
     --hash=sha256:eed63d3b4d62449571547b60578c5b2c4bcccc5387148db46e0c2313dad0ee00 \
     --hash=sha256:fd04ef36b4a6d599bbdb225dd1d3f51e00105f6d48a28f006da7f9822f2606d8
-    # via
-    #   cashflower
-    #   pgembed
+    # via pgembed
 pybase64==1.4.3 \
     --hash=sha256:0010219ba56b15695676801dcc09388e04bd9bcbedce15129643e84f3fca415f \
     --hash=sha256:01438afc77fcd62a2d65c5a933fb206c847663a0d5b97039df35bb26db787651 \

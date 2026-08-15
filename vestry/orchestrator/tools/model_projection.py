@@ -211,6 +211,161 @@ def _base_projection(output: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_NORMALIZED_FINANCIAL_STATE_FIELDS: dict[str, tuple[str, ...]] = {
+    "cashflow_project_runway": (
+        "base_scenario_state",
+        "optimistic_scenario_state",
+        "pessimistic_scenario_state",
+        "status",
+        "recommendation",
+        "input_source",
+        "baseline_source",
+    ),
+    "risk_analyze_drawdown": (
+        "scenario_id",
+        "scenario_start_date",
+        "scenario_end_date",
+        "recovered",
+        "calculation_method",
+        "source_issues",
+        "input_source",
+    ),
+    "valuation_prepay_vs_invest": (
+        "recommendation",
+        "calculation_method",
+        "assumption_source",
+    ),
+    "market_macro_indicators": (
+        "source",
+        "retrieved_at",
+        "source_issues",
+    ),
+    "scoring_burn_stats": (
+        "volatility",
+        "input_source",
+    ),
+}
+
+
+def _project_financial_evidence_entry(
+    entry: dict[str, Any],
+) -> dict[str, Any] | None:
+    cell = _cell(entry)
+    if cell is None:
+        return None
+    item = _item(entry)
+    quantity = _quantity(entry)
+    metadata = _metadata(entry)
+    projected = {
+        **cell,
+        "label": item.get("label"),
+        "kind": item.get("kind"),
+        "field": item.get("locator"),
+        "temporal_scope": quantity.get("temporal_scope"),
+        "entity_scope": quantity.get("entity_scope")
+        or metadata.get("entity_scope"),
+        "measure": quantity.get("measure"),
+        "aggregation": quantity.get("aggregation"),
+        "scenario_id": quantity.get("scenario_id"),
+    }
+    return {key: value for key, value in projected.items() if value is not None}
+
+
+def project_normalized_financial_result_for_model(output: Any) -> Any:
+    """Project one normalized finance envelope without discarding its semantics.
+
+    Quantities stay inside reference-owned evidence cells. The state section only
+    carries qualitative decisions, provenance and scenario identity, so there is
+    one model-facing contract for all normalized finance families instead of five
+    tool-specific wrappers.
+    """
+
+    if not isinstance(output, dict):
+        return output
+    tool_name = str(output.get("tool_name") or "").strip()
+    state_fields = _NORMALIZED_FINANCIAL_STATE_FIELDS.get(tool_name)
+    if state_fields is None:
+        return _base_projection(output)
+
+    query_scope = output.get("query_scope")
+    scope = (
+        {
+            key: query_scope.get(key)
+            for key in (
+                "ledger_id",
+                "entity_scope",
+                "tool_name",
+                "as_of",
+                "timezone",
+                "reporting_currency",
+                "start_date",
+                "end_date",
+                "category_range",
+                "exclude_from_ei",
+                "scope_fingerprint",
+            )
+            if query_scope.get(key) is not None
+        }
+        if isinstance(query_scope, dict)
+        else None
+    )
+    health = output.get("health")
+    health_projection = (
+        {
+            key: health.get(key)
+            for key in (
+                "status",
+                "available_sources",
+                "failed_sources",
+                "missing_data_types",
+                "stale_data_warning",
+                "user_action_required",
+            )
+            if health.get(key) is not None
+        }
+        if isinstance(health, dict)
+        else None
+    )
+    projection = {
+        **_base_projection(output),
+        "claim_constraints": output.get("claim_constraints") or [],
+        "scope": scope,
+        "health": health_projection,
+        "state": {field: output.get(field) for field in state_fields},
+        "evidence": [
+            projected
+            for entry in _materialized_evidence(output)
+            if (projected := _project_financial_evidence_entry(entry)) is not None
+        ],
+    }
+
+    if tool_name == "market_macro_indicators":
+        observations = output.get("observations")
+        projection["observation_identity"] = [
+            {
+                key: observation.get(key)
+                for key in (
+                    "metric_id",
+                    "unit",
+                    "entity_id",
+                    "observation_date",
+                    "provider",
+                    "source_key",
+                )
+            }
+            for observation in observations or []
+            if isinstance(observation, dict)
+        ]
+    elif tool_name == "scoring_burn_stats":
+        observations = output.get("observations")
+        projection["observation_periods"] = [
+            observation.get("period")
+            for observation in observations or []
+            if isinstance(observation, dict) and observation.get("period") is not None
+        ]
+    return projection
+
+
 def project_bookkeeping_defaults_for_model(output: Any) -> Any:
     """Expose actionable defaults while keeping the proof frontier out of context."""
 
@@ -2132,6 +2287,7 @@ __all__ = [
     "project_card_statement_for_model",
     "project_formula_for_model",
     "project_goal_result_for_model",
+    "project_normalized_financial_result_for_model",
     "project_subscriptions_for_model",
     "project_transactions_query_for_model",
     "project_upcoming_payments_for_model",

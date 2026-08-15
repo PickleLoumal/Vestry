@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from vestry.ledger.business_date import ledger_business_date
 from vestry.orchestrator.tools.evidence import _attach_evidence
+from vestry.orchestrator.tools.handlers.financial import (
+    contractualize_financial_tool_result,
+    resolve_financial_tool_context,
+)
 
 
 def _quant_tools():
@@ -21,9 +26,6 @@ _MARKET_SUMMARY_TEXT_BASE: dict[str, str] = {
     ),
     "market_fx_rates": (
         "Foreign exchange cross-rates retrieved for the requested base currency."
-    ),
-    "market_macro_indicators": (
-        "Macroeconomic context indicators retrieved from the market-data stack."
     ),
     "market_quote_history": (
         "Latest quote and historical trend summary retrieved in one market-data request."
@@ -71,14 +73,30 @@ def build_market_handlers(quant_agent) -> dict[str, Any]:
         enriched["summary_text"] = _market_summary_text("market_fx_rates")
         return enriched
 
-    async def market_macro_indicators(_arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await _quant_tools().market_macro_indicators_impl(agent=quant_agent)
-        if not isinstance(result, dict):
-            result = {"result": result}
-        enriched = _attach_evidence("market_macro_indicators", result)
+    async def market_macro_indicators(arguments: dict[str, Any]) -> dict[str, Any]:
+        context = await resolve_financial_tool_context(
+            quant_agent,
+            as_of=arguments.get("as_of"),
+            require_as_of=True,
+        )
+        if context.as_of != ledger_business_date().isoformat():
+            raise ValueError(
+                "market_macro_indicators only serves the current business date"
+            )
+        result = await _quant_tools().market_macro_indicators_impl(
+            agent=quant_agent,
+            reporting_currency=context.reporting_currency,
+            **arguments,
+        )
+        contracted = contractualize_financial_tool_result(
+            tool_name="market_macro_indicators",
+            arguments=arguments,
+            result=result,
+            context=context,
+        )
+        enriched = _attach_evidence("market_macro_indicators", contracted)
         if not enriched.get("evidence"):
             raise RuntimeError("Macro indicators returned no verifiable evidence")
-        enriched["summary_text"] = _market_summary_text("market_macro_indicators")
         return enriched
 
     async def market_quote_history(arguments: dict[str, Any]) -> dict[str, Any]:

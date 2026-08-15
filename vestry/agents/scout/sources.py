@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from vestry.config import settings
+from vestry.infrastructure.clients.openbb_macro import fetch_openbb_macro_payload
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseTextDelta,
@@ -773,38 +774,4 @@ class AsyncMarketDataClient:
     def _fetch_macro_sync(self) -> dict[str, Any]:
         if obb is None:
             return {}
-
-        data: dict[str, Any] = {}
-        try:
-            # CPI
-            try:
-                cpi = obb.economy.cpi(country="united_states").to_df()
-                if not cpi.empty:
-                    data["cpi_latest"] = float(cpi.iloc[-1].get("value") or 0.0)
-            except Exception:
-                pass
-
-            # GDP
-            try:
-                gdp = obb.economy.gdp(country="united_states").to_df()
-                if not gdp.empty:
-                    data["gdp_latest"] = float(gdp.iloc[-1].get("value") or 0.0)
-            except Exception:
-                pass
-
-            # Treasury
-            try:
-                rates = obb.fixedincome.government.treasury_rates().to_df()
-                if not rates.empty and "10y" in rates.columns:
-                    data["treasury_10y"] = float(rates.iloc[-1]["10y"])
-            except Exception:
-                pass
-
-        except Exception as e:
-            logger.warning(
-                "scout_macro_fetch_error",
-                error=str(e),
-                error_type=type(e).__name__,
-            )
-
-        return data
+        return fetch_openbb_macro_payload(obb)

@@ -7,20 +7,52 @@ Replaces hardcoded DEFAULT_RATES with real-time market data.
 from __future__ import annotations
 
 import asyncio
-import math
 from collections.abc import Awaitable, Callable
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import pandas as pd
 
 from vestry.agents.quant.engines.models import MacroContext
+from vestry.domain.financial_scenarios import historical_drawdown_scenario
+from vestry.infrastructure.clients.openbb_macro import fetch_openbb_macro_payload
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
     from vestry.agents.scout.sources import AsyncMarketDataClient
 
 logger = get_logger(__name__)
+
+
+def _macro_context_from_provider_payload(payload: dict[str, Any]) -> MacroContext:
+    raw_observations = payload.get("observations")
+    observations = raw_observations if isinstance(raw_observations, list) else []
+    observed_metrics = {
+        str(item.get("metric_id"))
+        for item in observations
+        if isinstance(item, dict)
+    }
+    available_count = len(observed_metrics)
+    provider = str(payload.get("provider") or "openbb").strip().lower()
+    if available_count and provider != "openbb":
+        raise RuntimeError(f"unsupported macro provider: {provider}")
+    source_issues = list(payload.get("source_issues") or [])
+    issue_by_metric = {
+        "inflation_rate": "missing_inflation_rate",
+        "risk_free_rate": "missing_risk_free_rate",
+        "gdp_growth": "missing_gdp_growth",
+    }
+    for metric_id, issue in issue_by_metric.items():
+        if metric_id not in observed_metrics and issue not in source_issues:
+            source_issues.append(issue)
+    return MacroContext(
+        observations=observations,
+        source="openbb" if available_count else "unavailable",
+        retrieved_at=str(
+            payload.get("retrieved_at") or datetime.now(UTC).isoformat()
+        ),
+        source_issues=source_issues,
+    )
 
 _FX_PROVIDER_TIMEOUT_SECONDS = 5.0
 _FXResult = TypeVar("_FXResult")
@@ -418,89 +450,42 @@ class MarketDataEngine:
         Get macroeconomic indicators from OpenBB (via Scout).
 
         Returns:
-            MacroContext with inflation, risk-free rate, GDP, FX rates
+            MacroContext with inflation, risk-free rate, and GDP growth
         """
         if self.scout:
             try:
                 macro_data = await self.scout.fetch_macro_data()
-                return MacroContext(
-                    inflation_rate=macro_data.get("cpi_latest"),
-                    risk_free_rate=macro_data.get("treasury_10y"),
-                    gdp_growth=macro_data.get("gdp_latest"),
-                    fx_rates={},
-                )
-            except Exception as e:
+                return _macro_context_from_provider_payload(macro_data)
+            except (ConnectionError, TimeoutError) as e:
                 logger.debug("market_data_macro_error", error=str(e))
-
-        # Fallback: Direct OpenBB access
-        if obb:
-            openbb_context = await asyncio.to_thread(self._fetch_macro_openbb)
-            if any(
-                value is not None
-                for value in (
-                    openbb_context.inflation_rate,
-                    openbb_context.risk_free_rate,
-                    openbb_context.gdp_growth,
+                return MacroContext(
+                    source="unavailable",
+                    retrieved_at=datetime.now(UTC).isoformat(),
+                    source_issues=["macro_provider_error"],
                 )
-            ):
-                return openbb_context
 
-        # Last resort: Default values
+        # Direct OpenBB is the provider only when no adapter was injected.
+        if obb:
+            return await asyncio.to_thread(self._fetch_macro_openbb)
+
+        # No provider observation is safer than publishing timeless constants as
+        # current market evidence.
         return MacroContext(
-            inflation_rate=0.025,  # 2.5% default inflation
-            risk_free_rate=0.045,  # 4.5% treasury yield
-            gdp_growth=0.02,  # 2% GDP growth
-            fx_rates={},
+            source="unavailable",
+            retrieved_at=datetime.now(UTC).isoformat(),
+            source_issues=["macro_provider_unavailable"],
         )
 
     def _fetch_macro_openbb(self) -> MacroContext:
         """Fetch macro indicators using OpenBB (sync, runs in thread)."""
         if not obb:
-            return MacroContext()
+            return MacroContext(
+                source="unavailable",
+                retrieved_at=datetime.now(UTC).isoformat(),
+                source_issues=["openbb_unavailable"],
+            )
 
-        data: dict[str, Any] = {}
-
-        def provider_percent_to_ratio(value: Any) -> float | None:
-            try:
-                number = float(value)
-            except (TypeError, ValueError):
-                return None
-            return number / 100 if math.isfinite(number) else None
-
-        try:
-            cpi = obb.economy.cpi(
-                country="united_states",
-                transform="yoy",
-            ).to_df()
-            if not cpi.empty:
-                data["cpi"] = provider_percent_to_ratio(cpi.iloc[-1].get("value"))
-        except Exception as exc:
-            logger.debug("market_data_openbb_cpi_error", error=str(exc))
-
-        try:
-            rates = obb.fixedincome.government.treasury_rates().to_df()
-            if not rates.empty:
-                data["treasury"] = provider_percent_to_ratio(
-                    rates.iloc[-1].get("year_10")
-                )
-        except Exception as exc:
-            logger.debug("market_data_openbb_treasury_error", error=str(exc))
-
-        try:
-            gdp = obb.economy.gdp.real(country="united_states").to_df()
-            if not gdp.empty:
-                data["gdp"] = provider_percent_to_ratio(
-                    gdp.iloc[-1].get("real_growth_yoy")
-                )
-        except Exception as exc:
-            logger.debug("market_data_openbb_gdp_error", error=str(exc))
-
-        return MacroContext(
-            inflation_rate=data.get("cpi"),
-            risk_free_rate=data.get("treasury"),
-            gdp_growth=data.get("gdp"),
-            fx_rates={},
-        )
+        return _macro_context_from_provider_payload(fetch_openbb_macro_payload(obb))
 
     async def get_historical_returns(
         self, tickers: list[str], period: str = "5y"
@@ -729,16 +714,11 @@ class MarketDataEngine:
         Returns:
             DataFrame with historical returns during crisis period
         """
-        date_ranges = {
-            "2008_gfc": ("2008-09-01", "2009-03-31"),
-            "2020_covid": ("2020-02-01", "2020-04-30"),
-            "2022_rate_hike": ("2022-01-01", "2022-12-31"),
-        }
-
-        if scenario not in date_ranges:
+        scenario_definition = historical_drawdown_scenario(scenario)
+        if scenario_definition is None:
             return pd.DataFrame()
-
-        start, end = date_ranges[scenario]
+        start = scenario_definition.start_date.isoformat()
+        end = scenario_definition.provider_end_exclusive.isoformat()
 
         # Use provided tickers or default diversified portfolio
         if not tickers:

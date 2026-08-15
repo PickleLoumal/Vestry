@@ -7,10 +7,12 @@ replacing hardcoded calculations with industry-standard metrics.
 
 from __future__ import annotations
 
+import math
+from datetime import date
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class RunwayState(StrEnum):
@@ -67,41 +69,90 @@ class StressTestResult(BaseModel):
 class RunwayProjection(BaseModel):
     """Deterministic runway projection with sensitivity bands."""
 
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, allow_inf_nan=False)
 
     base_scenario_months: float | None = Field(
-        ..., description="Finite runway in the base scenario; null otherwise"
+        ..., ge=0, description="Finite runway in the base scenario; null otherwise"
     )
     base_scenario_state: RunwayState = Field(
         RunwayState.FINITE,
+        strict=False,
         description="Typed depletion state for the base scenario",
     )
     projection_horizon_months: int | None = Field(
         None,
+        ge=1,
         description="Maximum simulated months when a state is beyond_horizon",
     )
-    optimistic_scenario_months: float | None = Field(None, description="Runway in optimistic scenario")
+    optimistic_scenario_months: float | None = Field(
+        None,
+        ge=0,
+        description="Runway in optimistic scenario",
+    )
     optimistic_scenario_state: RunwayState = Field(
         RunwayState.UNAVAILABLE,
+        strict=False,
         description="Typed depletion state for the optimistic scenario",
     )
-    pessimistic_scenario_months: float | None = Field(None, description="Runway in pessimistic scenario")
+    pessimistic_scenario_months: float | None = Field(
+        None,
+        ge=0,
+        description="Runway in pessimistic scenario",
+    )
     pessimistic_scenario_state: RunwayState = Field(
         RunwayState.UNAVAILABLE,
+        strict=False,
         description="Typed depletion state for the pessimistic scenario",
     )
-    bankruptcy_probability: float = Field(..., ge=0, le=1, description="Probability of bankruptcy (0-1)")
-    status: str = Field(..., description="Current status: SAFE, WARNING, CRITICAL, BANKRUPT")
+    status: Literal[
+        "SAFE", "WARNING", "CRITICAL", "BANKRUPT", "UNAVAILABLE"
+    ] = Field(
+        ...,
+        description="Current runway status",
+    )
     recommendation: str = Field("", description="Actionable recommendation based on status")
     monthly_paths: list[dict[str, Any]] = Field(
         default_factory=list, description="Monthly projection paths"
     )
-    
-    @property
-    def months_until_zero(self) -> float | None:
-        """Alias for base_scenario_months for backward compatibility."""
-        return self.base_scenario_months
 
+    @model_validator(mode="after")
+    def validate_scenario_states(self) -> RunwayProjection:
+        if self.status == "UNAVAILABLE":
+            if any(
+                state is not RunwayState.UNAVAILABLE
+                for state in (
+                    self.base_scenario_state,
+                    self.optimistic_scenario_state,
+                    self.pessimistic_scenario_state,
+                )
+            ):
+                raise ValueError("unavailable runway requires unavailable states")
+        for label, months, state in (
+            ("base", self.base_scenario_months, self.base_scenario_state),
+            (
+                "optimistic",
+                self.optimistic_scenario_months,
+                self.optimistic_scenario_state,
+            ),
+            (
+                "pessimistic",
+                self.pessimistic_scenario_months,
+                self.pessimistic_scenario_state,
+            ),
+        ):
+            if state in {RunwayState.FINITE, RunwayState.DEPLETED}:
+                if months is None:
+                    raise ValueError(f"{label} runway state requires months")
+            elif months is not None:
+                raise ValueError(f"{label} non-finite runway cannot contain months")
+            if (
+                state is RunwayState.BEYOND_HORIZON
+                and self.projection_horizon_months is None
+            ):
+                raise ValueError(
+                    f"{label} beyond-horizon runway requires a projection horizon"
+                )
+        return self
 
 class LifeEventImpact(BaseModel):
     """Impact analysis of a life event on financial runway."""
@@ -125,21 +176,50 @@ class LifeEventImpact(BaseModel):
     status_change: str | None = Field(None, description="Status change (e.g., 'SAFE -> WARNING')")
 
 
+class MacroObservation(BaseModel):
+    """One dated provider observation with explicit metric and entity identity."""
+
+    model_config = ConfigDict(strict=True, allow_inf_nan=False)
+
+    metric_id: Literal["inflation_rate", "risk_free_rate", "gdp_growth"]
+    value_ratio: float = Field(
+        description="Provider-normalized decimal ratio (0.025 = 2.5%)"
+    )
+    unit: Literal["ratio"] = "ratio"
+    entity_id: str = Field(min_length=1)
+    observation_date: str = Field(min_length=1)
+    provider: Literal["openbb"] = "openbb"
+    source_key: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_observation_date(self) -> MacroObservation:
+        date.fromisoformat(self.observation_date)
+        return self
+
+
 class MacroContext(BaseModel):
-    """Macroeconomic context for financial modeling."""
+    """Dated macroeconomic observations from one provider retrieval."""
 
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, allow_inf_nan=False)
 
-    inflation_rate: float | None = Field(
-        None, description="Current inflation rate as a decimal ratio (0.025 = 2.5%)"
+    observations: list[MacroObservation] = Field(default_factory=list)
+    source: Literal["openbb", "unavailable"] = "unavailable"
+    retrieved_at: str | None = Field(
+        None,
+        description="UTC timestamp when the provider response was retrieved",
     )
-    risk_free_rate: float | None = Field(
-        None, description="Treasury yield as a decimal ratio (0.045 = 4.5%)"
-    )
-    gdp_growth: float | None = Field(
-        None, description="GDP growth as a decimal ratio (0.02 = 2%)"
-    )
-    fx_rates: dict[str, float] = Field(default_factory=dict, description="FX rates vs reporting currency")
+    source_issues: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_observation_identity(self) -> MacroContext:
+        metric_ids = [observation.metric_id for observation in self.observations]
+        if len(metric_ids) != len(set(metric_ids)):
+            raise ValueError("macro observations must contain unique metric ids")
+        if self.source == "unavailable" and self.observations:
+            raise ValueError("unavailable macro context cannot contain observations")
+        if self.source == "openbb" and not self.observations:
+            raise ValueError("OpenBB macro context requires at least one observation")
+        return self
 
 
 class AllocationRecommendation(BaseModel):
@@ -299,54 +379,124 @@ class SpendingRiskAssessment(BaseModel):
 
 
 class HistoricalDrawdownAnalysis(BaseModel):
-    """
-    Historical drawdown analysis using Riskfolio-Lib.
-    
-    This model contains RAW NUMERICAL DATA only.
-    Human-readable advice generation is the responsibility of Strategist/Presenter layers.
-    
-    Quant provides: Numbers
-    Strategist interprets: Meaning
-    Presenter formats: "虽然你净资产200万，但在2020年这种行情下，你一个月会蒸发40万流动性"
+    """Historical drawdown analysis with explicit source methodology.
+
+    The engine owns numerical scenario results. Interpretation and user-facing
+    advice remain responsibilities of downstream presentation layers.
     """
 
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, allow_inf_nan=False)
 
     # === Scenario Metadata ===
-    scenario_id: str = Field(..., description="Scenario identifier (e.g., '2020_covid', '2008_gfc')")
+    scenario_id: str = Field(
+        ...,
+        description="Scenario identifier (for example, 2020_covid or 2008_gfc)",
+    )
     scenario_start_date: str = Field(..., description="Crisis start date (ISO format)")
     scenario_end_date: str = Field(..., description="Crisis end date (ISO format)")
-    scenario_duration_months: int = Field(..., description="Duration of crisis in months")
-    
+    scenario_duration_months: int = Field(
+        ..., ge=0, description="Duration of crisis in months"
+    )
+
     # === Current Portfolio State (input) ===
-    current_net_worth: float = Field(..., description="Current net worth")
-    current_liquid_assets: float = Field(..., description="Current liquid assets")
+    current_net_worth: float = Field(..., ge=0, description="Current net worth")
+    current_liquid_assets: float = Field(
+        ..., ge=0, description="Current liquid assets"
+    )
     portfolio_holdings: dict[str, float] = Field(
         default_factory=dict, description="Portfolio holdings (ticker -> weight, 0-1)"
     )
-    
+
     # === Crisis Impact Metrics (the key numbers) ===
     # Peak-to-trough analysis
-    portfolio_value_at_peak: float = Field(..., description="Portfolio value at pre-crisis peak")
-    portfolio_value_at_trough: float = Field(..., description="Portfolio value at crisis bottom")
-    peak_to_trough_loss_pct: float = Field(..., description="Peak-to-trough loss percentage (0-1, e.g., 0.35 = 35%)")
-    peak_to_trough_loss_amount: float = Field(..., description="Peak-to-trough loss in absolute amount")
-    
+    portfolio_value_at_peak: float = Field(
+        ..., ge=0, description="Portfolio value at pre-crisis peak"
+    )
+    portfolio_value_at_trough: float = Field(
+        ..., ge=0, description="Portfolio value at crisis bottom"
+    )
+    peak_to_trough_loss_pct: float = Field(
+        ...,
+        ge=0,
+        le=1,
+        description="Peak-to-trough loss ratio (0.35 = 35%)",
+    )
+    peak_to_trough_loss_amount: float = Field(
+        ..., ge=0, description="Peak-to-trough loss in absolute amount"
+    )
+
     # Worst single month
-    worst_month_return_pct: float = Field(..., description="Worst month return percentage (negative, e.g., -0.20)")
-    worst_month_loss_amount: float = Field(..., description="Worst month loss in absolute amount")
-    
+    worst_month_return_pct: float = Field(
+        ...,
+        ge=-1,
+        le=1,
+        description="Worst month return ratio (for example, -0.20)",
+    )
+    worst_month_loss_amount: float = Field(
+        ..., ge=0, description="Worst month loss in absolute amount"
+    )
+
     # === Liquidity Impact (for "蒸发" calculation) ===
-    liquid_assets_at_trough: float = Field(..., description="Remaining liquid assets at crisis bottom")
-    liquidity_evaporated_amount: float = Field(..., description="Liquidity evaporated in absolute amount")
-    liquidity_evaporated_pct: float = Field(..., description="Liquidity evaporated percentage (0-1)")
-    
+    liquid_assets_at_trough: float = Field(
+        ..., ge=0, description="Remaining liquid assets at crisis bottom"
+    )
+    liquidity_evaporated_amount: float = Field(
+        ..., ge=0, description="Liquidity evaporated in absolute amount"
+    )
+    liquidity_evaporated_pct: float = Field(
+        ..., ge=0, le=1, description="Liquidity evaporated ratio"
+    )
+
     # === Recovery Metrics ===
-    months_to_recover: int | None = Field(None, description="Months to recover to pre-crisis level (None if not recovered)")
-    recovered: bool = Field(False, description="Whether portfolio recovered to pre-crisis level")
-    
+    months_to_recover: int | None = Field(
+        None,
+        ge=0,
+        description="Months to recover to pre-crisis level (None if not recovered)",
+    )
+    recovered: bool = Field(
+        False,
+        description="Whether portfolio recovered to its pre-crisis level",
+    )
+
     # === Riskfolio Risk Metrics ===
-    max_drawdown: float = Field(..., description="Maximum drawdown from Riskfolio (0-1)")
-    volatility_annualized: float = Field(..., description="Annualized volatility during crisis")
-    cvar_95: float | None = Field(None, description="95% CVaR (Conditional Value at Risk)")
+    max_drawdown: float = Field(
+        ..., ge=0, le=1, description="Maximum drawdown ratio from Riskfolio"
+    )
+    volatility_annualized: float = Field(
+        ..., ge=0, description="Annualized volatility ratio during crisis"
+    )
+    cvar_95: float | None = Field(
+        None,
+        description="95% Conditional Value at Risk",
+    )
     var_95: float | None = Field(None, description="95% VaR (Value at Risk)")
+    calculation_method: Literal[
+        "historical_returns", "benchmark_estimate", "no_position"
+    ] = Field(
+        ...,
+        description="Whether the result used observed returns or a bounded estimate",
+    )
+    source_issues: list[str] = Field(
+        default_factory=list,
+        description="Stable source limitations affecting result availability",
+    )
+
+    @model_validator(mode="after")
+    def validate_drawdown_identity(self) -> HistoricalDrawdownAnalysis:
+        start = date.fromisoformat(self.scenario_start_date)
+        end = date.fromisoformat(self.scenario_end_date)
+        if start > end:
+            raise ValueError("drawdown scenario date range is inverted")
+        total_weight = sum(self.portfolio_holdings.values())
+        if any(weight < 0 for weight in self.portfolio_holdings.values()):
+            raise ValueError("drawdown portfolio weights must be non-negative")
+        if self.portfolio_holdings and not math.isclose(
+            total_weight,
+            1.0,
+            rel_tol=0.0,
+            abs_tol=1e-6,
+        ):
+            raise ValueError("drawdown portfolio weights must sum to 1")
+        if self.calculation_method == "benchmark_estimate" and not self.source_issues:
+            raise ValueError("benchmark estimates require a source issue")
+        return self

@@ -26,7 +26,10 @@ from vestry.agents.quant.engines.models import (
     PortfolioRiskMetrics,
     StressTestResult,
 )
-from vestry.domain.financial_scenarios import HISTORICAL_DRAWDOWN_SCENARIOS
+from vestry.domain.financial_scenarios import (
+    HistoricalDrawdownScenario,
+    historical_drawdown_scenario,
+)
 
 if TYPE_CHECKING:
     from vestry.agents.quant.engines.market_data import MarketDataEngine
@@ -426,36 +429,19 @@ class RiskModelEngine:
         Returns:
             HistoricalDrawdownAnalysis with crisis impact metrics
         """
-        # Scenario metadata
-        scenario_metadata = {
-            "2020_covid": {
-                "start_date": "2020-02-19",
-                "end_date": "2020-03-23",
-                "duration_months": 1,
-            },
-            "2008_gfc": {
-                "start_date": "2008-09-15",
-                "end_date": "2009-03-09",
-                "duration_months": 6,
-            },
-            "2022_rate_hike": {
-                "start_date": "2022-01-03",
-                "end_date": "2022-10-12",
-                "duration_months": 9,
-            },
-        }
-        
-        if scenario not in HISTORICAL_DRAWDOWN_SCENARIOS:
+        scenario_definition = historical_drawdown_scenario(scenario)
+        if scenario_definition is None:
             raise ValueError(f"unsupported drawdown scenario: {scenario}")
-        metadata = scenario_metadata[scenario]
         
-        # Empty portfolio fallback
-        if not portfolio_holdings or current_net_worth == 0:
+        # Position identity comes from the holdings, not from the monetary base.
+        # A zero net-worth base still permits percentage-risk analysis; only the
+        # corresponding currency amounts remain zero.
+        if not portfolio_holdings:
             return HistoricalDrawdownAnalysis(
                 scenario_id=scenario,
-                scenario_start_date=metadata["start_date"],
-                scenario_end_date=metadata["end_date"],
-                scenario_duration_months=metadata["duration_months"],
+                scenario_start_date=scenario_definition.start_date.isoformat(),
+                scenario_end_date=scenario_definition.end_date.isoformat(),
+                scenario_duration_months=scenario_definition.duration_months,
                 current_net_worth=current_net_worth,
                 current_liquid_assets=current_liquid_assets,
                 portfolio_holdings=portfolio_holdings,
@@ -472,6 +458,7 @@ class RiskModelEngine:
                 recovered=True,
                 max_drawdown=0.0,
                 volatility_annualized=0.0,
+                calculation_method="no_position",
             )
         
         try:
@@ -492,7 +479,8 @@ class RiskModelEngine:
                     current_net_worth,
                     current_liquid_assets,
                     scenario,
-                    metadata,
+                    scenario_definition,
+                    source_issue="market_data_unavailable",
                 )
             
             # Filter to available tickers
@@ -503,11 +491,32 @@ class RiskModelEngine:
                     current_net_worth,
                     current_liquid_assets,
                     scenario,
-                    metadata,
+                    scenario_definition,
+                    source_issue="requested_tickers_unavailable",
+                )
+            if len(tickers) != len(portfolio_holdings):
+                return self._estimate_drawdown_fallback(
+                    portfolio_holdings,
+                    current_net_worth,
+                    current_liquid_assets,
+                    scenario,
+                    scenario_definition,
+                    source_issue="requested_tickers_partially_unavailable",
                 )
             
             returns_subset = crisis_returns[tickers]
-            
+            try:
+                returns_subset = returns_subset.apply(
+                    pd.to_numeric,
+                    errors="raise",
+                ).astype(float)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "crisis returns must be finite numeric values"
+                ) from exc
+            if not np.isfinite(returns_subset.to_numpy()).all():
+                raise ValueError("crisis returns must be finite numeric values")
+
             # Normalize weights
             weights_subset = {t: portfolio_holdings[t] for t in tickers}
             total_weight = sum(weights_subset.values())
@@ -521,14 +530,12 @@ class RiskModelEngine:
             
             # Calculate cumulative returns (wealth path)
             cumulative_returns = (1 + portfolio_returns).cumprod()
-            
-            # Peak and trough
-            peak_value = cumulative_returns.expanding().max()
-            trough_idx = (cumulative_returns / peak_value).idxmin()
-            trough_value = cumulative_returns.loc[trough_idx] if trough_idx else cumulative_returns.min()
-            
-            # Peak-to-trough metrics
-            peak_to_trough_pct = float(1 - trough_value)  # e.g., 0.35 = 35% loss
+
+            # Measure loss from the running peak, not from the scenario's initial
+            # value. This remains valid when the path rises before it falls.
+            peak_value = cumulative_returns.cummax().clip(lower=1.0)
+            drawdown = cumulative_returns / peak_value - 1
+            peak_to_trough_pct = float(abs(drawdown.min()))
             peak_to_trough_amount = current_net_worth * peak_to_trough_pct
             
             # Worst month
@@ -540,15 +547,19 @@ class RiskModelEngine:
             liquidity_evaporated = current_liquid_assets - liquid_at_trough
             liquidity_evaporated_pct = peak_to_trough_pct  # Same as portfolio
             
-            # Recovery analysis
-            recovered = bool(cumulative_returns.iloc[-1] >= 1.0) if len(cumulative_returns) > 0 else False
+            # Recovery starts at the trough and requires regaining the running
+            # peak that preceded it. A pre-trough gain is part of the drawdown
+            # path, not evidence that the later loss recovered.
+            trough_position = int(np.argmin(drawdown.to_numpy()))
+            trough_index = cumulative_returns.index[trough_position]
+            recovery_target = float(peak_value.iloc[trough_position])
+            post_trough = cumulative_returns.iloc[trough_position + 1 :]
+            recovery_idx = post_trough[post_trough >= recovery_target].first_valid_index()
+            recovered = recovery_idx is not None
             months_to_recover = None
-            if not recovered:
-                # Find when it recovered (if at all)
-                recovery_idx = cumulative_returns[cumulative_returns >= 1.0].first_valid_index()
-                if recovery_idx is not None:
-                    months_to_recover = int((recovery_idx - cumulative_returns.index[0]).days / 30)
-                    recovered = True
+            if recovery_idx is not None:
+                recovery_days = max(int((recovery_idx - trough_index).days), 0)
+                months_to_recover = max(1, (recovery_days + 29) // 30)
             
             # Riskfolio risk metrics
             max_drawdown = 0.0
@@ -568,12 +579,10 @@ class RiskModelEngine:
                     ))
                 except Exception:
                     # Fallback calculation
-                    drawdown = (cumulative_returns - peak_value) / peak_value
                     max_drawdown = float(abs(drawdown.min()))
                     cvar_95 = float(np.percentile(portfolio_returns, 5))
             else:
                 # Numpy fallback
-                drawdown = (cumulative_returns - peak_value) / peak_value
                 max_drawdown = float(abs(drawdown.min()))
                 cvar_95 = float(np.percentile(portfolio_returns, 5))
             
@@ -581,9 +590,9 @@ class RiskModelEngine:
             
             return HistoricalDrawdownAnalysis(
                 scenario_id=scenario,
-                scenario_start_date=metadata["start_date"],
-                scenario_end_date=metadata["end_date"],
-                scenario_duration_months=metadata["duration_months"],
+                scenario_start_date=scenario_definition.start_date.isoformat(),
+                scenario_end_date=scenario_definition.end_date.isoformat(),
+                scenario_duration_months=scenario_definition.duration_months,
                 current_net_worth=current_net_worth,
                 current_liquid_assets=current_liquid_assets,
                 portfolio_holdings=normalized_weights,
@@ -602,16 +611,19 @@ class RiskModelEngine:
                 volatility_annualized=volatility,
                 cvar_95=cvar_95,
                 var_95=var_95,
+                calculation_method="historical_returns",
             )
             
-        except Exception:
-            # Fallback on any error
+        except (ConnectionError, TimeoutError):
+            # Provider transport failures may degrade to the explicit benchmark
+            # contract. Calculation and schema defects deliberately propagate.
             return self._estimate_drawdown_fallback(
                 portfolio_holdings,
                 current_net_worth,
                 current_liquid_assets,
                 scenario,
-                metadata,
+                scenario_definition,
+                source_issue="drawdown_calculation_failed",
             )
     
     def _estimate_drawdown_fallback(
@@ -620,7 +632,9 @@ class RiskModelEngine:
         current_net_worth: float,
         current_liquid_assets: float,
         scenario: str,
-        metadata: dict,
+        scenario_definition: HistoricalDrawdownScenario,
+        *,
+        source_issue: str,
     ) -> HistoricalDrawdownAnalysis:
         """
         Fallback drawdown estimation when market data is unavailable.
@@ -675,9 +689,9 @@ class RiskModelEngine:
         
         return HistoricalDrawdownAnalysis(
             scenario_id=scenario,
-            scenario_start_date=metadata["start_date"],
-            scenario_end_date=metadata["end_date"],
-            scenario_duration_months=metadata["duration_months"],
+            scenario_start_date=scenario_definition.start_date.isoformat(),
+            scenario_end_date=scenario_definition.end_date.isoformat(),
+            scenario_duration_months=scenario_definition.duration_months,
             current_net_worth=current_net_worth,
             current_liquid_assets=current_liquid_assets,
             portfolio_holdings=portfolio_holdings,
@@ -694,4 +708,6 @@ class RiskModelEngine:
             recovered=False,
             max_drawdown=weighted_drawdown,
             volatility_annualized=0.30,  # Estimated crisis volatility
+            calculation_method="benchmark_estimate",
+            source_issues=[source_issue],
         )

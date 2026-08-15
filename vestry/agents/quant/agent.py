@@ -44,6 +44,7 @@ from vestry.agents.quant.models import (
     SpendingSimulationReport,
 )
 from vestry.agents.quant.reports import build_report
+from vestry.domain.financial_scenarios import historical_drawdown_scenario
 from vestry.domain.health import DataHealthReport
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
 from vestry.ledger.business_date import ledger_business_date
@@ -1122,17 +1123,13 @@ class QuantAgent:
         current_net_worth: float,
         current_liquid_assets: float,
     ) -> HistoricalDrawdownAnalysis:
-        metadata = {
-            "start_date": "2020-02-19",
-            "end_date": "2020-03-23",
-            "duration_months": 1,
-        }
         return self.risk_model_engine._estimate_drawdown_fallback(
             portfolio_holdings,
             current_net_worth,
             current_liquid_assets,
             "2020_covid",
-            metadata,
+            historical_drawdown_scenario("2020_covid"),
+            source_issue="background_market_refresh_pending",
         )
 
     async def _refresh_historical_drawdown(
@@ -1618,7 +1615,7 @@ class QuantAgent:
                     monthly_expense=avg_expense,
                 )
                 runway = {
-                    "months": runway_result.months_until_zero,
+                    "months": runway_result.base_scenario_months,
                     "state": runway_result.base_scenario_state.value,
                     "horizon_months": runway_result.projection_horizon_months,
                     "status": runway_result.status,

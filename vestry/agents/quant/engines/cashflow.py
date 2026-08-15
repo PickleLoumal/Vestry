@@ -87,9 +87,20 @@ class CashFlowEngine:
         monthly_burn: float | None = None,
     ) -> RunwayProjection:
         """Calculate a linear runway with explicit sensitivity bands."""
-        net_flow = monthly_income - monthly_expense
+        values = {
+            "liquid_assets": liquid_assets,
+            "monthly_income": monthly_income,
+            "monthly_expense": monthly_expense,
+            "monthly_burn": monthly_burn,
+        }
+        for name, value in values.items():
+            if value is not None and (not isfinite(value) or value < 0):
+                raise ValueError(f"{name} must be a non-negative finite number")
 
-        if net_flow >= 0:
+        net_flow = monthly_income - monthly_expense
+        burn_rate = monthly_burn if monthly_burn is not None else max(-net_flow, 0.0)
+
+        if burn_rate == 0:
             # Positive cash flow: under the income-stable assumption, assets do
             # not deplete. Emergency coverage is reported separately by spending
             # simulation and balance facts, not through this runway metric.
@@ -100,25 +111,19 @@ class CashFlowEngine:
                 optimistic_scenario_state=RunwayState.NOT_DEPLETING,
                 pessimistic_scenario_months=None,
                 pessimistic_scenario_state=RunwayState.NOT_DEPLETING,
-                bankruptcy_probability=0.0,
                 status="SAFE",
                 recommendation="当前平均净现金流为正，收入稳定口径下流动资产不耗尽",
             )
         else:
-            # Negative cash flow (burning cash). Prefer explicit monthly_burn (e.g. mean of
-            # max(-net,0) per month) so runway matches burn_stats / sidebar Burn rate.
-            burn_rate = (
-                float(monthly_burn)
-                if monthly_burn is not None and monthly_burn > 0
-                else abs(net_flow)
-            )
+            # A positive explicit burn takes precedence over the income/expense
+            # baseline so the executed scenario matches the authored override.
             months = liquid_assets / burn_rate
             runway_state = (
                 RunwayState.DEPLETED if months <= 0 else RunwayState.FINITE
             )
 
             status = "SAFE"
-            recommendation = "当前支出超过收入，请关注现金流"
+            recommendation = "当前采用的月度净消耗为正，请关注现金流"
             if months < 3:
                 status = "BANKRUPT"
                 recommendation = "紧急：需要立即削减支出或增加收入"
@@ -136,7 +141,6 @@ class CashFlowEngine:
                 optimistic_scenario_state=runway_state,
                 pessimistic_scenario_months=months * 0.8,
                 pessimistic_scenario_state=runway_state,
-                bankruptcy_probability=0.3 if months < 6 else 0.1,
                 status=status,
                 recommendation=recommendation,
             )

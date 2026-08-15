@@ -180,8 +180,9 @@ async def test_quant_deep_scan_impl_returns_json_safe_report_for_tool_events() -
 
 @pytest.mark.asyncio
 async def test_deep_scan_producer_summary_satisfies_strict_tool_contract() -> None:
-    from vestry.orchestrator.tools.handlers.quant import (
-        _contractualize_quant_result,
+    from vestry.orchestrator.tools.handlers.financial import (
+        contractualize_financial_tool_result,
+        resolve_financial_tool_context,
     )
 
     class _Repo:
@@ -195,11 +196,16 @@ async def test_deep_scan_producer_summary_satisfies_strict_tool_contract() -> No
         agent=_TupleReportAgent(),
         cash_flow_months=3,
     )
-    contracted = await _contractualize_quant_result(
+    contract_agent = SimpleNamespace(sql_repo=_Repo())
+    context = await resolve_financial_tool_context(
+        contract_agent,
+        as_of="2026-08-14",
+    )
+    contracted = contractualize_financial_tool_result(
         tool_name="quant_deep_scan",
         arguments={"cash_flow_months": 3},
         result=result,
-        quant_agent=SimpleNamespace(sql_repo=_Repo()),
+        context=context,
     )
 
     assert contracted["summary"]["avg_burn"] == 12_000.0

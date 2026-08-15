@@ -13,8 +13,7 @@ This test verifies that the entire pipeline correctly:
 
 from __future__ import annotations
 
-from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import numpy as np
 import pandas as pd
@@ -26,6 +25,20 @@ from vestry.agents.quant.engines.models import HistoricalDrawdownAnalysis
 
 class TestHistoricalDrawdownFullChain:
     """Test complete historical drawdown analysis pipeline."""
+
+    def test_background_fallback_uses_the_canonical_scenario_window(self):
+        agent = QuantAgent()
+
+        result = agent._historical_drawdown_fallback(
+            {"SPY": 1.0},
+            current_net_worth=200_000.0,
+            current_liquid_assets=100_000.0,
+        )
+
+        assert result.scenario_start_date == "2020-02-01"
+        assert result.scenario_end_date == "2020-04-30"
+        assert result.scenario_duration_months == 3
+        assert result.calculation_method == "benchmark_estimate"
 
     @pytest.fixture
     def mock_net_worth_data(self):
@@ -182,9 +195,9 @@ class TestHistoricalDrawdownFullChain:
         # Verify result structure
         assert isinstance(result, HistoricalDrawdownAnalysis)
         assert result.scenario_id == "2020_covid"
-        assert result.scenario_start_date == "2020-02-19"
-        assert result.scenario_end_date == "2020-03-23"
-        assert result.scenario_duration_months == 1
+        assert result.scenario_start_date == "2020-02-01"
+        assert result.scenario_end_date == "2020-04-30"
+        assert result.scenario_duration_months == 3
         
         # Verify current state
         assert result.current_net_worth == 1500000.0
@@ -266,9 +279,9 @@ class TestHistoricalDrawdownFullChain:
         
         assert isinstance(result, HistoricalDrawdownAnalysis)
         assert result.scenario_id == "2008_gfc"
-        assert result.scenario_start_date == "2008-09-15"
-        assert result.scenario_end_date == "2009-03-09"
-        assert result.scenario_duration_months == 6
+        assert result.scenario_start_date == "2008-09-01"
+        assert result.scenario_end_date == "2009-03-31"
+        assert result.scenario_duration_months == 7
         
         # 2008 GFC should be worse than 2020 COVID
         assert result.peak_to_trough_loss_pct > 0.3  # At least 30% loss
@@ -329,7 +342,7 @@ class TestHistoricalDrawdownFullChain:
         print("\n" + "=" * 70)
         print("✅ Empty Portfolio Test (Cash Only)")
         print("=" * 70)
-        print(f"📊 Result: No losses (no investments to lose)")
+        print("📊 Result: No losses (no investments to lose)")
         print("=" * 70)
 
     @pytest.mark.asyncio
@@ -357,24 +370,21 @@ class TestHistoricalDrawdownFullChain:
 
     @pytest.mark.asyncio
     async def test_error_handling_sql_failure(self):
-        """Test graceful degradation when SQL fails."""
+        """SQL failures must not be mislabeled as a valid zero-loss analysis."""
         agent = QuantAgent()
-        
+
         # Simulate SQL connection failure
         with patch.object(
             agent.sql_repo, "connect", new_callable=AsyncMock, side_effect=Exception("SQL Error")
         ):
-            result = await agent.analyze_historical_drawdown(scenario="2020_covid", use_sql=True)
-        
-        # Should return empty analysis, not crash
-        assert isinstance(result, HistoricalDrawdownAnalysis)
-        assert result.current_net_worth == 0.0
-        
-        print("\n" + "=" * 70)
-        print("✅ Error Handling Test (SQL Failure)")
-        print("=" * 70)
-        print("📊 Result: Graceful degradation, empty analysis returned")
-        print("=" * 70)
+            with pytest.raises(
+                RuntimeError,
+                match="historical drawdown analysis is unavailable",
+            ):
+                await agent.analyze_historical_drawdown(
+                    scenario="2020_covid",
+                    use_sql=True,
+                )
 
     @pytest.mark.asyncio
     async def test_error_handling_market_data_unavailable(self, mock_net_worth_data):

@@ -1,9 +1,9 @@
-"""Typed Chat boundary shared by normalized Quant tools."""
+"""Typed financial boundary shared by normalized Quant-package tools."""
 
 from __future__ import annotations
 
 import math
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vestry.agents.quant.engines.models import (
     HistoricalDrawdownAnalysis,
+    MacroObservation,
+    RunwayProjection,
     SpendingRiskAssessment,
 )
 from vestry.agents.quant.models import QuantReport
@@ -115,6 +117,17 @@ class QuantToolResultEnvelope(BaseModel):
     def validate_scope_identity(self) -> QuantToolResultEnvelope:
         if self.scope_fingerprint != self.query_scope.scope_fingerprint:
             raise ValueError("quant result scope fingerprint mismatch")
+        if self.health is not None:
+            expected_availability = {
+                "healthy": "available",
+                "partial": "partial",
+                "empty": "empty",
+                "unavailable": "unavailable",
+            }[self.health.status]
+            if self.availability != expected_availability:
+                raise ValueError(
+                    "quant result availability differs from typed health status"
+                )
         expected_currency = self.query_scope.reporting_currency
         payload = self.model_dump(mode="python")
 
@@ -334,9 +347,7 @@ class QuantIncomeBreakdown(_StrictQuantModel):
 class QuantBudgetCategory(_StrictQuantModel):
     category_id: str | None = None
     category: str
-    category_type: Literal[
-        "fixed_candidate", "sparse_observed", "variable_observed"
-    ]
+    category_type: Literal["fixed_candidate", "sparse_observed", "variable_observed"]
     classification_basis: str
     requires_user_confirmation: bool
     monthly_amounts: dict[str, FiniteNumber]
@@ -553,6 +564,182 @@ class QuantFormulaResults(QuantToolResultEnvelope):
     context_snapshot: dict[str, str]
 
 
+class QuantRunwayInputValue(_StrictQuantModel):
+    value: FiniteNumber = Field(ge=0)
+    source: Literal["explicit", "ledger", "onboarding_baseline", "derived"]
+
+
+class QuantRunwayInputSnapshot(_StrictQuantModel):
+    liquid_assets: QuantRunwayInputValue
+    monthly_income: QuantRunwayInputValue | None = None
+    monthly_expense: QuantRunwayInputValue | None = None
+    monthly_net_burn: QuantRunwayInputValue
+
+
+class QuantRunwayProjectionResult(QuantToolResultEnvelope, RunwayProjection):
+    reporting_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    health: QuantHealth
+    input_source: Literal["ledger", "explicit", "mixed"]
+    cash_flow_window: QuantCashFlowWindow | None = None
+    baseline_source: Literal["user_estimate", "mixed_value", "real_history"] | None = (
+        None
+    )
+    input_snapshot: QuantRunwayInputSnapshot
+
+    @model_validator(mode="after")
+    def validate_runway_health(self) -> QuantRunwayProjectionResult:
+        if self.health.status == "healthy" and self.status == "UNAVAILABLE":
+            raise ValueError(
+                "healthy runway projections cannot be unavailable"
+            )
+        if self.health.status == "empty" and self.status != "UNAVAILABLE":
+            raise ValueError("empty runway projections must be unavailable")
+        if self.health.status not in {"healthy", "empty"}:
+            raise ValueError("runway projections support healthy or empty states")
+        return self
+
+
+class QuantRiskDrawdownResult(QuantToolResultEnvelope, HistoricalDrawdownAnalysis):
+    reporting_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    health: QuantHealth
+    input_source: Literal["ledger", "explicit", "mixed"]
+
+    @model_validator(mode="after")
+    def validate_drawdown_method_health(self) -> QuantRiskDrawdownResult:
+        if self.calculation_method == "benchmark_estimate":
+            if self.health.status != "partial" or not self.source_issues:
+                raise ValueError(
+                    "benchmark drawdown estimates require partial health and "
+                    "source issues"
+                )
+        elif self.health.status != "healthy":
+            raise ValueError(
+                "observed or no-position drawdown results require healthy status"
+            )
+        return self
+
+
+class QuantPrepayVsInvestResult(QuantToolResultEnvelope):
+    reporting_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    health: QuantHealth
+    prepay_npv: FiniteNumber
+    invest_npv: FiniteNumber
+    prepay_irr_percent: FiniteNumber
+    invest_irr_percent: FiniteNumber
+    recommendation: Literal["prepay", "invest"]
+    net_benefit_invest_over_prepay: FiniteNumber
+    investment_final_value: FiniteNumber
+    calculation_method: Literal["npv_monthly_cash_flow"]
+    assumption_source: Literal["explicit"]
+
+    @model_validator(mode="after")
+    def validate_valuation_health(self) -> QuantPrepayVsInvestResult:
+        if self.health.status != "healthy":
+            raise ValueError("deterministic valuation results must be healthy")
+        net_benefit = Decimal(str(self.net_benefit_invest_over_prepay))
+        expected_net_benefit = Decimal(str(self.invest_npv)) - Decimal(
+            str(self.prepay_npv)
+        )
+        if abs(net_benefit - expected_net_benefit) > Decimal("0.01"):
+            raise ValueError("valuation net benefit differs from the two NPVs")
+        expected_recommendation = "invest" if net_benefit > 0 else "prepay"
+        if self.recommendation != expected_recommendation:
+            raise ValueError("valuation recommendation differs from signed net benefit")
+        if Decimal(str(self.investment_final_value)) < 0:
+            raise ValueError("investment final value cannot be negative")
+        return self
+
+
+class QuantMacroIndicatorsResult(QuantToolResultEnvelope):
+    reporting_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    health: QuantHealth
+    observations: list[MacroObservation]
+    source: Literal["openbb", "unavailable"]
+    retrieved_at: str
+    source_issues: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_provider_availability(self) -> QuantMacroIndicatorsResult:
+        try:
+            retrieved_at = datetime.fromisoformat(
+                self.retrieved_at.replace("Z", "+00:00")
+            )
+        except ValueError as exc:
+            raise ValueError("macro retrieved_at must be an ISO timestamp") from exc
+        if retrieved_at.tzinfo is None:
+            raise ValueError("macro retrieved_at must include a timezone")
+
+        metric_ids = [observation.metric_id for observation in self.observations]
+        if len(metric_ids) != len(set(metric_ids)):
+            raise ValueError("macro observations must contain unique metric ids")
+        available_count = len(metric_ids)
+        if self.source == "unavailable":
+            if (
+                available_count
+                or self.health.status != "unavailable"
+                or not self.source_issues
+            ):
+                raise ValueError(
+                    "an unavailable macro provider requires a reason and cannot "
+                    "publish values"
+                )
+        elif available_count == 3:
+            if self.health.status != "healthy":
+                raise ValueError("complete macro indicators require healthy status")
+        elif available_count:
+            if self.health.status != "partial" or not self.source_issues:
+                raise ValueError(
+                    "incomplete macro indicators require partial health and "
+                    "source issues"
+                )
+        else:
+            raise ValueError(
+                "a named macro provider must publish at least one indicator"
+            )
+        return self
+
+
+class QuantBurnObservation(_StrictQuantModel):
+    period: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    burn: FiniteNumber = Field(ge=0)
+    transaction_count: int = Field(ge=0)
+
+
+class QuantBurnStatsResult(QuantToolResultEnvelope):
+    reporting_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    health: QuantHealth
+    input_source: Literal["ledger"]
+    cash_flow_window: QuantCashFlowWindow
+    observation_count: int = Field(ge=0)
+    source_transaction_count: int = Field(ge=0)
+    observations: list[QuantBurnObservation]
+    mean: FiniteNumber
+    median: FiniteNumber
+    std: FiniteNumber
+    mad: FiniteNumber
+    volatility: Literal["Unknown", "Very High", "High", "Moderate", "Low"]
+
+    @model_validator(mode="after")
+    def validate_burn_source_health(self) -> QuantBurnStatsResult:
+        if self.observation_count < 1:
+            raise ValueError("burn statistics require at least one observation")
+        if self.observation_count != len(self.observations):
+            raise ValueError("burn observation count differs from source series")
+        if self.source_transaction_count != sum(
+            observation.transaction_count for observation in self.observations
+        ):
+            raise ValueError("burn transaction count differs from source series")
+        expected_status = (
+            "empty" if self.source_transaction_count == 0 else "healthy"
+        )
+        if self.health.status != expected_status:
+            raise ValueError("ledger burn health differs from source activity")
+        for name in ("mean", "median", "std", "mad"):
+            if Decimal(str(getattr(self, name))) < 0:
+                raise ValueError(f"burn statistic {name} cannot be negative")
+        return self
+
+
 _RESULT_MODELS: dict[str, type[QuantToolResultEnvelope]] = {
     "quant_deep_scan": QuantDeepScanResult,
     "quant_get_balance": QuantBalanceResult,
@@ -564,7 +751,14 @@ _RESULT_MODELS: dict[str, type[QuantToolResultEnvelope]] = {
     "quant_analyze_drawdown": QuantDrawdownResult,
     "quant_account_snapshot": QuantAccountSnapshotResult,
     "quant_eval_formula": QuantFormulaResults,
+    "cashflow_project_runway": QuantRunwayProjectionResult,
+    "risk_analyze_drawdown": QuantRiskDrawdownResult,
+    "valuation_prepay_vs_invest": QuantPrepayVsInvestResult,
+    "market_macro_indicators": QuantMacroIndicatorsResult,
+    "scoring_burn_stats": QuantBurnStatsResult,
 }
+
+NORMALIZED_QUANT_TOOL_NAMES = frozenset(_RESULT_MODELS)
 
 
 def validate_quant_tool_result(
@@ -630,6 +824,7 @@ def make_quant_query_scope(
 
 
 __all__ = [
+    "NORMALIZED_QUANT_TOOL_NAMES",
     "QuantCategoryRange",
     "QuantToolQueryScope",
     "QuantToolResultEnvelope",

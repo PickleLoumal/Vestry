@@ -219,7 +219,6 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
     "cashflow_project_runway": ToolEvidenceConfig(
         extractors=(extract_runway_projection_evidence,),
         summary="Runway projection",
-        source_override="calc",
     ),
     "cashflow_simulate_life_event": ToolEvidenceConfig(
         extractors=(extract_life_event_evidence,),
@@ -269,7 +268,6 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
     "scoring_burn_stats": ToolEvidenceConfig(
         extractors=(extract_burn_stats_evidence,),
         summary="Burn rate statistics",
-        source_override="quant",
     ),
     "travel_budget_builder": ToolEvidenceConfig(
         extractors=(extract_travel_evidence,),

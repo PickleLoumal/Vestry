@@ -37,6 +37,7 @@ from vestry.application.services.proposal_models import (
     validate_grouped_proposal_tool_result,
 )
 from vestry.application.services.quant_tool_contract import (
+    NORMALIZED_QUANT_TOOL_NAMES,
     quant_tool_output_schema,
     validate_quant_tool_result,
 )
@@ -70,6 +71,7 @@ from vestry.orchestrator.tools.model_projection import (
     project_formula_for_model,
     project_goal_result_for_model,
     project_merchant_spending_summary_for_model,
+    project_normalized_financial_result_for_model,
     project_subscriptions_for_model,
     project_transactions_query_for_model,
     project_upcoming_payments_for_model,
@@ -1386,23 +1388,42 @@ _CASHFLOW_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "liquid_assets": {
                     "type": "number",
+                    "minimum": 0,
                     "description": (
                         "Override: current liquid assets in the Settings reporting currency."
                     ),
                 },
                 "monthly_income": {
                     "type": "number",
-                    "description": "Override: avg monthly income.",
+                    "minimum": 0,
+                    "description": (
+                        "Override: average monthly income in the Settings reporting "
+                        "currency."
+                    ),
                 },
                 "monthly_expense": {
                     "type": "number",
-                    "description": "Override: avg monthly expense.",
+                    "minimum": 0,
+                    "description": (
+                        "Override: average monthly expense in the Settings reporting "
+                        "currency."
+                    ),
                 },
                 "monthly_burn": {
                     "type": "number",
-                    "description": "Optional: override burn rate if different from expense.",
+                    "minimum": 0,
+                    "description": (
+                        "Optional monthly net-outflow override in the Settings reporting "
+                        "currency."
+                    ),
+                },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
                 },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -1568,16 +1589,29 @@ _RISK_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "portfolio_holdings": {
                     "type": "object",
-                    "additionalProperties": {"type": "number"},
+                    "minProperties": 1,
+                    "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[A-Z0-9][A-Z0-9.\\-=^_]{0,19}$",
+                    },
+                    "additionalProperties": {"type": "number", "minimum": 0},
                     "description": "Required allocation fractions per tradable symbol in the scenario set.",
                 },
                 "current_net_worth": {
                     "type": "number",
-                    "description": "Optional override; otherwise loaded from ledger net worth.",
+                    "minimum": 0,
+                    "description": (
+                        "Optional current net-worth base in the Settings reporting "
+                        "currency; otherwise loaded from the ledger."
+                    ),
                 },
                 "current_liquid_assets": {
                     "type": "number",
-                    "description": "Optional override; otherwise derived from ledger liquidity breakdown.",
+                    "minimum": 0,
+                    "description": (
+                        "Optional liquid-assets base in the Settings reporting currency; "
+                        "otherwise derived from the ledger liquidity breakdown."
+                    ),
                 },
                 "scenario": {
                     "type": "string",
@@ -1585,8 +1619,13 @@ _RISK_TOOLS: list[dict[str, Any]] = [
                     "default": "2020_covid",
                     "description": "Historical stress id (same naming as quant_analyze_drawdown).",
                 },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+                },
             },
-            "required": ["portfolio_holdings"],
+            "required": ["portfolio_holdings", "as_of"],
             "additionalProperties": False,
         },
     ),
@@ -1643,19 +1682,37 @@ _VALUATION_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "prepay_amount": {
                     "type": "number",
-                    "description": "Lump sum in account currency.",
+                    "exclusiveMinimum": 0,
+                    "description": "Lump sum in the Settings reporting currency.",
                 },
                 "mortgage_rate": {
                     "type": "number",
+                    "minimum": 0,
                     "description": "Annual mortgage rate in percent (e.g. 4.0 for 4% APR).",
                 },
                 "expected_return": {
                     "type": "number",
+                    "exclusiveMinimum": -1,
                     "description": "Expected annual investment return as decimal (0.07 = 7% per year).",
                 },
-                "years": {"type": "integer", "description": "Horizon in whole years."},
+                "years": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Horizon in whole years.",
+                },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+                },
             },
-            "required": ["prepay_amount", "mortgage_rate", "expected_return", "years"],
+            "required": [
+                "prepay_amount",
+                "mortgage_rate",
+                "expected_return",
+                "years",
+                "as_of",
+            ],
             "additionalProperties": False,
         },
     ),
@@ -1742,7 +1799,18 @@ _MARKET_TOOLS: list[dict[str, Any]] = [
         ),
         parameters={
             "type": "object",
-            "properties": {},
+            "properties": {
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": (
+                        "Required current ledger business date (YYYY-MM-DD). This tool "
+                        "does not serve historical macro observations; provider retrieval "
+                        "time is returned separately."
+                    ),
+                },
+            },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -1812,23 +1880,26 @@ _SCORING_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="scoring_burn_stats",
         description=(
-            "Descriptive stats on monthly burn (positive net outflow): mean, dispersion, "
-            "and volatility proxy. burn_series defaults from ledger cashflow when missing."
+            "Calculate burn mean, median, standard deviation, median absolute "
+            "deviation, and volatility from a bounded complete-month ledger window."
         ),
         parameters={
             "type": "object",
             "properties": {
-                "burn_series": {
-                    "type": "array",
-                    "items": {"type": "number"},
-                    "description": "Optional explicit burn per month; omit to derive from ledger net cashflow.",
-                },
                 "months": {
                     "type": "integer",
                     "default": 12,
-                    "description": "Months of ledger history when burn_series is omitted.",
+                    "minimum": 1,
+                    "maximum": 60,
+                    "description": "Number of complete ledger months to analyze.",
+                },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
                 },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -2129,6 +2200,10 @@ _EVIDENCE_ONLY_TOOL_NAMES = frozenset(
         "market_fx_rates",
         "market_macro_indicators",
         "market_historical_returns",
+        "cashflow_project_runway",
+        "risk_analyze_drawdown",
+        "valuation_prepay_vs_invest",
+        "scoring_burn_stats",
     }
 )
 _GOAL_READ_TOOL_NAMES = frozenset(
@@ -2180,7 +2255,7 @@ def _results_spec_for(name: str) -> ToolResultSpec:
             output_schema = budget_execution_output_schema()
             validate_output = validate_budget_execution_tool_output
             model_projector = project_budget_execution_for_model
-        elif name.startswith("quant_"):
+        elif name in NORMALIZED_QUANT_TOOL_NAMES:
             output_schema = quant_tool_output_schema(name)
             validate_output = _quant_output_validator(name)
             model_projector = {
@@ -2188,6 +2263,14 @@ def _results_spec_for(name: str) -> ToolResultSpec:
                 "quant_account_snapshot": project_account_snapshot_for_model,
                 "quant_eval_formula": project_formula_for_model,
             }.get(name)
+            if name in {
+                "cashflow_project_runway",
+                "risk_analyze_drawdown",
+                "valuation_prepay_vs_invest",
+                "market_macro_indicators",
+                "scoring_burn_stats",
+            }:
+                model_projector = project_normalized_financial_result_for_model
         else:
             output_schema = None
             validate_output = None
@@ -2229,6 +2312,13 @@ def _custom_tool_def(
         handler=handler,
         description_builder=description,
         catalog=ToolCatalogSpec(
+            contract_version={
+                "cashflow_project_runway": "2",
+                "risk_analyze_drawdown": "2",
+                "valuation_prepay_vs_invest": "2",
+                "market_macro_indicators": "2",
+                "scoring_burn_stats": "2",
+            }.get(name, "1"),
             open_input_schema_paths={
                 "cashflow_simulate_life_event": (
                     "$.properties.event_params",

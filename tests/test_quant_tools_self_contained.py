@@ -217,7 +217,7 @@ def test_spending_tool_schema_rejects_invalid_financial_inputs(
         validate_tool_arguments(tool_def, arguments)
 
 
-def test_runway_tool_does_not_advertise_unimplemented_cashflower_scenarios() -> None:
+def test_runway_contract_exposes_only_supported_inputs() -> None:
     import inspect
 
     from vestry.agents.quant.engines.cashflow import CashFlowEngine
@@ -253,16 +253,24 @@ class _StubSqlRepo:
                 "income": 10_000.0,
                 "expense": 6_000.0,
                 "net": 4_000.0,
+                "transaction_count": 2,
             },
             {
                 "period": "2026-02",
                 "income": 10_000.0,
                 "expense": 6_800.0,
                 "net": 3_200.0,
+                "transaction_count": 2,
             },
         ]
 
-    async def get_net_worth(self, avg_monthly_expense: float | None = None):
+    async def get_net_worth(
+        self,
+        avg_monthly_expense: float | None = None,
+        *,
+        as_of: date | None = None,
+    ):
+        _ = as_of
         coverage = (
             {
                 "state": "available",
@@ -344,8 +352,16 @@ class _StubSqlRepo:
 
 
 class _InstallmentBalanceRepo(_StubSqlRepo):
-    async def get_net_worth(self, avg_monthly_expense: float | None = None):
-        _ = avg_monthly_expense
+    async def get_reporting_currency(self) -> str:
+        return "HKD"
+
+    async def get_net_worth(
+        self,
+        avg_monthly_expense: float | None = None,
+        *,
+        as_of: date | None = None,
+    ):
+        _ = (avg_monthly_expense, as_of)
         return {
             "net_worth": 95_000.0,
             "total_assets": 120_000.0,
@@ -403,7 +419,10 @@ async def test_balance_as_of_is_executed_and_scoped_at_the_same_date() -> None:
             as_of: date | None = None,
         ):
             self.received_as_of = as_of
-            return await super().get_net_worth(avg_monthly_expense)
+            return await super().get_net_worth(
+                avg_monthly_expense,
+                as_of=as_of,
+            )
 
     repo = _HistoricalBalanceRepo()
     result = await build_quant_handlers(SimpleNamespace(sql_repo=repo))[
@@ -434,7 +453,6 @@ class _StubCashflowEngine:
 
         return RunwayProjection(
             base_scenario_months=12.0,
-            bankruptcy_probability=0.01,
             status="SAFE",
         )
 
@@ -464,7 +482,11 @@ async def test_cashflow_project_runway_impl_resolves_none_params_from_ledger() -
         sql_repo=_StubSqlRepo(), cashflow_engine=_StubCashflowEngine()
     )
 
-    out = await qt.cashflow_project_runway_impl(agent)
+    out = await qt.cashflow_project_runway_impl(
+        agent,
+        as_of="2026-08-14",
+        reporting_currency="USD",
+    )
     assert agent.cashflow_engine.last_kwargs is not None
     kw = agent.cashflow_engine.last_kwargs
     assert kw["liquid_assets"] == 200_000.0
@@ -531,7 +553,12 @@ async def test_scoring_burn_stats_impl_auto_series_from_ledger() -> None:
     se = _SE()
     agent = SimpleNamespace(sql_repo=_StubSqlRepo(), scoring_engine=se)
 
-    out = await qt.scoring_burn_stats_impl(agent, burn_series=None, months=6)
+    out = await qt.scoring_burn_stats_impl(
+        agent,
+        as_of="2026-08-14",
+        reporting_currency="USD",
+        months=6,
+    )
     assert se.series == [0.0, 0.0]  # max(-net, 0) for net positive months
     assert out["mean"] == 1.0
     assert out["reporting_currency"] == "USD"
@@ -544,6 +571,9 @@ async def test_quant_get_budget_diagnostics_impl_returns_fit_metrics(
     from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
 
     class _BudgetRepo(_StubSqlRepo):
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
+
         async def get_monthly_cashflow(self, months: int = 6, *, window=None):
             if window is not None:
                 months = window.months
@@ -717,9 +747,14 @@ async def test_expense_tool_compares_categories_across_equal_periods() -> None:
 
 @pytest.mark.asyncio
 async def test_balance_tool_marks_point_in_time_claim_limit() -> None:
-    from vestry.orchestrator.tools.handlers.quant import _contractualize_quant_result
+    from vestry.orchestrator.tools.handlers.financial import (
+        contractualize_financial_tool_result,
+        resolve_financial_tool_context,
+    )
 
-    out = await _contractualize_quant_result(
+    agent = SimpleNamespace(sql_repo=_StubSqlRepo())
+    context = await resolve_financial_tool_context(agent, as_of="2026-08-14")
+    out = contractualize_financial_tool_result(
         tool_name="quant_get_balance",
         arguments={},
         result={
@@ -731,7 +766,7 @@ async def test_balance_tool_marks_point_in_time_claim_limit() -> None:
                 "liquid_assets": 200_000.0,
             }
         },
-        quant_agent=SimpleNamespace(sql_repo=_StubSqlRepo()),
+        context=context,
     )
 
     assert out["claim_constraints"] == [
@@ -986,6 +1021,9 @@ async def test_empty_flow_breakdown_has_typed_empty_availability(
     from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
 
     class _EmptyFlowRepo(_StubSqlRepo):
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
+
         @staticmethod
         def _result() -> dict[str, object]:
             return {

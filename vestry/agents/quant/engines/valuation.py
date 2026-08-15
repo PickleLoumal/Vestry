@@ -287,10 +287,7 @@ class ValuationEngine:
             )
             prepay_cashflows[-1] += prepay_amount
             prepay_npv = float(npf.npv(discount_rate, prepay_cashflows))
-            try:
-                prepay_irr = float(npf.irr(prepay_cashflows)) * 12
-            except Exception:
-                prepay_irr = mortgage_rate / 100  # Fallback to mortgage rate
+            prepay_irr = float(npf.irr(prepay_cashflows)) * 12
 
         # === OPTION B: INVEST ===
         # Calculate NPV of investment returns
@@ -304,14 +301,30 @@ class ValuationEngine:
 
         # === COMPARISON ===
         recommendation = "invest" if invest_npv > prepay_npv else "prepay"
-        difference = abs(invest_npv - prepay_npv)
+        net_benefit_invest_over_prepay = invest_npv - prepay_npv
+        if not all(
+            math.isfinite(value)
+            for value in (
+                prepay_npv,
+                invest_npv,
+                prepay_irr,
+                invest_irr,
+                net_benefit_invest_over_prepay,
+                investment_value,
+            )
+        ):
+            raise ArithmeticError("valuation engine produced a non-finite result")
 
         return {
             "prepay_npv": round(prepay_npv, 2),
             "invest_npv": round(invest_npv, 2),
-            "prepay_irr": round(prepay_irr * 100, 2),  # As percentage
-            "invest_irr": round(invest_irr * 100, 2),  # As percentage
+            "prepay_irr_percent": round(prepay_irr * 100, 2),
+            "invest_irr_percent": round(invest_irr * 100, 2),
             "recommendation": recommendation,
-            "difference": round(difference, 2),
+            "net_benefit_invest_over_prepay": round(
+                net_benefit_invest_over_prepay, 2
+            ),
             "investment_final_value": round(investment_value, 2),
+            "calculation_method": "npv_monthly_cash_flow",
+            "assumption_source": "explicit",
         }

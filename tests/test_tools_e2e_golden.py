@@ -235,6 +235,8 @@ async def test_valuation_prepay_impl_end_to_end_evidence() -> None:
     agent = SimpleNamespace(valuation_engine=ValuationEngine(), sql_repo=_Repo())
     raw = await qt.valuation_prepay_vs_invest_impl(
         agent,
+        as_of="2026-08-14",
+        reporting_currency="HKD",
         prepay_amount=150_000.0,
         mortgage_rate=5.0,
         expected_return=0.09,

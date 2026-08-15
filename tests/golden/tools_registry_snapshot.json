@@ -1049,14 +1049,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "cashflow",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:ae88a742001aea3c97fcdab8ad8fc2037e9b7f5dc8f3b220e95b4c2960d7fb3b",
-        "tool_ref": "cashflow_project_runway@1"
+        "schema_digest": "sha256:39e6674f82d3bf80d76b5de2e2d9cf39f296a726eecb7d3b29c2d725ff05545f",
+        "tool_ref": "cashflow_project_runway@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1084,7 +1084,7 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
@@ -1095,23 +1095,35 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+              "format": "date",
+              "type": "string"
+            },
             "liquid_assets": {
               "description": "Override: current liquid assets in the Settings reporting currency.",
+              "minimum": 0,
               "type": "number"
             },
             "monthly_burn": {
-              "description": "Optional: override burn rate if different from expense.",
+              "description": "Optional monthly net-outflow override in the Settings reporting currency.",
+              "minimum": 0,
               "type": "number"
             },
             "monthly_expense": {
-              "description": "Override: avg monthly expense.",
+              "description": "Override: average monthly expense in the Settings reporting currency.",
+              "minimum": 0,
               "type": "number"
             },
             "monthly_income": {
-              "description": "Override: avg monthly income.",
+              "description": "Override: average monthly income in the Settings reporting currency.",
+              "minimum": 0,
               "type": "number"
             }
           },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -2280,14 +2292,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "market",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
-        "tool_ref": "market_macro_indicators@1"
+        "schema_digest": "sha256:cccfd6e4dda7bb1064c88dca4fb188edd11eab8b098b358d00a02e8aae722ddb",
+        "tool_ref": "market_macro_indicators@2"
       },
       "display": {
         "activity_surface": "work",
@@ -2325,7 +2337,16 @@
         "name": "market_macro_indicators",
         "parameters": {
           "additionalProperties": false,
-          "properties": {},
+          "properties": {
+            "as_of": {
+              "description": "Required current ledger business date (YYYY-MM-DD). This tool does not serve historical macro observations; provider retrieval time is returned separately.",
+              "format": "date",
+              "type": "string"
+            }
+          },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -6966,14 +6987,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "risk",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:f719fdeb57ad55711dd07f1754b9978a6988f9b01f4593ec1ae9da8448822b07",
-        "tool_ref": "risk_analyze_drawdown@1"
+        "schema_digest": "sha256:b824613170403e9ac9a1c63fcb3a0405a0d2d7f74de68403c054876a1a448fb5",
+        "tool_ref": "risk_analyze_drawdown@2"
       },
       "display": {
         "activity_surface": "work",
@@ -7001,7 +7022,7 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
@@ -7012,19 +7033,32 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+              "format": "date",
+              "type": "string"
+            },
             "current_liquid_assets": {
-              "description": "Optional override; otherwise derived from ledger liquidity breakdown.",
+              "description": "Optional liquid-assets base in the Settings reporting currency; otherwise derived from the ledger liquidity breakdown.",
+              "minimum": 0,
               "type": "number"
             },
             "current_net_worth": {
-              "description": "Optional override; otherwise loaded from ledger net worth.",
+              "description": "Optional current net-worth base in the Settings reporting currency; otherwise loaded from the ledger.",
+              "minimum": 0,
               "type": "number"
             },
             "portfolio_holdings": {
               "additionalProperties": {
+                "minimum": 0,
                 "type": "number"
               },
               "description": "Required allocation fractions per tradable symbol in the scenario set.",
+              "minProperties": 1,
+              "propertyNames": {
+                "pattern": "^[A-Z0-9][A-Z0-9.\\-=^_]{0,19}$",
+                "type": "string"
+              },
               "type": "object"
             },
             "scenario": {
@@ -7039,7 +7073,8 @@
             }
           },
           "required": [
-            "portfolio_holdings"
+            "portfolio_holdings",
+            "as_of"
           ],
           "type": "object"
         },
@@ -7351,14 +7386,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "scoring",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:43c896a7a4b79b23930e4c34bf79a00c71bb0198c68500940bb51f8e5394fdbd",
-        "tool_ref": "scoring_burn_stats@1"
+        "schema_digest": "sha256:c10fa86d617769e4e139d46f228995a285e58fe303a2e6532ac8554eef7f8edd",
+        "tool_ref": "scoring_burn_stats@2"
       },
       "display": {
         "activity_surface": "work",
@@ -7386,30 +7421,33 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Descriptive stats on monthly burn (positive net outflow): mean, dispersion, and volatility proxy. burn_series defaults from ledger cashflow when missing.",
+        "description": "Calculate burn mean, median, standard deviation, median absolute deviation, and volatility from a bounded complete-month ledger window.",
         "name": "scoring_burn_stats",
         "parameters": {
           "additionalProperties": false,
           "properties": {
-            "burn_series": {
-              "description": "Optional explicit burn per month; omit to derive from ledger net cashflow.",
-              "items": {
-                "type": "number"
-              },
-              "type": "array"
+            "as_of": {
+              "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+              "format": "date",
+              "type": "string"
             },
             "months": {
               "default": 12,
-              "description": "Months of ledger history when burn_series is omitted.",
+              "description": "Number of complete ledger months to analyze.",
+              "maximum": 60,
+              "minimum": 1,
               "type": "integer"
             }
           },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -8277,14 +8315,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "valuation",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:7d4faa8069db515bf8426c2f4574da63bc75e1f72951336b772370d762526a49",
-        "tool_ref": "valuation_prepay_vs_invest@1"
+        "schema_digest": "sha256:50887100a5bc6d04dc1674d976242c13d2cc29b83565150f8b1d6f8b053ce80f",
+        "tool_ref": "valuation_prepay_vs_invest@2"
       },
       "display": {
         "activity_surface": "work",
@@ -8312,7 +8350,7 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
@@ -8323,20 +8361,29 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+              "format": "date",
+              "type": "string"
+            },
             "expected_return": {
               "description": "Expected annual investment return as decimal (0.07 = 7% per year).",
+              "exclusiveMinimum": -1,
               "type": "number"
             },
             "mortgage_rate": {
               "description": "Annual mortgage rate in percent (e.g. 4.0 for 4% APR).",
+              "minimum": 0,
               "type": "number"
             },
             "prepay_amount": {
-              "description": "Lump sum in account currency.",
+              "description": "Lump sum in the Settings reporting currency.",
+              "exclusiveMinimum": 0,
               "type": "number"
             },
             "years": {
               "description": "Horizon in whole years.",
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -8344,7 +8391,8 @@
             "prepay_amount",
             "mortgage_rate",
             "expected_return",
-            "years"
+            "years",
+            "as_of"
           ],
           "type": "object"
         },

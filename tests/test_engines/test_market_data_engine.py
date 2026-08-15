@@ -21,6 +21,38 @@ from vestry.agents.quant.engines.market_data import MarketDataEngine
 from vestry.agents.quant.engines.models import MacroContext
 
 
+def _macro_observations() -> list[dict[str, object]]:
+    return [
+        {
+            "metric_id": "inflation_rate",
+            "value_ratio": 0.025,
+            "unit": "ratio",
+            "entity_id": "country:US",
+            "observation_date": "2026-07-01",
+            "provider": "openbb",
+            "source_key": "cpi_yoy_us",
+        },
+        {
+            "metric_id": "risk_free_rate",
+            "value_ratio": 0.045,
+            "unit": "ratio",
+            "entity_id": "instrument:US10Y",
+            "observation_date": "2026-08-13",
+            "provider": "openbb",
+            "source_key": "treasury_10y_us",
+        },
+        {
+            "metric_id": "gdp_growth",
+            "value_ratio": 0.02,
+            "unit": "ratio",
+            "entity_id": "country:US",
+            "observation_date": "2026-04-01",
+            "provider": "openbb",
+            "source_key": "gdp_real_growth_yoy_us",
+        },
+    ]
+
+
 @pytest.fixture
 def market_engine() -> MarketDataEngine:
     """Create MarketDataEngine without Scout integration."""
@@ -34,9 +66,8 @@ def market_engine_with_scout() -> MarketDataEngine:
     mock_scout.snapshot = AsyncMock(return_value={})
     mock_scout.fetch_macro_data = AsyncMock(
         return_value={
-            "cpi_latest": 0.025,
-            "treasury_10y": 0.045,
-            "gdp_latest": 0.02,
+            "observations": _macro_observations(),
+            "provider": "openbb",
         }
     )
     return MarketDataEngine(scout_sources=mock_scout)
@@ -180,29 +211,98 @@ class TestGetMacroIndicators:
     """Tests for macro indicator fetching."""
 
     @pytest.mark.asyncio
-    async def test_returns_macro_context(self, market_engine: MarketDataEngine):
+    async def test_returns_macro_context(
+        self,
+        market_engine: MarketDataEngine,
+        monkeypatch,
+    ):
         """Should return MacroContext model."""
+        monkeypatch.setattr(
+            "vestry.agents.quant.engines.market_data.obb",
+            None,
+        )
         result = await market_engine.get_macro_indicators()
         assert isinstance(result, MacroContext)
 
     @pytest.mark.asyncio
-    async def test_fallback_values(self, market_engine: MarketDataEngine):
-        """Should return fallback values when data unavailable."""
+    async def test_provider_failure_does_not_publish_constant_rates(
+        self,
+        market_engine: MarketDataEngine,
+        monkeypatch,
+    ):
+        """Unavailable providers must not masquerade constants as current data."""
+        monkeypatch.setattr(
+            "vestry.agents.quant.engines.market_data.obb",
+            None,
+        )
         result = await market_engine.get_macro_indicators()
-        
-        # Should return MacroContext (may have None values if OpenBB fails)
-        assert isinstance(result, MacroContext)
-        # If OpenBB is available but fails, values may be None
-        # If OpenBB is not available, should use defaults
-        # So we just check that it returns a valid MacroContext
+
+        assert result.source == "unavailable"
+        assert result.observations == []
+        assert result.source_issues == ["macro_provider_unavailable"]
 
     @pytest.mark.asyncio
     async def test_scout_integration(self, market_engine_with_scout: MarketDataEngine):
         """Should fetch from Scout when available."""
         result = await market_engine_with_scout.get_macro_indicators()
-        
-        assert result.inflation_rate == 0.025
-        assert result.risk_free_rate == 0.045
+
+        values = {
+            observation.metric_id: observation.value_ratio
+            for observation in result.observations
+        }
+        assert values["inflation_rate"] == 0.025
+        assert values["risk_free_rate"] == 0.045
+        assert result.source == "openbb"
+
+    @pytest.mark.asyncio
+    async def test_injected_macro_provider_is_the_single_execution_path(
+        self,
+        monkeypatch,
+    ) -> None:
+        scout = MagicMock()
+        scout.fetch_macro_data = AsyncMock(
+            return_value={
+                "provider": "openbb",
+                "retrieved_at": "2026-08-14T09:30:00+00:00",
+                "source_issues": ["missing_inflation_rate"],
+            }
+        )
+        engine = MarketDataEngine(scout_sources=scout)
+        monkeypatch.setattr(
+            engine,
+            "_fetch_macro_openbb",
+            MagicMock(side_effect=AssertionError("duplicate provider execution")),
+        )
+        monkeypatch.setattr(
+            "vestry.agents.quant.engines.market_data.obb",
+            object(),
+        )
+
+        result = await engine.get_macro_indicators()
+
+        assert result.source == "unavailable"
+        assert result.source_issues == [
+            "missing_inflation_rate",
+            "missing_risk_free_rate",
+            "missing_gdp_growth",
+        ]
+        scout.fetch_macro_data.assert_awaited_once_with()
+
+    @pytest.mark.asyncio
+    async def test_malformed_scout_payload_is_not_relabelled_as_provider_outage(
+        self,
+    ) -> None:
+        scout = MagicMock()
+        scout.fetch_macro_data = AsyncMock(
+            return_value={
+                "provider": "unknown-provider",
+                "observations": _macro_observations(),
+            }
+        )
+        engine = MarketDataEngine(scout_sources=scout)
+
+        with pytest.raises(RuntimeError, match="unsupported macro provider"):
+            await engine.get_macro_indicators()
 
     def test_openbb_adapter_uses_current_routes_fields_and_ratio_units(
         self,
@@ -218,12 +318,29 @@ class TestGetMacroIndicators:
             def to_df(self) -> pd.DataFrame:
                 return self._frame
 
-        cpi = MagicMock(return_value=_Result(pd.DataFrame({"value": [2.5]})))
+        cpi = MagicMock(
+            return_value=_Result(
+                pd.DataFrame(
+                    {"value": [0.025]},
+                    index=pd.to_datetime(["2026-07-01"]),
+                )
+            )
+        )
         treasury = MagicMock(
-            return_value=_Result(pd.DataFrame({"year_10": [4.25]}))
+            return_value=_Result(
+                pd.DataFrame(
+                    {"year_10": [0.0425]},
+                    index=pd.to_datetime(["2026-08-13"]),
+                )
+            )
         )
         gdp_real = MagicMock(
-            return_value=_Result(pd.DataFrame({"real_growth_yoy": [1.8]}))
+            return_value=_Result(
+                pd.DataFrame(
+                    {"real_growth_yoy": [0.018]},
+                    index=pd.to_datetime(["2026-04-01"]),
+                )
+            )
         )
         fake_obb = SimpleNamespace(
             economy=SimpleNamespace(
@@ -238,9 +355,16 @@ class TestGetMacroIndicators:
 
         result = market_engine._fetch_macro_openbb()
 
-        assert result.inflation_rate == pytest.approx(0.025)
-        assert result.risk_free_rate == pytest.approx(0.0425)
-        assert result.gdp_growth == pytest.approx(0.018)
+        assert {
+            observation.metric_id: observation.value_ratio
+            for observation in result.observations
+        } == pytest.approx(
+            {
+                "inflation_rate": 0.025,
+                "risk_free_rate": 0.0425,
+                "gdp_growth": 0.018,
+            }
+        )
         cpi.assert_called_once_with(country="united_states", transform="yoy")
         gdp_real.assert_called_once_with(country="united_states")
 
