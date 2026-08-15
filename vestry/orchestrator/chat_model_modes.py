@@ -21,10 +21,10 @@ _GLM_REASONING_EFFORT_ALIASES = {
 }
 # DeepSeek V4's stable API exposes low/high/max. The provider accepts the
 # compatibility spellings medium/xhigh as high.
-_DEEPSEEK_REASONING_EFFORTS = ("none", "low", "high", "max")
+_DEEPSEEK_REASONING_EFFORTS = ("low", "high", "max")
 _DEEPSEEK_REASONING_EFFORT_SET = frozenset(_DEEPSEEK_REASONING_EFFORTS)
 _DEEPSEEK_REASONING_EFFORT_ALIASES = {
-    "none": "none",
+    "none": "low",
     "low": "low",
     "medium": "high",
     "high": "high",
@@ -74,7 +74,7 @@ def _deepseek_mode(
         provider=ProviderName.DEEPSEEK,
         provider_model=provider_model,
         label=label,
-        thinking=reasoning_effort != "none",
+        thinking=True,
         reasoning_effort=reasoning_effort,
     )
 
