@@ -1,7 +1,8 @@
 # Session-Derived Decision Precedence
 
 This is a compact provenance ledger for reusable decisions consolidated from
-the restored July 21-25, 2026 Vestry sessions. It is not a task transcript.
+the restored July 21-25 and August 13-14, 2026 Vestry sessions. It is not a task
+transcript.
 When two rules conflict, the later decision below is authoritative unless the
 current user says otherwise.
 
@@ -10,7 +11,9 @@ current user says otherwise.
 1. [July 21, 2026](#july-21-2026)
 2. [July 22, 2026](#july-22-2026)
 3. [July 25, 2026](#july-25-2026)
-4. [Superseded conclusions at a glance](#superseded-conclusions-at-a-glance)
+4. [August 13, 2026](#august-13-2026)
+5. [August 14, 2026](#august-14-2026)
+6. [Superseded conclusions at a glance](#superseded-conclusions-at-a-glance)
 
 ## July 21, 2026
 
@@ -185,6 +188,59 @@ current user says otherwise.
   valid recent fix compatibly instead of reverting it while addressing a new
   case.
 
+## August 13, 2026
+
+### 15:57-18:03 — Complete product slices, not feature-deficient MVPs
+
+- A “first version” may have a narrow product boundary, but every journey inside
+  that boundary must be complete. Do not use version language to omit required
+  persistence, edit/delete behavior, retry/idempotency, conflict handling,
+  offline degradation, or the canonical downstream write path.
+- Reuse the existing Vestry ledger, account/category identity, and transaction
+  write semantics. A mobile inbox, sync control plane, or other new edge may
+  carry commands and receipts, but it must not become a second ledger.
+- Product scope and implementation completeness are separate decisions: keep
+  the boundary clear while fully implementing the chosen path.
+
+### 18:03-23:12 — Root-cause review and consolidated upgrades
+
+- Verify that each reported defect exists at the real producer/contract/runtime
+  seam before fixing it, then repair the earliest owner rather than a downstream
+  symptom.
+- A complete upgrade extends the existing canonical Module and migrates its
+  consumers. Do not add a second registry, evidence path, engine, schema,
+  projector, compatibility wrapper, or fallback implementation.
+- Remove obsolete legacy and shadow paths after migration. Backward
+  compatibility is justified only by an identified external consumer, not by
+  generalized caution.
+- Normalize state, names, input/output contracts, and failure semantics across
+  the full slice. Stability comes from those invariants, not from overly
+  defensive branches that silently accept contradictory internal states.
+- Use TDD when requested and at the production seam, one real failure at a time.
+  Do not multiply near-identical helper tests or treat red-green ceremony as the
+  definition of completeness.
+- Follow substantial implementation with a separate standard code-review pass
+  that checks architecture, semantic correctness, concurrency, persistence,
+  regressions, obsolete paths, and unnecessary defenses.
+
+## August 14, 2026
+
+### 03:11-05:31 — Source-faithful UI work and real state ownership
+
+- When the task explicitly requires one-to-one parity with a reference
+  implementation, inspect the real source, geometry, motion, and state changes.
+  Do not layer visual patches over an approximation and continue calling it
+  one-to-one.
+- Reuse Vestry's existing shared component or component library when it already
+  owns the same interaction. Reuse means shared behavior and state ownership,
+  not copying its Tailwind classes into another local component.
+- Drive loading, Working, completed, hover, and animation branches from real
+  product state. Remove demo controls or manual branches that merely simulate a
+  state the runtime already owns.
+- Fix backend-owned data and comparison semantics at the backend contract, then
+  project them through generated types. Do not ship a frontend-only calculation
+  patch for a server-owned metric.
+
 ## Superseded Conclusions At A Glance
 
 - GLM 5-7s is a hard lower bound -> superseded by controlled TTFT evidence.
@@ -208,3 +264,11 @@ current user says otherwise.
   evidence integrity itself is corrupted.
 - A duplicated bounded alias/value closure is needed to make Qwen cite numbers
   reliably -> superseded by the single canonical snapshot/compiler path.
+- “First version” permits an incomplete journey inside the selected scope ->
+  superseded; narrow the boundary, then complete the full path within it.
+- Parallel internal implementations are safer during a complete upgrade ->
+  superseded; migrate the canonical owner and remove the shadow path unless a
+  named external compatibility contract requires a bounded bridge.
+- More guards and more tests inherently make a fix safer -> superseded;
+  stability comes from normalized ownership and proportional production-seam
+  validation.

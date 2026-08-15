@@ -295,13 +295,28 @@ Build Vestry as a quiet, dense, desktop financial workspace:
   three-column grid (`minmax(0,1fr)`, `minmax(120px,160px)`, `auto`); its header
   and rows span the parent grid and inherit those tracks with `subgrid`. Never
   attach `subgrid` rows to a non-grid parent or patch the resulting squeeze with
-  child offsets.
+  child offsets. Rows show Goal title, updated date, and the icon-only Goal risk
+  indicator. Do not repeat lifecycle status or render a metric thumbnail in the
+  library row; lifecycle remains available through the index filters.
 - Each Goal opens its own `/goals/:goalId` workspace. The detail shell follows
   the recovered Site detail layout: `max-w-3xl`, title/metadata and preview,
   then the compact Settings / Analytics toolbar above a bordered separator.
 - Settings uses the recovered grouped form hierarchy: General, Goal definition,
   Danger zone, and an end-aligned Save action. Preserve the real Goal mutation
   and lifecycle contracts behind those controls.
+- Goal funding uses the shared ordinary transfer composer, including a freely
+  editable amount, but preview and submission remain Goal-owned commands. A
+  funding occurrence is identified by canonical Goal ID, occurrence key, and
+  transaction ID; never reconstruct Goal history from an account's generic
+  transfer list.
+- Deposit history renders only Goal contribution occurrences. Existing-account
+  bindings may opt into counting the physical account balance toward progress
+  (on by default); virtual bindings never do. Do not add attributed funding on
+  top of an included account balance.
+- Rebinding offers exactly three outcomes: move Goal-attributed funds to the new
+  account, return them to their original source accounts, or cancel. Never move
+  unrelated account balance, and never leave old attributed funds behind while
+  silently routing future contributions elsewhere.
 - Analytics is the only Goal surface that plots metric history. It uses the
   shared page-level `PeriodSelector`, a `h-72` time-series card, and a compact
   metric/current/baseline table. The chart consumes `/goals/{id}/metric-series`:

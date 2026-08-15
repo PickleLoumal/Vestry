@@ -9,12 +9,13 @@ financial analysis.
 1. [One user turn is one durable intent](#one-user-turn-is-one-durable-intent)
 2. [Preparation is user-visible work](#preparation-is-user-visible-work)
 3. [Event contract and transport parity](#event-contract-and-transport-parity)
-4. [Frozen JSON checkpoints and events](#frozen-json-checkpoints-and-events)
-5. [First delta and stream batching](#first-delta-and-stream-batching)
-6. [Answer preview and completion](#answer-preview-and-completion)
-7. [Context compaction](#context-compaction)
-8. [Tool and Working row invariants](#tool-and-working-row-invariants)
-9. [Runtime validation](#runtime-validation)
+4. [Canonical replay and read cursors](#canonical-replay-and-read-cursors)
+5. [Frozen JSON checkpoints and events](#frozen-json-checkpoints-and-events)
+6. [First delta and stream batching](#first-delta-and-stream-batching)
+7. [Answer preview and completion](#answer-preview-and-completion)
+8. [Context compaction](#context-compaction)
+9. [Tool and Working row invariants](#tool-and-working-row-invariants)
+10. [Runtime validation](#runtime-validation)
 
 ## One User Turn Is One Durable Intent
 
@@ -124,6 +125,28 @@ VestryLoop / ModelToolLoop
   must not execute the continuation twice.
 - Unknown/new events degrade safely without corrupting the transcript.
 
+## Canonical Replay And Read Cursors
+
+Reconnection, imported replicas, history hydration, and the resident active
+turn must reconcile against one durable active-turn boundary.
+
+- The server-owned active turn is authoritative. Replay may rebuild earlier
+  rows, but a replay-only tail must not replace, settle, or duplicate the live
+  active row.
+- Reconcile stable run/turn identities after replay. Settle orphaned replay-only
+  tails only when the authoritative active-turn state proves they are no longer
+  active; do not create an extra follower Working row.
+- Ordering and unread attention use persisted server sequences, not local array
+  position, render time, or an optimistic client guess.
+- Keep a pending read cursor until the server acknowledges the same or a later
+  position. On reconnect, resend the highest unacknowledged cursor. Do not clear
+  unread state merely because the request was sent.
+- Ignore an older acknowledgement after a newer pending cursor exists. A later
+  acknowledgement may satisfy all earlier positions.
+- Automation rerun uses the canonical attempt-session identity and queues a new
+  server-owned run in the same Chat session. It must not fork a second Chat;
+  ordinary Chat regenerate behavior remains separate.
+
 ## Frozen JSON Checkpoints And Events
 
 `TurnContextSnapshot`, durable intent frontiers, and permission checkpoints use
@@ -225,10 +248,15 @@ Compaction is part of the durable intent, not a new user turn.
   frontier atomically before pruning earlier events.
 - Replay only committed alias frontiers. A partial compaction attempt must not
   become resumable history.
-- Carry forward the exact active user request, completed-work summary,
-  unresolved work, model-visible evidence working set, tool/permission state,
-  and provider continuation. Keep the full Evidence ledger durable outside the
-  prompt projection.
+- Carry forward the exact active user request as fixed model-visible input,
+  outside the retained-message budget, together with the completed-work
+  summary, unresolved work, model-visible evidence working set, and
+  tool/permission state. The checkpoint capsule stores the request digest and
+  Evidence/tool references, not a second copy of financial text or quantities.
+  Keep the full Evidence ledger durable outside the prompt projection.
+- Preserve provider continuation until the compaction checkpoint commits, then
+  start one fresh provider chain from the replacement history; continuation
+  identifiers from the superseded context window must not cross that boundary.
 - Reuse the active provider model/reasoning options and the canonical streaming
   retry path. Do not install a compaction-only thinking mode, output cap, or
   second retry loop.
@@ -243,6 +271,14 @@ Compaction is part of the durable intent, not a new user turn.
 ## Tool And Working Row Invariants
 
 - One logical tool call renders one row from preparation through result.
+- Tool result status is derived from the typed invocation outcome. Do not infer
+  execution, rollback, retryability, or publication from arbitrary output keys.
+- Permission denial emits a blocked outcome with `execution_state=not_started`
+  and `side_effect_state=none`; its provider payload remains the permission
+  protocol response.
+- A post-execution publication block leaves the row and audit trail explicit:
+  the handler completed and write side effects may exist even though model/UI
+  result publication was suppressed.
 - Permission, continuation, retry, and hydration merge into that row.
 - The newest active row is visible and animated; completed rows do not shimmer.
 - Ordering follows causal event order, not asynchronous response arrival alone.
@@ -280,6 +316,8 @@ For a runtime change, cover the smallest relevant set:
 - frozen checkpoint metadata restores mentions, provider options, grants, and
   trigger evidence without tuple/`mappingproxy` leakage;
 - WebSocket live projection and reconnect replay;
+- authoritative active-row reconciliation across replay/imported replicas;
+- delayed, superseding, and reconnect read-cursor acknowledgements;
 - live transcript versus history hydration parity;
 - preview-to-final replacement;
 - atomic compaction checkpoint/frontier commit, UTF-8 truncation, committed

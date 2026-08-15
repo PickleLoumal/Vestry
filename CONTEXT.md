@@ -214,3 +214,19 @@ snapshot; changes in transitive services require an explicit tool
 `contract_version` advance. Durable frontiers persist the normalized tool-pool
 request so an evolving route such as onboarding resumes from the latest
 compiled snapshot rather than reconstructing an earlier admission view.
+
+## Tool invocation outcome
+
+A Tool invocation outcome is the immutable result of one invocation policy
+pipeline. It records separately whether the handler started or completed,
+whether side effects are impossible, possible, or uncertain, whether result
+publication was allowed or suppressed, and whether the next action is model
+repair, runtime retry, reconciliation, or ordinary continuation. Output and
+evidence validation happen after the physical handler boundary and therefore
+must never be reported as non-execution or rollback. The canonical result,
+model projection, UI projection, public audit record, telemetry preview, and
+durable replay envelope are projections of this one outcome. Exception class
+names and messages are internal telemetry only and never enter model- or
+user-visible summaries. Durable tool results carry the versioned outcome
+envelope, and the Tool execution snapshot includes the invocation-pipeline
+revision so an older envelope cannot resume under new semantics.

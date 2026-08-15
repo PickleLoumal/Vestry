@@ -11,10 +11,11 @@ of working rather than a catalog of one-off fixes.
 3. [Establish the real source of truth](#establish-the-real-source-of-truth)
 4. [Trace a hypothesis across layers](#trace-a-hypothesis-across-layers)
 5. [Fix the owning contract](#fix-the-owning-contract)
-6. [Implement, replay, review](#implement-replay-review)
-7. [Proportional testing, not redundant TDD](#proportional-testing-not-redundant-tdd)
-8. [Research-backed intervention gates](#research-backed-intervention-gates)
-9. [Review checklist](#review-checklist)
+6. [Complete upgrade, consolidation, and stability](#complete-upgrade-consolidation-and-stability)
+7. [Implement, replay, review](#implement-replay-review)
+8. [Proportional testing, not redundant TDD](#proportional-testing-not-redundant-tdd)
+9. [Research-backed intervention gates](#research-backed-intervention-gates)
+10. [Review checklist](#review-checklist)
 
 ## Outcome First
 
@@ -124,6 +125,53 @@ Do not expand scope merely because adjacent code is imperfect. If the defect
 reveals a broader shared contract, name the expansion and keep it tied to the
 same user-visible failure.
 
+## Complete Upgrade, Consolidation, And Stability
+
+Treat “complete fix”, “complete upgrade”, “fully optimize”, and equivalent user
+instructions as acceptance requirements. They do not authorize an unbounded
+rewrite, but they do rule out a deliberately incomplete “first version” inside
+the agreed boundary.
+
+Before implementation, define the bounded completion path:
+
+```text
+authoritative input / state
+  -> canonical owner and contract
+  -> every in-scope execution and persistence path
+  -> every live and restored consumer
+  -> obsolete path removal
+  -> focused regression and realistic replay
+```
+
+Apply these rules:
+
+- Upgrade the existing canonical Module or component system. Do not create a
+  parallel registry, engine, schema family, cache, projector, renderer, or
+  retry path merely because adding a new path is locally easier.
+- Migrate all in-scope consumers in the same slice. Search for the old symbol,
+  old contract shape, legacy branch, fallback, and duplicated business rule
+  before declaring completion.
+- Delete superseded adapters, wrappers, compatibility aliases, and shadow
+  implementations once their consumers move. Keep a bridge only for a named
+  external contract with an owner, removal condition, and expiry.
+- Normalize one vocabulary, state machine, schema, and failure meaning across
+  layers. A wrapper that translates between two internal meanings is technical
+  debt, not standardization.
+- Derive stability from explicit state, single ownership, idempotency, bounded
+  concurrency, and observable failures. Do not add catch-all exception paths,
+  speculative retries, permissive schema fallbacks, or impossible-state guards
+  that hide the first divergent owner.
+- Duplicate validation is justified only when distinct trust boundaries need
+  the same invariant—for example provider input validation plus a shared
+  domain-engine invariant. Both layers must express the same rule; neither may
+  silently coerce invalid input into a different meaning.
+
+When an exact reference implementation is part of the task, read its actual
+source and state transitions before editing. Reuse the repository's existing
+shared primitive where it represents the same contract. Do not approximate the
+reference with accumulated CSS/branch patches or describe a look-alike as
+one-to-one parity.
+
 ### Immutable JSON is one owning contract
 
 When an internal snapshot crosses `TurnExecutionContext`, durable-frontier,
@@ -154,7 +202,9 @@ successful serialization.
 
 ## Implement, Replay, Review
 
-Use this sequence for substantial fixes:
+Use this sequence for substantial fixes. Capture a regression before the fix
+when the failure has a stable owning seam or the user explicitly asks for TDD;
+do not force a red-green ceremony onto pure copy or visual tuning.
 
 1. Reproduce the user-visible failure or capture the failing boundary.
 2. Add a focused regression at the seam that actually failed.
@@ -177,6 +227,7 @@ in-scope implementation and validation remain.
 “No redundant TDD” means avoid ceremony and duplicate tests; it does not mean
 shipping a changed contract without a regression seam.
 
+- TDD is a diagnostic and contract tool, not a universal implementation ritual.
 - Add one test that reproduces the real failure at its owning boundary.
 - Extend it only for materially different failure modes or transport paths.
 - Do not add many near-identical unit tests for every helper branch.
@@ -248,6 +299,13 @@ Hard rules:
 - [ ] The active runtime and data source were identified.
 - [ ] The first divergent layer is supported by evidence.
 - [ ] The fix owns the shared invariant rather than one symptom.
+- [ ] A complete-upgrade request was not reduced to a partial first version.
+- [ ] The existing canonical owner was upgraded instead of creating a parallel
+      subsystem.
+- [ ] Superseded internal wrappers, fallbacks, and shadow paths were removed or
+      have a named external consumer and explicit removal condition.
+- [ ] Defensive branches map to real trust boundaries or observed failures and
+      do not conceal invalid internal state.
 - [ ] No pre-existing dirty hunk was overwritten.
 - [ ] Compatibility behavior is intentional, not accidental debt.
 - [ ] Serialization happens at an external boundary, not prematurely inside
