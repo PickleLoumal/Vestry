@@ -154,21 +154,17 @@ async def test_goal_binding_proposal_uses_shared_typed_actionability(
                 goal_id="goal-1",
                 goal_title="Emergency fund",
                 action=action,
-                funding_mode=(
-                    "existing" if action == "unbind" else funding_mode
-                ),
+                funding_mode=("existing" if action == "unbind" else funding_mode),
                 plan_currency="HKD",
-                selected_account_id=(
-                    "account-new" if action != "unbind" else None
-                ),
+                selected_account_id=("account-new" if action != "unbind" else None),
                 selected_account_name=(
                     "Reserve account" if action != "unbind" else None
                 ),
-                selected_account_currency=(
-                    "HKD" if action != "unbind" else None
-                ),
+                selected_account_currency=("HKD" if action != "unbind" else None),
                 current_binding_revision=binding_revision,
                 current_funding_amount=Decimal("0.00"),
+                current_attributed_amount=Decimal("0.00"),
+                current_funding_source_revision="source-revision-1",
                 expected_state={
                     "definition_revision_id": "revision-1",
                     "lifecycle_state": "paused",
@@ -183,9 +179,7 @@ async def test_goal_binding_proposal_uses_shared_typed_actionability(
         store=InMemoryProposalStore(),
         executors={},
     )
-    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(
-        proposal_service
-    )
+    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
     arguments: dict[str, Any] = {
         "action": action,
         "goal_id": "goal-1",
@@ -197,6 +191,8 @@ async def test_goal_binding_proposal_uses_shared_typed_actionability(
         )
     if action != "bind":
         arguments["reason"] = "Move the funding relationship."
+    if action == "rebind":
+        arguments["funds_disposition"] = "transfer"
 
     result = await handlers["propose_goal_funding_binding_change"](
         arguments,
@@ -223,9 +219,9 @@ async def test_goal_binding_proposal_uses_shared_typed_actionability(
             "goal_id": "goal-1",
             "action": action,
             "funding_mode": funding_mode,
-            "existing_account_id": (
-                "account-new" if action != "unbind" else None
-            ),
+            "existing_account_id": ("account-new" if action != "unbind" else None),
+            "include_account_balance": None,
+            "funds_disposition": ("transfer" if action == "rebind" else None),
         }
     ]
 
@@ -239,9 +235,7 @@ async def test_bind_reason_is_rejected_with_the_exact_runtime_field_path() -> No
         store=InMemoryProposalStore(),
         executors={},
     )
-    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(
-        proposal_service
-    )
+    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
     raw_handler = handlers["propose_goal_funding_binding_change"]
     runtime_handler = build_runtime_tool_handlers(
         custom_tool_handlers={
@@ -253,15 +247,17 @@ async def test_bind_reason_is_rejected_with_the_exact_runtime_field_path() -> No
         ),
     )["propose_goal_funding_binding_change"]
 
-    output = await runtime_handler(
-        {
-            "action": "bind",
-            "goal_id": "goal-1",
-            "funding_mode": "virtual",
-            "reason": "This field belongs only to rebind or unbind.",
-        },
-        call_id="call-bind-reason-contract",
-    )
+    output = (
+        await runtime_handler(
+            {
+                "action": "bind",
+                "goal_id": "goal-1",
+                "funding_mode": "virtual",
+                "reason": "This field belongs only to rebind or unbind.",
+            },
+            call_id="call-bind-reason-contract",
+        )
+    ).public_payload()
 
     assert output["error_type"] == "tool_contract_validation"
     assert output["validation_path"] == "$.reason"
@@ -277,9 +273,7 @@ async def test_bind_reason_is_rejected_with_the_exact_runtime_field_path() -> No
 def test_bind_reason_is_rejected_by_the_public_tool_schema_at_reason() -> None:
     tool_def = ToolDef(
         name="propose_goal_funding_binding_change",
-        input_schema=goal_proposal_input_schema(
-            "propose_goal_funding_binding_change"
-        ),
+        input_schema=goal_proposal_input_schema("propose_goal_funding_binding_change"),
         handler=None,
     )
 
@@ -337,9 +331,7 @@ def test_goal_funding_public_union_reports_the_owned_field(
 ) -> None:
     tool_def = ToolDef(
         name="propose_goal_funding_binding_change",
-        input_schema=goal_proposal_input_schema(
-            "propose_goal_funding_binding_change"
-        ),
+        input_schema=goal_proposal_input_schema("propose_goal_funding_binding_change"),
         handler=None,
     )
 
@@ -526,9 +518,9 @@ async def test_goal_create_revision_rotates_key_once_and_retry_reuses_it(
             }
         },
     )
-    edited_key = edited.require_revision(
-        edited.items[0].current_revision_id
-    ).payload["idempotency_key"]
+    edited_key = edited.require_revision(edited.items[0].current_revision_id).payload[
+        "idempotency_key"
+    ]
     assert edited_key != original_key
 
     approved = await service.approve_all(group_id, actor="actor-1")

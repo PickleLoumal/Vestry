@@ -31,6 +31,11 @@ vi.mock('@/components/transactions/api', () => ({
   }),
 }))
 
+vi.mock('@/components/accounts/AccountIdentityPicker', () => ({
+  uniqueRealAssetAccounts: () => [],
+  AccountIdentityPicker: () => <div>Funding account picker</div>,
+}))
+
 import { GoalFundingBindingDialog } from './GoalFundingBindingDialog'
 import type { Goal } from './api'
 
@@ -86,6 +91,7 @@ describe('GoalFundingBindingDialog', () => {
       goal_id: 'goal-trip',
       binding: {
         funding_mode: 'virtual',
+        include_account_balance: false,
         idempotency_key: expect.any(String),
         expected_state: {
           definition_revision_id: 'goal-trip-definition',
@@ -112,6 +118,8 @@ describe('GoalFundingBindingDialog', () => {
           current_balance: '0',
         },
         current_amount: '0',
+        attributed_amount: '0',
+        include_account_balance: false,
         status: 'below_target',
         source_breakdown: [],
         availability: 'available',
@@ -162,5 +170,51 @@ describe('GoalFundingBindingDialog', () => {
     })
     expect(mocks.bind).not.toHaveBeenCalled()
     expect(mocks.rebind).not.toHaveBeenCalled()
+  })
+
+  it('offers the two atomic rebind outcomes plus cancel', () => {
+    const boundGoal: Goal = {
+      ...goal,
+      funding: {
+        binding_revision: 2,
+        funding_mode: 'virtual',
+        funding_account: {
+          id: 'goal-trip-account',
+          name: 'Japan trip account',
+          currency_code: 'JPY',
+          is_virtual: true,
+          current_balance: '5000',
+        },
+        current_amount: '5000',
+        attributed_amount: '5000',
+        include_account_balance: false,
+        status: 'below_target',
+        source_breakdown: [],
+        availability: 'available',
+        as_of: '2026-08-14',
+        captured_at: '2026-08-14T00:00:00Z',
+        source_record_key: 'goal-funding-progress:goal-trip:2',
+        source_revision: 'funding-revision-2',
+        scope_payload: {
+          scope_kind: 'goal_funding_progress',
+          ledger_id: 'ledger-1',
+          goal_id: 'goal-trip',
+          definition_revision_id: 'goal-trip-definition',
+          binding_revision: 2,
+          funding_account_id: 'goal-trip-account',
+          currency: 'JPY',
+          as_of: '2026-08-14',
+          evaluator_version: 'goal-funding-progress@1',
+        },
+        scope_fingerprint: 'scope-2',
+        evaluator_version: 'goal-funding-progress@1',
+      },
+    }
+
+    render(<GoalFundingBindingDialog goal={boundGoal} action="rebind" onClose={vi.fn()} />)
+
+    expect(screen.getByRole('button', { name: 'Move to new account' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Return to sources' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
   })
 })

@@ -12,6 +12,7 @@ export interface CurrencyAmountInputProps {
   amount: string
   onCurrencyChange: (currency: string) => void
   onAmountChange: (amount: string) => void
+  onAmountBlur?: () => void
   amountInputRef?: Ref<HTMLInputElement>
   amountAriaLabel?: string
   amountAriaInvalid?: boolean
@@ -44,6 +45,7 @@ export function CurrencyAmountInput({
   amount,
   onCurrencyChange,
   onAmountChange,
+  onAmountBlur,
   amountInputRef,
   amountAriaLabel = 'Amount',
   amountAriaInvalid,
@@ -114,6 +116,7 @@ export function CurrencyAmountInput({
           aria-invalid={amountAriaInvalid}
           value={amount}
           onChange={(event) => onAmountChange(event.target.value)}
+          onBlur={onAmountBlur}
           placeholder={amountPlaceholder ?? formatCurrencyAmountForWire(0, normalizedCurrency)}
           step={amountInputStep}
           required={required}

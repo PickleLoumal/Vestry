@@ -1084,10 +1084,10 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
         "evidence": [
             {
                 **MaterializedToolEvidence(
+                    model_ref=refs[handle.evidence_id],
                     handle=handle,
                     item=evidence_by_id[handle.evidence_id],
                 ).model_dump(mode="json"),
-                "model_ref": refs[handle.evidence_id],
             }
             for handle in handles
         ],
@@ -1344,10 +1344,10 @@ async def test_transaction_query_binds_multiple_unique_amounts_and_date_total(
         "evidence": [
             {
                 **MaterializedToolEvidence(
+                    model_ref=f"v{position}",
                     handle=handle,
                     item=evidence_by_id[handle.evidence_id],
                 ).model_dump(mode="json"),
-                "model_ref": f"v{position}",
             }
             for position, handle in enumerate(handles, start=1)
         ],

@@ -452,7 +452,7 @@ def test_ledger_read_tools_register_as_read_only() -> None:
     for name in names:
         tool_def = registry.get_tool_def(name)
         assert tool_def is not None
-        assert tool_def.semantics.is_read_only(None) is True
+        assert tool_def.is_read_only is True
         assert tool_def.display.collapse_kind == "read"
     transaction_tool = registry.get_tool_def("ledger_transactions_query")
     assert transaction_tool is not None
@@ -620,10 +620,12 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
         custom_tool_handlers=ledger_read_handlers.build_ledger_read_handlers(),
         attribution_run=attribution_run,
     )
-    output = await handlers["ledger_credit_card_payment_options_read"](
-        {"as_of": "2026-06-10"},
-        call_id="call-card-payment-options",
-    )
+    output = (
+        await handlers["ledger_credit_card_payment_options_read"](
+            {"as_of": "2026-06-10"},
+            call_id="call-card-payment-options",
+        )
+    ).public_payload()
 
     labels = [entry["item"]["label"] for entry in output["evidence"]]
     assert "HSBC Pulse remaining due" in labels
@@ -792,7 +794,9 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
         attribution_run=attribution_run,
     )
 
-    output = await handlers["ledger_card_statement_read"]({}, call_id="call-card")
+    output = (
+        await handlers["ledger_card_statement_read"]({}, call_id="call-card")
+    ).public_payload()
 
     labels = [entry["item"]["label"] for entry in output["evidence"]]
     assert labels == [
@@ -1303,7 +1307,9 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
             }
             else {}
         )
-        output = await handlers[tool_name](arguments, call_id=f"call-{index}")
+        output = (
+            await handlers[tool_name](arguments, call_id=f"call-{index}")
+        ).public_payload()
         assert output.get("evidence"), (tool_name, output)
 
     evidence = attribution_run.freeze().evidence
@@ -1382,9 +1388,7 @@ async def test_merchant_spending_tool_pins_range_and_emits_evidence(
                 "next_cursor": None,
                 "has_more": False,
                 "excluded_unidentified_count": 0,
-                "currency_totals": [
-                    {"currency": "HKD", "amount": "50.00", "count": 2}
-                ],
+                "currency_totals": [{"currency": "HKD", "amount": "50.00", "count": 2}],
                 "merchants": [merchant],
             }
 

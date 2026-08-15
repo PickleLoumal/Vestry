@@ -1,4 +1,6 @@
+import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { BudgetPaceTickStrip } from '@/components/budgeting/MonthlyPaceCard'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { GoalCreateDialog } from '@/components/goals/GoalCreateDialog'
 import { GoalFundingActions } from '@/components/goals/GoalFundingActions'
@@ -6,6 +8,7 @@ import {
   type GoalFundingBindingAction,
   GoalFundingBindingDialog,
 } from '@/components/goals/GoalFundingBindingDialog'
+import { GoalFundingLedger } from '@/components/goals/GoalFundingLedger'
 import { GOAL_PRIORITY_OPTIONS } from '@/components/goals/GoalPriorityIcon'
 import { LinearGoalHealthStatus } from '@/components/goals/LinearGoalHealthStatus'
 import {
@@ -41,7 +44,6 @@ import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestryMultiSelection } from '@/components/ui/VestryMultiSelection'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
-import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import { VestryItemAlignedSelection } from '@/components/ui/vestry-selection-menu'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import {
@@ -111,26 +113,6 @@ function GoalPageError({ retry }: { retry: () => void }) {
       </Button>
     </div>
   )
-}
-
-function goalStatusDotClass(state: GoalLifecycleState) {
-  if (state === 'active') return 'bg-emerald-500'
-  if (state === 'paused') return 'bg-amber-500'
-  if (state === 'archived') return 'bg-zinc-300'
-  return 'bg-zinc-400'
-}
-
-function goalTrendDomain(points: MetricPoint[], baseline: number | null): [number, number] {
-  const values = points.flatMap((point) => (point.value === null ? [] : [point.value]))
-  if (baseline !== null) values.push(baseline)
-  const minimum = Math.min(...values)
-  const maximum = Math.max(...values)
-  if (!Number.isFinite(minimum) || !Number.isFinite(maximum)) return [0, 1]
-  if (minimum === maximum) {
-    const padding = Math.max(Math.abs(minimum) * 0.05, 1)
-    return [minimum - padding, maximum + padding]
-  }
-  return [minimum, maximum]
 }
 
 function goalTrendGradientOffset(points: MetricPoint[], baseline: number | null): number | null {
@@ -208,72 +190,6 @@ function GoalMetricTrendLine({
   )
 }
 
-function GoalPrimarySparkline({ goal }: { goal: Goal }) {
-  const primary =
-    goal.definition.factors.find(
-      (factor) => factor.enabled && factor.presentation_role === 'primary'
-    ) ?? goal.definition.factors.find((factor) => factor.enabled)
-  const seriesQuery = useGoalMetricSeries(primary ? goal.id : null, {
-    factorRuleIds: primary ? [primary.id] : [],
-  })
-  const points = buildMetricSeries(seriesQuery.data, primary)
-  const baseline = goalDecimalToNumber(primary?.healthy_boundary)
-
-  if (seriesQuery.isLoading) {
-    return <span className="h-1.5 w-[88px] shrink-0 animate-pulse rounded-full bg-zinc-100" />
-  }
-  if (!primary || points.filter((point) => point.value !== null).length < 2) {
-    return (
-      <span
-        className="flex h-7 w-[88px] shrink-0 items-center justify-center text-xs text-zinc-300"
-        aria-label={primary ? `No ${primary.label} trend data` : 'No primary metric trend data'}
-      >
-        —
-      </span>
-    )
-  }
-  return (
-    <figure
-      className="h-7 w-[88px] shrink-0 overflow-visible"
-      role="img"
-      aria-label={`${primary.label} trend`}
-      data-baseline-value={baseline ?? undefined}
-    >
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={points} margin={{ top: 2, right: 2, bottom: 2, left: 2 }}>
-          <XAxis dataKey="date" hide />
-          <YAxis hide domain={goalTrendDomain(points, baseline)} />
-          <GoalMetricTrendLine
-            points={points}
-            baseline={baseline}
-            color={CODEX_CHART_BLUE}
-            strokeWidth={1.75}
-            activeDot={false}
-            layerByBaseline
-          />
-        </LineChart>
-      </ResponsiveContainer>
-    </figure>
-  )
-}
-
-function GoalStatusPill({ state }: { state: GoalLifecycleState }) {
-  return (
-    <VestryStatusPill
-      tone="muted"
-      icon={
-        <span
-          className={`size-1.5 shrink-0 rounded-full ${goalStatusDotClass(state)}`}
-          aria-hidden
-        />
-      }
-      className="h-5 shrink-0 gap-1.5 px-2 py-0 text-[11px] leading-none font-normal capitalize text-zinc-600"
-    >
-      {state}
-    </VestryStatusPill>
-  )
-}
-
 function GoalLibraryRow({ goal }: { goal: Goal }) {
   return (
     <Link
@@ -288,11 +204,8 @@ function GoalLibraryRow({ goal }: { goal: Goal }) {
       <span className="pointer-events-none relative z-10 text-xs leading-[18px] text-zinc-500 tabular-nums">
         {formatUpdated(goal.updated_at)}
       </span>
-      <span className="pointer-events-none relative z-10 flex min-w-0 items-center">
-        <GoalPrimarySparkline goal={goal} />
-      </span>
       <span className="relative z-10 flex min-w-0 items-center justify-end">
-        <GoalStatusPill state={goal.lifecycle_state} />
+        <LinearGoalHealthStatus health={goal.assessment?.health} showLabel={false} />
       </span>
     </Link>
   )
@@ -385,7 +298,7 @@ export default function GoalsPage() {
               containerClassName="mt-5"
             />
 
-            <div className="mt-7 grid grid-cols-[minmax(0,1fr)_92px_104px_104px] gap-x-4 @container">
+            <div className="mt-7 grid grid-cols-[minmax(0,1fr)_minmax(120px,160px)_auto] gap-x-4 @container">
               {portfolio.isLoading ? (
                 <div
                   className="col-span-full h-12 animate-pulse rounded-xl bg-zinc-50"
@@ -1164,32 +1077,16 @@ function GoalFundingControls({
 
   return (
     <>
-      <GoalFundingActions goal={{ ...goal, funding }} />
+      <GoalFundingActions
+        goal={{ ...goal, funding }}
+        onChangeBinding={() => onBindingAction('rebind')}
+        onRemoveBinding={virtualFundsNeedRelease ? undefined : () => onBindingAction('unbind')}
+      />
       {virtualFundsNeedRelease ? (
         <p className="w-full text-xs leading-5 text-zinc-500">
-          Release all funds before changing or removing this funding account.
+          Release all funds before removing this funding account.
         </p>
-      ) : (
-        <>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => onBindingAction('rebind')}
-          >
-            Change binding
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="text-zinc-500"
-            onClick={() => onBindingAction('unbind')}
-          >
-            Remove binding
-          </Button>
-        </>
-      )}
+      ) : null}
     </>
   )
 }
@@ -1203,40 +1100,58 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
 
   const virtualFundsNeedRelease =
     funding?.funding_mode === 'virtual' && compareGoalDecimals(funding.current_amount, '0') === 1
+  const currentAmount = goalDecimalToNumber(funding?.current_amount)
+  const targetAmount = goalDecimalToNumber(plan.target_amount)
+  const fundingProgress =
+    currentAmount !== null && targetAmount !== null && targetAmount > 0
+      ? Math.min(100, Math.max(0, (currentAmount / targetAmount) * 100))
+      : null
+  const fundingAccountName = funding?.funding_account.name ?? 'No funding account bound'
 
   return (
     <section className="flex flex-col gap-3" aria-labelledby="goal-funding-heading">
-      <header className="px-2">
+      <header className="flex min-w-0 items-baseline gap-2 px-2">
         <h2
           id="goal-funding-heading"
-          className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+          className="shrink-0 text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
         >
           Funding
         </h2>
+        <span className="ms-auto flex min-w-0 items-center gap-1.5 text-right text-xs text-zinc-500">
+          {funding ? (
+            <AccountNetworkMark
+              account={funding.funding_account}
+              muted
+              iconSize={13}
+              className="size-3.5"
+            />
+          ) : null}
+          <span className="truncate text-zinc-900">{fundingAccountName}</span>
+        </span>
       </header>
       <div className="rounded-[16px] border border-zinc-200 bg-white px-4 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
-        <div className="flex flex-wrap items-start justify-between gap-5">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-zinc-900">
-              {funding?.funding_account.name ?? 'No funding account bound'}
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <GoalMetricValue
+            value={funding?.current_amount ?? null}
+            unit={plan.currency}
+            className="block text-base font-medium tabular-nums text-zinc-900"
+          />
+          {plan.target_amount ? (
+            <p className="text-xs text-zinc-500">
+              Target <GoalMetricValue value={plan.target_amount} unit={plan.currency} />
             </p>
-          </div>
-          <div className="text-right">
-            <GoalMetricValue
-              value={funding?.current_amount ?? null}
-              unit={plan.currency}
-              className="block text-base font-medium tabular-nums text-zinc-900"
-            />
-            {plan.target_amount ? (
-              <p className="mt-1 text-xs text-zinc-500">
-                Target <GoalMetricValue value={plan.target_amount} unit={plan.currency} />
-              </p>
-            ) : null}
-          </div>
+          ) : null}
         </div>
+        {fundingProgress !== null ? (
+          <BudgetPaceTickStrip
+            ratio={fundingProgress / 100}
+            progressbarLabel={`Funding progress for ${fundingAccountName}`}
+            className="mt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+          />
+        ) : null}
 
         {goal.lifecycle_state !== 'archived' ? (
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-4">
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <GoalFundingControls
               goal={goal}
               funding={funding}
@@ -1245,6 +1160,7 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
             />
           </div>
         ) : null}
+        {funding ? <GoalFundingLedger goal={goal} /> : null}
       </div>
       {bindingAction ? (
         <GoalFundingBindingDialog
@@ -1300,7 +1216,7 @@ function GoalAnalyticsPanel({
       <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="truncate text-xs text-zinc-500">Current value</div>
-          <div className="truncate text-base font-medium text-zinc-900">
+          <div className="flex min-h-6 items-end truncate text-base font-medium text-zinc-900">
             <GoalMetricValue
               value={current?.observation.canonical_value}
               unit={factor?.unit ?? ''}
@@ -1309,7 +1225,7 @@ function GoalAnalyticsPanel({
         </div>
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="truncate text-xs text-zinc-500">Health</div>
-          <div className="flex min-h-6 items-center">
+          <div className="flex min-h-6 items-end">
             <LinearGoalHealthStatus health={current?.health} />
           </div>
         </div>
@@ -1415,80 +1331,75 @@ function GoalAnalyticsPanel({
           </div>
         )}
       </section>
-      <section className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-zinc-200 p-4">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[480px] border-collapse text-start text-sm">
-            <thead className="border-b border-zinc-200 text-zinc-900">
-              <tr>
-                <th className="w-7/12 py-3 pe-4 ps-3 text-start font-medium" scope="col">
-                  <h2 className="text-sm font-medium">Metric</h2>
-                </th>
-                <th className="px-4 py-3 text-end font-medium" scope="col">
-                  Current
-                </th>
-                <th className="py-3 pe-3 ps-4 text-end font-medium" scope="col">
-                  Baseline
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {enabledFactors.map((item) => {
-                const assessment = goal.assessment?.factors.find(
-                  (candidate) => candidate.factor_rule_id === item.id
-                )
-                const selected = item.id === factor?.id
-                return (
-                  <tr
-                    key={item.id}
-                    aria-selected={selected}
-                    className={`cursor-pointer border-b border-zinc-200 transition-colors last:border-b-0 hover:bg-zinc-50/70 focus-within:bg-zinc-50 ${selected ? 'bg-zinc-50' : ''}`}
-                  >
-                    <td className="max-w-0 text-zinc-900">
-                      <button
-                        type="button"
-                        aria-label={`Show ${item.label} analytics`}
-                        aria-pressed={selected}
-                        className={`block w-full truncate py-3 pe-4 ps-3 text-start outline-none ${selected ? 'font-medium' : ''}`}
-                        onClick={() => setSelectedFactorId(item.id)}
-                      >
-                        {item.label}
-                      </button>
-                    </td>
-                    <td className="text-end text-zinc-500 tabular-nums">
-                      <button
-                        type="button"
-                        aria-label={`Show ${item.label} analytics from current value`}
-                        aria-pressed={selected}
-                        className="block w-full px-4 py-3 text-end outline-none"
-                        onClick={() => setSelectedFactorId(item.id)}
-                      >
-                        <GoalMetricValue
-                          value={assessment?.observation.canonical_value}
-                          unit={item.unit}
-                        />
-                      </button>
-                    </td>
-                    <td className="text-end text-zinc-500 tabular-nums">
-                      <button
-                        type="button"
-                        aria-label={`Show ${item.label} analytics from baseline`}
-                        aria-pressed={selected}
-                        className="block w-full py-3 pe-3 ps-4 text-end outline-none"
-                        onClick={() => setSelectedFactorId(item.id)}
-                      >
-                        <span className="inline-flex items-baseline justify-end gap-1">
-                          <span>{item.direction === 'at_least' ? '≥' : '≤'}</span>
-                          <GoalMetricValue value={item.healthy_boundary} unit={item.unit} />
-                        </span>
-                      </button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <div className="min-w-0 overflow-x-auto rounded-2xl border border-zinc-200/80 bg-white">
+        <table className="w-full min-w-[480px] border-collapse text-start text-sm">
+          <thead className="border-b border-zinc-200 text-zinc-900">
+            <tr>
+              <th className="w-7/12 py-3 pe-4 ps-3 text-start font-medium" scope="col">
+                <h2 className="text-sm font-medium">Metric</h2>
+              </th>
+              <th className="px-4 py-3 text-end font-medium" scope="col">
+                Current
+              </th>
+              <th className="py-3 pe-3 ps-4 text-end font-medium" scope="col">
+                Baseline
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {enabledFactors.map((item) => {
+              const assessment = goal.assessment?.factors.find(
+                (candidate) => candidate.factor_rule_id === item.id
+              )
+              const selected = item.id === factor?.id
+              return (
+                <tr
+                  key={item.id}
+                  aria-selected={selected}
+                  className={`cursor-pointer border-b border-zinc-200 transition-colors last:border-b-0 hover:bg-zinc-50/70 focus-within:bg-zinc-50 ${selected ? 'bg-zinc-50' : ''}`}
+                >
+                  <td className="max-w-0 text-zinc-900">
+                    <button
+                      type="button"
+                      aria-label={`Show ${item.label} analytics`}
+                      aria-pressed={selected}
+                      className={`block w-full truncate py-2 pe-4 ps-3 text-start outline-none ${selected ? 'font-medium' : ''}`}
+                      onClick={() => setSelectedFactorId(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  </td>
+                  <td className="text-end text-zinc-900 tabular-nums">
+                    <button
+                      type="button"
+                      aria-label={`Show ${item.label} analytics from current value`}
+                      aria-pressed={selected}
+                      className="block w-full px-4 py-2 text-end outline-none"
+                      onClick={() => setSelectedFactorId(item.id)}
+                    >
+                      <GoalMetricValue
+                        value={assessment?.observation.canonical_value}
+                        unit={item.unit}
+                      />
+                    </button>
+                  </td>
+                  <td className="text-end text-zinc-900 tabular-nums">
+                    <button
+                      type="button"
+                      aria-label={`Show ${item.label} analytics from baseline`}
+                      aria-pressed={selected}
+                      className="block w-full py-2 pe-3 ps-4 text-end outline-none"
+                      onClick={() => setSelectedFactorId(item.id)}
+                    >
+                      <GoalMetricValue value={item.healthy_boundary} unit={item.unit} />
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

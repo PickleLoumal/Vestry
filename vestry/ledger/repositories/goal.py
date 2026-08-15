@@ -31,17 +31,21 @@ from vestry.ledger.currencies import (
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
+    CurrentTransactionModel,
+    FxExecutionContextModel,
     GoalAssessmentSnapshotModel,
     GoalCommandReceiptModel,
     GoalDefinitionRevisionModel,
     GoalFactorRuleModel,
     GoalFundingBindingEventModel,
     GoalFundingBindingModel,
+    GoalFundingOccurrenceBindingModel,
     GoalFundingRuleModel,
     GoalFundingSourceModel,
     GoalLifecycleEventModel,
     GoalModel,
     LedgerModel,
+    TransactionSourceIdentityModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
@@ -572,6 +576,179 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             if row is None or row.ledger_id != ledger_id:
                 return None
             return await self._project_goal(session, ledger_id, row)
+
+    async def funding_history(self, goal_id: str) -> dict[str, Any] | None:
+        """Return the immutable, Goal-owned funding movement ledger."""
+
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            goal_uuid = self._coerce_uuid(goal_id)
+            goal = await session.get(GoalModel, goal_uuid)
+            if goal is None or goal.ledger_id != ledger_id:
+                return None
+            rows = (
+                (
+                    await session.execute(
+                        select(GoalFundingOccurrenceBindingModel)
+                        .where(
+                            GoalFundingOccurrenceBindingModel.ledger_id == ledger_id,
+                            GoalFundingOccurrenceBindingModel.goal_id == goal_uuid,
+                        )
+                        .order_by(
+                            GoalFundingOccurrenceBindingModel.created_at,
+                            GoalFundingOccurrenceBindingModel.id,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            transactions = (
+                (
+                    await session.execute(
+                        select(CurrentTransactionModel).where(
+                            CurrentTransactionModel.ledger_id == ledger_id,
+                            CurrentTransactionModel.id.in_(
+                                [row.transaction_id for row in rows]
+                            ),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+                if rows
+                else []
+            )
+            transaction_by_id = {row.id: row for row in transactions}
+            account_ids = {
+                account_id
+                for transaction in transactions
+                for account_id in (
+                    transaction.account_id,
+                    transaction.counter_account_id,
+                )
+                if account_id is not None
+            }
+            accounts = (
+                (
+                    await session.execute(
+                        select(AccountModel).where(
+                            AccountModel.ledger_id == ledger_id,
+                            AccountModel.id.in_(account_ids),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+                if account_ids
+                else []
+            )
+            account_by_id = {row.id: row for row in accounts}
+            journal_entry_ids = [row.journal_entry_id for row in transactions]
+            fx_rows = (
+                (
+                    await session.execute(
+                        select(FxExecutionContextModel).where(
+                            FxExecutionContextModel.ledger_id == ledger_id,
+                            FxExecutionContextModel.journal_entry_id.in_(
+                                journal_entry_ids
+                            ),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+                if journal_entry_ids
+                else []
+            )
+            fx_by_journal_id = {row.journal_entry_id: row for row in fx_rows}
+            movements: list[dict[str, Any]] = []
+            unavailable_occurrence_ids: list[str] = []
+            for occurrence in rows:
+                transaction = transaction_by_id.get(occurrence.transaction_id)
+                if transaction is None or transaction.counter_account_id is None:
+                    unavailable_occurrence_ids.append(str(occurrence.id))
+                    continue
+                source = account_by_id.get(transaction.account_id)
+                destination = account_by_id.get(transaction.counter_account_id)
+                if source is None or destination is None:
+                    unavailable_occurrence_ids.append(str(occurrence.id))
+                    continue
+                fx_context = fx_by_journal_id.get(transaction.journal_entry_id)
+                movements.append(
+                    {
+                        "occurrence_key": occurrence.occurrence_key,
+                        "movement_kind": occurrence.movement_kind,
+                        "binding_revision": occurrence.binding_revision,
+                        "transaction_id": str(transaction.id),
+                        "date": transaction.date,
+                        "amount": Decimal(transaction.amount),
+                        "currency": transaction.currency,
+                        "settled_amount": (
+                            Decimal(fx_context.settled_amount)
+                            if fx_context is not None
+                            else Decimal(transaction.amount)
+                        ),
+                        "settled_currency": (
+                            fx_context.settled_currency
+                            if fx_context is not None
+                            else transaction.currency
+                        ),
+                        "source_account_id": str(source.id),
+                        "source_account_name": source.name,
+                        "destination_account_id": str(destination.id),
+                        "destination_account_name": destination.name,
+                    }
+                )
+            movements.sort(
+                key=lambda movement: (
+                    movement["date"],
+                    movement["occurrence_key"],
+                )
+            )
+            as_of = ledger_business_date()
+            captured_at = datetime.now(timezone.utc)
+            evaluator_version = "goal-funding-history@1"
+            scope_payload = {
+                "scope_kind": "goal_funding_history",
+                "ledger_id": str(ledger_id),
+                "goal_id": str(goal_uuid),
+                "as_of": as_of.isoformat(),
+                "evaluator_version": evaluator_version,
+            }
+            source_record_key = f"goal-funding-history:{goal_uuid}"
+            source_revision = scope_fingerprint(
+                {
+                    "source_record_key": source_record_key,
+                    "movements": [
+                        {
+                            **movement,
+                            "date": movement["date"].isoformat(),
+                            "amount": format(movement["amount"], "f"),
+                            "settled_amount": format(
+                                movement["settled_amount"],
+                                "f",
+                            ),
+                        }
+                        for movement in movements
+                    ],
+                    "unavailable_occurrence_ids": unavailable_occurrence_ids,
+                }
+            )
+            return {
+                "goal_id": str(goal_uuid),
+                "movements": movements,
+                "availability": (
+                    "partial" if unavailable_occurrence_ids else "available"
+                ),
+                "as_of": as_of,
+                "captured_at": captured_at,
+                "source_record_key": source_record_key,
+                "source_revision": source_revision,
+                "scope_payload": scope_payload,
+                "scope_fingerprint": scope_fingerprint(scope_payload),
+                "evaluator_version": evaluator_version,
+            }
 
     async def active_funding_binding_owner(
         self,
@@ -1667,6 +1844,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 session=session,
                 ledger_id=ledger_id,
                 goal=goal,
+                binding=binding,
                 funding_account=account,
                 payload=payload,
                 idempotency_key=idempotency_key,
@@ -1812,9 +1990,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
             )
 
-            if binding.funding_mode == "virtual" and not transaction.get(
-                "idempotent_replay"
-            ):
+            if not transaction.get("idempotent_replay"):
                 source_rows = (
                     (
                         await session.execute(
@@ -1837,6 +2013,15 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 )
                 for row in source_rows:
                     row.outstanding_amount -= allocation[str(row.id)]
+                await self._record_funding_occurrence(
+                    session=session,
+                    ledger_id=ledger_id,
+                    goal=goal,
+                    binding_revision=binding.revision_number,
+                    occurrence_key=idempotency_key,
+                    movement_kind="release",
+                    transaction_id=str(transaction["transaction"]["id"]),
+                )
                 await session.flush()
 
             return {
@@ -2091,6 +2276,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             "funding_account_id": str(binding.funding_account_id),
             "funding_mode": binding.funding_mode,
             "currency": binding.currency,
+            "include_account_balance": bool(binding.include_account_balance),
             "active_binding": binding.active_binding,
             "revision_number": binding.revision_number,
         }
@@ -2174,11 +2360,12 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         session,
         ledger_id,
         binding: GoalFundingBindingModel,
+        allow_attributed_settlement: bool = False,
     ) -> AccountModel:
         account = await session.get(AccountModel, binding.funding_account_id)
         if account is None or account.ledger_id != ledger_id:
             raise ValueError("Goal funding account not found")
-        if binding.funding_mode == "virtual":
+        if binding.funding_mode == "virtual" and not allow_attributed_settlement:
             balances = await compute_account_balances(
                 session=session,
                 ledger_id=ledger_id,
@@ -2249,6 +2436,11 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 payload=payload,
             )
             revision_number = (binding.revision_number + 1) if binding else 1
+            include_account_balance = (
+                bool(payload.get("include_account_balance", True))
+                if str(payload["funding_mode"]) == "existing"
+                else False
+            )
             if binding is None:
                 binding = GoalFundingBindingModel(
                     goal_id=goal.id,
@@ -2256,6 +2448,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                     funding_account_id=account.id,
                     funding_mode=str(payload["funding_mode"]),
                     currency=account.currency,
+                    include_account_balance=include_account_balance,
                     revision_number=revision_number,
                     active_binding=True,
                 )
@@ -2264,6 +2457,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 binding.funding_account_id = account.id
                 binding.funding_mode = str(payload["funding_mode"])
                 binding.currency = account.currency
+                binding.include_account_balance = include_account_balance
                 binding.revision_number = revision_number
                 binding.active_binding = True
                 binding.closed_at = None
@@ -2331,10 +2525,23 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 binding=binding,
                 expected_state=dict(payload.get("expected_state") or {}),
             )
+            current_funding = (
+                await self._funding_by_goal_id(session, ledger_id, [goal])
+            ).get(str(goal.id))
+            if current_funding is None:
+                raise ValueError("Goal funding projection is unavailable")
+            if str(payload.get("expected_funding_source_revision") or "") != str(
+                current_funding.get("source_revision") or ""
+            ):
+                raise GoalCommandStateConflictError(
+                    "Goal funding changed after this rebind was prepared; "
+                    "refresh and try again"
+                )
             old_account = await self._assert_binding_can_close(
                 session=session,
                 ledger_id=ledger_id,
                 binding=binding,
+                allow_attributed_settlement=True,
             )
             previous = self._binding_snapshot(binding)
             plan = await self._current_funding_plan(session, goal)
@@ -2353,9 +2560,37 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             ):
                 raise ValueError("Rebind must select a different funding binding")
             revision_number = binding.revision_number + 1
+            source_rows = (
+                (
+                    await session.execute(
+                        select(GoalFundingSourceModel).where(
+                            GoalFundingSourceModel.goal_id == goal.id,
+                            GoalFundingSourceModel.outstanding_amount > 0,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            await self._settle_rebind_funds(
+                session=session,
+                ledger_id=ledger_id,
+                goal=goal,
+                old_account=old_account,
+                new_account=account,
+                next_binding_revision=revision_number,
+                source_rows=list(source_rows),
+                disposition=str(payload.get("funds_disposition") or ""),
+                idempotency_key=str(payload.get("idempotency_key") or ""),
+            )
             binding.funding_account_id = account.id
             binding.funding_mode = next_mode
             binding.currency = account.currency
+            binding.include_account_balance = (
+                bool(payload.get("include_account_balance", True))
+                if next_mode == "existing"
+                else False
+            )
             binding.revision_number = revision_number
             binding.closed_at = None
             if previous["funding_mode"] == "virtual":
@@ -2369,6 +2604,214 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                     previous_binding_json=previous,
                     current_binding_json=self._binding_snapshot(binding),
                     reason=payload.get("reason"),
+                )
+            )
+            await session.flush()
+            result = await self._project_goal(session, ledger_id, goal)
+            return await self._complete_command(
+                session=session,
+                receipt=receipt,
+                goal_id=goal.id,
+                result=result,
+            )
+
+    async def _settle_rebind_funds(
+        self,
+        *,
+        session,
+        ledger_id,
+        goal: GoalModel,
+        old_account: AccountModel,
+        new_account: AccountModel,
+        next_binding_revision: int,
+        source_rows: list[GoalFundingSourceModel],
+        disposition: str,
+        idempotency_key: str,
+    ) -> None:
+        if disposition not in {"transfer", "return"}:
+            raise ValueError("funds_disposition must be transfer or return")
+        outstanding = sum(
+            (Decimal(row.outstanding_amount) for row in source_rows),
+            start=Decimal("0"),
+        )
+        if outstanding <= 0:
+            return
+        balances = await compute_account_balances(
+            session=session,
+            ledger_id=ledger_id,
+            accounts=[old_account],
+        )
+        if outstanding > balances.get(old_account.id, Decimal("0")):
+            raise ValueError(
+                "Funding account balance is below its Goal-attributed balance; "
+                "reconcile before changing the funding account"
+            )
+
+        title = await self._goal_title(session, goal)
+        if disposition == "transfer":
+            occurrence_key = f"{idempotency_key}:migration"
+            transfer_payload = {
+                "transaction_type": "transfer",
+                "amount": outstanding,
+                "currency": old_account.currency,
+                "date": ledger_business_date().isoformat(),
+                "description": f"Move {title} funding",
+                "source_account_id": str(old_account.id),
+                "destination_account_id": str(new_account.id),
+                "source_type": "goal",
+                "source_id": str(goal.id),
+                "source_occurrence_id": occurrence_key,
+                "idempotency_key": occurrence_key,
+                "exclude_from_budget": True,
+                "exclude_from_ei": True,
+            }
+            transfer_payload = await self._with_transfer_settlement(
+                session=session,
+                ledger_id=ledger_id,
+                payload=transfer_payload,
+                source_account=old_account,
+                destination_account=new_account,
+                allow_system_quote=True,
+            )
+            result = await LedgerTransactionModule(ledger_id=str(ledger_id)).create(
+                transfer_payload,
+                session=session,
+                ledger_id=ledger_id,
+            )
+            await self._record_funding_occurrence(
+                session=session,
+                ledger_id=ledger_id,
+                goal=goal,
+                binding_revision=next_binding_revision,
+                occurrence_key=occurrence_key,
+                movement_kind="migration",
+                transaction_id=str(result["transaction"]["id"]),
+            )
+            return
+
+        for source_row in source_rows:
+            if source_row.source_account_id is None:
+                raise ValueError(
+                    "Original source account is unavailable for "
+                    f"{source_row.source_account_name}"
+                )
+            destination = await session.get(
+                AccountModel,
+                source_row.source_account_id,
+                with_for_update=True,
+            )
+            if (
+                destination is None
+                or destination.ledger_id != ledger_id
+                or destination.type != "asset"
+                or destination.is_system
+            ):
+                raise ValueError(
+                    "Original source account is unavailable for "
+                    f"{source_row.source_account_name}"
+                )
+            occurrence_key = f"{idempotency_key}:return:{source_row.id}"
+            return_payload = {
+                "transaction_type": "transfer",
+                "amount": Decimal(source_row.outstanding_amount),
+                "currency": old_account.currency,
+                "date": ledger_business_date().isoformat(),
+                "description": f"Return {title} funding",
+                "source_account_id": str(old_account.id),
+                "destination_account_id": str(destination.id),
+                "source_type": "goal",
+                "source_id": str(goal.id),
+                "source_occurrence_id": occurrence_key,
+                "idempotency_key": occurrence_key,
+                "exclude_from_budget": True,
+                "exclude_from_ei": True,
+            }
+            return_payload = await self._with_transfer_settlement(
+                session=session,
+                ledger_id=ledger_id,
+                payload=return_payload,
+                source_account=old_account,
+                destination_account=destination,
+                allow_system_quote=True,
+            )
+            result = await LedgerTransactionModule(ledger_id=str(ledger_id)).create(
+                return_payload,
+                session=session,
+                ledger_id=ledger_id,
+            )
+            await self._record_funding_occurrence(
+                session=session,
+                ledger_id=ledger_id,
+                goal=goal,
+                binding_revision=next_binding_revision,
+                occurrence_key=occurrence_key,
+                movement_kind="return",
+                transaction_id=str(result["transaction"]["id"]),
+            )
+            source_row.outstanding_amount = Decimal("0")
+
+    async def set_funding_balance_inclusion(
+        self,
+        goal_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            goal = await session.get(
+                GoalModel,
+                self._coerce_uuid(goal_id),
+                with_for_update=True,
+            )
+            if goal is None or goal.ledger_id != ledger_id:
+                return None
+            receipt, replay = await self._begin_command(
+                session=session,
+                ledger_id=ledger_id,
+                idempotency_key=str(payload.get("idempotency_key") or ""),
+                command_kind="funding_balance_inclusion",
+                command_payload={
+                    "goal_id": goal_id,
+                    "include_account_balance": bool(
+                        payload.get("include_account_balance")
+                    ),
+                    "expected_state": dict(payload.get("expected_state") or {}),
+                },
+            )
+            if replay is not None:
+                return replay
+            if goal.lifecycle_state == "archived":
+                raise ValueError("Archived Goals cannot change funding settings")
+            binding = await self._active_funding_binding(
+                session,
+                goal.id,
+                for_update=True,
+            )
+            if binding is None:
+                raise ValueError("Goal has no active funding binding")
+            self._assert_expected_operational_state(
+                goal=goal,
+                binding=binding,
+                expected_state=dict(payload.get("expected_state") or {}),
+            )
+            if binding.funding_mode != "existing":
+                raise ValueError(
+                    "Virtual Goal accounts always use Goal-attributed funds"
+                )
+            next_value = bool(payload.get("include_account_balance"))
+            if binding.include_account_balance == next_value:
+                raise ValueError("Balance inclusion setting is unchanged")
+            previous = self._binding_snapshot(binding)
+            binding.include_account_balance = next_value
+            binding.revision_number += 1
+            session.add(
+                GoalFundingBindingEventModel(
+                    goal_id=goal.id,
+                    ledger_id=ledger_id,
+                    revision_number=binding.revision_number,
+                    event_type="balance_inclusion_changed",
+                    previous_binding_json=previous,
+                    current_binding_json=self._binding_snapshot(binding),
+                    reason="Changed Goal account balance inclusion",
                 )
             )
             await session.flush()
@@ -2461,6 +2904,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         session,
         ledger_id,
         goal: GoalModel,
+        binding: GoalFundingBindingModel,
         funding_account: AccountModel,
         payload: dict[str, Any],
         idempotency_key: str,
@@ -2531,9 +2975,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             session=session,
             ledger_id=ledger_id,
         )
-        if funding_account.system_purpose != "goal_funding" or result.get(
-            "idempotent_replay"
-        ):
+        if result.get("idempotent_replay"):
             return result
         credited = self._to_decimal(
             result.get("transaction", {}).get("settled_amount")
@@ -2558,8 +3000,71 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             session.add(source_row)
         source_row.contributed_amount += credited
         source_row.outstanding_amount += credited
+        await self._record_funding_occurrence(
+            session=session,
+            ledger_id=ledger_id,
+            goal=goal,
+            binding_revision=binding.revision_number,
+            occurrence_key=idempotency_key,
+            movement_kind="contribution",
+            transaction_id=str(result["transaction"]["id"]),
+        )
         await session.flush()
         return result
+
+    async def _record_funding_occurrence(
+        self,
+        *,
+        session,
+        ledger_id,
+        goal: GoalModel,
+        binding_revision: int,
+        occurrence_key: str,
+        movement_kind: str,
+        transaction_id: str,
+    ) -> GoalFundingOccurrenceBindingModel:
+        transaction_uuid = self._coerce_uuid(transaction_id)
+        existing = await session.scalar(
+            select(GoalFundingOccurrenceBindingModel).where(
+                GoalFundingOccurrenceBindingModel.transaction_id == transaction_uuid
+            )
+        )
+        if existing is not None:
+            if (
+                existing.goal_id != goal.id
+                or existing.occurrence_key != occurrence_key
+                or existing.movement_kind != movement_kind
+                or existing.binding_revision != binding_revision
+            ):
+                raise GoalIdempotencyConflictError(
+                    "Goal funding occurrence identity conflicts with an existing "
+                    "transaction"
+                )
+            return existing
+        identity = await session.scalar(
+            select(TransactionSourceIdentityModel).where(
+                TransactionSourceIdentityModel.ledger_id == ledger_id,
+                TransactionSourceIdentityModel.transaction_id == transaction_uuid,
+                TransactionSourceIdentityModel.provider == "goal",
+                TransactionSourceIdentityModel.entity_id == str(goal.id),
+                TransactionSourceIdentityModel.external_id == occurrence_key,
+                TransactionSourceIdentityModel.is_primary.is_(True),
+            )
+        )
+        if identity is None:
+            raise RuntimeError(
+                "Goal funding transaction has no canonical occurrence identity"
+            )
+        row = GoalFundingOccurrenceBindingModel(
+            ledger_id=ledger_id,
+            goal_id=goal.id,
+            occurrence_key=occurrence_key,
+            movement_kind=movement_kind,
+            binding_revision=binding_revision,
+            transaction_id=transaction_uuid,
+        )
+        session.add(row)
+        return row
 
     async def _goal_title(self, session, goal: GoalModel) -> str:
         if goal.current_definition_revision_id is None:
@@ -2655,7 +3160,16 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             account = account_by_id.get(binding.funding_account_id)
             if account is None:
                 continue
-            current = balances.get(account.id, Decimal("0"))
+            account_balance = balances.get(account.id, Decimal("0"))
+            goal_sources = sources_by_goal.get(binding.goal_id, [])
+            attributed_amount = sum(
+                (Decimal(source.outstanding_amount) for source in goal_sources),
+                start=Decimal("0"),
+            )
+            include_account_balance = bool(binding.include_account_balance) and (
+                binding.funding_mode == "existing"
+            )
+            current = account_balance if include_account_balance else attributed_amount
             plan = plan_by_revision.get(current_revision_by_goal.get(binding.goal_id))
             if plan is None:
                 raise RuntimeError("Active Goal funding binding has no funding plan")
@@ -2679,7 +3193,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                     "outstanding_amount": Decimal(source.outstanding_amount),
                 }
                 for source in sorted(
-                    sources_by_goal.get(binding.goal_id, []),
+                    goal_sources,
                     key=lambda item: (item.source_account_name.lower(), str(item.id)),
                 )
             ]
@@ -2708,7 +3222,9 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                     "funding_account": {
                         "id": str(account.id),
                         "currency": account.currency,
-                        "current_amount": format(current, "f"),
+                        "account_balance": format(account_balance, "f"),
+                        "attributed_amount": format(attributed_amount, "f"),
+                        "include_account_balance": include_account_balance,
                     },
                     "target_amount": (
                         format(Decimal(target), "f") if target is not None else None
@@ -2735,9 +3251,11 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                     "name": account.name,
                     "currency_code": account.currency,
                     "is_virtual": binding.funding_mode == "virtual",
-                    "current_balance": current,
+                    "current_balance": account_balance,
                 },
                 "current_amount": current,
+                "attributed_amount": attributed_amount,
+                "include_account_balance": include_account_balance,
                 "status": funding_status,
                 "source_breakdown": source_breakdown,
                 "availability": "available",

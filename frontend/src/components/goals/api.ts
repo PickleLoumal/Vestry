@@ -5,6 +5,7 @@ import {
   createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPost,
   createGoalGoalsPost,
   getGoalFactorCatalogGoalsFactorsCatalogGet,
+  getGoalFundingHistoryGoalsGoalIdFundingHistoryGet,
   getGoalGoalsGoalIdGet,
   getGoalHealthSeriesBatchGoalsHealthSeriesGet,
   getGoalMetricSeriesGoalsGoalIdMetricSeriesGet,
@@ -15,6 +16,7 @@ import {
   previewGoalReleaseGoalsGoalIdReleasesPreviewPost,
   rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost,
   releaseFromGoalGoalsGoalIdReleasesPost,
+  setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost,
   transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPost,
   unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPost,
 } from '@/shared/api/generated/endpoints/goals/goals'
@@ -64,8 +66,10 @@ import type {
   GoalFactorObservationResponse,
   GoalFactorRuleResponse,
   GoalFundingAccountResponse,
+  GoalFundingBalanceInclusionRequest,
   GoalFundingBindRequest,
   GoalFundingBindingPreviewRequest,
+  GoalFundingHistoryResponse,
   GoalFundingPlanInput,
   GoalFundingRebindRequest,
   GoalFundingResponse,
@@ -109,6 +113,7 @@ export type GoalFundingAccount = GoalFundingAccountResponse
 export type GoalFundingSource = GoalFundingSourceResponse
 export type GoalFundingProgressScopePayload = GeneratedGoalFundingProgressScopePayload
 export type GoalFunding = GoalFundingResponse
+export type GoalFundingHistory = GoalFundingHistoryResponse
 export type Goal = GoalResponse
 export type GoalPortfolioResponse = GeneratedGoalPortfolioResponse
 export type GoalFreshness = GeneratedGoalFreshness
@@ -123,6 +128,7 @@ export type GoalDefinitionInput = GeneratedGoalDefinitionInput
 export type GoalCreateRequest = GeneratedGoalCreateRequest
 export type GoalExpectedState = GoalExpectedOperationalState
 export type GoalFundingBindingInput = GoalFundingBindRequest
+export type GoalFundingBalanceInclusionInput = GoalFundingBalanceInclusionRequest
 export type GoalFundingRebindInput = GoalFundingRebindRequest
 export type GoalFundingBindingPreviewInput = GoalFundingBindingPreviewRequest
 export type GoalFundingBindingActionability = GeneratedGoalFundingBindingActionability
@@ -154,6 +160,7 @@ export const goalKeys = {
   portfolio: (lifecycleStates: readonly GoalLifecycleState[]) =>
     [...goalKeys.all, 'portfolio', [...lifecycleStates]] as const,
   definition: (goalId: string) => [...goalKeys.all, 'definition', goalId] as const,
+  fundingHistory: (goalId: string) => [...goalKeys.all, 'funding-history', goalId] as const,
   healthSeriesBatch: (goalIds: string[], startDate?: string, endDate?: string) =>
     [...goalKeys.all, 'health-series-batch', ...goalIds, startDate, endDate] as const,
   metricSeries: (
@@ -185,6 +192,14 @@ export function useGoal(goalId: string | null) {
   return useQuery({
     queryKey: goalKeys.definition(goalId ?? ''),
     queryFn: () => getGoalGoalsGoalIdGet(goalId ?? ''),
+    enabled: Boolean(goalId),
+  })
+}
+
+export function useGoalFundingHistory(goalId: string | null) {
+  return useQuery({
+    queryKey: goalKeys.fundingHistory(goalId ?? ''),
+    queryFn: () => getGoalFundingHistoryGoalsGoalIdFundingHistoryGet(goalId ?? ''),
     enabled: Boolean(goalId),
   })
 }
@@ -290,6 +305,15 @@ export function useRebindGoalFunding(goalId: string) {
   return useMutation({
     mutationFn: (body: GoalFundingRebindInput) =>
       rebindGoalFundingGoalsGoalIdFundingBindingsRebindPost(goalId, body),
+    onSuccess: invalidate,
+  })
+}
+
+export function useSetGoalFundingBalanceInclusion(goalId: string) {
+  const invalidate = useInvalidateGoalQueries()
+  return useMutation({
+    mutationFn: (body: GoalFundingBalanceInclusionInput) =>
+      setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost(goalId, body),
     onSuccess: invalidate,
   })
 }

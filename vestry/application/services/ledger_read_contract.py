@@ -239,9 +239,12 @@ class LedgerAccountReadItem(BaseModel):
             raise ValueError("ledger account system identity is inconsistent")
         if (
             self.managed_by_goal_id is not None
+            and self.is_system
             and self.system_purpose != "goal_funding"
         ):
-            raise ValueError("only Goal funding accounts can have a managing Goal")
+            raise ValueError(
+                "only virtual Goal funding accounts can be system-managed by a Goal"
+            )
         return self
 
 

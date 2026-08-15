@@ -87,7 +87,13 @@ import {
   useCreateTransaction,
   useUpdateTransaction,
 } from './api'
-import type { AccountOption, TransactionResponse, TransactionType } from './types'
+import type {
+  AccountOption,
+  TransactionCreateRequest,
+  TransactionCreateResponse,
+  TransactionResponse,
+  TransactionType,
+} from './types'
 import {
   BUSINESS_TAG_FALLBACK,
   mergeFormTagsForUpdate,
@@ -1241,6 +1247,7 @@ export interface AccountTransactionCreateFormProps {
   fxRatesLoading?: boolean
   onCancel: () => void
   onCreated: () => void
+  createRequest?: (request: TransactionCreateRequest) => Promise<TransactionCreateResponse>
   onSubmittingChange?: (isSubmitting: boolean) => void
   /**
    * `dialog` — modal chrome with close control (Transactions page).
@@ -1267,6 +1274,7 @@ export function AccountTransactionCreateForm({
   fxRatesLoading = false,
   onCancel,
   onCreated,
+  createRequest,
   onSubmittingChange,
   presentation = 'dialog',
 }: AccountTransactionCreateFormProps) {
@@ -1694,7 +1702,9 @@ export function AccountTransactionCreateForm({
         : {}
       const result = transaction
         ? await updateTransaction.mutateAsync({ id: transaction.id, ...request, ...editOnlyPatch })
-        : await createTransaction.mutateAsync(request)
+        : createRequest
+          ? await createRequest(request)
+          : await createTransaction.mutateAsync(request)
 
       if (!result.success) {
         setSubmitError(

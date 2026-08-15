@@ -1938,6 +1938,10 @@ class GoalFundingBindingModel(Base):
             "currency ~ '^[A-Z]{3}$'",
             name="ck_goal_funding_bindings_currency_valid",
         ),
+        CheckConstraint(
+            "funding_mode = 'existing' OR include_account_balance = false",
+            name="ck_goal_funding_bindings_balance_inclusion_valid",
+        ),
         ForeignKeyConstraint(
             ["goal_id", "ledger_id"],
             ["goals.id", "goals.ledger_id"],
@@ -1967,6 +1971,12 @@ class GoalFundingBindingModel(Base):
     )
     funding_mode: Mapped[str] = mapped_column(String(32), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    include_account_balance: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default="true",
+    )
     revision_number: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
     )
@@ -1993,7 +2003,8 @@ class GoalFundingBindingEventModel(Base):
     __tablename__ = "goal_funding_binding_events"
     __table_args__ = (
         CheckConstraint(
-            "event_type IN ('bound', 'unbound', 'rebound', 'archived')",
+            "event_type IN ('bound', 'unbound', 'rebound', 'archived', "
+            "'balance_inclusion_changed')",
             name="ck_goal_funding_binding_events_type_valid",
         ),
         CheckConstraint(
@@ -2045,7 +2056,7 @@ class GoalCommandReceiptModel(Base):
         CheckConstraint(
             "command_kind IN ('create', 'definition_revision', "
             "'lifecycle_transition', 'funding_bind', 'funding_rebind', "
-            "'funding_unbind', 'funded_archive')",
+            "'funding_unbind', 'funding_balance_inclusion', 'funded_archive')",
             name="ck_goal_command_receipts_kind_valid",
         ),
         CheckConstraint(
@@ -2203,7 +2214,7 @@ class GoalAssessmentSnapshotModel(Base):
 
 
 class GoalFundingSourceModel(Base):
-    """Outstanding virtual-Goal balance attributed to one real source account."""
+    """Outstanding Goal-attributed balance grouped by its real source account."""
 
     __tablename__ = "goal_funding_sources"
     __table_args__ = (
@@ -2263,6 +2274,67 @@ class GoalFundingSourceModel(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+
+class GoalFundingOccurrenceBindingModel(Base):
+    """Immutable semantic binding between one Goal funding event and a transaction."""
+
+    __tablename__ = "goal_funding_occurrence_bindings"
+    __table_args__ = (
+        CheckConstraint(
+            "movement_kind IN ('contribution', 'release', 'migration', 'return')",
+            name="ck_goal_funding_occurrences_kind_valid",
+        ),
+        CheckConstraint(
+            "binding_revision > 0 AND btrim(occurrence_key) <> ''",
+            name="ck_goal_funding_occurrences_identity_valid",
+        ),
+        ForeignKeyConstraint(
+            ["goal_id", "ledger_id"],
+            ["goals.id", "goals.ledger_id"],
+            name="fk_goal_funding_occurrences_goal_ledger",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "transaction_id"],
+            ["transactions.ledger_id", "transactions.id"],
+            name="fk_goal_funding_occurrences_transaction_ledger",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "goal_id",
+            "occurrence_key",
+            name="uq_goal_funding_occurrences_goal_key",
+        ),
+        UniqueConstraint(
+            "transaction_id",
+            name="uq_goal_funding_occurrences_transaction",
+        ),
+        Index(
+            "ix_goal_funding_occurrences_goal_created",
+            "goal_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    goal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    occurrence_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    movement_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    binding_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    transaction_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 

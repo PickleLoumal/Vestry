@@ -1480,6 +1480,12 @@ async def _goal_funding_binding_actionability(
             if action != "unbind"
             else None
         ),
+        include_account_balance=(
+            payload.get("include_account_balance") if action != "unbind" else None
+        ),
+        funds_disposition=(
+            payload.get("funds_disposition") if action == "rebind" else None
+        ),
     )
     if not actionability.can_execute:
         raise ValueError(" ".join(actionability.blockers))
@@ -2086,15 +2092,22 @@ async def _normalize_goal_funding_binding_payload(
         in {
             "funding_mode",
             "existing_account_id",
+            "include_account_balance",
             "reason",
+            "funds_disposition",
             "idempotency_key",
             "expected_state",
+            "expected_funding_source_revision",
         }
     }
     if freeze_expected_state:
         request_payload["expected_state"] = actionability.expected_state.model_dump(
             mode="json"
         )
+        if action == "rebind":
+            request_payload["expected_funding_source_revision"] = (
+                actionability.current_funding_source_revision
+            )
     if action == "bind":
         request = GoalFundingBindRequest.model_validate(request_payload)
     elif action == "rebind":
@@ -4687,9 +4700,11 @@ def create_ledger_proposal_tools(
                 for key in (
                     "goal_id",
                     "funding_mode",
-                    "existing_account_id",
-                    "reason",
-                )
+                "existing_account_id",
+                "include_account_balance",
+                "reason",
+                "funds_disposition",
+            )
                 if arguments.get(key) is not None
             }
             | {

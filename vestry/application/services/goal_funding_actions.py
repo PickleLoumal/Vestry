@@ -74,11 +74,16 @@ class GoalFundingActionService:
         action: Literal["bind", "rebind", "unbind"],
         funding_mode: Literal["existing", "virtual"] | None = None,
         existing_account_id: str | None = None,
+        include_account_balance: bool | None = None,
+        funds_disposition: Literal["transfer", "return"] | None = None,
     ) -> GoalFundingBindingActionability:
         """Resolve binding eligibility from the same owners used at execution."""
 
         if action == "unbind" and (
-            funding_mode is not None or existing_account_id is not None
+            funding_mode is not None
+            or existing_account_id is not None
+            or include_account_balance is not None
+            or funds_disposition is not None
         ):
             raise ValueError(
                 "Funding unbind preview does not accept a replacement binding"
@@ -89,6 +94,10 @@ class GoalFundingActionService:
             raise ValueError("existing_account_id is required for existing funding")
         if funding_mode == "virtual" and existing_account_id is not None:
             raise ValueError("existing_account_id is invalid for virtual funding")
+        if funding_mode == "virtual" and include_account_balance:
+            raise ValueError("include_account_balance is invalid for virtual funding")
+        if action == "rebind" and funds_disposition not in {"transfer", "return"}:
+            raise ValueError("funds_disposition is required for funding rebind")
         goal = await self._goals.get_by_id(goal_id)
         if goal is None:
             raise GoalNotFoundError(goal_id)
@@ -102,6 +111,11 @@ class GoalFundingActionService:
         )
         current_amount = (
             Decimal(str(funding.get("current_amount") or 0))
+            if isinstance(funding, dict)
+            else Decimal("0")
+        )
+        attributed_amount = (
+            Decimal(str(funding.get("attributed_amount") or 0))
             if isinstance(funding, dict)
             else Decimal("0")
         )
@@ -128,13 +142,13 @@ class GoalFundingActionService:
         if action == "unbind" and not isinstance(funding, dict):
             blockers.append("Goal has no active funding binding to remove.")
         if (
-            action in {"rebind", "unbind"}
+            action == "unbind"
             and isinstance(funding, dict)
             and str(funding.get("funding_mode") or "") == "virtual"
-            and current_amount != 0
+            and attributed_amount != 0
         ):
             blockers.append(
-                "Release all virtual Goal funds before rebinding or unbinding."
+                "Release all virtual Goal funds before unbinding."
             )
 
         account: dict[str, Any] | None = None
@@ -191,6 +205,12 @@ class GoalFundingActionService:
             selected_account_currency=account_currency,
             current_binding_revision=current_binding_revision,
             current_funding_amount=current_amount,
+            current_attributed_amount=attributed_amount,
+            current_funding_source_revision=(
+                str(funding.get("source_revision") or "") or None
+                if isinstance(funding, dict)
+                else None
+            ),
             expected_state=expected_state,
             can_execute=not blockers,
             blockers=blockers,
@@ -260,7 +280,7 @@ class GoalFundingActionService:
             source = funding_account
             source_id = funding_id
             source_currency = funding_currency
-            source_balance = Decimal(str(funding_account.get("current_balance") or 0))
+            source_balance = Decimal(str(funding.get("attributed_amount") or 0))
             destination_id = counterparty_id
             destination_name = str(counterparty.get("name") or "Account")
             destination_currency = counterparty_currency

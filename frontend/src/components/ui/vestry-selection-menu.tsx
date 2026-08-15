@@ -18,8 +18,9 @@ import { ArrowDown01Icon, ArrowUp01Icon } from '../common/sharpArrowIcons'
 import { Popover, PopoverContent, PopoverTrigger } from './popover'
 
 /** Shared surface for Popover content and caret-anchored shells (e.g. @-mentions). */
-export const vestrySelectionMenuShellClassName =
-  'rounded-[14px] border border-zinc-200/90 bg-white px-3 pt-2 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]'
+export const vestrySelectionMenuRadiusClassName = 'rounded-[14px]'
+
+export const vestrySelectionMenuShellClassName = `${vestrySelectionMenuRadiusClassName} border border-zinc-200/90 bg-white px-3 pt-2 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]`
 
 const CASCADE_VIEWPORT_MARGIN = 3
 /** Must match `w-[210px]` on the cascade shell. */

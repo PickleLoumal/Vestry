@@ -21,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Switch } from '@/components/ui/switch'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useRef, useState } from 'react'
@@ -51,6 +52,8 @@ export function GoalFundingBindingDialog({
     action === 'rebind' && goal.funding?.funding_mode === 'virtual' ? 'existing' : 'virtual'
   )
   const [accountId, setAccountId] = useState('')
+  const [includeAccountBalance, setIncludeAccountBalance] = useState(true)
+  const [fundsDisposition, setFundsDisposition] = useState<'transfer' | 'return'>('transfer')
   const [validationError, setValidationError] = useState<string | null>(null)
   const commandKeyRef = useRef<string | null>(null)
   if (commandKeyRef.current === null) {
@@ -99,6 +102,8 @@ export function GoalFundingBindingDialog({
             : {
                 action,
                 funding_mode: fundingMode,
+                include_account_balance: fundingMode === 'existing' ? includeAccountBalance : false,
+                ...(action === 'rebind' ? { funds_disposition: fundsDisposition } : {}),
                 ...(fundingMode === 'existing' ? { existing_account_id: accountId } : {}),
               },
       })
@@ -135,16 +140,26 @@ export function GoalFundingBindingDialog({
                 expected_state: actionability.expected_state,
                 funding_mode: 'existing',
                 existing_account_id: actionability.selected_account_id as string,
+                include_account_balance: includeAccountBalance,
               }
             : {
                 idempotency_key: currentCommandKey(),
                 expected_state: actionability.expected_state,
                 funding_mode: 'virtual',
+                include_account_balance: false,
               }
         if (action === 'bind') {
           await bind.mutateAsync({ goal_id: goal.id, binding })
         } else {
-          await rebind.mutateAsync({ ...binding, reason: 'Changed from Goals workspace' })
+          if (!actionability.current_funding_source_revision) {
+            throw new Error('Funding state changed before the rebind could be prepared.')
+          }
+          await rebind.mutateAsync({
+            ...binding,
+            funds_disposition: fundsDisposition,
+            expected_funding_source_revision: actionability.current_funding_source_revision,
+            reason: 'Changed from Goals workspace',
+          })
         }
       }
       onClose()
@@ -163,6 +178,7 @@ export function GoalFundingBindingDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
+        aria-describedby={undefined}
         showClose={false}
         className="flex max-h-[min(520px,calc(100vh-2rem))] w-[calc(100%-2rem)] max-w-[520px] flex-col gap-0 p-0"
         overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
@@ -240,6 +256,24 @@ export function GoalFundingBindingDialog({
                   loading={accountsQuery.isLoading}
                   emptyMessage={`No ${plan?.currency ?? ''} asset accounts found.`}
                 />
+                <div className="flex min-h-10 items-center justify-between gap-4 border-t border-zinc-100 pt-3">
+                  <label
+                    className="text-[13px] text-zinc-700"
+                    htmlFor="goal-include-account-balance"
+                  >
+                    Include account balance
+                  </label>
+                  <Switch
+                    id="goal-include-account-balance"
+                    checked={includeAccountBalance}
+                    onCheckedChange={(checked) => {
+                      setIncludeAccountBalance(checked)
+                      setValidationError(null)
+                      renewCommand()
+                    }}
+                    disabled={busy}
+                  />
+                </div>
                 {accountsQuery.isError ? (
                   <div
                     className="flex items-center justify-between gap-3 text-[13px] text-red-600"
@@ -262,6 +296,37 @@ export function GoalFundingBindingDialog({
                 ) : null}
               </div>
             )}
+            {action === 'rebind' ? (
+              <div className="space-y-2">
+                <p className="text-[12px] text-zinc-500">Existing Goal funds</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={fundsDisposition === 'transfer' ? 'default' : 'outline'}
+                    onClick={() => {
+                      setFundsDisposition('transfer')
+                      renewCommand()
+                    }}
+                    disabled={busy}
+                  >
+                    Move to new account
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={fundsDisposition === 'return' ? 'default' : 'outline'}
+                    onClick={() => {
+                      setFundsDisposition('return')
+                      renewCommand()
+                    }}
+                    disabled={busy}
+                  >
+                    Return to sources
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : (
           <div className="px-6 pb-4 pt-1 text-[13px] leading-5 text-zinc-600">

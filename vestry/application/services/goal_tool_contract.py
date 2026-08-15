@@ -207,6 +207,7 @@ class _GoalFundingBindingProposalArguments(_GoalProposalArguments):
 class _GoalExistingFundingProposalArguments(_GoalFundingBindingProposalArguments):
     funding_mode: Literal["existing"]
     existing_account_id: StrictStr = Field(min_length=1, max_length=128)
+    include_account_balance: bool | None = None
 
 
 class _GoalVirtualFundingProposalArguments(_GoalFundingBindingProposalArguments):
@@ -230,6 +231,7 @@ class GoalFundingRebindExistingProposalArguments(
 ):
     action: Literal["rebind"]
     reason: StrictStr | None = Field(default=None, max_length=1000)
+    funds_disposition: Literal["transfer", "return"]
 
 
 class GoalFundingRebindVirtualProposalArguments(
@@ -237,6 +239,7 @@ class GoalFundingRebindVirtualProposalArguments(
 ):
     action: Literal["rebind"]
     reason: StrictStr | None = Field(default=None, max_length=1000)
+    funds_disposition: Literal["transfer", "return"]
 
 
 class GoalFundingUnbindProposalArguments(
