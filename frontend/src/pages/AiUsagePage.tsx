@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/OverviewKpiCard'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import {
   VestrySelectionMenuContent,
   VestrySelectionMenuLabel,
@@ -613,63 +614,61 @@ export function AiUsagePage() {
                   </div>
                 ) : (
                   <>
-                    <div className="mt-5 overflow-x-auto rounded-2xl border border-zinc-200/80 bg-white">
-                      <table className="w-full min-w-[760px] table-fixed text-left text-xs font-normal">
-                        <thead className="text-xs font-normal text-zinc-400">
-                          <tr>
-                            <th className="w-40 px-4 py-2.5 font-normal">Date</th>
-                            <th className="px-4 py-2.5 font-normal">Model</th>
-                            <th className="w-28 px-4 py-2.5 text-right font-normal">Tokens</th>
-                            <th className="w-28 px-4 py-2.5 text-right font-normal">Credits</th>
-                            <th className="w-28 px-4 py-2.5 text-right font-normal">Cost</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-100 border-t border-zinc-100 font-normal">
-                          {data?.recent.map((request) => {
-                            const modelLabel = formatUsageModelLabel(request)
-                            return (
-                              <tr key={request.id} className="hover:bg-zinc-50/70">
-                                <td className="whitespace-nowrap px-4 py-2.5 font-normal text-zinc-400">
-                                  {requestTime(request.created_at, timezone)}
-                                </td>
-                                <td
-                                  className="truncate px-4 py-2.5 font-normal tabular-nums text-zinc-600"
-                                  title={`${request.provider} · ${modelLabel}`}
-                                >
-                                  {modelLabel}
-                                </td>
-                                <td
-                                  className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
-                                  title={`${fullNumber(request.input_tokens)} input · ${fullNumber(request.cached_input_tokens)} cached · ${fullNumber(request.output_tokens)} output · ${fullNumber(request.reasoning_tokens)} reasoning`}
-                                >
-                                  {compactNumber(request.total_tokens)}
-                                </td>
-                                <td
-                                  className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
-                                  title={
-                                    request.credit_receipt_id
-                                      ? `Usage estimate receipt ${request.credit_receipt_id}`
-                                      : 'No Credits charged'
-                                  }
-                                >
-                                  {formatUsageTableValue(
-                                    formatShadowCredits(request.credit_microcredits)
-                                  )}
-                                </td>
-                                <td
-                                  className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
-                                  title={usageCostTitle(request)}
-                                >
-                                  {formatUsageTableValue(
-                                    formatUsageCost(request.cost_usd_ticks, request.cost_source)
-                                  )}
-                                </td>
-                              </tr>
-                            )
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                    <VestryDataTable shellClassName="mt-5" className="min-w-[760px]">
+                      <thead className="text-xs font-normal text-zinc-400">
+                        <tr>
+                          <th className="w-40 px-4 py-2.5 font-normal">Date</th>
+                          <th className="px-4 py-2.5 font-normal">Model</th>
+                          <th className="w-28 px-4 py-2.5 text-right font-normal">Tokens</th>
+                          <th className="w-28 px-4 py-2.5 text-right font-normal">Credits</th>
+                          <th className="w-28 px-4 py-2.5 text-right font-normal">Cost</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-100 border-t border-zinc-100 font-normal">
+                        {data?.recent.map((request) => {
+                          const modelLabel = formatUsageModelLabel(request)
+                          return (
+                            <tr key={request.id} className="hover:bg-zinc-50/70">
+                              <td className="whitespace-nowrap px-4 py-2.5 font-normal text-zinc-400">
+                                {requestTime(request.created_at, timezone)}
+                              </td>
+                              <td
+                                className="truncate px-4 py-2.5 font-normal tabular-nums text-zinc-600"
+                                title={`${request.provider} · ${modelLabel}`}
+                              >
+                                {modelLabel}
+                              </td>
+                              <td
+                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
+                                title={`${fullNumber(request.input_tokens)} input · ${fullNumber(request.cached_input_tokens)} cached · ${fullNumber(request.output_tokens)} output · ${fullNumber(request.reasoning_tokens)} reasoning`}
+                              >
+                                {compactNumber(request.total_tokens)}
+                              </td>
+                              <td
+                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
+                                title={
+                                  request.credit_receipt_id
+                                    ? `Usage estimate receipt ${request.credit_receipt_id}`
+                                    : 'No Credits charged'
+                                }
+                              >
+                                {formatUsageTableValue(
+                                  formatShadowCredits(request.credit_microcredits)
+                                )}
+                              </td>
+                              <td
+                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
+                                title={usageCostTitle(request)}
+                              >
+                                {formatUsageTableValue(
+                                  formatUsageCost(request.cost_usd_ticks, request.cost_source)
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </VestryDataTable>
                     {recentTotal > 0 ? (
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-3">
