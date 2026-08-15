@@ -4,8 +4,8 @@ import {
   createBudgetCompositionColorMap,
   formatBudgetCompositionShare,
 } from '@/components/budgeting/BudgetCompositionStrip'
-import { Input } from '@/components/ui/Input'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { vestrySelectionMenuRadiusClassName } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import { InformationCircleIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -227,7 +227,8 @@ const RowStatsPopover = ({
         side="top"
         sideOffset={6}
         className={cn(
-          'w-56 rounded-md bg-white p-0 text-zinc-900',
+          'w-56 bg-white p-0 text-zinc-900',
+          vestrySelectionMenuRadiusClassName,
           'shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)]',
           'data-[state=open]:duration-100 data-[state=closed]:duration-0'
         )}
@@ -330,7 +331,7 @@ export function BudgetScopeTable({
           <col className="w-[7rem]" />
         </colgroup>
         <thead>
-          <tr className="border-b border-zinc-100 text-[11px] font-normal text-zinc-400">
+          <tr className="text-[11px] font-normal text-zinc-400">
             <th scope="col" className="py-1.5 pl-3 pr-3 text-left align-middle font-normal">
               Allocation
             </th>
@@ -348,7 +349,7 @@ export function BudgetScopeTable({
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100">
+        <tbody>
           {rows.map((row) => {
             const over = row.utilizationPct > 100
             return (
@@ -375,12 +376,12 @@ export function BudgetScopeTable({
                 </td>
                 <td className="px-3 py-2.5 text-right align-middle">
                   {row.editable && row.onBudgetInputChange ? (
-                    <Input
+                    <input
                       inputMode="decimal"
                       value={row.budgetInput}
                       onChange={(event) => row.onBudgetInputChange?.(event.target.value)}
                       placeholder="0.00"
-                      className="ml-auto h-8 w-full max-w-[8rem] rounded-md text-right text-[12px] tabular-nums"
+                      className="ml-auto box-border h-6 w-32 max-w-full rounded-md bg-transparent px-1.5 py-0 text-right text-[12px] leading-5 tabular-nums text-zinc-900 outline-none transition-[background-color,box-shadow] duration-150 ease-out placeholder:text-zinc-300 hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.06)] focus:bg-white focus:shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)]"
                       aria-label={row.inputLabel}
                     />
                   ) : (

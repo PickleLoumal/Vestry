@@ -296,12 +296,31 @@ describe('BudgetingPage', () => {
     await renderBudgetingPage()
 
     expect(screen.getByText('Global monthly budget')).toBeInTheDocument()
+    expect(screen.getByLabelText('Global monthly budget (HKD)')).toHaveValue('20,000.00')
+    expect(screen.getByLabelText('Global monthly budget (HKD)')).toHaveClass('text-left')
+    expect(screen.getByLabelText('Monthly allocation for Food')).toHaveClass(
+      'h-6',
+      'w-32',
+      'bg-transparent',
+      'hover:bg-white',
+      'focus:bg-white'
+    )
+    expect(screen.getByText('Budget month').closest('.rounded-\\[18px\\]')).toHaveClass(
+      'border-black/[0.06]',
+      'divide-black/[0.06]'
+    )
     expect(screen.getByText('Category allocations')).toBeInTheDocument()
     expect(screen.getByText('Food')).toBeInTheDocument()
+    const categoryTable = screen.getByText('Food').closest('table')
+    expect(categoryTable?.querySelector('thead tr')).not.toHaveClass('border-b')
+    expect(categoryTable?.querySelector('tbody')).not.toHaveClass('divide-y')
     expect(screen.getByText('Transport')).toBeInTheDocument()
     expect(screen.getByText('Business tag allocations')).toBeInTheDocument()
     expect(screen.getByText('Fixed')).toBeInTheDocument()
     expect(screen.getByText('Daily')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Budget stats for Food' }))
+    expect(screen.getByText('Details').closest('.rounded-\\[14px\\]')).toBeInTheDocument()
   })
 
   it('links Set for you to a new chat with the monthly budget prefill', async () => {
@@ -318,7 +337,7 @@ describe('BudgetingPage', () => {
     await renderBudgetingPage()
 
     expect(screen.getByText('Monthly pace')).toBeInTheDocument()
-    expect(screen.getByLabelText('2,533.33 HKD')).toBeInTheDocument()
+    expect(screen.getAllByLabelText('2,533.33 HKD')).toHaveLength(2)
     expect(screen.getByText('deficit')).toBeInTheDocument()
     expect(screen.getByText('12.7% over pace')).toBeInTheDocument()
     expect(
@@ -329,16 +348,19 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('Runs out around Apr 8')).toBeInTheDocument()
     expect(screen.getByText('Projected')).toBeInTheDocument()
     expect(screen.getByLabelText('22,000.00 HKD')).toBeInTheDocument()
-    expect(screen.getByText('by month end')).toBeInTheDocument()
-    expect(screen.getByText('Likely range')).toBeInTheDocument()
-    expect(screen.getByLabelText('20,500.00 HKD')).toBeInTheDocument()
-    expect(screen.getByLabelText('24,000.00 HKD')).toBeInTheDocument()
+    expect(screen.queryByText('by month end')).not.toBeInTheDocument()
+    expect(screen.getByText('Deficit')).toBeInTheDocument()
+    expect(screen.queryByText('Likely range')).not.toBeInTheDocument()
     expect(screen.getByText('Daily available')).toBeInTheDocument()
     expect(screen.getByLabelText('579.31 HKD')).toBeInTheDocument()
-    expect(screen.getByText('0.89× coverage')).toBeInTheDocument()
+    expect(screen.queryByText('/day')).not.toBeInTheDocument()
+    expect(screen.getByText('0.89×')).toHaveClass('ml-auto', 'shrink-0', 'whitespace-nowrap')
+    expect(screen.queryByText(/coverage|headroom/)).not.toBeInTheDocument()
     expect(screen.getByText('Run-out risk')).toBeInTheDocument()
     expect(screen.getByText('83.3%')).toBeInTheDocument()
-    expect(screen.getByText('Critical risk')).toBeInTheDocument()
+    const healthStatus = screen.getByText('Off track').closest('[data-health-state]')
+    expect(healthStatus).toHaveAttribute('data-health-state', 'offTrack')
+    expect(healthStatus?.querySelector('svg')).toHaveAttribute('viewBox', '0 0 16 16')
   })
 
   it('hides historical probability when spending history is insufficient', async () => {
@@ -363,7 +385,8 @@ describe('BudgetingPage', () => {
 
     await renderBudgetingPage()
 
-    expect(screen.getByLabelText('1,600.00 HKD')).toBeInTheDocument()
+    expect(screen.getByText('Reserved')).toBeInTheDocument()
+    expect(screen.getAllByLabelText('1,600.00 HKD')).toHaveLength(2)
     expect(screen.getByText('reserve')).toBeInTheDocument()
     expect(screen.getByText('8.0% under pace')).toBeInTheDocument()
     expect(
@@ -409,6 +432,17 @@ describe('BudgetingPage', () => {
       'Category allocations cannot exceed the global monthly budget.'
     )
     expect(savePlanMutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('groups the global budget while typing and applies currency precision on blur', async () => {
+    await renderBudgetingPage()
+
+    const input = screen.getByLabelText('Global monthly budget (HKD)')
+    fireEvent.change(input, { target: { value: '25000.5' } })
+    expect(input).toHaveValue('25,000.5')
+
+    fireEvent.blur(input)
+    expect(input).toHaveValue('25,000.50')
   })
 
   it('blocks a zero global budget before opening the save confirmation', async () => {

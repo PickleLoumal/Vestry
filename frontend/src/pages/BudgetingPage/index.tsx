@@ -5,6 +5,10 @@ import { BudgetUtilizationHistory } from '@/components/budgeting/BudgetUtilizati
 import { MonthlyPaceCard, setMonthlyBudgetChatHref } from '@/components/budgeting/MonthlyPaceCard'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
+import {
+  SETTINGS_GROUP_DIVIDER_CLASS,
+  SETTINGS_GROUP_SURFACE_CLASS,
+} from '@/components/settings/settingsSurface'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
@@ -32,6 +36,7 @@ import {
   useSaveBudgetPlan,
 } from '@/shared/api/budgetPlan'
 import { shortBusinessTagLabel } from '@/shared/businessTags'
+import { currencyMinorUnits } from '@/shared/currencyMoney'
 import { Edit01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -92,6 +97,27 @@ function parseBudgetDraft(value: string): number | null {
 function formatDraftValue(amount: number | null | undefined): string {
   if (amount == null || Number.isNaN(amount)) return ''
   return Number.isInteger(amount) ? String(amount) : amount.toFixed(2)
+}
+
+function formatGroupedBudgetDraft(rawValue: string, currency: string): string {
+  const sanitized = rawValue.replaceAll(',', '').replace(/[^\d.]/g, '')
+  if (!sanitized) return ''
+
+  const [rawInteger = '', ...fractionParts] = sanitized.split('.')
+  const integer = rawInteger.replace(/^0+(?=\d)/, '') || '0'
+  const groupedInteger = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  if (!sanitized.includes('.')) return groupedInteger
+
+  const fraction = fractionParts.join('').slice(0, currencyMinorUnits(currency))
+  return `${groupedInteger}.${fraction}`
+}
+
+function formatGlobalBudgetDraft(amount: number, currency: string): string {
+  const fractionDigits = currencyMinorUnits(currency)
+  return amount.toLocaleString('en-US', {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  })
 }
 
 function roundToTwo(value: number): number {
@@ -163,7 +189,7 @@ export function BudgetingPage() {
       }
       return
     }
-    setTotalDraft(formatDraftValue(plan.total_amount))
+    setTotalDraft(formatGlobalBudgetDraft(plan.total_amount, currency))
     const nextCategories: CategoryDrafts = {}
     for (const category of plan.categories) {
       nextCategories[category.category_id] = formatDraftValue(category.allocated_amount)
@@ -174,7 +200,7 @@ export function BudgetingPage() {
       nextTags[tag.tag] = formatDraftValue(tag.allocated_amount)
     }
     setTagDrafts(nextTags)
-  }, [plan?.total_amount, categoryKey, tagKey, plan, planResult?.availability])
+  }, [plan?.total_amount, categoryKey, tagKey, plan, planResult?.availability, currency])
 
   const totalAmount = parseBudgetDraft(totalDraft) ?? 0
   const categoryRows = useMemo<BudgetScopeTableRow[]>(() => {
@@ -324,7 +350,9 @@ export function BudgetingPage() {
               <OverviewSectionTitle id="budgeting-plan-settings-heading">
                 Plan settings
               </OverviewSectionTitle>
-              <div className="w-full divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200 bg-white">
+              <div
+                className={`${SETTINGS_GROUP_SURFACE_CLASS} ${SETTINGS_GROUP_DIVIDER_CLASS} w-full`}
+              >
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <div className="min-w-0">
                     <label className="text-sm font-normal text-zinc-900" htmlFor="budget-month">
@@ -363,13 +391,19 @@ export function BudgetingPage() {
                       userCurrencyCodes={currency ? [currency] : []}
                       amount={totalDraft}
                       onCurrencyChange={() => undefined}
-                      onAmountChange={setTotalDraft}
+                      onAmountChange={(value) =>
+                        setTotalDraft(formatGroupedBudgetDraft(value, currency))
+                      }
+                      onAmountBlur={() => {
+                        const amount = parseBudgetDraft(totalDraft)
+                        if (amount != null) setTotalDraft(formatGlobalBudgetDraft(amount, currency))
+                      }}
                       amountAriaLabel="Global monthly budget"
                       amountPlaceholder="0.00"
                       hideCurrencyPicker
                       currencyReadOnly
                       className="h-8 rounded-[9px] border-zinc-200 px-2.5 shadow-none focus-within:border-zinc-200 focus-within:ring-2 focus-within:ring-zinc-300"
-                      amountInputClassName="text-[13px] font-normal tracking-normal sm:text-[13px]"
+                      amountInputClassName="text-left text-[13px] font-normal tracking-normal sm:text-[13px]"
                       currencyLabelClassName="text-[13px] font-normal tracking-normal sm:text-[13px]"
                     />
                   </div>

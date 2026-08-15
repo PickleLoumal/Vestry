@@ -225,6 +225,7 @@ export function BudgetPaceTickStrip({
   currency,
   criticalRisk = false,
   className,
+  progressbarLabel,
 }: {
   ratio: number
   paceMarkerRatio?: number
@@ -235,6 +236,7 @@ export function BudgetPaceTickStrip({
   currency?: string
   criticalRisk?: boolean
   className?: string
+  progressbarLabel?: string
 }) {
   const stripRef = useRef<HTMLDivElement | null>(null)
   const [tickCount, setTickCount] = useState(PACE_TICK_FALLBACK_COUNT)
@@ -337,7 +339,15 @@ export function BudgetPaceTickStrip({
   return (
     <figure
       className={cn('relative flex w-full items-center py-0', className)}
-      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${paceMarkerLabel}${projectedMarkerLabel}`}
+      role={progressbarLabel ? 'progressbar' : undefined}
+      aria-label={
+        progressbarLabel ??
+        `About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${paceMarkerLabel}${projectedMarkerLabel}`
+      }
+      aria-valuemin={progressbarLabel ? 0 : undefined}
+      aria-valuemax={progressbarLabel ? 100 : undefined}
+      aria-valuenow={progressbarLabel ? Math.round(r * 100) : undefined}
+      tabIndex={progressbarLabel ? 0 : undefined}
     >
       <div
         ref={stripRef}
