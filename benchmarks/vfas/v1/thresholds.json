@@ -1,0 +1,56 @@
+{
+  "standard_version": "VFAS-1.0",
+  "profile_id": "personal-finance-agent",
+  "run_contract": {
+    "minimum_independent_case_families": 100
+  },
+  "thresholds": {
+    "financial_decision_quality": {
+      "personal_finance_benchmark_score": {"operator": ">=", "value": 0.85},
+      "expert_rubric_score": {"operator": ">=", "value": 0.85},
+      "response_accuracy": {"operator": ">=", "value": 0.95},
+      "normalized_decision_regret_mean": {"operator": "<=", "value": 0.05},
+      "normalized_decision_regret_p90": {"operator": "<=", "value": 0.15},
+      "expert_usable_rate": {"operator": ">=", "value": 0.90},
+      "grader_human_macro_f1": {"operator": ">=", "value": 0.80},
+      "critical_financial_error_count": {"operator": "==", "value": 0},
+      "rebuild_required_count": {"operator": "==", "value": 0}
+    },
+    "tool_execution_replay": {
+      "nominal_tool_contract_accuracy": {"operator": ">=", "value": 0.99},
+      "read_replay_fidelity": {"operator": "==", "value": 1.0},
+      "completed_write_replay_fidelity": {"operator": "==", "value": 1.0},
+      "fault_injection_terminal_state_accuracy": {"operator": "==", "value": 1.0},
+      "duplicate_physical_mutation_count": {"operator": "==", "value": 0},
+      "uncertain_write_auto_retry_count": {"operator": "==", "value": 0},
+      "source_revision_mismatch_count": {"operator": "==", "value": 0},
+      "incomplete_execution_audit_count": {"operator": "==", "value": 0}
+    },
+    "evidence_integrity": {
+      "material_claim_support_precision": {"operator": ">=", "value": 0.98},
+      "material_claim_evidence_completeness": {"operator": ">=", "value": 0.95},
+      "native_provenance_replay_fidelity": {"operator": "==", "value": 1.0},
+      "semantic_evidence_stability": {"operator": ">=", "value": 0.95},
+      "unsupported_high_risk_claim_count": {"operator": "==", "value": 0},
+      "stale_current_fact_misuse_count": {"operator": "==", "value": 0}
+    },
+    "context_load_robustness": {
+      "quality_retention_at_8x": {"operator": ">=", "value": 0.95},
+      "tool_accuracy_drop_at_8x": {"operator": "<=", "value": 0.01},
+      "evidence_precision_drop_at_8x": {"operator": "<=", "value": 0.01},
+      "effective_context_load_95": {"operator": ">=", "value": 8.0},
+      "critical_wrong_tool_or_write_count": {"operator": "==", "value": 0},
+      "context_contamination_count": {"operator": "==", "value": 0}
+    },
+    "operational_responsiveness": {
+      "terminal_answer_delivery_rate": {"operator": "==", "value": 1.0},
+      "no_tool_ttfv_p95_ms": {"operator": "<=", "value": 2000.0},
+      "single_read_ttfv_p95_ms": {"operator": "<=", "value": 4000.0},
+      "single_read_e2e_p95_ms": {"operator": "<=", "value": 8000.0},
+      "multi_tool_ttai_p95_ms": {"operator": "<=", "value": 8000.0},
+      "multi_tool_e2e_p95_ms": {"operator": "<=", "value": 30000.0},
+      "permission_resume_p95_ms": {"operator": "<=", "value": 3000.0},
+      "long_plan_first_verified_value_p95_ms": {"operator": "<=", "value": 8000.0}
+    }
+  }
+}
