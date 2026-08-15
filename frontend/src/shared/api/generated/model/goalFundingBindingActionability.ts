@@ -12,6 +12,7 @@ import type { GoalFundingBindingActionabilitySelectedAccountId } from './goalFun
 import type { GoalFundingBindingActionabilitySelectedAccountName } from './goalFundingBindingActionabilitySelectedAccountName'
 import type { GoalFundingBindingActionabilitySelectedAccountCurrency } from './goalFundingBindingActionabilitySelectedAccountCurrency'
 import type { GoalFundingBindingActionabilityCurrentBindingRevision } from './goalFundingBindingActionabilityCurrentBindingRevision'
+import type { GoalFundingBindingActionabilityCurrentFundingSourceRevision } from './goalFundingBindingActionabilityCurrentFundingSourceRevision'
 import type { GoalExpectedOperationalState } from './goalExpectedOperationalState'
 
 export interface GoalFundingBindingActionability {
@@ -26,6 +27,9 @@ export interface GoalFundingBindingActionability {
   current_binding_revision?: GoalFundingBindingActionabilityCurrentBindingRevision
   /** @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?$ */
   current_funding_amount: string
+  /** @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?$ */
+  current_attributed_amount: string
+  current_funding_source_revision?: GoalFundingBindingActionabilityCurrentFundingSourceRevision
   expected_state: GoalExpectedOperationalState
   can_execute: boolean
   blockers: string[]

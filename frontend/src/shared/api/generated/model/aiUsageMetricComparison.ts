@@ -5,11 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { AiUsageMetricComparisonDirection } from './aiUsageMetricComparisonDirection'
 import type { AiUsageMetricComparisonPercent } from './aiUsageMetricComparisonPercent'
+import type { AiUsageMetricComparisonDirection } from './aiUsageMetricComparisonDirection'
 
 export interface AiUsageMetricComparison {
-  /** @minimum 0 */
   percent?: AiUsageMetricComparisonPercent
   direction?: AiUsageMetricComparisonDirection
 }

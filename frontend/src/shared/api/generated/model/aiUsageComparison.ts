@@ -5,8 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { AiUsageComparisonEndDate } from './aiUsageComparisonEndDate'
 import type { AiUsageComparisonStartDate } from './aiUsageComparisonStartDate'
+import type { AiUsageComparisonEndDate } from './aiUsageComparisonEndDate'
 import type { AiUsageMetricComparison } from './aiUsageMetricComparison'
 
 export interface AiUsageComparison {

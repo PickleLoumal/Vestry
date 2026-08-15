@@ -5,14 +5,14 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AiUsageResponseRange } from './aiUsageResponseRange'
+import type { AiUsageResponseStartDate } from './aiUsageResponseStartDate'
+import type { AiUsageResponseEndDate } from './aiUsageResponseEndDate'
+import type { AiUsageTotals } from './aiUsageTotals'
 import type { AiUsageComparison } from './aiUsageComparison'
 import type { AiUsageDailyPoint } from './aiUsageDailyPoint'
 import type { AiUsageRecentRow } from './aiUsageRecentRow'
-import type { AiUsageResponseEndDate } from './aiUsageResponseEndDate'
 import type { AiUsageResponsePageSize } from './aiUsageResponsePageSize'
-import type { AiUsageResponseRange } from './aiUsageResponseRange'
-import type { AiUsageResponseStartDate } from './aiUsageResponseStartDate'
-import type { AiUsageTotals } from './aiUsageTotals'
 
 export interface AiUsageResponse {
   range?: AiUsageResponseRange

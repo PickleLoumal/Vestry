@@ -8361,6 +8361,80 @@
         }
       }
     },
+    "/goals/{goal_id}/funding-history": {
+      "get": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Get Goal Funding History",
+        "operationId": "get_goal_funding_history_goals__goal_id__funding_history_get",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalFundingHistoryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/goals": {
       "post": {
         "tags": [
@@ -8660,6 +8734,90 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/GoalFundingRebindRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalMutationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/goals/{goal_id}/funding-bindings/balance-inclusion": {
+      "post": {
+        "tags": [
+          "Goals"
+        ],
+        "summary": "Set Goal Funding Balance Inclusion",
+        "operationId": "set_goal_funding_balance_inclusion_goals__goal_id__funding_bindings_balance_inclusion_post",
+        "parameters": [
+          {
+            "name": "goal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Goal Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalFundingBalanceInclusionRequest"
               }
             }
           }
@@ -18180,6 +18338,65 @@
         }
       }
     },
+    "/feedback": {
+      "post": {
+        "tags": [
+          "Feedback"
+        ],
+        "summary": "Submit Feedback",
+        "operationId": "submit_feedback_feedback_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReceipt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/landing/access-requests": {
       "post": {
         "tags": [
@@ -20937,20 +21154,51 @@
         "properties": {
           "schema_version": {
             "type": "integer",
-            "const": 1,
+            "const": 2,
             "title": "Schema Version"
           },
           "title": {
-            "type": "string",
-            "maxLength": 120,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Title"
           },
           "summary": {
-            "type": "string",
-            "maxLength": 2000,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 400,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Summary"
+          },
+          "publication_availability": {
+            "type": "string",
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Publication Availability"
+          },
+          "publication_verification_status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "flagged",
+              "unavailable"
+            ],
+            "title": "Publication Verification Status"
           },
           "full_text": {
             "type": "string",
@@ -20970,13 +21218,8 @@
           },
           "source": {
             "type": "string",
-            "const": "answer_document_extract",
+            "const": "verified_answer_output",
             "title": "Source"
-          },
-          "verified": {
-            "type": "boolean",
-            "const": true,
-            "title": "Verified"
           }
         },
         "additionalProperties": false,
@@ -20985,11 +21228,12 @@
           "schema_version",
           "title",
           "summary",
+          "publication_availability",
+          "publication_verification_status",
           "full_text",
           "document_id",
           "document_digest",
-          "source",
-          "verified"
+          "source"
         ],
         "title": "AutomationRunResultResponse"
       },
@@ -30489,6 +30733,458 @@
         ],
         "title": "ExpenseSpike"
       },
+      "FeedbackContext": {
+        "properties": {
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "interaction_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interaction Id"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FeedbackContext"
+      },
+      "FeedbackCreate": {
+        "properties": {
+          "idempotency_key": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Idempotency Key"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "bug",
+              "idea",
+              "question",
+              "ai_response",
+              "other"
+            ],
+            "title": "Category"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "help_menu",
+              "settings",
+              "thumbs_down"
+            ],
+            "title": "Source"
+          },
+          "reasons": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "incorrect",
+                "unclear",
+                "missing_context",
+                "tool_data_problem",
+                "other"
+              ]
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Reasons"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "incorrect",
+                  "unclear",
+                  "missing_context",
+                  "tool_data_problem",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "allow_contact": {
+            "type": "boolean",
+            "title": "Allow Contact",
+            "default": false
+          },
+          "installation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Id"
+          },
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Version"
+          },
+          "build_sha": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Build Sha"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "architecture": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Architecture"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "idempotency_key",
+          "category",
+          "source",
+          "message"
+        ],
+        "title": "FeedbackCreate"
+      },
+      "FeedbackDiagnostics": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version"
+          },
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Version"
+          },
+          "backend_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend Version"
+          },
+          "database_schema_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Schema Version"
+          },
+          "os_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os Version"
+          },
+          "architecture": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Architecture"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "sidecar_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sidecar State"
+          },
+          "error_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Error Codes"
+          },
+          "recent_events": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackRecentEvent"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Recent Events"
+          },
+          "sentry_event_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sentry Event Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version"
+        ],
+        "title": "FeedbackDiagnostics"
+      },
+      "FeedbackReceipt": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "shortId": {
+            "type": "string",
+            "title": "Shortid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "received",
+              "queued_for_notification"
+            ],
+            "title": "State"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "shortId",
+          "state",
+          "createdAt"
+        ],
+        "title": "FeedbackReceipt"
+      },
+      "FeedbackRecentEvent": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "app_started",
+              "app_ready",
+              "app_start_failed",
+              "auth_started",
+              "auth_completed",
+              "auth_failed",
+              "onboarding_started",
+              "onboarding_completed",
+              "account_created",
+              "import_started",
+              "import_completed",
+              "import_failed",
+              "chat_run_started",
+              "chat_run_completed",
+              "chat_run_failed",
+              "chat_run_cancelled",
+              "proposal_reviewed",
+              "feedback_opened",
+              "feedback_submitted",
+              "feedback_queued",
+              "feedback_failed",
+              "sidecar_start_failed",
+              "sidecar_restarted",
+              "update_available",
+              "update_installed",
+              "update_failed",
+              "telemetry_preference_changed"
+            ],
+            "title": "Name"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9_.:-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "occurred_at"
+        ],
+        "title": "FeedbackRecentEvent"
+      },
       "FinancialStructure": {
         "properties": {
           "operational_net_worth": {
@@ -31385,6 +32081,7 @@
               "funding_bind",
               "funding_rebind",
               "funding_unbind",
+              "funding_balance_inclusion",
               "funded_archive"
             ],
             "title": "Command Kind"
@@ -32358,6 +33055,31 @@
         ],
         "title": "GoalFundingAccountResponse"
       },
+      "GoalFundingBalanceInclusionRequest": {
+        "properties": {
+          "include_account_balance": {
+            "type": "boolean",
+            "title": "Include Account Balance"
+          },
+          "expected_state": {
+            "$ref": "#/components/schemas/GoalExpectedOperationalState"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 8,
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "include_account_balance",
+          "expected_state",
+          "idempotency_key"
+        ],
+        "title": "GoalFundingBalanceInclusionRequest"
+      },
       "GoalFundingBindRequest": {
         "properties": {
           "funding_mode": {
@@ -32374,6 +33096,17 @@
               }
             ],
             "title": "Existing Account Id"
+          },
+          "include_account_balance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Account Balance"
           },
           "expected_state": {
             "$ref": "#/components/schemas/GoalExpectedOperationalState"
@@ -32489,6 +33222,22 @@
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "title": "Current Funding Amount"
           },
+          "current_attributed_amount": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Current Attributed Amount"
+          },
+          "current_funding_source_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Funding Source Revision"
+          },
           "expected_state": {
             "$ref": "#/components/schemas/GoalExpectedOperationalState"
           },
@@ -32511,6 +33260,7 @@
           "goal_title",
           "action",
           "current_funding_amount",
+          "current_attributed_amount",
           "expected_state",
           "can_execute",
           "blockers"
@@ -32549,6 +33299,32 @@
               }
             ],
             "title": "Existing Account Id"
+          },
+          "include_account_balance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Account Balance"
+          },
+          "funds_disposition": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "transfer",
+                  "return"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funds Disposition"
           }
         },
         "additionalProperties": false,
@@ -32558,6 +33334,104 @@
         ],
         "title": "GoalFundingBindingPreviewRequest"
       },
+      "GoalFundingHistoryResponse": {
+        "properties": {
+          "goal_id": {
+            "type": "string",
+            "title": "Goal Id"
+          },
+          "movements": {
+            "items": {
+              "$ref": "#/components/schemas/GoalFundingMovementResponse"
+            },
+            "type": "array",
+            "title": "Movements"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/GoalDataAvailability"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Captured At"
+          },
+          "source_record_key": {
+            "type": "string",
+            "title": "Source Record Key"
+          },
+          "source_revision": {
+            "type": "string",
+            "title": "Source Revision"
+          },
+          "scope_payload": {
+            "$ref": "#/components/schemas/GoalFundingHistoryScopePayload"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "goal_id",
+          "movements",
+          "availability",
+          "as_of",
+          "captured_at",
+          "source_record_key",
+          "source_revision",
+          "scope_payload",
+          "scope_fingerprint",
+          "evaluator_version"
+        ],
+        "title": "GoalFundingHistoryResponse"
+      },
+      "GoalFundingHistoryScopePayload": {
+        "properties": {
+          "scope_kind": {
+            "type": "string",
+            "const": "goal_funding_history",
+            "title": "Scope Kind"
+          },
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
+          "goal_id": {
+            "type": "string",
+            "title": "Goal Id"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "title": "Evaluator Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "scope_kind",
+          "ledger_id",
+          "goal_id",
+          "as_of",
+          "evaluator_version"
+        ],
+        "title": "GoalFundingHistoryScopePayload"
+      },
       "GoalFundingMode": {
         "type": "string",
         "enum": [
@@ -32565,6 +33439,89 @@
           "virtual"
         ],
         "title": "GoalFundingMode"
+      },
+      "GoalFundingMovementResponse": {
+        "properties": {
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
+          },
+          "movement_kind": {
+            "type": "string",
+            "enum": [
+              "contribution",
+              "release",
+              "migration",
+              "return"
+            ],
+            "title": "Movement Kind"
+          },
+          "binding_revision": {
+            "type": "integer",
+            "title": "Binding Revision"
+          },
+          "transaction_id": {
+            "type": "string",
+            "title": "Transaction Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "settled_amount": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Settled Amount"
+          },
+          "settled_currency": {
+            "type": "string",
+            "title": "Settled Currency"
+          },
+          "source_account_id": {
+            "type": "string",
+            "title": "Source Account Id"
+          },
+          "source_account_name": {
+            "type": "string",
+            "title": "Source Account Name"
+          },
+          "destination_account_id": {
+            "type": "string",
+            "title": "Destination Account Id"
+          },
+          "destination_account_name": {
+            "type": "string",
+            "title": "Destination Account Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "occurrence_key",
+          "movement_kind",
+          "binding_revision",
+          "transaction_id",
+          "date",
+          "amount",
+          "currency",
+          "settled_amount",
+          "settled_currency",
+          "source_account_id",
+          "source_account_name",
+          "destination_account_id",
+          "destination_account_name"
+        ],
+        "title": "GoalFundingMovementResponse"
       },
       "GoalFundingPlanInput": {
         "properties": {
@@ -32671,6 +33628,17 @@
             ],
             "title": "Existing Account Id"
           },
+          "include_account_balance": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Account Balance"
+          },
           "expected_state": {
             "$ref": "#/components/schemas/GoalExpectedOperationalState"
           },
@@ -32691,6 +33659,20 @@
               }
             ],
             "title": "Reason"
+          },
+          "funds_disposition": {
+            "type": "string",
+            "enum": [
+              "transfer",
+              "return"
+            ],
+            "title": "Funds Disposition"
+          },
+          "expected_funding_source_revision": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Expected Funding Source Revision"
           }
         },
         "additionalProperties": false,
@@ -32698,7 +33680,9 @@
         "required": [
           "funding_mode",
           "expected_state",
-          "idempotency_key"
+          "idempotency_key",
+          "funds_disposition",
+          "expected_funding_source_revision"
         ],
         "title": "GoalFundingRebindRequest"
       },
@@ -32718,6 +33702,15 @@
             "type": "string",
             "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "title": "Current Amount"
+          },
+          "attributed_amount": {
+            "type": "string",
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "title": "Attributed Amount"
+          },
+          "include_account_balance": {
+            "type": "boolean",
+            "title": "Include Account Balance"
           },
           "status": {
             "$ref": "#/components/schemas/GoalFundingStatus"
@@ -32769,6 +33762,8 @@
           "funding_mode",
           "funding_account",
           "current_amount",
+          "attributed_amount",
+          "include_account_balance",
           "status",
           "availability",
           "as_of",
@@ -34346,7 +35341,7 @@
           "scenario_id": {
             "type": "string",
             "title": "Scenario Id",
-            "description": "Scenario identifier (e.g., '2020_covid', '2008_gfc')"
+            "description": "Scenario identifier (for example, 2020_covid or 2008_gfc)"
           },
           "scenario_start_date": {
             "type": "string",
@@ -34360,16 +35355,19 @@
           },
           "scenario_duration_months": {
             "type": "integer",
+            "minimum": 0.0,
             "title": "Scenario Duration Months",
             "description": "Duration of crisis in months"
           },
           "current_net_worth": {
             "type": "number",
+            "minimum": 0.0,
             "title": "Current Net Worth",
             "description": "Current net worth"
           },
           "current_liquid_assets": {
             "type": "number",
+            "minimum": 0.0,
             "title": "Current Liquid Assets",
             "description": "Current liquid assets"
           },
@@ -34383,53 +35381,66 @@
           },
           "portfolio_value_at_peak": {
             "type": "number",
+            "minimum": 0.0,
             "title": "Portfolio Value At Peak",
             "description": "Portfolio value at pre-crisis peak"
           },
           "portfolio_value_at_trough": {
             "type": "number",
+            "minimum": 0.0,
             "title": "Portfolio Value At Trough",
             "description": "Portfolio value at crisis bottom"
           },
           "peak_to_trough_loss_pct": {
             "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Peak To Trough Loss Pct",
-            "description": "Peak-to-trough loss percentage (0-1, e.g., 0.35 = 35%)"
+            "description": "Peak-to-trough loss ratio (0.35 = 35%)"
           },
           "peak_to_trough_loss_amount": {
             "type": "number",
+            "minimum": 0.0,
             "title": "Peak To Trough Loss Amount",
             "description": "Peak-to-trough loss in absolute amount"
           },
           "worst_month_return_pct": {
             "type": "number",
+            "maximum": 1.0,
+            "minimum": -1.0,
             "title": "Worst Month Return Pct",
-            "description": "Worst month return percentage (negative, e.g., -0.20)"
+            "description": "Worst month return ratio (for example, -0.20)"
           },
           "worst_month_loss_amount": {
             "type": "number",
+            "minimum": 0.0,
             "title": "Worst Month Loss Amount",
             "description": "Worst month loss in absolute amount"
           },
           "liquid_assets_at_trough": {
             "type": "number",
+            "minimum": 0.0,
             "title": "Liquid Assets At Trough",
             "description": "Remaining liquid assets at crisis bottom"
           },
           "liquidity_evaporated_amount": {
             "type": "number",
+            "minimum": 0.0,
             "title": "Liquidity Evaporated Amount",
             "description": "Liquidity evaporated in absolute amount"
           },
           "liquidity_evaporated_pct": {
             "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Liquidity Evaporated Pct",
-            "description": "Liquidity evaporated percentage (0-1)"
+            "description": "Liquidity evaporated ratio"
           },
           "months_to_recover": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -34441,18 +35452,21 @@
           "recovered": {
             "type": "boolean",
             "title": "Recovered",
-            "description": "Whether portfolio recovered to pre-crisis level",
+            "description": "Whether portfolio recovered to its pre-crisis level",
             "default": false
           },
           "max_drawdown": {
             "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Max Drawdown",
-            "description": "Maximum drawdown from Riskfolio (0-1)"
+            "description": "Maximum drawdown ratio from Riskfolio"
           },
           "volatility_annualized": {
             "type": "number",
+            "minimum": 0.0,
             "title": "Volatility Annualized",
-            "description": "Annualized volatility during crisis"
+            "description": "Annualized volatility ratio during crisis"
           },
           "cvar_95": {
             "anyOf": [
@@ -34464,7 +35478,7 @@
               }
             ],
             "title": "Cvar 95",
-            "description": "95% CVaR (Conditional Value at Risk)"
+            "description": "95% Conditional Value at Risk"
           },
           "var_95": {
             "anyOf": [
@@ -34477,6 +35491,24 @@
             ],
             "title": "Var 95",
             "description": "95% VaR (Value at Risk)"
+          },
+          "calculation_method": {
+            "type": "string",
+            "enum": [
+              "historical_returns",
+              "benchmark_estimate",
+              "no_position"
+            ],
+            "title": "Calculation Method",
+            "description": "Whether the result used observed returns or a bounded estimate"
+          },
+          "source_issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Source Issues",
+            "description": "Stable source limitations affecting result availability"
           }
         },
         "type": "object",
@@ -34497,10 +35529,11 @@
           "liquidity_evaporated_amount",
           "liquidity_evaporated_pct",
           "max_drawdown",
-          "volatility_annualized"
+          "volatility_annualized",
+          "calculation_method"
         ],
         "title": "HistoricalDrawdownAnalysis",
-        "description": "Historical drawdown analysis using Riskfolio-Lib.\n\nThis model contains RAW NUMERICAL DATA only.\nHuman-readable advice generation is the responsibility of Strategist/Presenter layers.\n\nQuant provides: Numbers\nStrategist interprets: Meaning\nPresenter formats: \"虽然你净资产200万，但在2020年这种行情下，你一个月会蒸发40万流动性\""
+        "description": "Historical drawdown analysis with explicit source methodology.\n\nThe engine owns numerical scenario results. Interpretation and user-facing\nadvice remain responsibilities of downstream presentation layers."
       },
       "ImportCookieResponse": {
         "properties": {

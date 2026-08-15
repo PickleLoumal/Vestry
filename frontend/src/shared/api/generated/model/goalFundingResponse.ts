@@ -18,6 +18,9 @@ export interface GoalFundingResponse {
   funding_account: GoalFundingAccountResponse
   /** @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?$ */
   current_amount: string
+  /** @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?$ */
+  attributed_amount: string
+  include_account_balance: boolean
   status: GoalFundingStatus
   source_breakdown?: GoalFundingSourceResponse[]
   availability: GoalDataAvailability

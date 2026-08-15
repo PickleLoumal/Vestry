@@ -8,9 +8,13 @@
 import type { GoalFundingBindingPreviewRequestAction } from './goalFundingBindingPreviewRequestAction'
 import type { GoalFundingBindingPreviewRequestFundingMode } from './goalFundingBindingPreviewRequestFundingMode'
 import type { GoalFundingBindingPreviewRequestExistingAccountId } from './goalFundingBindingPreviewRequestExistingAccountId'
+import type { GoalFundingBindingPreviewRequestIncludeAccountBalance } from './goalFundingBindingPreviewRequestIncludeAccountBalance'
+import type { GoalFundingBindingPreviewRequestFundsDisposition } from './goalFundingBindingPreviewRequestFundsDisposition'
 
 export interface GoalFundingBindingPreviewRequest {
   action: GoalFundingBindingPreviewRequestAction
   funding_mode?: GoalFundingBindingPreviewRequestFundingMode
   existing_account_id?: GoalFundingBindingPreviewRequestExistingAccountId
+  include_account_balance?: GoalFundingBindingPreviewRequestIncludeAccountBalance
+  funds_disposition?: GoalFundingBindingPreviewRequestFundsDisposition
 }
