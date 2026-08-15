@@ -383,6 +383,8 @@ export function GettingStartedChecklist({ className }: GettingStartedChecklistPr
                       type="button"
                       className="-mx-3 flex h-8 w-[calc(100%+1.5rem)] items-center justify-center rounded-[12px] text-[12px] font-normal text-zinc-400 outline-none transition-colors hover:bg-zinc-100/70 hover:text-zinc-600 focus-visible:ring-2 focus-visible:ring-zinc-300"
                       onClick={skipChecklist}
+                      onMouseEnter={() => setPreviewItem(null)}
+                      onFocus={() => setPreviewItem(null)}
                     >
                       Skip
                     </button>
@@ -403,7 +405,7 @@ export function GettingStartedChecklist({ className }: GettingStartedChecklistPr
           onOpenAutoFocus={(event) => event.preventDefault()}
           onMouseEnter={cancelPreviewClose}
           onMouseLeave={schedulePreviewClose}
-          className="z-[300] w-auto border-0 bg-transparent p-0 shadow-none data-[state=closed]:animate-none data-[state=open]:animate-none"
+          className="relative z-[300] w-auto border-0 bg-transparent p-0 shadow-none before:absolute before:right-full before:top-0 before:h-full before:w-5 before:content-[''] data-[state=closed]:animate-none data-[state=open]:animate-none"
         >
           <ChecklistPreview item={previewItem} prefersReducedMotion={prefersReducedMotion} />
         </PopoverContent>

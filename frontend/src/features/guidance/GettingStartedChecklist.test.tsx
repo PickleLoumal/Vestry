@@ -98,4 +98,18 @@ describe('GettingStartedChecklist', () => {
     expect(screen.queryByText('Getting Started')).not.toBeInTheDocument()
     expect(window.localStorage.getItem('vestry_getting_started_skipped_v1')).toBe('true')
   })
+
+  it('closes the final task preview when Skip is hovered', () => {
+    renderChecklist()
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Get your first analysis' }))
+    expect(
+      screen.getByRole('complementary', { name: 'Get your first analysis preview' })
+    ).toBeInTheDocument()
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Skip' }))
+
+    expect(
+      screen.queryByRole('complementary', { name: 'Get your first analysis preview' })
+    ).not.toBeInTheDocument()
+  })
 })
