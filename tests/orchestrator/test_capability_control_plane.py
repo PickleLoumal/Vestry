@@ -787,6 +787,7 @@ def test_use_tool_chat_discovery_grant_preserves_tool_owned_enablement() -> None
 
 
 def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
+    from vestry.orchestrator.tool_outcome import ToolOutcome
     from vestry.orchestrator.tool_scheduler import BufferedToolCall
     from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
     from vestry.runtime.loop.model_loop import ModelToolLoop
@@ -833,7 +834,11 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
             permission=None,
             provider_turn=3,
         ),
-        {"discovery_grants": [raw_grant]},
+        ToolOutcome.succeeded_result(
+            tool_name=direct.name,
+            output={"discovery_grants": [raw_grant]},
+            read_only=True,
+        ),
     )
     assert state.capability_grant(target.tool_ref) is None
 
@@ -856,19 +861,27 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
     ):
         loop._record_discovery_grants(
             search_call,
-            {
-                "discovery_grants": [invalid_grant],
-                "catalog_revision": capability_registry.discovery_catalog_revision,
-            },
+            ToolOutcome.succeeded_result(
+                tool_name=search.name,
+                output={
+                    "discovery_grants": [invalid_grant],
+                    "catalog_revision": capability_registry.discovery_catalog_revision,
+                },
+                read_only=True,
+            ),
         )
         assert state.capability_grant(target.tool_ref) is None
 
     loop._record_discovery_grants(
         search_call,
-        {
-            "discovery_grants": [raw_grant],
-            "catalog_revision": capability_registry.discovery_catalog_revision,
-        },
+        ToolOutcome.succeeded_result(
+            tool_name=search.name,
+            output={
+                "discovery_grants": [raw_grant],
+                "catalog_revision": capability_registry.discovery_catalog_revision,
+            },
+            read_only=True,
+        ),
     )
 
     restored = ToolRuntimeState.from_dict(state.to_dict())

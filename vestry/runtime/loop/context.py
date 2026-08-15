@@ -19,7 +19,7 @@ from vestry.ledger.business_date import (
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_pool import ToolPoolRequest
-from vestry.orchestrator.tools_automation import AUTOMATION_MEMORY_APPEND_TOOL_NAME
+from vestry.orchestrator.tools_automation import AUTOMATION_FINALIZE_TOOL_NAME
 from vestry.runtime.contracts import JsonValue
 from vestry.runtime.json_types import (
     freeze_json_object,
@@ -507,7 +507,7 @@ class TurnContextSnapshot:
         enabled_tool_names = tuple(dict.fromkeys(enabled_tool_names))
         if automation_id is not None:
             system_tool_names: list[str] = list(enabled_tool_names)
-            system_tool_names.append(AUTOMATION_MEMORY_APPEND_TOOL_NAME)
+            system_tool_names.append(AUTOMATION_FINALIZE_TOOL_NAME)
             if self.automation_skill_ids():
                 system_tool_names.append(SKILL_TOOL_NAME)
             if self.native_web_search_enabled:

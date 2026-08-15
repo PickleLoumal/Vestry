@@ -32,6 +32,9 @@ async def test_formula_compares_user_budget_with_same_ledger_spending_scope() ->
         async def resolved_ledger_id(self) -> str:
             return "ledger-1"
 
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
+
     run = AttributionRun.open(
         run_id="run-user-budget-comparison",
         session_id="session-user-budget-comparison",
@@ -89,34 +92,36 @@ async def test_formula_compares_user_budget_with_same_ledger_spending_scope() ->
     )
     references = ModelEvidenceReferenceIndex.from_snapshot(run.freeze())
 
-    output = await runtime["quant_eval_formula"](
-        {
-            "formulas": [
-                {
-                    "label": "Amount over user budget",
-                    "formula": "actual_spending - user_budget",
-                    "unit": "currency",
-                    "currency": "HKD",
-                    "scope_relation": "comparison",
-                }
-            ],
-            "extra_context": {
-                "actual_spending": {
-                    "value": "23282.12",
-                    "evidence_ref": references.reference_for_evidence_id(
-                        spending.evidence_id
-                    ),
-                },
-                "user_budget": {
-                    "value": "16000",
-                    "evidence_ref": references.reference_for_evidence_id(
-                        budget.evidence_id
-                    ),
+    output = (
+        await runtime["quant_eval_formula"](
+            {
+                "formulas": [
+                    {
+                        "label": "Amount over user budget",
+                        "formula": "actual_spending - user_budget",
+                        "unit": "currency",
+                        "currency": "HKD",
+                        "scope_relation": "comparison",
+                    }
+                ],
+                "extra_context": {
+                    "actual_spending": {
+                        "value": "23282.12",
+                        "evidence_ref": references.reference_for_evidence_id(
+                            spending.evidence_id
+                        ),
+                    },
+                    "user_budget": {
+                        "value": "16000",
+                        "evidence_ref": references.reference_for_evidence_id(
+                            budget.evidence_id
+                        ),
+                    },
                 },
             },
-        },
-        call_id="call-budget-comparison",
-    )
+            call_id="call-budget-comparison",
+        )
+    ).public_payload()
 
     assert "results" in output, output
     assert output["results"][0]["ok"] is True
@@ -295,12 +300,10 @@ def test_subscription_projection_groups_alias_with_cadence() -> None:
         "evidence": [
             {
                 **MaterializedToolEvidence(
+                    model_ref=references.reference_for_evidence_id(handle.evidence_id),
                     handle=handle,
                     item=items[handle.evidence_id],
                 ).model_dump(mode="json"),
-                "model_ref": references.reference_for_evidence_id(
-                    handle.evidence_id
-                ),
             }
             for handle in handles
         ],
@@ -382,40 +385,44 @@ async def test_subscription_annualization_passes_snapshot_verification() -> None
         snapshot_user_id="user-subscription",
         snapshot_ledger_id="ledger-subscription",
     )
-    subscription_output = await runtime["ledger_subscriptions_read"](
-        {"active_only": True},
-        call_id="call-subscription-source",
-    )
+    subscription_output = (
+        await runtime["ledger_subscriptions_read"](
+            {"active_only": True},
+            call_id="call-subscription-source",
+        )
+    ).public_payload()
     charge = next(
         item
         for item in subscription_output["evidence"]
         if item["item"]["label"] == "Adobe Photography Plan subscription amount"
     )
-    formula_output = await runtime["quant_eval_formula"](
-        {
-            "formulas": [
-                {
-                    "label": "Adobe current annual cost",
-                    "formula": "monthly_charge * months_per_year",
-                    "unit": "currency",
-                    "currency": "HKD",
-                }
-            ],
-            "extra_context": {
-                "monthly_charge": {
-                    "value": "148.00",
-                    "evidence_ref": charge["model_ref"],
-                },
-                "months_per_year": {
-                    "value": 12,
-                    "dimension": "month",
-                    "provenance": "unit_conversion",
-                    "conversion": "months_per_year",
+    formula_output = (
+        await runtime["quant_eval_formula"](
+            {
+                "formulas": [
+                    {
+                        "label": "Adobe current annual cost",
+                        "formula": "monthly_charge * months_per_year",
+                        "unit": "currency",
+                        "currency": "HKD",
+                    }
+                ],
+                "extra_context": {
+                    "monthly_charge": {
+                        "value": "148.00",
+                        "evidence_ref": charge["model_ref"],
+                    },
+                    "months_per_year": {
+                        "value": 12,
+                        "dimension": "month",
+                        "provenance": "unit_conversion",
+                        "conversion": "months_per_year",
+                    },
                 },
             },
-        },
-        call_id="call-subscription-formula",
-    )
+            call_id="call-subscription-formula",
+        )
+    ).public_payload()
     formula_alias = next(
         item["handle"]["alias"]
         for item in formula_output["evidence"]

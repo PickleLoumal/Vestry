@@ -37,7 +37,11 @@ from vestry.orchestrator.tool_display import (
     build_tool_result_display,
 )
 from vestry.orchestrator.tool_invocation import validated_discovery_grant
-from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
+from vestry.orchestrator.tool_outcome import (
+    ToolOutcome,
+    function_call_output,
+    permission_payload,
+)
 from vestry.orchestrator.tool_policy import (
     InMemoryToolPermissionStore,
     PendingToolInvocation,
@@ -629,15 +633,6 @@ def _admission_route_from_events(
         except ValueError:
             return None
     return None
-
-
-def _tool_result_status(output: Any) -> str:
-    if isinstance(output, Mapping):
-        if output.get("error") is True:
-            return "error"
-        if output.get("kind") in {"tool_error", "tool_cancelled", "tool_timeout"}:
-            return "error"
-    return "success"
 
 
 def _tool_permission_interaction_metadata(
@@ -1288,14 +1283,43 @@ class TurnCoordinator:
                     reason=resolved_reason,
                     rule_id="user-decision",
                 )
+                denial_output = permission_payload(
+                    tool_name=pending.effective_tool_name,
+                    decision=denial,
+                )
+                denial_outcome = ToolOutcome.permission_denied(
+                    tool_name=pending.effective_tool_name,
+                    decision=denial,
+                )
+                denial_result = emitter.emit(
+                    ToolResultEvent,
+                    node="tool_permission",
+                    call_id=pending.call_id,
+                    tool_name=pending.effective_tool_name,
+                    item_id=pending.item_id,
+                    output_index=pending.output_index,
+                    provider_turn=pending.provider_turn,
+                    status=denial_outcome.event_status,
+                    outcome=denial_outcome.audit_record(),
+                    summary=denial_outcome.summary,
+                    output=denial_output,
+                    duration_ms=0,
+                    display=build_tool_result_display(
+                        tool_def,
+                        tool_name=pending.effective_tool_name,
+                        summary=denial_outcome.summary,
+                        output=denial_output,
+                        status=denial_outcome.event_status,
+                    ),
+                )
+                queued_denial = await emitter.queue.get()
+                assert queued_denial is denial_result
+                yield denial_result
                 if not _has_call_output(prepared_outputs, call_id=pending.call_id):
                     prepared_outputs.append(
-                        ToolOutcomeAdapter.function_call_output(
+                        function_call_output(
                             call_id=pending.call_id,
-                            output=ToolOutcomeAdapter.permission_payload(
-                                tool_name=pending.effective_tool_name,
-                                decision=denial,
-                            ),
+                            output=denial_output,
                         )
                     )
             elif not execute_current:
@@ -1929,7 +1953,7 @@ class TurnCoordinator:
                         scheduler_update.tool_def
                         or tool_registry.get_tool_def(scheduler_update.tool_name)
                     )
-                    status = _tool_result_status(scheduler_update.output)
+                    status = scheduler_update.outcome.event_status
                     yield emitter.emit(
                         ToolResultEvent,
                         node="tool_permission",
@@ -1939,6 +1963,7 @@ class TurnCoordinator:
                         output_index=scheduler_update.output_index,
                         provider_turn=scheduler_update.provider_turn,
                         status=status,
+                        outcome=scheduler_update.outcome.audit_record(),
                         summary=scheduler_update.summary,
                         output=scheduler_update.output,
                         duration_ms=scheduler_update.duration_ms,

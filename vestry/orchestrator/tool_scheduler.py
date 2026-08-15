@@ -10,13 +10,20 @@ from typing import Any, Literal
 
 from pydantic import ValidationError
 
+from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     normalize_ask_user_question_arguments,
 )
 from vestry.orchestrator.tool_contract import ResourceClaim, ToolDef, ToolHandler
 from vestry.orchestrator.tool_display import is_user_hidden_tool_call
-from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
+from vestry.orchestrator.tool_outcome import (
+    ToolDependencyUnavailableError,
+    ToolOutcome,
+    ToolRuntimeFatalError,
+    function_call_output,
+    permission_payload,
+)
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
@@ -28,7 +35,10 @@ from vestry.orchestrator.tool_runtime_context import (
     set_active_tool_runtime_state,
 )
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.runtime.json_types import thaw_json_object
 from vestry.runtime.skills.hooks import SkillHookEngine, get_skill_hook_engine
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,16 +106,26 @@ class SchedulerToolStart:
 class SchedulerToolResult:
     call_id: str
     tool_name: str
-    summary: str
-    output: Any
-    model_output: Any
+    outcome: ToolOutcome
+    event_output: Any
     duration_ms: int
-    evidence: list[dict[str, Any]] | None = None
     execution_group: SchedulerExecutionGroup | None = None
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
     item_id: str | None = field(default=None, compare=False)
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
+
+    @property
+    def summary(self) -> str:
+        return self.outcome.summary
+
+    @property
+    def output(self) -> Any:
+        return self.event_output
+
+    @property
+    def evidence(self) -> list[dict[str, Any]] | None:
+        return self.outcome.evidence()
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,7 +178,7 @@ class ScheduledTurnResult:
 @dataclass(frozen=True, slots=True)
 class _RawToolExecution:
     call: BufferedToolCall
-    output: Any
+    outcome: ToolOutcome
     duration_ms: int
     execution_group: SchedulerExecutionGroup | None = None
 
@@ -171,7 +191,9 @@ class ToolSchedulerV2:
         tool_result_store: FileToolResultStore | None = None,
         aggregate_result_budget_chars: int | None = None,
         max_concurrency: int = 4,
-        record_discovery_grants: Callable[[BufferedToolCall, Any], None] | None = None,
+        record_discovery_grants: (
+            Callable[[BufferedToolCall, ToolOutcome], None] | None
+        ) = None,
         skill_hook_engine: SkillHookEngine | None = None,
     ) -> None:
         self._tool_runtime_state = tool_runtime_state
@@ -230,16 +252,14 @@ class ToolSchedulerV2:
                 turn_result_chars = self._record_raw_result(
                     _RawToolExecution(
                         call=call,
-                        output={
-                            "kind": "tool_deferred",
-                            "status": "not_executed",
-                            "tool_name": call.effective_tool_name,
-                            "reason": "requires_clarification",
-                            "summary": (
+                        outcome=ToolOutcome.deferred(
+                            tool_name=call.effective_tool_name,
+                            reason="requires_clarification",
+                            summary=(
                                 f"{call.effective_tool_name} was deferred until the "
                                 "requested clarification is answered."
                             ),
-                        },
+                        ),
                         duration_ms=0,
                     ),
                     ordered_events=ordered_events,
@@ -253,6 +273,14 @@ class ToolSchedulerV2:
             permission = call.permission
 
             if permission is not None and permission.decision == "deny":
+                denial_output = permission_payload(
+                    tool_name=call.effective_tool_name,
+                    decision=permission,
+                )
+                denial_outcome = ToolOutcome.permission_denied(
+                    tool_name=call.effective_tool_name,
+                    decision=permission,
+                )
                 _emit_scheduler_event(
                     ordered_events,
                     SchedulerPermissionResolved(
@@ -268,14 +296,28 @@ class ToolSchedulerV2:
                     ),
                     event_sink=event_sink,
                 )
-                pending_output_map[call.call_id] = (
-                    ToolOutcomeAdapter.function_call_output(
+                _emit_scheduler_event(
+                    ordered_events,
+                    SchedulerToolResult(
                         call_id=call.call_id,
-                        output=ToolOutcomeAdapter.permission_payload(
-                            tool_name=call.effective_tool_name,
-                            decision=permission,
-                        ),
-                    )
+                        tool_name=call.effective_tool_name,
+                        outcome=denial_outcome,
+                        event_output=denial_output,
+                        duration_ms=0,
+                        tool_def=call.tool_def,
+                        item_id=call.item_id,
+                        output_index=call.output_index,
+                        provider_turn=call.provider_turn,
+                    ),
+                    event_sink=event_sink,
+                )
+                logger.info(
+                    "tool_invocation_completed",
+                    **denial_outcome.telemetry_preview(duration_ms=0),
+                )
+                pending_output_map[call.call_id] = function_call_output(
+                    call_id=call.call_id,
+                    output=denial_output,
                 )
                 index += 1
                 continue
@@ -297,12 +339,29 @@ class ToolSchedulerV2:
                         ),
                         event_sink=event_sink,
                     )
+                    if (
+                        call.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME
+                        and isinstance(exc, ValueError)
+                    ):
+                        failed_outcome = ToolOutcome.input_rejected(
+                            tool_name=call.effective_tool_name,
+                            summary=str(exc),
+                            details={"validation_path": "$.questions"},
+                        )
+                    else:
+                        failed_outcome = ToolOutcome.preparation_failed(
+                            tool_name=call.effective_tool_name,
+                            error_type=type(exc).__name__,
+                            error_code="permission_matcher_failed",
+                            summary=(
+                                f"{call.effective_tool_name} could not prepare "
+                                "its permission request."
+                            ),
+                        )
                     turn_result_chars = self._record_raw_result(
                         _RawToolExecution(
                             call=call,
-                            output=_execution_error_output(
-                                call.effective_tool_name, exc
-                            ),
+                            outcome=failed_outcome,
                             duration_ms=0,
                         ),
                         ordered_events=ordered_events,
@@ -534,17 +593,13 @@ class ToolSchedulerV2:
         session_id: str | None,
         event_sink: SchedulerEventSink | None,
     ) -> None:
-        output = raw_result.output
+        outcome = raw_result.outcome
         if self._record_discovery_grants is not None:
-            self._record_discovery_grants(raw_result.call, output)
+            self._record_discovery_grants(raw_result.call, outcome)
 
-        summary = ToolOutcomeAdapter.summary(
-            raw_result.call.effective_tool_name,
-            raw_result.output,
-        )
-        evidence = ToolOutcomeAdapter.evidence(raw_result.output)
-        event_output = raw_result.output
-        event_model_output = raw_result.output
+        summary = outcome.summary
+        public_output = outcome.public_payload()
+        event_output = public_output
         results = (
             raw_result.call.tool_def.results
             if raw_result.call.tool_def is not None
@@ -559,7 +614,7 @@ class ToolSchedulerV2:
             and len(
                 json.dumps(
                     project_tool_model_output(
-                        raw_result.output,
+                        public_output,
                         raw_result.call.tool_def,
                     ),
                     ensure_ascii=False,
@@ -572,7 +627,7 @@ class ToolSchedulerV2:
             live_prepared = prepare_tool_result(
                 call_id=raw_result.call.call_id,
                 tool_name=raw_result.call.effective_tool_name,
-                output=raw_result.output,
+                output=public_output,
                 tool_def=raw_result.call.tool_def,
                 tool_result_store=self._tool_result_store,
                 tool_runtime_state=self._tool_runtime_state,
@@ -582,15 +637,12 @@ class ToolSchedulerV2:
                 summary=summary,
             )
             event_output = live_prepared.model_output
-            event_model_output = live_prepared.model_output
         result_event = SchedulerToolResult(
             call_id=raw_result.call.call_id,
             tool_name=raw_result.call.effective_tool_name,
-            summary=summary,
-            output=event_output,
-            model_output=event_model_output,
+            outcome=outcome,
+            event_output=event_output,
             duration_ms=raw_result.duration_ms,
-            evidence=evidence,
             execution_group=raw_result.execution_group,
             tool_def=raw_result.call.tool_def,
             item_id=raw_result.call.item_id,
@@ -602,6 +654,10 @@ class ToolSchedulerV2:
             result_event,
             event_sink=event_sink,
         )
+        logger.info(
+            "tool_invocation_completed",
+            **outcome.telemetry_preview(duration_ms=raw_result.duration_ms),
+        )
 
     def _prepare_raw_result_output(
         self,
@@ -611,14 +667,12 @@ class ToolSchedulerV2:
         session_id: str | None,
         current_turn_chars: int,
     ) -> int:
-        summary = ToolOutcomeAdapter.summary(
-            raw_result.call.effective_tool_name,
-            raw_result.output,
-        )
+        outcome = raw_result.outcome
+        summary = outcome.summary
         prepared_output = prepare_tool_result(
             call_id=raw_result.call.call_id,
             tool_name=raw_result.call.effective_tool_name,
-            output=raw_result.output,
+            output=outcome.public_payload(),
             tool_def=raw_result.call.tool_def,
             tool_result_store=self._tool_result_store,
             tool_runtime_state=self._tool_runtime_state,
@@ -628,7 +682,7 @@ class ToolSchedulerV2:
             summary=summary,
         )
         next_turn_chars = current_turn_chars + prepared_output.model_char_count
-        output_map[raw_result.call.call_id] = ToolOutcomeAdapter.function_call_output(
+        output_map[raw_result.call.call_id] = function_call_output(
             call_id=raw_result.call.call_id,
             output=prepared_output.model_output,
         )
@@ -723,27 +777,19 @@ class ToolSchedulerV2:
             dict(call.arguments),
             state=self._tool_runtime_state,
         )
-        if not decision.allow:
+        if decision.action == "block":
             duration_ms = int((time.perf_counter() - started_at) * 1000)
-            blocked_output = decision.error_output or _skill_block_output(
-                tool_name=call.effective_tool_name,
-                reason=decision.reason,
-            )
             return _RawToolExecution(
                 call=call,
-                output=self._skill_hook_engine.post_tool_call(
-                    call.effective_tool_name,
-                    blocked_output,
-                    state=self._tool_runtime_state,
+                outcome=ToolOutcome.blocked(
+                    tool_name=call.effective_tool_name,
+                    reason=decision.reason,
+                    error_code=decision.error_code or "skill_tool_blocked",
                 ),
                 duration_ms=duration_ms,
                 execution_group=execution_group,
             )
-        effective_arguments = (
-            decision.modified_args
-            if decision.modified_args is not None
-            else call.arguments
-        )
+        effective_arguments = thaw_json_object(decision.arguments)
 
         if cancel_on_interrupt:
             task = asyncio.create_task(
@@ -756,71 +802,119 @@ class ToolSchedulerV2:
             if not task.done():
                 task.cancel()
             try:
-                output = await task
+                raw_output = await task
             except asyncio.CancelledError:
-                duration_ms = int((time.perf_counter() - started_at) * 1000)
-                return _RawToolExecution(
-                    call=call,
-                    output=self._skill_hook_engine.post_tool_call(
-                        call.effective_tool_name,
-                        _cancelled_output(call.effective_tool_name),
-                        state=self._tool_runtime_state,
-                    ),
-                    duration_ms=duration_ms,
-                    execution_group=execution_group,
+                outcome = ToolOutcome.cancelled(
+                    tool_name=call.effective_tool_name,
+                    read_only=_is_read_only(call),
+                )
+            except ToolRuntimeFatalError:
+                raise
+            except ToolDependencyUnavailableError as exc:
+                outcome = ToolOutcome.dependency_unavailable(
+                    tool_name=call.effective_tool_name,
+                    error_type=type(exc).__name__,
+                    read_only=_is_read_only(call),
                 )
             except Exception as exc:
-                duration_ms = int((time.perf_counter() - started_at) * 1000)
-                return _RawToolExecution(
-                    call=call,
-                    output=self._skill_hook_engine.post_tool_call(
-                        call.effective_tool_name,
-                        _execution_error_output(call.effective_tool_name, exc),
-                        state=self._tool_runtime_state,
-                    ),
-                    duration_ms=duration_ms,
-                    execution_group=execution_group,
-                )
-            duration_ms = int((time.perf_counter() - started_at) * 1000)
-            return _RawToolExecution(
-                call=call,
-                output=self._skill_hook_engine.post_tool_call(
-                    call.effective_tool_name,
-                    output,
-                    state=self._tool_runtime_state,
-                ),
-                duration_ms=duration_ms,
-                execution_group=execution_group,
-            )
-
-        try:
-            deadline_seconds = _deadline_seconds(call)
-            if deadline_seconds is not None:
-                output = await asyncio.wait_for(
-                    call.handler(effective_arguments, call_id=call.call_id),
-                    timeout=deadline_seconds,
-                )
+                outcome = _handler_failure_outcome(call, exc)
             else:
-                output = await call.handler(
-                    effective_arguments,
-                    call_id=call.call_id,
+                outcome = _outcome_from_handler_output(call, raw_output)
+        else:
+            try:
+                deadline_seconds = _deadline_seconds(call)
+                if deadline_seconds is not None:
+                    raw_output = await asyncio.wait_for(
+                        call.handler(effective_arguments, call_id=call.call_id),
+                        timeout=deadline_seconds,
+                    )
+                else:
+                    raw_output = await call.handler(
+                        effective_arguments,
+                        call_id=call.call_id,
+                    )
+            except TimeoutError:
+                outcome = ToolOutcome.timed_out(
+                    tool_name=call.effective_tool_name,
+                    deadline_seconds=deadline_seconds,
+                    read_only=_is_read_only(call),
                 )
-        except asyncio.TimeoutError:
-            output = _timeout_output(call.effective_tool_name, deadline_seconds)
-        except Exception as exc:
-            output = _execution_error_output(call.effective_tool_name, exc)
+            except ToolRuntimeFatalError:
+                raise
+            except ToolDependencyUnavailableError as exc:
+                outcome = ToolOutcome.dependency_unavailable(
+                    tool_name=call.effective_tool_name,
+                    error_type=type(exc).__name__,
+                    read_only=_is_read_only(call),
+                )
+            except Exception as exc:
+                outcome = _handler_failure_outcome(call, exc)
+            else:
+                outcome = _outcome_from_handler_output(call, raw_output)
 
+        post_decision = self._skill_hook_engine.post_tool_call(
+            call.effective_tool_name,
+            outcome,
+            state=self._tool_runtime_state,
+        )
+        if post_decision.action == "suppress":
+            outcome = outcome.suppress_publication(
+                reason=post_decision.reason,
+                error_code=post_decision.error_code or "tool_publication_suppressed",
+            )
         duration_ms = int((time.perf_counter() - started_at) * 1000)
         return _RawToolExecution(
             call=call,
-            output=self._skill_hook_engine.post_tool_call(
-                call.effective_tool_name,
-                output,
-                state=self._tool_runtime_state,
-            ),
+            outcome=outcome,
             duration_ms=duration_ms,
             execution_group=execution_group,
         )
+
+
+def _outcome_from_handler_output(
+    call: BufferedToolCall,
+    output: object,
+) -> ToolOutcome:
+    try:
+        return ToolOutcome.from_handler_output(
+            tool_name=call.effective_tool_name,
+            output=output,
+            read_only=_is_read_only(call),
+        )
+    except (TypeError, ValueError) as exc:
+        return ToolOutcome.output_rejected(
+            tool_name=call.effective_tool_name,
+            stage="json_serialization",
+            cause_type=type(exc).__name__,
+            read_only=_is_read_only(call),
+        )
+
+
+def _handler_failure_outcome(
+    call: BufferedToolCall,
+    exc: Exception,
+) -> ToolOutcome:
+    if isinstance(exc, ValidationError):
+        return ToolOutcome.handler_failed(
+            tool_name=call.effective_tool_name,
+            error_type=type(exc).__name__,
+            read_only=_is_read_only(call),
+            error_code="tool_contract_validation",
+            summary=(
+                f"{call.effective_tool_name} rejected invalid structured data. "
+                "Revise the arguments using its declared schema."
+            ),
+        )
+    logger.warning(
+        "tool_handler_failed",
+        tool_name=call.effective_tool_name,
+        error_type=type(exc).__name__,
+    )
+    return ToolOutcome.handler_failed(
+        tool_name=call.effective_tool_name,
+        error_type=type(exc).__name__,
+        read_only=_is_read_only(call),
+    )
 
 
 def _execution_group_for_call(
@@ -856,67 +950,6 @@ def _execution_group_for_call(
         index=index,
         size=len(visible_group),
     )
-
-
-def _timeout_output(tool_name: str, deadline_seconds: float | None) -> dict[str, Any]:
-    timeout_text = (
-        f"{deadline_seconds:.2f}s"
-        if isinstance(deadline_seconds, (int, float))
-        else "the configured deadline"
-    )
-    return {
-        "error": True,
-        "kind": "tool_error",
-        "error_code": "tool_timeout",
-        "tool_name": tool_name,
-        "summary": f"{tool_name} timed out after {timeout_text}.",
-    }
-
-
-def _cancelled_output(tool_name: str) -> dict[str, Any]:
-    return {
-        "error": True,
-        "kind": "tool_error",
-        "error_code": "tool_cancelled",
-        "tool_name": tool_name,
-        "summary": f"{tool_name} was cancelled because the turn was interrupted.",
-    }
-
-
-def _execution_error_output(tool_name: str, exc: Exception) -> dict[str, Any]:
-    if isinstance(exc, ValidationError):
-        return {
-            "error": True,
-            "kind": "tool_error",
-            "error_code": "tool_contract_validation",
-            "tool_name": tool_name,
-            "summary": (
-                f"{tool_name} rejected invalid structured data. "
-                "Revise the arguments using its declared schema."
-            ),
-        }
-    return {
-        "error": True,
-        "kind": "tool_error",
-        "error_code": "tool_execution_failed",
-        "tool_name": tool_name,
-        "summary": f"{tool_name} failed: {exc.__class__.__name__}: {exc}",
-    }
-
-
-def _skill_block_output(*, tool_name: str, reason: str | None) -> dict[str, Any]:
-    summary = (
-        reason.strip()
-        if isinstance(reason, str) and reason.strip()
-        else f"`{tool_name}` was blocked by a skill pre-tool hook."
-    )
-    return {
-        "error": True,
-        "kind": "tool_error",
-        "error_code": "skill_tool_not_allowed",
-        "tool_name": tool_name,
-        "summary": summary,
-    }
 
 
 def _normalize_permission_request_arguments(call: BufferedToolCall) -> dict[str, Any]:
@@ -985,6 +1018,10 @@ def _deadline_seconds(call: BufferedToolCall) -> float | None:
     if call.tool_def is not None:
         return call.tool_def.semantics.deadline_seconds
     return None
+
+
+def _is_read_only(call: BufferedToolCall) -> bool:
+    return call.tool_def is None or call.tool_def.is_read_only
 
 
 __all__ = [

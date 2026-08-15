@@ -10,6 +10,10 @@ from vestry.attribution.contracts import (
     AttributionIssue,
     AttributionRunSnapshot,
 )
+from vestry.automation.publication import (
+    AutomationFinalizationDraft,
+    AutomationPublication,
+)
 from vestry.runtime.contracts import (
     ArtifactPayload,
     JsonValue,
@@ -284,6 +288,7 @@ class AgentOutcome:
     tool_runtime_state: Mapping[str, JsonValue] | None = None
     rollout_response_items: tuple[Mapping[str, JsonValue], ...] = ()
     final_response_identity: Mapping[str, JsonValue] | None = None
+    automation_finalization: AutomationFinalizationDraft | None = None
 
     def __post_init__(self) -> None:
         if not self.draft_markdown.strip():
@@ -314,6 +319,7 @@ class AgentOutcome:
 class VerificationOutcome:
     answer: AttributedAnswer
     record: VerificationRecord
+    publication: AutomationPublication | None = None
 
 
 class RetrievalService(Protocol):

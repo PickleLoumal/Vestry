@@ -7,6 +7,14 @@ from uuid import UUID
 
 import pytest
 
+from vestry.orchestrator.tool_outcome import ToolOutcome, ToolOutcomeKind
+
+
+def _public(outcome: ToolOutcome) -> dict[str, object]:
+    payload = outcome.public_payload()
+    assert isinstance(payload, dict)
+    return payload
+
 
 @pytest.mark.asyncio
 async def test_factual_tool_cannot_bypass_central_evidence_with_empty_list() -> None:
@@ -35,7 +43,7 @@ async def test_factual_tool_cannot_bypass_central_evidence_with_empty_list() -> 
         ),
     )["strict_factual_tool"]
 
-    output = await handler({}, call_id="call-strict-evidence")
+    output = _public(await handler({}, call_id="call-strict-evidence"))
 
     assert output["error_type"] == "tool_output_contract_validation"
     assert output["error_stage"] == "evidence_attachment"
@@ -79,8 +87,10 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
         attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
     )
 
-    evidence_result = await handlers["quant_deep_scan"]({}, call_id="call-1")
-    failing_result = await handlers["market_snapshot"]({}, call_id="call-2")
+    evidence_outcome = await handlers["quant_deep_scan"]({}, call_id="call-1")
+    failure_outcome = await handlers["market_snapshot"]({}, call_id="call-2")
+    evidence_result = _public(evidence_outcome)
+    failing_result = _public(failure_outcome)
 
     materialized = evidence_result["evidence"][0]
     assert materialized["handle"]["alias"].startswith("e_")
@@ -89,10 +99,12 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
     assert materialized["item"]["tool_name"] == "quant_deep_scan"
     assert failing_result == {
         "error": True,
-        "error_type": "RuntimeError",
-        "error_message": "boom",
-        "summary": "Tool 'market_snapshot' failed: RuntimeError: boom",
+        "kind": "tool_error",
+        "error_code": "tool_execution_failed",
+        "tool_name": "market_snapshot",
+        "summary": "market_snapshot failed during execution.",
     }
+    assert failure_outcome.internal_error_type == "RuntimeError"
 
 
 @pytest.mark.asyncio
@@ -138,46 +150,25 @@ async def test_runtime_tool_returns_safe_actionable_pydantic_validation(
         ),
     )
 
-    output = await handlers["structured_tool"]({}, call_id="call-validation")
+    output = _public(await handlers["structured_tool"]({}, call_id="call-validation"))
 
-    assert output == {
-        "error": True,
-        "error_type": "tool_contract_validation",
-        "error_message": "$.evidence_ref: missing",
-        "validation_path": "$.evidence_ref",
-        "validation_keyword": "missing",
-        "validation_issues": [
-            {
-                "path": "$.evidence_ref",
-                "code": "missing",
-            }
-        ],
-        "summary": (
-            "Tool 'structured_tool' rejected invalid structured data at "
-            "$.evidence_ref (missing). Revise that field using the declared "
-            "schema."
-        ),
-    }
+    assert output["error_code"] == "tool_input_contract_invalid"
+    assert output["validation_path"] == "$.evidence_ref"
+    assert output["validation_keyword"] == "missing"
+    assert output["validation_issues"] == [
+        {"path": "$.evidence_ref", "code": "missing"}
+    ]
     assert "ValidationError" not in str(output)
     assert "pydantic.dev" not in str(output)
 
-    internal_output = await handlers["internally_invalid_tool"](
-        {"query": "valid-input"},
-        call_id="call-internal-validation",
+    internal_output = _public(
+        await handlers["internally_invalid_tool"](
+            {"query": "valid-input"},
+            call_id="call-internal-validation",
+        )
     )
-    assert internal_output == {
-        "error": True,
-        "error_type": "tool_execution_contract_validation",
-        "error_code": "tool_internal_contract_invalid",
-        "error_stage": "handler_execution",
-        "error_message": "Tool execution produced invalid internal data.",
-        "retryable": False,
-        "summary": (
-            "Tool 'internally_invalid_tool' encountered an internal contract "
-            "failure. Do not retry with different arguments; report this tool "
-            "as temporarily unavailable."
-        ),
-    }
+    assert internal_output["error_code"] == "tool_internal_contract_invalid"
+    assert "input" not in str(internal_output)
     internal_warning = next(
         details
         for event, details in warnings
@@ -253,20 +244,23 @@ async def test_output_contract_failure_survives_evidence_only_projection() -> No
         intent_lease_id="lease-output-contract",
     )["quant_simulate_spending"]
 
-    output = await handler({}, call_id="call-output-contract")
+    outcome = await handler({}, call_id="call-output-contract")
+    output = _public(outcome)
     projected = project_tool_model_output(output, tool_def)
 
     assert output["error_type"] == "tool_output_contract_validation"
+    assert outcome.kind is ToolOutcomeKind.OUTPUT_REJECTED
     assert output["error_stage"] == "evidence_attachment"
     assert output["retryable"] is False
-    assert "Do not retry" in output["summary"]
+    assert "Continue without" in output["summary"]
     assert projected["status"] == "failed"
     assert projected["error_type"] == "tool_output_contract_validation"
     assert projected["retryable"] is False
     assert projected["summary_text"] == output["summary"]
     assert len(store.completions) == 1
-    assert store.completions[0]["outcome"] == "error"
-    assert store.completions[0]["output"] == output
+    assert store.completions[0]["outcome"] == "output_rejected"
+    persisted = ToolOutcome.from_durable_payload(store.completions[0]["output"])
+    assert persisted == outcome
 
 
 @pytest.mark.asyncio
@@ -332,17 +326,19 @@ async def test_durable_success_waits_for_atomic_evidence_materialization() -> No
         intent_lease_id="lease-materialization",
     )["attributed_read"]
 
-    output = await handler({}, call_id="call-materialization")
+    outcome = await handler({}, call_id="call-materialization")
+    output = _public(outcome)
 
     assert output["error_stage"] == "evidence_materialization"
+    assert outcome.kind is ToolOutcomeKind.OUTPUT_REJECTED
     assert run.evidence_count == 0
     assert len(store.completions) == 1
-    assert store.completions[0]["outcome"] == "error"
-    assert store.completions[0]["output"] == output
+    assert store.completions[0]["outcome"] == "output_rejected"
+    assert ToolOutcome.from_durable_payload(store.completions[0]["output"]) == outcome
 
 
 @pytest.mark.asyncio
-async def test_runtime_tool_error_preserves_structured_validation_detail() -> None:
+async def test_runtime_tool_error_does_not_publish_exception_detail() -> None:
     from vestry.attribution.run import AttributionRun
     from vestry.onboarding.errors import InvalidStageDraftError
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
@@ -365,19 +361,12 @@ async def test_runtime_tool_error_preserves_structured_validation_detail() -> No
         attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
     )
 
-    output = await handlers["onboarding_stage_review"]({}, call_id="call-1")
+    outcome = await handlers["onboarding_stage_review"]({}, call_id="call-1")
+    output = _public(outcome)
 
-    assert output["error_detail"] == {
-        "code": "invalid_stage_draft",
-        "message": "Onboarding stage draft is incomplete or invalid",
-        "errors": [
-            {
-                "loc": ["expense_tag_percentages"],
-                "msg": "expense tag percentages must use the canonical tags",
-                "type": "value_error",
-            }
-        ],
-    }
+    assert output["error_code"] == "tool_execution_failed"
+    assert "expense_tag_percentages" not in str(output)
+    assert outcome.internal_error_type == "InvalidStageDraftError"
     event = ToolResultEvent(
         run_id="run-1",
         sequence=1,
@@ -386,6 +375,7 @@ async def test_runtime_tool_error_preserves_structured_validation_detail() -> No
         tool_name="onboarding_stage_review",
         status="error",
         output=output,
+        outcome=outcome.audit_record(),
     )
     assert event.model_dump(mode="json")["output"] == output
 
@@ -416,13 +406,13 @@ async def test_runtime_tool_rejects_output_that_breaks_owning_contract() -> None
         attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
     )["contractual_read"]
 
-    output = await handler({}, call_id="call-contract")
+    output = _public(await handler({}, call_id="call-contract"))
 
     assert output["error"] is True
     assert output["error_type"] == "tool_output_contract_validation"
     assert output["error_stage"] == "output_validation"
     assert output["retryable"] is False
-    assert output["error_message"] == "Tool output did not satisfy its contract."
+    assert "query_scope is required" not in str(output)
 
 
 @pytest.mark.asyncio
@@ -464,7 +454,7 @@ async def test_read_singleflight_keeps_the_selected_handler_identity() -> None:
         ),
     )
 
-    output = await handlers["first_read"]({}, call_id="call-first")
+    output = _public(await handlers["first_read"]({}, call_id="call-first"))
 
     assert output == {"selected": "first"}
     assert calls == ["first"]
@@ -491,7 +481,8 @@ async def test_runtime_tool_output_crosses_the_json_event_boundary() -> None:
         attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
     )["ledger_accounts_read"]
 
-    output = await handler({}, call_id="call-1")
+    outcome = await handler({}, call_id="call-1")
+    output = _public(outcome)
     event = ToolResultEvent(
         run_id="run-1",
         sequence=1,
@@ -500,6 +491,7 @@ async def test_runtime_tool_output_crosses_the_json_event_boundary() -> None:
         tool_name="ledger_accounts_read",
         status="success",
         output=output,
+        outcome=outcome.audit_record(),
     )
 
     assert event.model_dump(mode="json")["output"] == {
@@ -554,48 +546,52 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
         attribution_run=run,
     )["quant_eval_formula"]
 
-    output = await handler(
-        {
-            "formulas": [{"formula": "expense / elapsed_days"}],
-            "extra_context": {
-                "expense": {"value": "900.00", "evidence_ref": "v1"},
-                "elapsed_days": {
-                    "value": 30,
-                    "dimension": "day",
-                    "provenance": "analysis_horizon",
-                    "start_date": "2026-07-01",
-                    "end_date": "2026-07-30",
-                    "day_count": "inclusive",
+    output = _public(
+        await handler(
+            {
+                "formulas": [{"formula": "expense / elapsed_days"}],
+                "extra_context": {
+                    "expense": {"value": "900.00", "evidence_ref": "v1"},
+                    "elapsed_days": {
+                        "value": 30,
+                        "dimension": "day",
+                        "provenance": "analysis_horizon",
+                        "start_date": "2026-07-01",
+                        "end_date": "2026-07-30",
+                        "day_count": "inclusive",
+                    },
                 },
             },
-        },
-        call_id="call-formula",
+            call_id="call-formula",
+        )
     )
-    mismatch = await handler(
-        {
-            "formulas": [{"formula": "expense / 30"}],
-            "extra_context": {
-                "expense": {"value": "901.00", "evidence_ref": "v1"}
+    mismatch = _public(
+        await handler(
+            {
+                "formulas": [{"formula": "expense / 30"}],
+                "extra_context": {"expense": {"value": "901.00", "evidence_ref": "v1"}},
             },
-        },
-        call_id="call-mismatch",
+            call_id="call-mismatch",
+        )
     )
-    bad_horizon = await handler(
-        {
-            "formulas": [{"formula": "expense / elapsed_days"}],
-            "extra_context": {
-                "expense": {"value": "900.00", "evidence_ref": "v1"},
-                "elapsed_days": {
-                    "value": 29,
-                    "dimension": "day",
-                    "provenance": "analysis_horizon",
-                    "start_date": "2026-07-01",
-                    "end_date": "2026-07-30",
-                    "day_count": "inclusive",
+    bad_horizon = _public(
+        await handler(
+            {
+                "formulas": [{"formula": "expense / elapsed_days"}],
+                "extra_context": {
+                    "expense": {"value": "900.00", "evidence_ref": "v1"},
+                    "elapsed_days": {
+                        "value": 29,
+                        "dimension": "day",
+                        "provenance": "analysis_horizon",
+                        "start_date": "2026-07-01",
+                        "end_date": "2026-07-30",
+                        "day_count": "inclusive",
+                    },
                 },
             },
-        },
-        call_id="call-bad-horizon",
+            call_id="call-bad-horizon",
+        )
     )
 
     assert output == {"results": []}
@@ -606,21 +602,18 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
     assert quantity_context["expense"]["currency"] == "HKD"
     assert quantity_context["elapsed_days"]["dimension"] == "duration"
     assert quantity_context["elapsed_days"]["canonical_unit"] == "day"
-    assert received[0]["_scope_context"]["expense"] == {
-        "scope_status": "unscoped"
-    }
+    assert received[0]["_scope_context"]["expense"] == {"scope_status": "unscoped"}
     assert received[0]["extra_context"]["expense"] == {
         "value": "900.00",
         "evidence_alias": handle.alias,
     }
     assert mismatch == {"results": []}
-    assert "differs from its evidence ref" in received[1]["_input_errors"][
-        "expense"
-    ]
+    assert "differs from its evidence ref" in received[1]["_input_errors"]["expense"]
     assert bad_horizon == {"results": []}
-    assert "differs from its analysis horizon" in received[2]["_input_errors"][
-        "elapsed_days"
-    ]
+    assert (
+        "differs from its analysis horizon"
+        in received[2]["_input_errors"]["elapsed_days"]
+    )
     assert len(received) == 3
 
 
@@ -628,6 +621,9 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
 async def test_quant_deep_scan_handler_uses_canonical_cash_flow_months(
     monkeypatch,
 ) -> None:
+    from vestry.orchestrator.tools.handlers import (
+        financial as financial_handlers_module,
+    )
     from vestry.orchestrator.tools.handlers import quant as quant_handlers_module
 
     async def _fake_deep_scan_impl(
@@ -649,7 +645,7 @@ async def test_quant_deep_scan_handler_uses_canonical_cash_flow_months(
     tools = SimpleNamespace(quant_deep_scan_impl=_fake_deep_scan_impl)
     monkeypatch.setattr(quant_handlers_module, "_quant_tools", lambda: tools)
     monkeypatch.setattr(
-        quant_handlers_module,
+        financial_handlers_module,
         "validate_quant_tool_result",
         lambda _tool_name, payload: payload,
     )
@@ -665,3 +661,66 @@ async def test_quant_deep_scan_handler_uses_canonical_cash_flow_months(
     result = await handlers["quant_deep_scan"]({"cash_flow_months": "6"})
 
     assert result["cash_flow_months"] == 6
+
+
+@pytest.mark.asyncio
+async def test_durable_replay_restores_the_same_typed_outcome_without_execution() -> (
+    None
+):
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_contract import ToolDef
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.runtime.durable_intent import DurableToolExecutionDecision
+
+    physical_calls = 0
+    persisted = ToolOutcome.succeeded_result(
+        tool_name="replayed_read",
+        output={"summary": "replayed", "value": 42},
+        read_only=True,
+    )
+
+    async def _producer(_arguments):
+        nonlocal physical_calls
+        physical_calls += 1
+        return {"summary": "new"}
+
+    class _ReplayStore:
+        async def admit_tool_execution_attempt(self, **_kwargs):
+            return True
+
+        async def record_tool_execution_stage(self, **_kwargs):
+            return True
+
+        async def begin_tool_execution(self, **_kwargs):
+            return DurableToolExecutionDecision(
+                action="replay",
+                journal_call_id="journal-replay",
+                output=persisted.to_durable_payload(),
+            )
+
+        async def complete_tool_execution(self, **_kwargs):
+            raise AssertionError("replayed outcomes must not be committed again")
+
+    tool_def = ToolDef(
+        name="replayed_read",
+        input_schema={"type": "object", "properties": {}},
+        handler=_producer,
+    )
+    handler = build_runtime_tool_handlers(
+        custom_tool_handlers={"replayed_read": _producer},
+        tool_defs=(tool_def,),
+        attribution_run=AttributionRun.open(
+            run_id="run-replay",
+            session_id="session-replay",
+        ),
+        intent_store=_ReplayStore(),  # type: ignore[arg-type]
+        intent_user_id="user-replay",
+        intent_session_id="session-replay",
+        intent_run_id="run-replay",
+        intent_lease_id="lease-replay",
+    )["replayed_read"]
+
+    outcome = await handler({}, call_id="provider-replay")
+
+    assert outcome == persisted
+    assert physical_calls == 0

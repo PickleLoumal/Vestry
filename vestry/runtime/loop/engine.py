@@ -28,7 +28,7 @@ from vestry.attribution.evaluation import (
     ShadowEvaluationRunner,
 )
 from vestry.logging import get_logger
-from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
+from vestry.orchestrator.tool_outcome import server_owned_proposal_group_id
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -338,6 +338,7 @@ class VestryLoop:
             output = RunOutput(
                 document=verification.answer.document,
                 attribution=verification.answer.attribution,
+                publication=verification.publication,
                 artifacts=artifacts,
                 usage=agent.usage,
                 duration_ms=max(0, int((time.perf_counter() - started_at) * 1000)),
@@ -576,7 +577,7 @@ class VestryLoop:
             if tool_result.status != "success" or tool_result.output is None:
                 continue
             raw_output = thaw_json_value(tool_result.output)
-            group_id = ToolOutcomeAdapter.server_owned_proposal_group_id(raw_output)
+            group_id = server_owned_proposal_group_id(raw_output)
             if group_id is not None and group_id not in expected_group_id_set:
                 expected_group_ids.append(group_id)
                 expected_group_id_set.add(group_id)

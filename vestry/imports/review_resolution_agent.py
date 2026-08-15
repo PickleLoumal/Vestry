@@ -420,6 +420,8 @@ def csv_resolution_output_token_budget(*, provider: str, max_tool_calls: int) ->
 
 def _direct_provider_options(*, provider: str, model: str, mode: str) -> dict[str, Any]:
     if mode == "direct":
+        if provider == "deepseek":
+            return {"thinking": True, "reasoning_effort": "low"}
         return {"thinking": False}
 
     from vestry.orchestrator.chat_model_modes import (
@@ -436,6 +438,8 @@ def _direct_provider_options(*, provider: str, model: str, mode: str) -> dict[st
             "Pinned CSV review provider/model/mode do not describe one binding"
         )
     options = dict(provider_options_for_chat_model_mode(mode) or {})
+    if provider == "deepseek":
+        return {"thinking": True, "reasoning_effort": "low"}
     options["thinking"] = False
     options.pop("reasoning_effort", None)
     return options

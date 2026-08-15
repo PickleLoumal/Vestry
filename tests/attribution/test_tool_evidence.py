@@ -1428,6 +1428,7 @@ def test_unresolvable_observations_fail_closed_before_citation() -> None:
         else:
             evidence_registry.TOOL_EVIDENCE_CONFIGS["__missing_proof__"] = previous
 
+
 def test_attachment_validates_scope_without_changing_source_hash() -> None:
     query_scope = {
         "ledger_id": "ledger-1",
@@ -1708,9 +1709,15 @@ async def test_runtime_handler_materializes_stable_evidence_without_value_dedupe
         snapshot_ledger_id="ledger-1",
     )
 
-    first = await handlers["ledger_accounts_read"]({}, call_id="call-7")
-    retry = await handlers["ledger_accounts_read"]({}, call_id="call-7")
-    other_call = await handlers["ledger_accounts_read"]({}, call_id="call-8")
+    first = (
+        await handlers["ledger_accounts_read"]({}, call_id="call-7")
+    ).public_payload()
+    retry = (
+        await handlers["ledger_accounts_read"]({}, call_id="call-7")
+    ).public_payload()
+    other_call = (
+        await handlers["ledger_accounts_read"]({}, call_id="call-8")
+    ).public_payload()
 
     assert "facts" not in first
     assert len(first["evidence"]) == 2
@@ -1765,10 +1772,12 @@ async def test_runtime_handler_links_artifact_to_materialized_evidence_sources()
             ],
         }
 
-    output = await build_runtime_tool_handlers(
-        custom_tool_handlers={"quant_balance": _handler},
-        attribution_run=run,
-    )["quant_balance"]({}, call_id="call-artifact")
+    output = (
+        await build_runtime_tool_handlers(
+            custom_tool_handlers={"quant_balance": _handler},
+            attribution_run=run,
+        )["quant_balance"]({}, call_id="call-artifact")
+    ).public_payload()
 
     source_id = run.freeze().evidence_spans[0].source_id
     assert output["_artifacts"][0]["source_ids"] == [source_id]
@@ -1784,7 +1793,7 @@ async def test_runtime_handler_fails_closed_on_untyped_fact_output() -> None:
         attribution_run=AttributionRun.open(run_id="run", session_id="session"),
     )
 
-    output = await handlers["legacy"]({}, call_id="call")
+    output = (await handlers["legacy"]({}, call_id="call")).public_payload()
 
     assert output["error"] is True
     assert output["error_code"] == "tool_output_contract_invalid"
@@ -1818,7 +1827,7 @@ async def test_same_call_identity_rejects_changed_evidence_on_retry() -> None:
     await handlers["balance"]({}, call_id="same-call")
     revision = "revision-2"
 
-    output = await handlers["balance"]({}, call_id="same-call")
+    output = (await handlers["balance"]({}, call_id="same-call")).public_payload()
 
     assert output["error"] is True
     assert output["error_stage"] == "evidence_materialization"
@@ -1827,7 +1836,7 @@ async def test_same_call_identity_rejects_changed_evidence_on_retry() -> None:
 
 
 @pytest.mark.asyncio
-async def test_runtime_tool_error_keeps_structured_detail() -> None:
+async def test_runtime_tool_error_keeps_exception_detail_internal() -> None:
     from vestry.onboarding.errors import InvalidStageDraftError
 
     async def _handler(_arguments: dict[str, object]) -> dict[str, object]:
@@ -1840,7 +1849,9 @@ async def test_runtime_tool_error_keeps_structured_detail() -> None:
         custom_tool_handlers={"onboarding_stage_review": _handler},
         attribution_run=AttributionRun.open(run_id="run", session_id="session"),
     )
-    output = await handlers["onboarding_stage_review"]({}, call_id="call")
+    outcome = await handlers["onboarding_stage_review"]({}, call_id="call")
+    output = outcome.public_payload()
 
     assert output["error"] is True
-    assert output["error_detail"]["errors"][0]["loc"] == ["field"]
+    assert "field" not in str(output)
+    assert outcome.internal_error_type == "InvalidStageDraftError"

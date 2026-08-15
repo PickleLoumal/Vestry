@@ -477,7 +477,7 @@ def test_automation_context_scopes_tools_skills_and_grants() -> None:
         enabled_tool_names=frozenset(
             {
                 "Skill",
-                "automation_memory_append",
+                "automation_finalize",
                 "dream_profile_snapshot_read",
                 "dream_profile_commit",
             }
@@ -506,7 +506,7 @@ def test_automation_web_search_adds_only_the_native_search_tools() -> None:
     restored = TurnContextSnapshot.from_turn_request(context.to_turn_request())
 
     assert restored.tool_pool_request().enabled_tool_names == frozenset(
-        {"automation_memory_append", "web_search", "x_search"}
+        {"automation_finalize", "web_search", "x_search"}
     )
 
 
@@ -534,7 +534,7 @@ def test_automation_context_preserves_canonical_capability_snapshot() -> None:
     request = context.tool_pool_request()
 
     assert request.enabled_tool_names == frozenset(
-        {"automation_memory_append", "ledger_transactions_query"}
+        {"automation_finalize", "ledger_transactions_query"}
     )
     assert request.automation_grants[0]["tool_name"] == "ledger_transactions_query"
 

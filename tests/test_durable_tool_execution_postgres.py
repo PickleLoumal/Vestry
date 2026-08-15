@@ -343,11 +343,13 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
             intent_run_id=run_id,
             intent_lease_id=continuation_lease_id,
         )["ledger_write"]
-        uncertain = await recovered_write(
+        uncertain_outcome = await recovered_write(
             write_arguments,
             call_id="provider-write-after-takeover",
         )
-        assert uncertain["kind"] == "tool_execution_uncertain"
+        uncertain = uncertain_outcome.public_payload()
+        assert uncertain_outcome.execution_state.value == "uncertain"
+        assert uncertain["kind"] == "tool_error"
         assert uncertain["error_code"] == "tool_side_effect_requires_reconciliation"
         assert physical_writes == 0
 

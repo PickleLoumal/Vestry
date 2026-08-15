@@ -57,22 +57,25 @@ def test_source_record_identifier_recognizes_producer_record_keys() -> None:
         )
         == "goal-observation:factor-1:2026-08-10"
     )
-    assert source_record_identifier(
-        {"scope_payload": {"ledger_id": "ledger-1"}}
-    ) is None
+    assert (
+        source_record_identifier({"scope_payload": {"ledger_id": "ledger-1"}}) is None
+    )
     goal_scope = {
         "scope_kind": "goal_factor_observation",
         "goal_id": "goal-1",
         "factor_rule_id": "factor-1",
     }
     assert source_record_identifier(goal_scope) is None
-    assert source_record_identifier(
-        {
-            "ledger_id": "ledger-1",
-            "goal_id": "goal-1",
-            "scope_fingerprint": "a" * 64,
-        }
-    ) is None
+    assert (
+        source_record_identifier(
+            {
+                "ledger_id": "ledger-1",
+                "goal_id": "goal-1",
+                "scope_fingerprint": "a" * 64,
+            }
+        )
+        is None
+    )
 
     for container_name in ("query_scope", "derived_scope"):
         scope_field = resolve_source_locator_context(
@@ -284,9 +287,7 @@ def test_empty_goal_portfolio_has_recomputable_generation_time_proof() -> None:
         "total": 0,
     }
     attached = _attach_evidence("goal_portfolio_read", payload)
-    draft = EvidenceDraft.model_validate_json(
-        json.dumps(attached["evidence"][0])
-    )
+    draft = EvidenceDraft.model_validate_json(json.dumps(attached["evidence"][0]))
     run = AttributionRun.open(
         run_id="run-empty-goals",
         session_id="session-empty-goals",
@@ -635,9 +636,7 @@ def test_posthoc_distinguishes_same_call_id_across_origin_runs() -> None:
         evidence_ids=(second_answer.attribution.evidence[1].evidence_id,),
     )[0]
     current_answer = AnswerAttributor.compile(
-        raw_markdown=(
-            f"First [value:{first.alias}], then [value:{second.alias}]."
-        ),
+        raw_markdown=(f"First [value:{first.alias}], then [value:{second.alias}]."),
         evidence=current_run.freeze(),
     )
 
@@ -700,10 +699,7 @@ def test_posthoc_verifies_compiler_formula_from_its_input_proofs() -> None:
         ],
     )
     origin_answer = AnswerAttributor.compile(
-        raw_markdown=(
-            "Remainder is HKD 80.00. "
-            f"[cite:{gross.alias},{travel.alias}]"
-        ),
+        raw_markdown=(f"Remainder is HKD 80.00. [cite:{gross.alias},{travel.alias}]"),
         evidence=run.freeze(),
     )
     formula_output_id = origin_answer.attribution.formulas[0].output_evidence_id
@@ -1302,26 +1298,30 @@ async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_const
         snapshot_user_id="user-formula-runtime",
         snapshot_ledger_id="ledger-formula-runtime",
     )
-    expense_output = await runtime["quant_get_expenses"](
-        {
-            "period": "this_month",
-            "categories": ["Shopping"],
-            "category_match": "root",
-            "category_view": "root",
-            "top_n": 0,
-        },
-        call_id="call-expense-runtime",
-    )
-    income_output = await runtime["quant_get_income"](
-        {
-            "period": "this_month",
-            "categories": ["Salary"],
-            "category_match": "root",
-            "category_view": "root",
-            "top_n": 0,
-        },
-        call_id="call-income-runtime",
-    )
+    expense_output = (
+        await runtime["quant_get_expenses"](
+            {
+                "period": "this_month",
+                "categories": ["Shopping"],
+                "category_match": "root",
+                "category_view": "root",
+                "top_n": 0,
+            },
+            call_id="call-expense-runtime",
+        )
+    ).public_payload()
+    income_output = (
+        await runtime["quant_get_income"](
+            {
+                "period": "this_month",
+                "categories": ["Salary"],
+                "category_match": "root",
+                "category_view": "root",
+                "top_n": 0,
+            },
+            call_id="call-income-runtime",
+        )
+    ).public_payload()
 
     def ref_for(output: dict[str, object], label: str) -> str:
         for raw in output["evidence"]:  # type: ignore[index]
@@ -1331,39 +1331,41 @@ async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_const
 
     expense_ref = ref_for(expense_output, "Expense: Shopping")
     income_ref = ref_for(income_output, "Income: Salary")
-    formula_output = await runtime["quant_eval_formula"](
-        {
-            "formulas": [
-                {
-                    "label": "Shopping daily pace",
-                    "formula": "shopping / elapsed_days",
-                    "unit": "currency",
-                    "currency": "HKD",
-                    "per_unit": "day",
-                },
-                {
-                    "label": "Income daily pace",
-                    "formula": "income / elapsed_days",
-                    "unit": "currency",
-                    "currency": "HKD",
-                    "per_unit": "day",
-                },
-            ],
-            "extra_context": {
-                "shopping": {"value": 1015.12, "evidence_ref": expense_ref},
-                "income": {"value": 30000, "evidence_ref": income_ref},
-                "elapsed_days": {
-                    "value": 22,
-                    "dimension": "day",
-                    "provenance": "analysis_horizon",
-                    "start_date": "2026-07-01",
-                    "end_date": "2026-07-22",
-                    "day_count": "inclusive",
+    formula_output = (
+        await runtime["quant_eval_formula"](
+            {
+                "formulas": [
+                    {
+                        "label": "Shopping daily pace",
+                        "formula": "shopping / elapsed_days",
+                        "unit": "currency",
+                        "currency": "HKD",
+                        "per_unit": "day",
+                    },
+                    {
+                        "label": "Income daily pace",
+                        "formula": "income / elapsed_days",
+                        "unit": "currency",
+                        "currency": "HKD",
+                        "per_unit": "day",
+                    },
+                ],
+                "extra_context": {
+                    "shopping": {"value": 1015.12, "evidence_ref": expense_ref},
+                    "income": {"value": 30000, "evidence_ref": income_ref},
+                    "elapsed_days": {
+                        "value": 22,
+                        "dimension": "day",
+                        "provenance": "analysis_horizon",
+                        "start_date": "2026-07-01",
+                        "end_date": "2026-07-22",
+                        "day_count": "inclusive",
+                    },
                 },
             },
-        },
-        call_id="call-formula-runtime",
-    )
+            call_id="call-formula-runtime",
+        )
+    ).public_payload()
     formula_aliases = {
         raw["item"]["label"]: str(raw["handle"]["alias"])
         for raw in formula_output["evidence"]

@@ -61,6 +61,7 @@ _NON_SOURCE_RESULT_KEYS = frozenset(
 class MaterializedToolEvidence(AttributionModel):
     """One model-visible handle paired with its canonical evidence record."""
 
+    model_ref: str = Field(pattern=r"^v[1-9][0-9]*$")
     handle: EvidenceHandle
     item: EvidenceItem
 

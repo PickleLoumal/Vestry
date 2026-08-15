@@ -384,7 +384,7 @@ class AutomationToolPolicyEngine:
             if (
                 checked is not None
                 and checked.decision == "allow"
-                and context.tool_name == "automation_memory_append"
+                and context.tool_name == "automation_finalize"
             ):
                 return checked
 

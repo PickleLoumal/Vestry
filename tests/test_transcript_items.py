@@ -3,6 +3,13 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributionGraphSnapshot,
+    TableBlock,
+    TableCell,
+    TextInline,
+)
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
     ModelFunctionCallItem,
@@ -10,11 +17,51 @@ from vestry.runtime.transcript_items import (
     ModelResponseItem,
     contextual_user_message,
     is_contextual_user_message,
+    model_visible_answer_text,
     provider_input_from_response_items,
     response_item_from_function_call,
     response_item_from_function_call_output,
     response_item_from_message,
 )
+
+
+def test_model_visible_answer_preserves_canonical_gfm_table_structure() -> None:
+    def cell(cell_id: str, text: str) -> TableCell:
+        return TableCell(
+            cell_id=cell_id,
+            inlines=(TextInline(node_id=f"node-{cell_id}", text=text),),
+        )
+
+    document = AnswerDocument.create(
+        document_id="document-table",
+        revision=1,
+        visibility="user",
+        blocks=(
+            TableBlock(
+                block_id="table-1",
+                header=(cell("category", "类别"), cell("amount", "金额")),
+                rows=(
+                    (cell("dining", "餐饮"), cell("dining-amount", "HKD 500")),
+                    (cell("housing", "住房"), cell("housing-amount", "HKD 5,200")),
+                ),
+            ),
+        ),
+        plain_text="类别\n金额\n餐饮\nHKD 500\n住房\nHKD 5,200",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id="graph-table",
+        run_id="run-table",
+        session_id="session-table",
+        document_id=document.document_id,
+        revision=document.revision,
+    )
+
+    assert model_visible_answer_text(document, attribution) == (
+        "| 类别 | 金额 |\n"
+        "| --- | --- |\n"
+        "| 餐饮 | HKD 500 |\n"
+        "| 住房 | HKD 5,200 |"
+    )
 
 
 @pytest.mark.parametrize(

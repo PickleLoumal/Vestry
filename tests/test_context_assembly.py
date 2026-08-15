@@ -22,6 +22,7 @@ from vestry.runtime.loop.context_assembly import (
     approximate_token_count,
 )
 from vestry.runtime.transcript_items import (
+    ContextCheckpointCapsule,
     ContextCheckpointItem,
     contextual_user_message,
     response_item_from_function_call,
@@ -138,7 +139,7 @@ def _response_item(run_id: str, role: str, content: str):
     )
 
 
-def _checkpoint(run_id: str, replacement_history):
+def _checkpoint(run_id: str, replacement_history, *, capsule=None):
     return _rec(
         run_id,
         ITEM_KIND_CONTEXT_CHECKPOINT,
@@ -149,6 +150,7 @@ def _checkpoint(run_id: str, replacement_history):
             reason="token_budget",
             trigger="auto",
             created_for_run_id=run_id,
+            capsule=capsule,
         ).model_dump(mode="json", exclude_none=True),
     )
 
@@ -302,10 +304,26 @@ def test_chat_run_events_store_reverse_scans_checkpoint():
         response_item_from_message(role="user", content="kept-u", run_id="ckpt"),
         response_item_from_message(role="assistant", content="kept-a", run_id="ckpt"),
     ]
+    capsule = ContextCheckpointCapsule(
+        window_id="cw_latest",
+        first_window_id="cw_first",
+        previous_window_id="cw_previous",
+        provider="xai",
+        model="grok-test",
+        active_user_request_sha256="sha256:" + "1" * 64,
+        tool_snapshot_id="sha256:" + "1" * 64,
+        input_tokens_before=1_000,
+        compaction_request_tokens=900,
+        input_tokens_after=100,
+        reserved_output_tokens=50,
+        rewritten_tool_outputs=0,
+        omitted_tool_output_bytes=0,
+        removed_history_groups=0,
+    )
     store = CanonicalChatTranscriptStore(
         records=(
             *_committed("r0", "old-u", "old-a"),
-            _checkpoint("ckpt", replacement),
+            _checkpoint("ckpt", replacement, capsule=capsule),
             *_committed("r1", "u1", "a1"),
         )
     )
@@ -313,6 +331,8 @@ def test_chat_run_events_store_reverse_scans_checkpoint():
         ConversationTurn(user="kept-u", assistant="kept-a"),
         ConversationTurn(user="u1", assistant="a1"),
     ]
+    assert store.latest_context_checkpoint() is not None
+    assert store.latest_context_checkpoint().capsule == capsule
 
 
 def test_chat_run_events_store_skips_checkpoint_owned_by_different_run():

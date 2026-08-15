@@ -1327,11 +1327,13 @@ class UsageSnapshot:
     logical_write_attempts: int = 0
     deduplicated_read_attempts: int = 0
     replayed_read_attempts: int = 0
+    replayed_write_attempts: int = 0
     physical_read_executions: int = 0
     physical_write_executions: int = 0
     duplicate_read_physical_executions: int = 0
     duplicate_write_physical_executions: int = 0
     uncertain_write_attempts: int = 0
+    source_revision_mismatch_count: int = 0
     incomplete_execution_audits: int = 0
 
     @property
@@ -1850,19 +1852,19 @@ class PostgresAccountingStore:
                     "semantic_key": str(row["semantic_key"]),
                     "read_only": bool(row["read_only"]),
                     "stages": set(),
-                    "source_revision": None,
+                    "source_revisions": set(),
                 },
             )
             item["stages"].add(str(row["stage"]))
             if row["source_revision"] is not None:
-                item["source_revision"] = str(row["source_revision"])
+                item["source_revisions"].add(str(row["source_revision"]))
 
         read_physical: Counter[tuple[str, str]] = Counter()
         write_physical: Counter[tuple[int, str]] = Counter()
         logical_reads = logical_writes = 0
-        deduplicated_reads = replayed_reads = 0
+        deduplicated_reads = replayed_reads = replayed_writes = 0
         physical_reads = physical_writes = 0
-        uncertain_writes = incomplete = 0
+        uncertain_writes = source_revision_mismatches = incomplete = 0
         resolution_stages = {
             "deduplicated",
             "replay",
@@ -1888,12 +1890,20 @@ class PostgresAccountingStore:
                 deduplicated_reads += 1
             if read_only and "replay" in stages:
                 replayed_reads += 1
+            if not read_only and "replay" in stages:
+                replayed_writes += 1
+            source_revisions = item["source_revisions"]
+            if len(source_revisions) > 1:
+                source_revision_mismatches += 1
             if "physical_started" in stages:
                 semantic_key = str(item["semantic_key"])
                 if read_only:
                     physical_reads += 1
                     read_physical[
-                        (semantic_key, str(item["source_revision"] or "unknown"))
+                        (
+                            semantic_key,
+                            next(iter(source_revisions), "unknown"),
+                        )
                     ] += 1
                 else:
                     physical_writes += 1
@@ -1928,6 +1938,7 @@ class PostgresAccountingStore:
             "logical_write_attempts": logical_writes,
             "deduplicated_read_attempts": deduplicated_reads,
             "replayed_read_attempts": replayed_reads,
+            "replayed_write_attempts": replayed_writes,
             "physical_read_executions": physical_reads,
             "physical_write_executions": physical_writes,
             "duplicate_read_physical_executions": sum(
@@ -1937,6 +1948,7 @@ class PostgresAccountingStore:
                 max(0, count - 1) for count in write_physical.values()
             ),
             "uncertain_write_attempts": uncertain_writes,
+            "source_revision_mismatch_count": source_revision_mismatches,
             "incomplete_execution_audits": incomplete,
         }
 
@@ -1998,6 +2010,7 @@ class PostgresAccountingStore:
                 journal.get("deduplicated_read_attempts", 0)
             ),
             replayed_read_attempts=int(journal.get("replayed_read_attempts", 0)),
+            replayed_write_attempts=int(journal.get("replayed_write_attempts", 0)),
             physical_read_executions=int(journal.get("physical_read_executions", 0)),
             physical_write_executions=int(journal.get("physical_write_executions", 0)),
             duplicate_read_physical_executions=int(
@@ -2007,6 +2020,9 @@ class PostgresAccountingStore:
                 journal.get("duplicate_write_physical_executions", 0)
             ),
             uncertain_write_attempts=int(journal.get("uncertain_write_attempts", 0)),
+            source_revision_mismatch_count=int(
+                journal.get("source_revision_mismatch_count", 0)
+            ),
             incomplete_execution_audits=int(
                 journal.get("incomplete_execution_audits", 0)
             ),
@@ -2156,6 +2172,9 @@ class StepObservation:
     interaction_source_hash: str | None = None
     expected_active_tip_hash: str | None = None
     error_code: str | None = None
+    first_tool_result_ms: float | None = None
+    first_text_after_result_ms: float | None = None
+    permission_resume_ms: float | None = None
 
     @property
     def successful(self) -> bool:
@@ -2200,6 +2219,9 @@ class StepObservation:
             "e2e_ms": self.e2e_ms,
             "ttft_ms": self.ttft_ms,
             "run_started_ms": self.run_started_ms,
+            "first_tool_result_ms": self.first_tool_result_ms,
+            "first_text_after_result_ms": self.first_text_after_result_ms,
+            "permission_resume_ms": self.permission_resume_ms,
             "event_counts": dict(self.event_counts),
             "runtime_sequences": list(self.runtime_sequences),
             "persisted_global_sequences": list(self.persisted_global_sequences),
@@ -2267,6 +2289,7 @@ class StepObservation:
                 "logical_write_attempts": self.usage.logical_write_attempts,
                 "deduplicated_read_attempts": (self.usage.deduplicated_read_attempts),
                 "replayed_read_attempts": self.usage.replayed_read_attempts,
+                "replayed_write_attempts": self.usage.replayed_write_attempts,
                 "physical_read_executions": self.usage.physical_read_executions,
                 "physical_write_executions": self.usage.physical_write_executions,
                 "duplicate_read_physical_executions": (
@@ -2276,6 +2299,9 @@ class StepObservation:
                     self.usage.duplicate_write_physical_executions
                 ),
                 "uncertain_write_attempts": self.usage.uncertain_write_attempts,
+                "source_revision_mismatch_count": (
+                    self.usage.source_revision_mismatch_count
+                ),
                 "incomplete_execution_audits": (self.usage.incomplete_execution_audits),
                 "execution_audit_complete": self.execution_audit_complete,
                 "provider_usage_complete": self.usage.provider_usage_complete,
@@ -2522,6 +2548,10 @@ async def collect_step(
     terminal_at: datetime | None = None
     terminal_ns: int | None = None
     first_text_ns: int | None = None
+    first_tool_result_ns: int | None = None
+    first_text_after_result_ns: int | None = None
+    permission_sent_ns: int | None = None
+    permission_resume_ns: int | None = None
     run_started_ns: int | None = None
     final_answer_text = ""
     answer_document_events = 0
@@ -2591,11 +2621,23 @@ async def collect_step(
         logical_payloads[sequence] = payload_fingerprint
         event_counts[event_name] += 1
         runtime_sequences.append(sequence)
+        if (
+            permission_sent_ns is not None
+            and permission_resume_ns is None
+            and event_name != "tool_permission_request"
+        ):
+            permission_resume_ns = observed_ns
         if event_name == "run_started":
             start_sequences.append(sequence)
             run_started_ns = run_started_ns or observed_ns
         if event_name in TEXT_FIRST_EVENTS and first_text_ns is None:
             first_text_ns = observed_ns
+        if (
+            event_name in TEXT_FIRST_EVENTS
+            and first_tool_result_ns is not None
+            and first_text_after_result_ns is None
+        ):
+            first_text_after_result_ns = observed_ns
         if event_name == "tool_call":
             item = _tool_call_fingerprint(data)
             tool_calls.append(item)
@@ -2614,6 +2656,8 @@ async def collect_step(
                     output_fingerprint=_json_fingerprint(data.get("output")),
                 )
             )
+            if data.get("status") == "success" and first_tool_result_ns is None:
+                first_tool_result_ns = observed_ns
         elif event_name == "tool_permission_request":
             permissions += 1
             raw_call_id = str(data.get("call_id") or "")
@@ -2631,6 +2675,7 @@ async def collect_step(
                         }
                     )
                 )
+                permission_sent_ns = monotonic_ns()
                 resolved_permissions.add(raw_call_id)
                 permission_sent += 1
         elif event_name == "verification":
@@ -2814,6 +2859,21 @@ async def collect_step(
         if run_started_ns is not None
         else None
     )
+    first_tool_result_ms = (
+        round((first_tool_result_ns - started_ns) / 1_000_000, 3)
+        if first_tool_result_ns is not None
+        else None
+    )
+    first_text_after_result_ms = (
+        round((first_text_after_result_ns - started_ns) / 1_000_000, 3)
+        if first_text_after_result_ns is not None
+        else None
+    )
+    permission_resume_ms = (
+        round((permission_resume_ns - permission_sent_ns) / 1_000_000, 3)
+        if permission_resume_ns is not None and permission_sent_ns is not None
+        else None
+    )
     weight = case.weight / case.measured_step_count if step.measured else 0.0
     terminal_contract = (
         event_counts["run_started"] == 1
@@ -2836,6 +2896,9 @@ async def collect_step(
         e2e_ms=e2e_ms,
         ttft_ms=ttft_ms,
         run_started_ms=started_event_ms,
+        first_tool_result_ms=first_tool_result_ms,
+        first_text_after_result_ms=first_text_after_result_ms,
+        permission_resume_ms=permission_resume_ms,
         event_counts=tuple(sorted(event_counts.items())),
         runtime_sequences=tuple(runtime_sequences),
         persisted_global_sequences=tuple(global_sequences),
@@ -3691,6 +3754,12 @@ def build_summary(
         "new_replayed_read_attempts": sum(
             item.usage.replayed_read_attempts for item in new_items
         ),
+        "old_replayed_write_attempts": sum(
+            item.usage.replayed_write_attempts for item in old_items
+        ),
+        "new_replayed_write_attempts": sum(
+            item.usage.replayed_write_attempts for item in new_items
+        ),
         "old_physical_read_executions": sum(
             item.usage.physical_read_executions for item in old_items
         ),
@@ -3721,6 +3790,12 @@ def build_summary(
         ),
         "new_uncertain_write_attempts": sum(
             item.usage.uncertain_write_attempts for item in new_items
+        ),
+        "old_source_revision_mismatch_count": sum(
+            item.usage.source_revision_mismatch_count for item in old_items
+        ),
+        "new_source_revision_mismatch_count": sum(
+            item.usage.source_revision_mismatch_count for item in new_items
         ),
         "incomplete_execution_audits": sum(
             item.usage.incomplete_execution_audits for item in measured

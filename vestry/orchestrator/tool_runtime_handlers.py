@@ -33,6 +33,11 @@ from vestry.orchestrator.tool_contract import (
     render_json_path,
 )
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+from vestry.orchestrator.tool_outcome import (
+    ToolDependencyUnavailableError,
+    ToolOutcome,
+    ToolRuntimeFatalError,
+)
 from vestry.orchestrator.tool_scheduler import get_active_tool_provider_turn
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
@@ -52,7 +57,7 @@ class RuntimeToolHandler(Protocol):
         arguments: dict[str, Any],
         *,
         call_id: str,
-    ) -> Awaitable[dict[str, Any]]: ...
+    ) -> Awaitable[ToolOutcome]: ...
 
 
 class _InternalRuntimeToolHandler(Protocol):
@@ -67,7 +72,7 @@ class _InternalRuntimeToolHandler(Protocol):
         _provider_turn: int | None = None,
         _read_only: bool | None = None,
         _attempt: DurableToolExecutionAttempt | None = None,
-    ) -> Awaitable[dict[str, Any]]: ...
+    ) -> Awaitable[ToolOutcome]: ...
 
 
 ToolResultSnapshotSink = Callable[
@@ -78,12 +83,12 @@ ToolResultSnapshotSink = Callable[
 
 @dataclass(slots=True)
 class _ReadFlight:
-    task: asyncio.Task[dict[str, Any]]
+    task: asyncio.Task[ToolOutcome]
     leader_attempt_id: UUID | None = None
     waiters: int = 0
 
 
-def _observe_flight_completion(task: asyncio.Task[dict[str, Any]]) -> None:
+def _observe_flight_completion(task: asyncio.Task[ToolOutcome]) -> None:
     if not task.cancelled():
         task.exception()
 
@@ -109,16 +114,16 @@ def _materialize_attributed_output(
         references = EvidenceAuthoringResolver.from_snapshot(snapshot)
         materialized: list[dict[str, Any]] = []
         for handle in handles:
-            model_visible = MaterializedToolEvidence(
-                handle=handle,
-                item=items_by_id[handle.evidence_id],
-            ).model_dump(mode="json")
             model_reference = references.reference_for_evidence_id(handle.evidence_id)
             if model_reference is None:
                 raise ValueError(
                     "Materialized evidence lacks a run-local model reference"
                 )
-            model_visible["model_ref"] = model_reference
+            model_visible = MaterializedToolEvidence(
+                model_ref=model_reference,
+                handle=handle,
+                item=items_by_id[handle.evidence_id],
+            ).model_dump(mode="json")
             item_payload = model_visible.get("item")
             if isinstance(item_payload, dict):
                 raw_metadata = item_payload.get("metadata")
@@ -216,12 +221,13 @@ def _validation_issues(
     ]
 
 
-def _tool_failure_output(
+def _tool_failure_outcome(
     tool_name: str,
     exc: Exception,
     *,
+    read_only: bool,
     arguments: dict[str, Any] | None = None,
-) -> dict[str, Any]:
+) -> ToolOutcome:
     if isinstance(exc, ToolOutputContractError):
         logger.warning(
             "tool_output_contract_validation_failed",
@@ -229,19 +235,12 @@ def _tool_failure_output(
             error_stage=exc.stage,
             cause_type=exc.cause_type,
         )
-        return {
-            "error": True,
-            "error_type": "tool_output_contract_validation",
-            "error_code": "tool_output_contract_invalid",
-            "error_stage": exc.stage,
-            "error_message": "Tool output did not satisfy its contract.",
-            "retryable": False,
-            "summary": (
-                f"Tool '{tool_name}' produced invalid structured output. "
-                "Do not retry with different arguments; continue with other "
-                "available evidence and report this tool as unavailable."
-            ),
-        }
+        return ToolOutcome.output_rejected(
+            tool_name=tool_name,
+            stage=exc.stage,
+            cause_type=exc.cause_type,
+            read_only=read_only,
+        )
     if isinstance(exc, ToolInputContractError):
         if not isinstance(exc.cause, ValidationError):
             raise TypeError("ToolInputContractError requires a ValidationError cause")
@@ -254,19 +253,20 @@ def _tool_failure_output(
             validation_path=first_issue["path"],
             validation_keyword=first_issue["code"],
         )
-        return {
-            "error": True,
-            "error_type": "tool_contract_validation",
-            "error_message": f"{first_issue['path']}: {first_issue['code']}",
-            "validation_path": first_issue["path"],
-            "validation_keyword": first_issue["code"],
-            "validation_issues": issues,
-            "summary": (
+        return ToolOutcome.input_rejected(
+            tool_name=tool_name,
+            summary=(
                 f"Tool '{tool_name}' rejected invalid structured data at "
                 f"{first_issue['path']} ({first_issue['code']}). Revise that "
                 "field using the declared schema."
             ),
-        }
+            details={
+                "error_type": "tool_contract_validation",
+                "validation_path": first_issue["path"],
+                "validation_keyword": first_issue["code"],
+                "validation_issues": issues,
+            },
+        )
     if isinstance(exc, ValidationError):
         issues = _validation_issues(exc, arguments=None)
         logger.warning(
@@ -275,31 +275,33 @@ def _tool_failure_output(
             error_count=exc.error_count(),
             validation_issues=issues,
         )
-        return {
-            "error": True,
-            "error_type": "tool_execution_contract_validation",
-            "error_code": "tool_internal_contract_invalid",
-            "error_stage": "handler_execution",
-            "error_message": "Tool execution produced invalid internal data.",
-            "retryable": False,
-            "summary": (
+        return ToolOutcome.handler_failed(
+            tool_name=tool_name,
+            error_type=type(exc).__name__,
+            read_only=read_only,
+            error_code="tool_internal_contract_invalid",
+            summary=(
                 f"Tool '{tool_name}' encountered an internal contract failure. "
                 "Do not retry with different arguments; report this tool as "
                 "temporarily unavailable."
             ),
-        }
-    output: dict[str, Any] = {
-        "error": True,
-        "error_type": exc.__class__.__name__,
-        "error_message": str(exc),
-        "summary": (f"Tool '{tool_name}' failed: {exc.__class__.__name__}: {exc}"),
-    }
-    detail_builder = getattr(exc, "to_detail", None)
-    if callable(detail_builder):
-        detail = detail_builder()
-        if isinstance(detail, dict):
-            output["error_detail"] = thaw_json_value(freeze_json_value(detail))
-    return output
+        )
+    if isinstance(exc, ToolDependencyUnavailableError):
+        return ToolOutcome.dependency_unavailable(
+            tool_name=tool_name,
+            error_type=type(exc).__name__,
+            read_only=read_only,
+        )
+    logger.warning(
+        "tool_handler_failed",
+        tool_name=tool_name,
+        error_type=type(exc).__name__,
+    )
+    return ToolOutcome.handler_failed(
+        tool_name=tool_name,
+        error_type=type(exc).__name__,
+        read_only=read_only,
+    )
 
 
 def _formula_arguments_with_quantity_context(
@@ -314,9 +316,7 @@ def _formula_arguments_with_quantity_context(
     scope_context: dict[str, dict[str, Any]] = {}
     input_errors: dict[str, str] = {}
     translated_extra_context: dict[str, Any] = {}
-    references = EvidenceAuthoringResolver.from_snapshot(
-        attribution_run.freeze()
-    )
+    references = EvidenceAuthoringResolver.from_snapshot(attribution_run.freeze())
     for name, raw in extra_context.items():
         if not isinstance(raw, dict):
             input_errors[str(name)] = f"Formula input {name!r} must be an object"
@@ -430,7 +430,7 @@ def build_runtime_tool_handlers(
             _provider_turn: int | None = None,
             _read_only: bool | None = None,
             _attempt: DurableToolExecutionAttempt | None = None,
-        ) -> dict[str, Any]:
+        ) -> ToolOutcome:
             if not call_id.strip():
                 raise ValueError("runtime tool handler requires a non-empty call_id")
             tool_def = defs_by_name.get(_name)
@@ -512,7 +512,7 @@ def build_runtime_tool_handlers(
                     )
                 flight.waiters += 1
                 try:
-                    shared_output = await asyncio.shield(flight.task)
+                    shared_outcome = await asyncio.shield(flight.task)
                 finally:
                     flight.waiters -= 1
                     if flight.task.cancelled():
@@ -520,10 +520,11 @@ def build_runtime_tool_handlers(
                     elif flight.waiters == 0 and not flight.task.done():
                         flight.task.cancel()
                         read_flights.pop(semantic_key, None)
-                cloned_output = thaw_json_value(freeze_json_value(shared_output))
-                if not isinstance(cloned_output, dict):
-                    raise TypeError("runtime tool output must be a JSON object")
-                return cloned_output
+                return ToolOutcome.from_durable_payload(
+                    thaw_json_value(
+                        freeze_json_value(shared_outcome.to_durable_payload())
+                    )
+                )
             decision = None
             if journal_enabled:
                 assert intent_store is not None
@@ -541,19 +542,9 @@ def build_runtime_tool_handlers(
             executed_now = False
             source_snapshot_arguments = arguments
             if decision is not None and decision.action == "uncertain":
-                output: Any = {
-                    "error": True,
-                    "kind": "tool_execution_uncertain",
-                    "error_code": "tool_side_effect_requires_reconciliation",
-                    "tool_name": _name,
-                    "summary": (
-                        f"{_name} may have completed before a worker restart. "
-                        "It was not executed again; verify the authoritative "
-                        "ledger state before retrying."
-                    ),
-                }
+                outcome = ToolOutcome.execution_uncertain(tool_name=_name)
             elif decision is not None and decision.action == "replay":
-                output = decision.output
+                outcome = ToolOutcome.from_durable_payload(decision.output)
             else:
                 executed_now = True
                 if journal_enabled:
@@ -585,11 +576,16 @@ def build_runtime_tool_handlers(
                                 arguments.get("extra_context"),
                             ),
                         }
-                    output = await _handler(handler_arguments)
-                    output = to_jsonable_python(
-                        output,
+                    raw_output = await _handler(handler_arguments)
+                    raw_output = to_jsonable_python(
+                        raw_output,
                         temporal_mode="iso8601",
                         timedelta_mode="iso8601",
+                    )
+                    outcome = ToolOutcome.from_handler_output(
+                        tool_name=_name,
+                        output=raw_output,
+                        read_only=read_only,
                     )
                 except asyncio.CancelledError:
                     if journal_enabled:
@@ -606,10 +602,26 @@ def build_runtime_tool_handlers(
                             outcome="cancelled",
                         )
                     raise
+                except ToolRuntimeFatalError as exc:
+                    if journal_enabled:
+                        assert intent_store is not None
+                        assert attempt is not None
+                        await intent_store.record_tool_execution_stage(
+                            user_id=intent_user_id or "",
+                            session_id=intent_session_id or "",
+                            run_id=intent_run_id or "",
+                            lease_id=intent_lease_id or "",
+                            attempt=attempt,
+                            stage="physical_failed",
+                            journal_call_id=journal_call_id,
+                            outcome=type(exc).__name__,
+                        )
+                    raise
                 except Exception as exc:
-                    output = _tool_failure_output(
+                    outcome = _tool_failure_outcome(
                         _name,
                         exc,
+                        read_only=read_only,
                         arguments=arguments,
                     )
                 except BaseException as exc:
@@ -628,12 +640,17 @@ def build_runtime_tool_handlers(
                         )
                     raise
 
+            output = outcome.canonical_payload()
+            if outcome.succeeded and not isinstance(output, dict):
+                output = {"value": output}
+                outcome = outcome.with_canonical_output(output)
+
             if (
-                isinstance(output, dict)
-                and output.get("error") is not True
+                outcome.succeeded
                 and tool_def is not None
                 and tool_def.results.validate_output
             ):
+                assert isinstance(output, dict)
                 try:
                     validated_output = tool_def.results.validate_output(output)
                     if validated_output is not None:
@@ -644,40 +661,46 @@ def build_runtime_tool_handlers(
                                 "tool output validator must return an object"
                             )
                         output = validated_output
+                        outcome = outcome.with_canonical_output(output)
                 except Exception as exc:
-                    output = _tool_failure_output(
+                    outcome = _tool_failure_outcome(
                         _name,
                         ToolOutputContractError(
                             _name,
                             stage="output_validation",
                             cause=exc,
                         ),
+                        read_only=read_only,
                     )
+                    output = None
 
             if (
-                isinstance(output, dict)
-                and output.get("error") is not True
+                outcome.succeeded
                 and tool_def is not None
                 and tool_def.evidence.extractors
             ):
+                assert isinstance(output, dict)
                 try:
                     output = attach_tool_evidence(_name, output, tool_def.evidence)
+                    outcome = outcome.with_canonical_output(output)
                 except Exception as exc:
-                    output = _tool_failure_output(
+                    outcome = _tool_failure_outcome(
                         _name,
                         ToolOutputContractError(
                             _name,
                             stage="evidence_attachment",
                             cause=exc,
                         ),
+                        read_only=read_only,
                     )
+                    output = None
             elif (
-                isinstance(output, dict)
-                and output.get("error") is not True
+                outcome.succeeded
                 and tool_def is not None
+                and isinstance(output, dict)
                 and "evidence" in output
             ):
-                output = _tool_failure_output(
+                outcome = _tool_failure_outcome(
                     _name,
                     ToolOutputContractError(
                         _name,
@@ -686,26 +709,25 @@ def build_runtime_tool_handlers(
                             "producer-authored evidence requires a ToolDef extractor"
                         ),
                     ),
+                    read_only=read_only,
                 )
+                output = None
 
-            if not isinstance(output, dict):
-                output = {"value": output}
-
-            if "facts" in output and output.get("error") is not True:
-                output = _tool_failure_output(
+            if outcome.succeeded and isinstance(output, dict) and "facts" in output:
+                outcome = _tool_failure_outcome(
                     _name,
                     ToolOutputContractError(
                         _name,
                         stage="evidence_validation",
-                        cause=ValueError(
-                            "legacy 'facts' are not valid typed evidence"
-                        ),
+                        cause=ValueError("legacy 'facts' are not valid typed evidence"),
                     ),
+                    read_only=read_only,
                 )
+                output = None
 
-            raw_evidence = output.get("evidence")
+            raw_evidence = output.get("evidence") if isinstance(output, dict) else None
             drafts: tuple[EvidenceDraft, ...] = ()
-            if raw_evidence is not None and output.get("error") is not True:
+            if raw_evidence is not None and outcome.succeeded:
                 try:
                     if not isinstance(raw_evidence, list):
                         raise ValueError("evidence must be a list")
@@ -722,22 +744,25 @@ def build_runtime_tool_handlers(
                         for item in raw_evidence
                     )
                 except Exception as exc:
-                    output = _tool_failure_output(
+                    outcome = _tool_failure_outcome(
                         _name,
                         ToolOutputContractError(
                             _name,
                             stage="evidence_validation",
                             cause=exc,
                         ),
+                        read_only=read_only,
                     )
+                    output = None
 
             source_snapshot: ToolResultSnapshot | None = None
             if (
-                output.get("error") is not True
+                outcome.succeeded
                 and raw_evidence is not None
                 and snapshot_user_id
                 and attribution_run.session_id
             ):
+                assert isinstance(output, dict)
                 try:
                     source_snapshot = ToolResultSnapshot.capture(
                         interaction_id=attribution_run.run_id,
@@ -751,17 +776,20 @@ def build_runtime_tool_handlers(
                         ledger_id=snapshot_ledger_id,
                     )
                 except Exception as exc:
-                    output = _tool_failure_output(
+                    outcome = _tool_failure_outcome(
                         _name,
                         ToolOutputContractError(
                             _name,
                             stage="proof_capture",
                             cause=exc,
                         ),
+                        read_only=read_only,
                     )
+                    output = None
 
-            durable_output = output
-            if output.get("error") is not True and raw_evidence is not None:
+            durable_outcome = outcome
+            if outcome.succeeded and raw_evidence is not None:
+                assert isinstance(output, dict)
                 try:
                     output = _materialize_attributed_output(
                         attribution_run=attribution_run,
@@ -770,19 +798,22 @@ def build_runtime_tool_handlers(
                         output=output,
                         drafts=drafts,
                     )
+                    outcome = outcome.with_canonical_output(output)
                 except Exception as exc:
-                    output = _tool_failure_output(
+                    outcome = _tool_failure_outcome(
                         _name,
                         ToolOutputContractError(
                             _name,
                             stage="evidence_materialization",
                             cause=exc,
                         ),
+                        read_only=read_only,
                     )
-                    durable_output = output
+                    durable_outcome = outcome
+                    output = None
 
             if (
-                output.get("error") is not True
+                outcome.succeeded
                 and source_snapshot is not None
                 and source_snapshot_sink is not None
             ):
@@ -824,9 +855,9 @@ def build_runtime_tool_handlers(
                 source_revision = (
                     source_revision_for_tool_result(
                         tool_name=_name,
-                        payload=durable_output,
+                        payload=durable_outcome.canonical_payload(),
                     )
-                    if durable_output.get("error") is not True
+                    if durable_outcome.succeeded
                     else None
                 )
                 await intent_store.complete_tool_execution(
@@ -836,16 +867,12 @@ def build_runtime_tool_handlers(
                     lease_id=intent_lease_id or "",
                     attempt=attempt,
                     journal_call_id=journal_call_id,
-                    output=durable_output,
+                    output=durable_outcome.to_durable_payload(),
                     source_revision=source_revision,
-                    outcome=(
-                        "error"
-                        if durable_output.get("error") is True
-                        else "success"
-                    ),
+                    outcome=durable_outcome.kind.value,
                 )
 
-            return output
+            return outcome
 
         runtime_wrapper = mark_runtime_tool_handler_wrapper(
             _wrapped,

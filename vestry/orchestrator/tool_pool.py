@@ -15,6 +15,7 @@ from vestry.orchestrator.tool_contract import (
     ToolHandler,
     is_runtime_tool_handler_wrapper,
 )
+from vestry.orchestrator.tool_outcome import TOOL_INVOCATION_PIPELINE_REVISION
 from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 from vestry.runtime.provider_tool_projection import (
     ProviderToolWireFormat,
@@ -641,6 +642,7 @@ def compile_tool_execution_snapshot(
 
     snapshot_manifest = {
         "catalog_revision": registry.catalog_revision,
+        "invocation_pipeline_revision": TOOL_INVOCATION_PIPELINE_REVISION,
         "request": _request_manifest(resolved_request),
         "rendered_tools": [thaw_json_value(tool) for tool in frozen_tools],
         "wire_format": projection.wire_format,

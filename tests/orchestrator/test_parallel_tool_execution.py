@@ -35,7 +35,6 @@ def _snapshot(handlers, *, tool_defs=None, request=None):
     return compile_tool_execution_snapshot(
         ToolRegistry(tuple(defs)),
         request if isinstance(request, ToolPoolRequest) else None,
-        handlers=handlers,
     )
 
 

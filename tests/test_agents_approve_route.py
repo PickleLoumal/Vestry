@@ -322,8 +322,9 @@ def test_agents_tools_catalog_lists_registry_and_execution_state() -> None:
     assert items["sample_unavailable"]["is_executable"] is False
     assert "unavailable" in items["sample_unavailable"]["disabled_reason"]
     assert items["sample_broken_admission"]["is_executable"] is False
-    assert "could not be evaluated" in (
-        items["sample_broken_admission"]["disabled_reason"]
+    assert (
+        "could not be evaluated"
+        in (items["sample_broken_admission"]["disabled_reason"])
     )
     assert items["web_search"]["is_native"] is True
     assert items["web_search"]["is_executable"] is False
@@ -665,8 +666,8 @@ def test_agents_tools_execute_rejects_legacy_fact_payloads(monkeypatch) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "error"
-    assert body["summary"].startswith(
-        "Tool 'legacy_read' produced invalid structured output."
+    assert body["summary"] == (
+        "legacy_read produced an invalid result. Continue without this tool result."
     )
     assert body["output"]["error_code"] == "tool_output_contract_invalid"
     assert body["output"]["error_stage"] == "evidence_validation"

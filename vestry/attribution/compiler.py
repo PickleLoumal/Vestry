@@ -379,6 +379,7 @@ class AnswerAttributor:
         evidence: AttributionRunSnapshot,
         visibility: Literal["user", "transient"] = "user",
         revision: int = 1,
+        document_id: str | None = None,
     ) -> AttributedAnswer:
         """Compile the runtime model-authoring interface without legacy recovery.
 
@@ -393,6 +394,7 @@ class AnswerAttributor:
             visibility=visibility,
             revision=revision,
             binding_mode="explicit",
+            document_id=document_id,
         )
 
     @staticmethod
@@ -402,6 +404,7 @@ class AnswerAttributor:
         evidence: AttributionRunSnapshot,
         visibility: Literal["user", "transient"] = "user",
         revision: int = 1,
+        document_id: str | None = None,
     ) -> AttributedAnswer:
         """Compile compatibility Markdown with deterministic quantity recovery."""
 
@@ -411,6 +414,7 @@ class AnswerAttributor:
             visibility=visibility,
             revision=revision,
             binding_mode="recovery",
+            document_id=document_id,
         )
 
     @staticmethod
@@ -431,6 +435,7 @@ class AnswerAttributor:
         visibility: Literal["user", "transient"] = "user",
         revision: int = 1,
         binding_mode: Literal["recovery", "explicit"] = "recovery",
+        document_id: str | None = None,
     ) -> AttributedAnswer:
         if not raw_markdown.strip():
             raise AttributionContractError("Answer markdown must not be blank")
@@ -454,8 +459,9 @@ class AnswerAttributor:
         blocks = compiler.compile_blocks(raw_markdown)
         compiler.detect_bare_quantities(blocks)
         plain_text = _plain_text_for_blocks(blocks, compiler.state.evidence_by_id)
+        resolved_document_id = document_id or evidence.run_id
         document = AnswerDocument.create(
-            document_id=evidence.run_id,
+            document_id=resolved_document_id,
             revision=revision,
             visibility=visibility,
             blocks=blocks,
@@ -467,7 +473,7 @@ class AnswerAttributor:
             _answer_graph_closure(state.snapshot, state.edges)
         )
         graph = AttributionGraphSnapshot.create(
-            graph_id=f"{evidence.run_id}:attribution:1",
+            graph_id=f"{resolved_document_id}:attribution:1",
             run_id=evidence.run_id,
             session_id=evidence.session_id,
             document_id=document.document_id,
@@ -496,6 +502,7 @@ class AnswerAttributor:
         issue: AttributionIssue,
         visibility: Literal["user", "transient"] = "user",
         revision: int = 1,
+        document_id: str | None = None,
     ) -> AttributedAnswer:
         """Build the last-resort canonical envelope without parsing Markdown.
 
@@ -534,15 +541,16 @@ class AnswerAttributor:
                 ),
             ),
         )
+        resolved_document_id = document_id or evidence.run_id
         document = AnswerDocument.create(
-            document_id=evidence.run_id,
+            document_id=resolved_document_id,
             revision=revision,
             visibility=visibility,
             blocks=blocks,
             plain_text=f"{text}\n\n{notice_text}",
         )
         graph = AttributionGraphSnapshot.create(
-            graph_id=f"{evidence.run_id}:attribution:1",
+            graph_id=f"{resolved_document_id}:attribution:1",
             run_id=evidence.run_id,
             session_id=evidence.session_id,
             document_id=document.document_id,

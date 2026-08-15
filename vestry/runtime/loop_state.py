@@ -39,6 +39,8 @@ class ResponsesLoopState(RuntimeModel):
     onboarding_text_only_closeout: bool
     proposal_text_only_closeout: bool
     compaction_count: int = Field(ge=0)
+    first_compaction_window_id: str | None = Field(default=None, min_length=1)
+    current_compaction_window_id: str | None = Field(default=None, min_length=1)
     compaction_initial_input: tuple[dict[str, Any], ...]
     compaction_prefill: CompactionPrefill | None
     resolved_max_tool_calls: int | None = Field(ge=0)
@@ -82,6 +84,8 @@ class ResponsesLoopState(RuntimeModel):
             "onboarding_text_only_closeout": False,
             "proposal_text_only_closeout": False,
             "compaction_count": 0,
+            "first_compaction_window_id": None,
+            "current_compaction_window_id": None,
             "compaction_initial_input": (),
             "compaction_prefill": None,
             "resolved_max_tool_calls": None,

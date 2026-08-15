@@ -376,7 +376,7 @@ async def test_commit_terminal_rejects_partial_response_item_insert() -> None:
 
 
 @pytest.mark.asyncio
-async def test_read_session_rollout_forwards_active_run_ids() -> None:
+async def test_read_session_rollout_uses_exact_run_ids_across_inherited_sessions() -> None:
     memory = _FakeMemory()
     store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
     store.list_events = AsyncMock(return_value=[])  # type: ignore[method-assign]
@@ -390,7 +390,7 @@ async def test_read_session_rollout_forwards_active_run_ids() -> None:
 
     assert records == []
     store.list_events.assert_awaited_once_with(
-        session_id="session-1",
+        session_id=None,
         after_seq=7,
         item_kinds=(
             ITEM_KIND_EMITTED_EVENT,

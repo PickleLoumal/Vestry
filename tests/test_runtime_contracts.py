@@ -156,6 +156,34 @@ def test_tool_result_does_not_duplicate_evidence_or_provenance() -> None:
         )
 
 
+def test_tool_result_outcome_records_execution_without_internal_error() -> None:
+    event = ToolResultEvent(
+        run_id="run-runtime",
+        sequence=5,
+        call_id="call-write",
+        tool_name="write_tool",
+        status="error",
+        output={"error": True, "error_code": "tool_output_contract_invalid"},
+        outcome={
+            "schema_version": 1,
+            "kind": "output_rejected",
+            "execution_state": "completed",
+            "side_effect_state": "possible",
+            "publication_state": "published",
+            "response_action": "continue_without_result",
+            "error_code": "tool_output_contract_invalid",
+        },
+    )
+
+    payload = event.model_dump(mode="json")
+    assert payload["outcome"]["execution_state"] == "completed"
+    assert payload["outcome"]["side_effect_state"] == "possible"
+    assert "internal_error_type" not in payload["outcome"]
+
+    with pytest.raises(ValidationError, match="must match its typed outcome"):
+        ToolResultEvent.model_validate({**payload, "status": "success"})
+
+
 def test_retrieval_keeps_pre_attribution_provenance() -> None:
     provenance = ProvenanceRecord(
         provenance_id="retrieval-1",
@@ -194,6 +222,16 @@ def test_work_activity_is_typed_replayable_and_carries_safe_counts() -> None:
     assert isinstance(round_trip, WorkActivityEvent)
     assert round_trip.item_id == event.item_id
     assert round_trip.metadata["item_count"] == 12
+
+    failed = WorkActivityEvent(
+        run_id="run-runtime",
+        sequence=3,
+        item_id="work:run-runtime:context-compaction:cw_1",
+        activity_key="context_compaction",
+        status="failed",
+        metadata={"window_id": "cw_1"},
+    )
+    assert failed.status == "failed"
 
     with pytest.raises(ValidationError):
         WorkActivityEvent.model_validate(

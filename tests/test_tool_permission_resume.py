@@ -926,10 +926,14 @@ async def test_detached_denial_retires_claim_after_durable_failed_terminal(
 
     assert [event.event for event in failed_events] == [
         "tool_permission_resolved",
+        "tool_result",
         "run_failed",
     ]
     assert failed_events[0].decision == "deny"
-    assert [event.sequence for event in failed_events] == [80, 81]
+    assert failed_events[1].outcome.kind == "blocked"
+    assert failed_events[1].outcome.execution_state == "not_started"
+    assert failed_events[1].outcome.side_effect_state == "none"
+    assert [event.sequence for event in failed_events] == [80, 81, 82]
     handler.assert_not_awaited()
     memory.release_tool_continuation.assert_not_awaited()
     memory.complete_tool_continuation.assert_awaited_once()

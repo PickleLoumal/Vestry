@@ -25,6 +25,7 @@ from vestry.attribution.contracts import (
     AttributionIssue,
     AttributionRunSnapshot,
 )
+from vestry.automation.publication import AutomationPublication
 from vestry.runtime.json_types import (
     freeze_json_value,
     normalize_json_input,
@@ -285,6 +286,7 @@ class RunOutput(RuntimeModel):
 
     document: AnswerDocument
     attribution: AttributionGraphSnapshot
+    publication: AutomationPublication | None = None
     artifacts: ArtifactTuple = Field(default_factory=tuple)
     usage: TokenUsage | None = Field(default=None)
     duration_ms: int | None = Field(default=None, ge=0)
@@ -303,6 +305,24 @@ class RunOutput(RuntimeModel):
     @model_validator(mode="after")
     def validate_attribution_contract(self) -> RunOutput:
         AttributedAnswer(document=self.document, attribution=self.attribution)
+        if self.publication is not None:
+            publication_graphs = (
+                self.publication.title_attribution,
+                self.publication.summary_attribution,
+            )
+            if any(
+                graph.run_id != self.attribution.run_id for graph in publication_graphs
+            ):
+                raise ValueError(
+                    "Automation publication metadata must belong to the answer run"
+                )
+            if any(
+                graph.session_id != self.attribution.session_id
+                for graph in publication_graphs
+            ):
+                raise ValueError(
+                    "Automation publication metadata must belong to the answer session"
+                )
         available_ids = {source.source_id for source in self.attribution.sources}
         for artifact in self.artifacts:
             unknown_source_ids = set(artifact.source_ids) - available_ids
@@ -383,9 +403,9 @@ class WorkActivityEvent(RuntimeEventBase):
     """Replayable, user-facing lifecycle activity for one run.
 
     This contract describes stable product semantics rather than implementation
-    phases. A producer emits the same ``item_id`` with ``started`` and
-    ``completed`` status so clients can update one ordered row without exposing
-    prompts, memory contents, or provider internals.
+    phases. A producer emits the same ``item_id`` from ``started`` to a terminal
+    ``completed`` or ``failed`` status so clients can update one ordered row
+    without exposing prompts, memory contents, or provider internals.
     """
 
     event: Literal["work_activity"] = "work_activity"
@@ -397,11 +417,27 @@ class WorkActivityEvent(RuntimeEventBase):
         "assembling_context",
         "preparing_verification",
         "starting_analysis",
+        "context_compaction",
     ]
-    status: Literal["started", "completed"]
+    status: Literal["started", "completed", "failed"]
     duration_ms: int | None = Field(default=None, ge=0)
     metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
     source: Literal["orchestrator"] = "orchestrator"
+
+
+class ContextWindowUsageEvent(RuntimeEventBase):
+    """Latest active provider context for the session's current model window.
+
+    This is deliberately separate from cumulative billing usage and from the
+    context-compaction lifecycle. Clients retain the latest event as session
+    state and replace it after every provider response or committed compaction.
+    """
+
+    event: Literal["context_window_usage"] = "context_window_usage"
+    active_context_tokens: int = Field(ge=0)
+    model_context_window: int = Field(gt=0)
+    provider_model: str = Field(min_length=1)
+    source: Literal["provider", "compaction"]
 
 
 class RetrievalEvent(RuntimeEventBase):
@@ -503,6 +539,39 @@ class ToolPermissionResolvedEvent(RuntimeEventBase):
     display: ToolDisplayPayload | None = Field(default=None)
 
 
+class ToolInvocationOutcomePayload(BaseModel):
+    """Public audit projection of the canonical in-process ToolOutcome."""
+
+    model_config = RUNTIME_MODEL_CONFIG
+
+    schema_version: Literal[1] = 1
+    kind: Literal[
+        "succeeded",
+        "blocked",
+        "deferred",
+        "input_rejected",
+        "preparation_failed",
+        "handler_failed",
+        "output_rejected",
+        "dependency_unavailable",
+        "timed_out",
+        "cancelled",
+        "execution_uncertain",
+        "publication_suppressed",
+    ]
+    execution_state: Literal["not_started", "started", "completed", "uncertain"]
+    side_effect_state: Literal["none", "possible", "uncertain"]
+    publication_state: Literal["published", "suppressed"]
+    response_action: Literal[
+        "continue",
+        "repair_call",
+        "continue_without_result",
+        "retry_runtime",
+        "reconcile",
+    ]
+    error_code: str | None = Field(default=None)
+
+
 class ToolResultEvent(RuntimeEventBase):
     """Tool lifecycle result.
 
@@ -519,12 +588,24 @@ class ToolResultEvent(RuntimeEventBase):
     output_index: int | None = Field(default=None, ge=0)
     provider_turn: int | None = Field(default=None, ge=0)
     status: Literal["success", "error"]
+    # ``None`` is accepted only when reading persisted events created before
+    # the typed invocation-outcome contract. Every live emitter supplies it.
+    outcome: ToolInvocationOutcomePayload | None = Field(default=None)
     summary: str | None = Field(default=None)
     output: FrozenJsonValue | None = Field(default=None)
     artifacts: ArtifactTuple = Field(default_factory=tuple)
     duration_ms: int | None = Field(default=None, ge=0)
     display: ToolDisplayPayload | None = Field(default=None)
     execution_group: ToolExecutionGroup | None = Field(default=None)
+
+    @model_validator(mode="after")
+    def _validate_outcome_status(self) -> ToolResultEvent:
+        if self.outcome is None:
+            return self
+        expected = "success" if self.outcome.kind == "succeeded" else "error"
+        if self.status != expected:
+            raise ValueError("tool result status must match its typed outcome")
+        return self
 
 
 class VerificationEvent(RuntimeEventBase):
@@ -609,6 +690,7 @@ class AssistantMessageEvent(RuntimeEventBase):
     event: Literal["assistant_message"] = "assistant_message"
     item_id: str = Field(min_length=1)
     phase: AssistantMessagePhase = None
+    status: Literal["completed", "retracted"] = "completed"
     text: PreservedText = Field(min_length=1)
     output_index: int = Field(default=0, ge=0)
 
@@ -735,6 +817,7 @@ RuntimeStreamEvent = Annotated[
     RunStartedEvent
     | WorkUpdateEvent
     | WorkActivityEvent
+    | ContextWindowUsageEvent
     | RetrievalEvent
     | ToolCallEvent
     | ToolPermissionRequestEvent
@@ -765,6 +848,7 @@ __all__ = [
     "AssistantMessageEvent",
     "AssistantMessagePhase",
     "AssistantMessageStartedEvent",
+    "ContextWindowUsageEvent",
     "JsonValue",
     "ProvenanceLocator",
     "ProvenanceRecord",
@@ -785,6 +869,7 @@ __all__ = [
     "TokenUsage",
     "ToolCallEvent",
     "ToolExecutionGroup",
+    "ToolInvocationOutcomePayload",
     "ToolPermissionDecision",
     "ToolPermissionRequestEvent",
     "ToolPermissionResolvedEvent",

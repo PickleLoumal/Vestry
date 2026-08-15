@@ -191,6 +191,14 @@ class TranscriptStore(Protocol):
     def history_pairs(self) -> list[ConversationTurn]: ...
 
 
+class CompactionTranscriptStore(TranscriptStore, Protocol):
+    """Transcript view with canonical items and checkpoint lineage."""
+
+    def history_messages(self) -> list[dict[str, Any]]: ...
+
+    def latest_context_checkpoint(self) -> ContextCheckpointItem | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class TranscriptReplayPolicy:
     """Deterministic policy for replaying model-visible historical tools.
@@ -395,6 +403,9 @@ class MessageTranscriptStore:
                 continue
         return _items_to_turns(items)
 
+    def latest_context_checkpoint(self) -> ContextCheckpointItem | None:
+        return None
+
 
 def _items_to_turns(items: Sequence[ModelRolloutItem]) -> list[ConversationTurn]:
     pairs: list[ConversationTurn] = []
@@ -463,7 +474,7 @@ def _validated_response_items_for_run(
     if output is None:
         return None
     document = output.document
-    canonical_answer = model_visible_answer_text(document)
+    canonical_answer = model_visible_answer_text(document, output.attribution)
     if document.visibility != "user" or not canonical_answer:
         return None
 
@@ -605,6 +616,41 @@ def _checkpoint_projection(
     return projected
 
 
+def _latest_context_checkpoint(
+    records: Sequence[Any],
+) -> tuple[int, ContextCheckpointItem] | None:
+    for index in range(len(records) - 1, -1, -1):
+        record = records[index]
+        if getattr(record, "item_kind", None) != ITEM_KIND_CONTEXT_CHECKPOINT:
+            continue
+        event = getattr(record, "event", None)
+        if not isinstance(event, dict) or "replacement_history" not in event:
+            logger.warning(
+                "chat_run_events_checkpoint_without_replacement_history",
+                run_id=getattr(record, "run_id", None),
+            )
+            continue
+        try:
+            checkpoint = ContextCheckpointItem.model_validate(event)
+        except Exception as exc:
+            logger.warning(
+                "chat_run_events_checkpoint_invalid",
+                run_id=getattr(record, "run_id", None),
+                error=str(exc),
+            )
+            continue
+        record_run_id = getattr(record, "run_id", None)
+        if checkpoint.created_for_run_id != record_run_id:
+            logger.warning(
+                "chat_run_events_checkpoint_run_mismatch",
+                run_id=record_run_id,
+                created_for_run_id=checkpoint.created_for_run_id,
+            )
+            continue
+        return index, checkpoint
+    return None
+
+
 def _rollout_response_items(
     records: Sequence[Any],
     *,
@@ -620,33 +666,9 @@ def _rollout_response_items(
     }
     start = 0
     base: list[ModelRolloutItem] = []
-    for index in range(len(records) - 1, -1, -1):
-        if getattr(records[index], "item_kind", None) != ITEM_KIND_CONTEXT_CHECKPOINT:
-            continue
-        event = getattr(records[index], "event", None)
-        if not isinstance(event, dict) or "replacement_history" not in event:
-            logger.warning(
-                "chat_run_events_checkpoint_without_replacement_history",
-                run_id=getattr(records[index], "run_id", None),
-            )
-            continue
-        try:
-            checkpoint = ContextCheckpointItem.model_validate(event)
-        except Exception as exc:
-            logger.warning(
-                "chat_run_events_checkpoint_invalid",
-                run_id=getattr(records[index], "run_id", None),
-                error=str(exc),
-            )
-            continue
-        record_run_id = getattr(records[index], "run_id", None)
-        if checkpoint.created_for_run_id != record_run_id:
-            logger.warning(
-                "chat_run_events_checkpoint_run_mismatch",
-                run_id=record_run_id,
-                created_for_run_id=checkpoint.created_for_run_id,
-            )
-            continue
+    latest_checkpoint = _latest_context_checkpoint(records)
+    if latest_checkpoint is not None:
+        index, checkpoint = latest_checkpoint
         projected_checkpoint = _checkpoint_projection(
             checkpoint.replacement_history,
             policy=policy,
@@ -660,7 +682,6 @@ def _rollout_response_items(
             )
         )
         start = index + 1
-        break
 
     replay_records = records[start:]
     committed_runs = _run_grouped_response_items(replay_records)
@@ -967,9 +988,14 @@ class CanonicalChatTranscriptStore:
             policy=self.replay_policy,
         )
 
+    def latest_context_checkpoint(self) -> ContextCheckpointItem | None:
+        latest = _latest_context_checkpoint(self.records)
+        return latest[1] if latest is not None else None
+
 
 __all__ = [
     "CanonicalChatTranscriptStore",
+    "CompactionTranscriptStore",
     "ContextAssembler",
     "ContextBudget",
     "ContextComponentBudget",

@@ -7,7 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from vestry.attribution import AttributionRun
-from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+from vestry.attribution.contracts import (
+    AttributionRunSnapshot,
+    CanonicalQuantity,
+    EvidenceDraft,
+)
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseTextDelta,
@@ -22,11 +26,12 @@ from vestry.orchestrator.tool_runtime_state import (
     DiscoveredCapability,
     ToolRuntimeState,
 )
-from vestry.runtime.durable_intent import IntentFrontierState
+from vestry.runtime.durable_intent import IntentFrontierState, stable_payload_sha256
 from vestry.runtime.loop.compaction import (
     SUMMARIZATION_PROMPT,
     SUMMARY_PREFIX,
     ContextCompactionLimitError,
+    estimate_provider_input_budget,
 )
 from vestry.runtime.loop.context_assembly import MessageTranscriptStore
 from vestry.runtime.loop.event_stream import RunEventEmitter
@@ -47,6 +52,13 @@ def _empty_snapshot():
 
 def _frontier_tool_pool_request() -> dict[str, object]:
     return tool_pool_request_payload(ToolPoolRequest())
+
+
+def _attribution_snapshot() -> AttributionRunSnapshot:
+    return AttributionRun.open(
+        run_id="run-compact",
+        session_id="session-compact",
+    ).freeze()
 
 
 class _FakeProviderClient:
@@ -90,10 +102,11 @@ def _context(
     *,
     context_window: int = 120_000,
     auto_compact_token_limit: int = 80_000,
+    query: str = "继续细化六月预算",
 ) -> TurnExecutionContext:
     request = TurnRequest(
         run_id="run-compact",
-        query="继续细化六月预算",
+        query=query,
         provider=ProviderName.XAI,
         provider_model="grok-test",
         session_id="session-compact",
@@ -128,6 +141,11 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
 ) -> None:
     from vestry.runtime.loop import execution
     from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
+    from vestry.runtime.transcript_items import (
+        ContextCheckpointCapsule,
+        ContextCheckpointItem,
+        response_item_from_message,
+    )
 
     captured_loop_input: list[dict[str, str]] = []
     persisted_checkpoints: list[object] = []
@@ -152,10 +170,36 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
             persisted_checkpoints.append(kwargs["checkpoint"])
             return []
 
-    async def _fake_build_transcript_store(**kwargs):
-        del kwargs
-        return MessageTranscriptStore(
-            messages=(
+    previous_capsule = ContextCheckpointCapsule(
+        window_id="cw_previous",
+        first_window_id="cw_first",
+        provider="xai",
+        model="grok-test",
+        active_user_request_sha256=stable_payload_sha256("Earlier request"),
+        tool_snapshot_id=_empty_snapshot().snapshot_id,
+        input_tokens_before=20_000,
+        compaction_request_tokens=10_000,
+        input_tokens_after=1_000,
+        reserved_output_tokens=4_096,
+        rewritten_tool_outputs=0,
+        omitted_tool_output_bytes=0,
+        removed_history_groups=0,
+    )
+    previous_checkpoint = ContextCheckpointItem(
+        message="Earlier summary",
+        replacement_history=[
+            response_item_from_message(role="user", content="Earlier summary")
+        ],
+        original_item_count=2,
+        reason="token_budget",
+        trigger="auto",
+        created_for_run_id="run-previous",
+        capsule=previous_capsule,
+    )
+
+    class _TranscriptStore:
+        def history_messages(self):
+            return [
                 {"role": "user", "content": "那我最近有点财务焦虑怎么办"},
                 {"role": "assistant", "content": "先拆现金流和缓冲金。"},
                 {
@@ -164,8 +208,17 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
                         "很好 现在再结合我的真实历史开支 给我一份合理的六月预算"
                     ),
                 },
-            )
-        )
+            ]
+
+        def history_pairs(self):
+            return []
+
+        def latest_context_checkpoint(self):
+            return previous_checkpoint
+
+    async def _fake_build_transcript_store(**kwargs):
+        del kwargs
+        return _TranscriptStore()
 
     monkeypatch.setattr(execution, "ModelToolLoop", _FakeModelToolLoop)
     monkeypatch.setattr(
@@ -189,9 +242,13 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
 
-    await service(_context(context_window=500, auto_compact_token_limit=20))
+    await service(_context(context_window=10_000, auto_compact_token_limit=20))
 
     assert len(persisted_checkpoints) == 1
+    persisted_capsule = persisted_checkpoints[0].capsule
+    assert persisted_capsule is not None
+    assert persisted_capsule.first_window_id == "cw_first"
+    assert persisted_capsule.previous_window_id == "cw_previous"
     assert captured_loop_input[0]["role"] == "system"
     assert captured_loop_input[0]["content"].startswith("System prompt.")
     assert "Active intent completion contract" not in captured_loop_input[0]["content"]
@@ -232,13 +289,65 @@ async def test_transcript_compaction_rejects_an_unshrinkable_fixed_prefix(
 
     with pytest.raises(ContextCompactionLimitError, match="fixed provider context"):
         await service._compact_transcript_if_needed(
-            context=_context(context_window=30, auto_compact_token_limit=20),
+            context=_context(context_window=10_000, auto_compact_token_limit=20),
             transcript_store=transcript,
             session_id="session-compact",
-            system_prompt="fixed-system-prefix " * 20,
+            system_prompt="fixed-system-prefix " * 2_000,
+            attribution_snapshot=_attribution_snapshot(),
+            evidence_ids=(),
+            tool_snapshot_id=_empty_snapshot().snapshot_id,
         )
 
     assert persisted_checkpoints == []
+
+
+@pytest.mark.asyncio
+async def test_intent_frontier_rejects_unshrinkable_canonical_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.runtime.loop import execution
+
+    monkeypatch.setattr(
+        execution,
+        "get_settings",
+        lambda: SimpleNamespace(context_compaction_enabled=True),
+    )
+    service = execution.AgentTurnExecutor(
+        tool_registry=_empty_snapshot(),
+        system_prompt_builder=lambda **_: "System prompt.",
+        memory_service=_FakeMemory(),  # type: ignore[arg-type]
+    )
+    fixed_system = "financial-system-contract " * 2_000
+    state = IntentFrontierState(
+        frontier_index=2,
+        provider_model="grok-test",
+        tool_snapshot_id="sha256:" + "1" * 64,
+        tool_pool_request=_frontier_tool_pool_request(),
+        previous_response_id="resp-2",
+        continuation_state=None,
+        next_input=[{"role": "user", "content": "Continue."}],
+        loop_state=ResponsesLoopState.create(
+            compaction_initial_input=(
+                {"role": "system", "content": fixed_system},
+                {"role": "user", "content": "Analyze the ledger."},
+            ),
+            compaction_prefill=CompactionPrefill(
+                source="server_observed",
+                input_tokens=0,
+            ),
+        ),
+        active_context_tokens=500,
+    )
+
+    with pytest.raises(ContextCompactionLimitError, match="canonical provider context"):
+        await service._compact_intent_frontier_if_needed(
+            context=_context(context_window=10_000, auto_compact_token_limit=20),
+            state=state,
+            attribution_run=AttributionRun.open(
+                run_id="run-compact", session_id="session-compact"
+            ),
+            system_prompt=fixed_system,
+        )
 
 
 @pytest.mark.asyncio
@@ -246,6 +355,8 @@ async def test_transcript_compaction_fails_if_checkpoint_cannot_commit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.runtime.loop import execution
+
+    activities: list[tuple[str, str, dict[str, object]]] = []
 
     class _FailingEventStore:
         def __init__(self, *, memory):
@@ -268,7 +379,7 @@ async def test_transcript_compaction_fails_if_checkpoint_cannot_commit(
 
     with pytest.raises(ContextCompactionLimitError, match="checkpoint commit"):
         await service._compact_transcript_if_needed(
-            context=_context(context_window=500, auto_compact_token_limit=20),
+            context=_context(context_window=10_000, auto_compact_token_limit=20),
             transcript_store=MessageTranscriptStore(
                 messages=(
                     {"role": "user", "content": "historical message " * 20},
@@ -276,16 +387,26 @@ async def test_transcript_compaction_fails_if_checkpoint_cannot_commit(
             ),
             session_id="session-compact",
             system_prompt="System prompt.",
+            attribution_snapshot=_attribution_snapshot(),
+            evidence_ids=(),
+            tool_snapshot_id=_empty_snapshot().snapshot_id,
+            publish_compaction_activity=lambda status, window_id, metadata: (
+                activities.append((status, window_id, dict(metadata)))
+            ),
         )
+
+    assert [activity[0] for activity in activities] == ["started", "failed"]
+    assert activities[0][1] == activities[1][1]
 
 
 @pytest.mark.asyncio
-async def test_intent_frontier_budget_includes_tool_payload_size(
+async def test_intent_frontier_compaction_rewrites_oversized_tool_payload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.runtime.loop import execution
 
     persisted: list[object] = []
+    activities: list[tuple[str, str, dict[str, object]]] = []
 
     class _FakeEventStore:
         def __init__(self, *, memory):
@@ -296,6 +417,16 @@ async def test_intent_frontier_budget_includes_tool_payload_size(
             return []
 
     monkeypatch.setattr(execution, "ChatRunEventStore", _FakeEventStore)
+    monkeypatch.setattr(
+        execution,
+        "resolve_provider_model_info",
+        lambda **_: ProviderModelInfo(
+            context_window=120_000,
+            auto_compact_token_limit_override=80_000,
+            effective_context_window_percent=100,
+            source_url="https://provider.example/models/grok-fallback",
+        ),
+    )
     monkeypatch.setattr(
         execution,
         "get_settings",
@@ -310,7 +441,7 @@ async def test_intent_frontier_budget_includes_tool_payload_size(
     )
     state = IntentFrontierState(
         frontier_index=3,
-        provider_model="grok-test",
+        provider_model="grok-fallback",
         tool_snapshot_id="sha256:" + "1" * 64,
         tool_pool_request=_frontier_tool_pool_request(),
         previous_response_id="resp-3",
@@ -358,12 +489,32 @@ async def test_intent_frontier_budget_includes_tool_payload_size(
             run_id="run-compact", session_id="session-compact"
         ),
         system_prompt="System prompt.",
+        publish_compaction_activity=lambda status, window_id, metadata: (
+            activities.append((status, window_id, dict(metadata)))
+        ),
     )
 
     assert result is not None
     assert result.checkpoint is not None
+    assert result.checkpoint.capsule is not None
+    assert result.checkpoint.capsule.provider == "xai"
+    assert result.checkpoint.capsule.model == "grok-fallback"
+    assert result.checkpoint.capsule.active_user_request_sha256 == (
+        stable_payload_sha256("继续细化六月预算")
+    )
+    assert result.checkpoint.capsule.rewritten_tool_outputs == 1
+    assert result.checkpoint.capsule.omitted_tool_output_bytes > 500_000
+    assert result.checkpoint.capsule.input_tokens_after < 120_000
+    assert result.checkpoint.capsule.window_id
+    assert result.checkpoint.capsule.first_window_id == (
+        result.checkpoint.capsule.window_id
+    )
+    assert result.checkpoint.capsule.previous_window_id is None
+    assert [activity[0] for activity in activities] == ["started"]
+    assert activities[0][1] == result.checkpoint.capsule.window_id
     assert persisted == []
     request = context.provider.client.requests[0]  # type: ignore[attr-defined]
+    assert request["model"] == "grok-fallback"
     compact_input = request["input"]
     assert isinstance(compact_input, list)
     assert compact_input[-1] == {"role": "user", "content": SUMMARIZATION_PROMPT}
@@ -376,10 +527,14 @@ async def test_intent_frontier_budget_includes_tool_payload_size(
         for item in compact_input
         if item.get("type") == "function_call_output"
     )
-    assert compacted_output["output"] == "x" * 600_000
+    assert compacted_output["output"] != "x" * 600_000
+    assert "context-window compaction" in compacted_output["output"]
+    assert "sha256" not in compacted_output["output"]
+    assert estimate_provider_input_budget(compact_input).estimated_tokens < 120_000
+    assert state.next_input[0]["output"] == "x" * 600_000
     assert request["extra_body"] is None
     assert request["stream"] is True
-    assert request["max_output_tokens"] is None
+    assert request["max_output_tokens"] == 4096
 
 
 @pytest.mark.asyncio
@@ -518,7 +673,79 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
         "Another language model started to solve this problem"
     )
     assert result.checkpoint is not None
+    assert result.checkpoint.capsule is not None
+    assert result.checkpoint.capsule.evidence_ids == (
+        attribution_run.freeze().evidence[0].evidence_id,
+    )
+    assert result.checkpoint.capsule.tool_call_ids == ("call-large",)
+    assert result.checkpoint.capsule.tool_snapshot_id == state.tool_snapshot_id
     assert persisted == []
+
+
+@pytest.mark.asyncio
+async def test_intent_frontier_compaction_preserves_exact_active_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.runtime.loop import execution
+
+    monkeypatch.setattr(
+        execution,
+        "get_settings",
+        lambda: SimpleNamespace(context_compaction_enabled=True),
+    )
+    service = execution.AgentTurnExecutor(
+        tool_registry=_empty_snapshot(),
+        system_prompt_builder=lambda **_: "System prompt.",
+        memory_service=_FakeMemory(),  # type: ignore[arg-type]
+    )
+    active_request = "逐项核对这份长期财务计划: " + "现金流约束; " * 24_000
+    context = _context(query=active_request)
+    state = IntentFrontierState(
+        frontier_index=2,
+        provider_model="grok-test",
+        tool_snapshot_id=_empty_snapshot().snapshot_id,
+        tool_pool_request=_frontier_tool_pool_request(),
+        previous_response_id="resp-2",
+        continuation_state=None,
+        next_input=[{"role": "user", "content": "再加入退休情景。"}],
+        loop_state=ResponsesLoopState.create(
+            compaction_count=1,
+            compaction_initial_input=(),
+            response_items=(
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": active_request,
+                },
+            ),
+            compaction_prefill=CompactionPrefill(
+                source="server_observed",
+                input_tokens=0,
+            ),
+        ),
+        active_context_tokens=90_000,
+    )
+
+    result = await service._compact_intent_frontier_if_needed(
+        context=context,
+        state=state,
+        attribution_run=AttributionRun.open(
+            run_id="run-compact", session_id="session-compact"
+        ),
+        system_prompt="System prompt.",
+    )
+
+    assert result is not None
+    active_request_items = [
+        item
+        for item in result.next_input
+        if item.get("role") == "user" and item.get("content") == active_request
+    ]
+    assert len(active_request_items) == 1
+    assert not any(
+        "tokens truncated" in str(item.get("content", ""))
+        for item in result.next_input
+    )
 
 
 @pytest.mark.asyncio

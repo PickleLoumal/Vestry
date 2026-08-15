@@ -134,6 +134,32 @@ def test_tool_runtime_state_does_not_persist_active_skills() -> None:
     assert restored["invoked_skills"] == [{"skill_id": "budget-reallocation"}]
 
 
+def test_runtime_state_merge_rejects_conflicting_automation_finalizations() -> None:
+    from vestry.automation.publication import AutomationFinalizationDraft
+    from vestry.orchestrator.tool_runtime_state import (
+        ToolRuntimeState,
+        merge_tool_runtime_state_payloads,
+    )
+
+    first = ToolRuntimeState(
+        automation_finalization=AutomationFinalizationDraft(
+            title="First headline",
+            summary="The first summary describes the first report.",
+            body_markdown="First report.",
+        )
+    ).to_dict()
+    second = ToolRuntimeState(
+        automation_finalization=AutomationFinalizationDraft(
+            title="Second headline",
+            summary="The second summary describes another report.",
+            body_markdown="Second report.",
+        )
+    ).to_dict()
+
+    with pytest.raises(ValueError, match="conflicting Automation finalizations"):
+        merge_tool_runtime_state_payloads([first, second])
+
+
 @pytest.mark.asyncio
 async def test_turn_coordinator_restores_tool_runtime_state_from_latest_digest() -> (
     None

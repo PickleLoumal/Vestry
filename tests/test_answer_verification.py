@@ -5,7 +5,11 @@ from decimal import Decimal
 import pytest
 
 from vestry.agents.guardian import GuardianAgent
-from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution import (
+    AnswerAttributor,
+    AttributionContractError,
+    AttributionRun,
+)
 from vestry.attribution.contracts import (
     AttributionIssue,
     CanonicalQuantity,
@@ -14,6 +18,7 @@ from vestry.attribution.contracts import (
     EvidenceDraft,
 )
 from vestry.attribution.validation import AttributionValidationReport
+from vestry.automation.publication import AutomationFinalizationDraft
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.execution import (
     AnswerVerifier,
@@ -68,12 +73,14 @@ def _context(
     client: ProviderClientProtocol | None = None,
     retrieval: RetrievalState | None = None,
     query: str = "Check the answer",
+    automation_id: str | None = None,
 ) -> TurnExecutionContext:
     request = TurnRequest(
         run_id=run_id,
         query=query,
         provider=ProviderName.XAI,
         session_id="session-verification",
+        metadata={"automation_id": automation_id} if automation_id else {},
     )
     return TurnExecutionContext(
         request=request,
@@ -199,6 +206,73 @@ async def test_answer_verifier_delivers_a_flagged_answer_without_emitting() -> N
     assert result.answer.attribution.issues[0].severity == "warning"
     assert result.answer.attribution.assessments[0].status == "unsupported"
     assert context.emitter.events == ()
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_compiles_publication_independently_from_body() -> None:
+    context = _context(
+        "run-independent-publication",
+        automation_id="00000000-0000-4000-8000-000000000001",
+    )
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown="The full report starts with operational context.",
+        draft_visibility="user",
+        attribution_snapshot=snapshot,
+        automation_finalization=AutomationFinalizationDraft(
+            title="Cash runway improved",
+            summary="Lower discretionary spending extended the available runway.",
+            body_markdown="The full report starts with operational context.",
+        ),
+    )
+
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+    assert result.answer.document.plain_text == (
+        "The full report starts with operational context."
+    )
+    assert result.publication is not None
+    assert result.publication.title == "Cash runway improved"
+    assert result.publication.summary == (
+        "Lower discretionary spending extended the available runway."
+    )
+    assert result.publication.title_document.document_id == (
+        "run-independent-publication:publication:title"
+    )
+    assert result.publication.summary_document.document_id == (
+        "run-independent-publication:publication:summary"
+    )
+    assert (
+        result.publication.title_document.document_id
+        != result.answer.document.document_id
+    )
+    assert result.publication.verification_status == "passed"
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_rejects_automation_without_atomic_finalization() -> None:
+    context = _context(
+        "run-missing-finalization",
+        automation_id="00000000-0000-4000-8000-000000000001",
+    )
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown="A text-only Automation response must not be published.",
+        draft_visibility="user",
+        attribution_snapshot=snapshot,
+    )
+
+    with pytest.raises(
+        AttributionContractError,
+        match="required atomic finalization",
+    ):
+        await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
 
 
 @pytest.mark.asyncio

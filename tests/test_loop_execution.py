@@ -14,6 +14,7 @@ from vestry.orchestrator.tool_contract import (
     ToolDisplaySpec,
 )
 from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
     ToolRegistry,
     compile_tool_execution_snapshot,
 )
@@ -50,8 +51,15 @@ class _Client:
         raise AssertionError(f"unexpected provider call: {kwargs}")
 
 
-def _empty_tool_snapshot():
-    return compile_tool_execution_snapshot(ToolRegistry(tool_defs=()))
+def _empty_tool_snapshot(*, automation_id: str | None = None):
+    return compile_tool_execution_snapshot(
+        ToolRegistry(tool_defs=()),
+        request=(
+            ToolPoolRequest(mode="automation", automation_id=automation_id)
+            if automation_id is not None
+            else None
+        ),
+    )
 
 
 def _execution_context(
@@ -99,7 +107,7 @@ def _execution_context(
 
 
 @pytest.mark.asyncio
-async def test_automation_prompt_requires_complete_deliverable_after_memory_tool(
+async def test_automation_prompt_requires_final_publication_after_all_tools(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Any,
 ) -> None:
@@ -111,13 +119,12 @@ async def test_automation_prompt_requires_complete_deliverable_after_memory_tool
         lambda: SimpleNamespace(automation_root=tmp_path),
     )
     executor = execution.AgentTurnExecutor(
-        tool_registry=_empty_tool_snapshot(),
+        tool_registry=_empty_tool_snapshot(automation_id=str(automation_id)),
         system_prompt_builder=lambda **_: "system",
     )
     context = _execution_context(
         query="生成今晚的完整 CFO 每日简报。",
         extra_metadata={
-            "automation_id": str(automation_id),
             "automation_name": "CFO daily brief",
         },
     )
@@ -127,15 +134,56 @@ async def test_automation_prompt_requires_complete_deliverable_after_memory_tool
         skill_preferences=UserSkillPreferences(),
     )
 
-    assert (
-        "Do not present or draft the requested deliverable before this tool call"
-        in prompt
+    assert "after all research, calculations, other tool calls" in prompt
+    assert "the only tool call in that provider turn" in prompt
+    assert "the final tool call of the attempt" in prompt
+    assert "Report the finding, not the Automation's activity" in prompt
+    assert "add information instead of repeating it" in prompt
+    assert "do not add an H1 or standfirst to `body_markdown`" in prompt
+    assert "runtime publishes its `body_markdown` verbatim" in prompt
+    assert prompt.index("## Automation memory.md") < prompt.index(
+        "## Automation publication protocol"
     )
-    assert (
-        "produce the complete user-requested deliverable as the final answer"
-        in prompt
+
+
+@pytest.mark.asyncio
+async def test_automation_publication_protocol_survives_memory_read_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    from vestry.runtime.loop import execution
+
+    def _fail_memory_read(*_args: Any, **_kwargs: Any) -> str:
+        raise OSError("memory unavailable")
+
+    monkeypatch.setattr(
+        "vestry.config.get_settings",
+        lambda: SimpleNamespace(automation_root=tmp_path),
     )
-    assert "must not be replaced by a status confirmation or condensed recap" in prompt
+    monkeypatch.setattr(
+        "vestry.automation.memory_store.AutomationMemoryStore.read",
+        _fail_memory_read,
+    )
+    executor = execution.AgentTurnExecutor(
+        tool_registry=_empty_tool_snapshot(),
+        system_prompt_builder=lambda **_: "system",
+    )
+
+    prompt = await executor._build_system_prompt(
+        _execution_context(
+            query="Prepare the complete brief.",
+            extra_metadata={
+                "automation_id": "00000000-0000-0000-0000-000000000124",
+                "automation_name": "Daily brief",
+            },
+        ),
+        skill_preferences=UserSkillPreferences(),
+    )
+
+    assert "## Automation memory.md" not in prompt
+    assert "## Automation publication protocol" in prompt
+    assert "MUST call `automation_finalize` exactly once" in prompt
+    assert "the final tool call of the attempt" in prompt
 
 
 @pytest.mark.asyncio

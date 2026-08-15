@@ -202,6 +202,7 @@ class MemoryService:
         curated: CuratedMemoryService | None = None,
         use_curated_memory: bool | None = None,
         default_user_id: str = "default",
+        notification_dsn: str | None = None,
     ) -> None:
         """
         Initialize the MemoryService.
@@ -221,9 +222,17 @@ class MemoryService:
             default_user_id: Single-tenant deployments pass a constant user
                 key here. Plumbed through to curated retrieval until per-user
                 identity is wired from auth (post-PR2).
+            notification_dsn: Direct or session-pooler DSN reserved for
+                PostgreSQL LISTEN. Explicit ``dsn`` values reuse that endpoint.
         """
         settings = get_settings()
         self._dsn = dsn or settings.rag_dsn
+        if notification_dsn is not None:
+            self._notification_dsn = notification_dsn
+        elif dsn is not None or settings.rag_db_mode != "cloud":
+            self._notification_dsn = self._dsn
+        else:
+            self._notification_dsn = settings.rag_db_notification_dsn
         self._embedding_dim = settings.rag_embedding_dim
         self._use_tiered = (
             use_tiered_memory if use_tiered_memory is not None else settings.use_tiered_memory
@@ -1827,9 +1836,8 @@ class MemoryService:
             self._pool = None
             logger.info("memory_service_closed")
 
-    @asynccontextmanager
-    async def _connection(self) -> AsyncGenerator[asyncpg.Connection, None]:
-        """Get a connection from the pool, ensuring table exists on first use."""
+    async def _ready_pool(self) -> asyncpg.Pool:
+        """Return the initialized pool shared by tenant and infrastructure work."""
         await self._ensure_pool()
         if not self._table_ensured or (
             self._use_tiered and not self._tiered_tables_ensured
@@ -1847,7 +1855,15 @@ class MemoryService:
                         async with self._pool.acquire() as conn:  # type: ignore[union-attr]
                             await self._create_tiered_tables_if_needed(conn)
                         self._tiered_tables_ensured = True
-        async with self._pool.acquire() as conn:  # type: ignore[union-attr]
+        if self._pool is None:  # pragma: no cover - guarded by _ensure_pool
+            raise RuntimeError("memory connection pool is unavailable")
+        return self._pool
+
+    @asynccontextmanager
+    async def _connection(self) -> AsyncGenerator[asyncpg.Connection, None]:
+        """Acquire a request connection with the active tenant scope."""
+        pool = await self._ready_pool()
+        async with pool.acquire() as conn:
             owner_user_id = get_ledger_owner_user_id()
             if owner_user_id:
                 async with conn.transaction():
@@ -1858,6 +1874,30 @@ class MemoryService:
                     yield conn
             else:
                 yield conn
+
+    @asynccontextmanager
+    async def notification_connection(
+        self,
+    ) -> AsyncGenerator[asyncpg.Connection, None]:
+        """Acquire a dedicated session connection for PostgreSQL LISTEN.
+
+        Transaction-mode poolers cannot preserve LISTEN session state, so cloud
+        deployments must configure ``RAG_DB_NOTIFICATION_DSN`` to a direct or
+        session-pooler endpoint.
+        """
+        if not self._notification_dsn:
+            raise RuntimeError(
+                "RAG_DB_NOTIFICATION_DSN is required for PostgreSQL notifications "
+                "when RAG_DB_MODE=cloud"
+            )
+        connection = await asyncpg.connect(
+            self._notification_dsn,
+            statement_cache_size=0,
+        )
+        try:
+            yield connection
+        finally:
+            await connection.close()
 
     async def _ensure_pool(self) -> None:
         """Ensure connection pool is created.

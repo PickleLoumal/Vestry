@@ -55,7 +55,7 @@ from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
     validate_tool_arguments,
 )
-from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
+from vestry.orchestrator.tool_outcome import ToolOutcome, ToolRuntimeFatalError
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     ToolRegistry,
@@ -270,23 +270,14 @@ def _tool_playground_admission(tool_def: ToolDef) -> _ToolPlaygroundAdmission:
     )
 
 
-def _tool_status(output: Any) -> str:
-    if isinstance(output, dict):
-        if output.get("error") is True:
-            return "error"
-        if output.get("kind") in {"tool_error", "tool_cancelled", "tool_timeout"}:
-            return "error"
-    return "success"
-
-
-def _tool_materialized_evidence(output: Any) -> list[MaterializedToolEvidence]:
+def _tool_materialized_evidence(
+    outcome: ToolOutcome,
+) -> list[MaterializedToolEvidence]:
     materialized: list[MaterializedToolEvidence] = []
-    for item in ToolOutcomeAdapter.evidence(output) or []:
-        public_item = dict(item)
-        public_item.pop("model_ref", None)
+    for item in outcome.evidence() or []:
         materialized.append(
             MaterializedToolEvidence.model_validate_json(
-                json.dumps(public_item, ensure_ascii=False, separators=(",", ":"))
+                json.dumps(item, ensure_ascii=False, separators=(",", ":"))
             )
         )
     return materialized
@@ -1525,16 +1516,19 @@ async def execute_tool_playground(
     started_at = time.perf_counter()
     try:
         with ledger_owner_scope(current_user.actor):
-            output = await runtime_handler(arguments, call_id=call_id)
+            outcome = await runtime_handler(arguments, call_id=call_id)
+    except ToolRuntimeFatalError:
+        raise
     except Exception as exc:
-        output = {
-            "error": True,
-            "summary": f"Tool failed: {exc.__class__.__name__}: {exc}",
-        }
+        outcome = ToolOutcome.handler_failed(
+            tool_name=tool_def.name,
+            error_type=type(exc).__name__,
+            read_only=tool_def.is_read_only,
+        )
     duration_ms = int((time.perf_counter() - started_at) * 1000)
-    summary = ToolOutcomeAdapter.summary(tool_def.name, output)
-    status = _tool_status(output)
-    evidence = _tool_materialized_evidence(output)
+    summary = outcome.summary
+    status = outcome.event_status
+    evidence = _tool_materialized_evidence(outcome)
     if evidence:
         effective_proof = proof_result or ToolResultProofPersistenceResult(
             status="missing",
@@ -1548,7 +1542,7 @@ async def execute_tool_playground(
         )
     else:
         proof = ToolProofStatus(status="not_required", attempts=0)
-    projected_output = project_model_output(output, body.projection)
+    projected_output = project_model_output(outcome.public_payload(), body.projection)
     if isinstance(projected_output, dict):
         projected_output = {
             key: value for key, value in projected_output.items() if key != "evidence"

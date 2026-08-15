@@ -41,9 +41,10 @@ def _materialize_model_evidence(
     materialized["evidence"] = [
         {
             **MaterializedToolEvidence(
-                handle=handle, item=items[handle.evidence_id]
+                model_ref=refs[handle.evidence_id],
+                handle=handle,
+                item=items[handle.evidence_id],
             ).model_dump(mode="json"),
-            "model_ref": refs[handle.evidence_id],
         }
         for handle in handles
     ]
@@ -473,12 +474,232 @@ def test_financial_runtime_tools_do_not_persist_results() -> None:
         assert tool_defs[name].results.never_persist is True
 
 
+def test_normalized_financial_projection_preserves_runway_decision_semantics() -> None:
+    from types import SimpleNamespace
+
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    payload = {
+        "base_scenario_months": 10.0,
+        "base_scenario_state": "finite",
+        "optimistic_scenario_months": 12.0,
+        "optimistic_scenario_state": "finite",
+        "pessimistic_scenario_months": 8.0,
+        "pessimistic_scenario_state": "finite",
+        "status": "WARNING",
+        "recommendation": "Reduce discretionary spending.",
+        "reporting_currency": "HKD",
+        "input_source": "explicit",
+        "input_snapshot": {
+            "liquid_assets": {"value": 100_000.0, "source": "explicit"},
+            "monthly_income": {"value": 0.0, "source": "explicit"},
+            "monthly_expense": {"value": 10_000.0, "source": "explicit"},
+            "monthly_net_burn": {"value": 10_000.0, "source": "derived"},
+        },
+        "cash_flow_window": None,
+        "baseline_source": None,
+        "availability": "available",
+        "summary_text": "Cash-flow runway projection completed.",
+        "claim_constraints": [
+            "Scenario months are deterministic projections, not guarantees."
+        ],
+    }
+    enriched = _materialize_model_evidence(
+        tool_name="cashflow_project_runway",
+        output=_attach_evidence("cashflow_project_runway", payload),
+    )
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    tool_def = next(
+        item
+        for item in registry.tool_defs
+        if item.name == "cashflow_project_runway"
+    )
+
+    projected = project_tool_model_output(enriched, tool_def)
+
+    assert projected["state"] == {
+        "base_scenario_state": "finite",
+        "optimistic_scenario_state": "finite",
+        "pessimistic_scenario_state": "finite",
+        "status": "WARNING",
+        "recommendation": "Reduce discretionary spending.",
+        "input_source": "explicit",
+        "baseline_source": None,
+    }
+    scenario_evidence = {
+        item["field"]: item
+        for item in projected["evidence"]
+        if item["field"]
+        in {
+            "base_scenario_months",
+            "optimistic_scenario_months",
+            "pessimistic_scenario_months",
+        }
+    }
+    assert set(scenario_evidence) == {
+        "base_scenario_months",
+        "optimistic_scenario_months",
+        "pessimistic_scenario_months",
+    }
+    assert all(
+        item["formula_ref"].startswith("v")
+        for item in scenario_evidence.values()
+    )
+    assert all(
+        item["value_marker"].startswith("[value:v")
+        for item in scenario_evidence.values()
+    )
+    assert "100000" not in json.dumps(
+        {key: value for key, value in projected.items() if key != "evidence"}
+    )
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "payload", "expected_state"),
+    (
+        (
+            "risk_analyze_drawdown",
+            {
+                "scenario_id": "2020_covid",
+                "scenario_start_date": "2020-02-01",
+                "scenario_end_date": "2020-04-30",
+                "peak_to_trough_loss_pct": 0.25,
+                "months_to_recover": 5,
+                "recovered": True,
+                "calculation_method": "benchmark_estimate",
+                "source_issues": ["market_data_unavailable"],
+                "input_source": "explicit",
+                "reporting_currency": "HKD",
+                "availability": "partial",
+                "summary_text": "Drawdown estimate completed.",
+            },
+            {
+                "scenario_id": "2020_covid",
+                "scenario_start_date": "2020-02-01",
+                "scenario_end_date": "2020-04-30",
+                "recovered": True,
+                "calculation_method": "benchmark_estimate",
+                "source_issues": ["market_data_unavailable"],
+                "input_source": "explicit",
+            },
+        ),
+        (
+            "valuation_prepay_vs_invest",
+            {
+                "prepay_npv": 10_000.0,
+                "invest_npv": 12_500.0,
+                "net_benefit_invest_over_prepay": 2_500.0,
+                "recommendation": "invest",
+                "calculation_method": "npv_monthly_cash_flow",
+                "assumption_source": "explicit",
+                "reporting_currency": "HKD",
+                "availability": "available",
+                "summary_text": "Valuation comparison completed.",
+            },
+            {
+                "recommendation": "invest",
+                "calculation_method": "npv_monthly_cash_flow",
+                "assumption_source": "explicit",
+            },
+        ),
+        (
+            "market_macro_indicators",
+            {
+                "observations": [
+                    {
+                        "metric_id": "inflation_rate",
+                        "value_ratio": 0.025,
+                        "unit": "ratio",
+                        "entity_id": "country:US",
+                        "observation_date": "2026-07-01",
+                        "provider": "openbb",
+                        "source_key": "cpi_yoy_us",
+                    }
+                ],
+                "source": "openbb",
+                "retrieved_at": "2026-08-14T09:30:00+00:00",
+                "source_issues": [],
+                "availability": "available",
+                "summary_text": "Macro observations retrieved.",
+            },
+            {
+                "source": "openbb",
+                "retrieved_at": "2026-08-14T09:30:00+00:00",
+                "source_issues": [],
+            },
+        ),
+        (
+            "scoring_burn_stats",
+            {
+                "observations": [
+                    {"period": "2026-07", "burn": 2_000.0, "transaction_count": 2},
+                    {"period": "2026-06", "burn": 1_000.0, "transaction_count": 1},
+                ],
+                "mean": 1_500.0,
+                "median": 1_500.0,
+                "std": 707.11,
+                "mad": 500.0,
+                "volatility": "Moderate",
+                "input_source": "ledger",
+                "reporting_currency": "HKD",
+                "availability": "available",
+                "summary_text": "Burn statistics completed.",
+            },
+            {"volatility": "Moderate", "input_source": "ledger"},
+        ),
+    ),
+)
+def test_normalized_financial_projection_preserves_family_semantics(
+    tool_name: str,
+    payload: dict,
+    expected_state: dict,
+) -> None:
+    from types import SimpleNamespace
+
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    materialized = _materialize_model_evidence(
+        tool_name=tool_name,
+        output=_attach_evidence(tool_name, payload),
+    )
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    tool_def = next(item for item in registry.tool_defs if item.name == tool_name)
+
+    projected = project_tool_model_output(materialized, tool_def)
+
+    assert projected["state"] == expected_state
+    assert projected["evidence"]
+    assert all(item["ref"].startswith("v") for item in projected["evidence"])
+    if tool_name == "market_macro_indicators":
+        assert projected["observation_identity"] == [
+            {
+                "metric_id": "inflation_rate",
+                "unit": "ratio",
+                "entity_id": "country:US",
+                "observation_date": "2026-07-01",
+                "provider": "openbb",
+                "source_key": "cpi_yoy_us",
+            }
+        ]
+        assert "value_ratio" not in json.dumps(projected["observation_identity"])
+    if tool_name == "scoring_burn_stats":
+        assert projected["observation_periods"] == ["2026-07", "2026-06"]
+
+
 # ---------------------------------------------------------------------------
-# C. deep_scan emits Liquid Assets evidence
+# C. deep_scan keeps composite metrics distinct from point-in-time balance facts
 # ---------------------------------------------------------------------------
 
 
-def test_deep_scan_emits_liquid_assets_fact() -> None:
+def test_deep_scan_emits_composite_metrics_without_duplicating_balance_facts() -> None:
     from vestry.orchestrator.tools.evidence import _attach_evidence
 
     payload = {
@@ -509,7 +730,10 @@ def test_deep_scan_emits_liquid_assets_fact() -> None:
 
     enriched = _attach_evidence("quant_deep_scan", payload)
 
-    assert any(f.get("label") == "Liquid Assets" for f in enriched.get("evidence", []))
+    labels = {item.get("label") for item in enriched.get("evidence", [])}
+    assert "Zero-Income Emergency Coverage (3-mo)" in labels
+    assert "Net-Burn Runway (3-mo)" in labels
+    assert "Liquid Assets" not in labels
 
 
 # ---------------------------------------------------------------------------
@@ -833,6 +1057,8 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
                         "allocation_pct": 2.5,
                         "period_daily_budget_amount": 16.13,
                         "daily_budget_amount": -51.51,
+                        "overspend_amount": 515.12,
+                        "overspend_pct": 103.02,
                     }
                 ],
                 "leaf_allocations": [],
@@ -846,6 +1072,8 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
                         "allocation_pct": 7.5,
                         "period_daily_budget_amount": 48.39,
                         "daily_budget_amount": 24.4,
+                        "overspend_amount": 0.0,
+                        "overspend_pct": 0.0,
                     }
                 ],
             }
@@ -1127,7 +1355,7 @@ def test_budget_diagnostics_projection_groups_categories_and_defers_months() -> 
     assert set(detailed["categories"][0]["monthly"]) == set(months)
 
 
-def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
+def test_deep_scan_model_view_has_no_bare_composite_metrics() -> None:
     from vestry.orchestrator.tool_result_store import project_model_output
     from vestry.orchestrator.tools.evidence import _attach_evidence
 
@@ -1167,12 +1395,14 @@ def test_deep_scan_model_view_has_no_bare_liquid_assets() -> None:
     # The raw `report` blob (the source of the bare-number leak in Bug 2) is gone.
     assert "report" not in projected
     assert set(projected.keys()) <= {"tool_name", "summary_text", "evidence"}
-    # No bare liquid_assets number survives OUTSIDE the cited evidence list. Evidence
-    # legitimately carry `numeric_value` so Guardian/critic can attribute them;
-    # the leak being closed is the un-cited report-blob copy.
+    # No raw report number survives OUTSIDE the cited evidence list. Evidence
+    # legitimately carries the quantities used by Guardian/critic.
     non_fact_blob = {k: v for k, v in projected.items() if k != "evidence"}
-    assert "163850" not in json.dumps(non_fact_blob, default=str)
-    assert any(f.get("label") == "Liquid Assets" for f in projected.get("evidence", []))
+    assert "2.9" not in json.dumps(non_fact_blob, default=str)
+    assert any(
+        item.get("label") == "Zero-Income Emergency Coverage (3-mo)"
+        for item in projected.get("evidence", [])
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1262,10 +1492,20 @@ def _market_payloads() -> dict[str, dict]:
             "rates": {"HKD_USD": 0.128, "USD_HKD": 7.8125},
         },
         "market_macro_indicators": {
-            "inflation_rate": 2.5,
-            "risk_free_rate": 4.1,
-            "gdp_growth": 2.0,
-            "fx_rates": {"HKD_USD": 0.128},
+            "observations": [
+                {
+                    "metric_id": "inflation_rate",
+                    "value_ratio": 0.025,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-07-01",
+                    "provider": "openbb",
+                    "source_key": "cpi_yoy_us",
+                }
+            ],
+            "source": "openbb",
+            "retrieved_at": "2026-08-14T09:30:00+00:00",
+            "source_issues": [],
         },
         "market_historical_returns": {
             "SPY": [0.001, -0.002, 0.0033],

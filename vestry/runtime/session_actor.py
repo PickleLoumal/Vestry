@@ -1525,7 +1525,7 @@ class SessionActor:
         document = completed.output.document
         if document.visibility != "user":
             return []
-        text = model_visible_answer_text(document)
+        text = model_visible_answer_text(document, completed.output.attribution)
         if not provider_visible_query.strip() or not text:
             return []
         internal_items = [

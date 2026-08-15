@@ -556,7 +556,9 @@ async def test_configured_runtime_uses_pinned_binding_and_direct_tool_mode(
     assert captured_run["model"] == "deepseek-v4-flash"
     assert captured_run["max_tool_calls"] == 51
     assert captured_run["tool_choice"] == "required"
-    assert captured_run["extra_body"] == {"provider_options": {"thinking": False}}
+    assert captured_run["extra_body"] == {
+        "provider_options": {"thinking": True, "reasoning_effort": "low"}
+    }
 
 
 @pytest.mark.asyncio

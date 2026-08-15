@@ -1,42 +1,118 @@
-"""Backend skill hook engine.
+"""Controlled, typed skill-hook adapter for the tool invocation pipeline.
 
-This is the Python-side hook layer that the tool scheduler consults around
-every tool call. Skills are advisory protocols: they can be marked active for
-UI/telemetry and future hooks, but they must not restrict tool availability.
-Custom user-authored hook scripts referenced by ``manifest.hooks`` are *not*
-yet executed — that is deferred to a follow-up plan.
-
-The engine pulls its "active skill" set from the request-scoped
-``ToolRuntimeState`` so it survives across tool calls within a turn.
+Skill manifests remain advisory metadata. Only process-owned Python hook
+adapters supplied to :class:`SkillHookEngine` execute; manifest hook paths and
+user-authored scripts are never imported or evaluated.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass
-from typing import Any
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol
 
 from vestry.logging import get_logger
+from vestry.orchestrator.tool_outcome import ToolOutcome, ToolRuntimeFatalError
 from vestry.orchestrator.tool_runtime_context import get_active_tool_runtime_state
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.runtime.json_types import freeze_json_object, thaw_json_object
 from vestry.runtime.skills.models import SkillManifest
 from vestry.runtime.skills.registry import SkillRegistry, get_skill_registry
 
 logger = get_logger(__name__)
 
+
+@dataclass(frozen=True, slots=True)
+class PreToolHookContext:
+    tool_name: str
+    arguments: Mapping[str, Any]
+    active_skill_ids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "arguments", freeze_json_object(self.arguments))
+
+
+@dataclass(frozen=True, slots=True)
+class PostToolHookContext:
+    tool_name: str
+    outcome: ToolOutcome
+    active_skill_ids: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class PreToolDecision:
-    """Outcome of a pre-tool-call hook.
-
-    ``allow=True`` lets the call proceed (with optionally rewritten
-    ``modified_args``). ``allow=False`` blocks the call; the scheduler will
-    return ``error_output`` to the model so the loop can adapt.
-    """
-
-    allow: bool
+    action: Literal["proceed", "block"]
+    arguments: Mapping[str, Any] = field(default_factory=dict)
     reason: str | None = None
-    modified_args: dict[str, Any] | None = None
-    error_output: dict[str, Any] | None = None
+    error_code: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "arguments", freeze_json_object(self.arguments))
+        if self.action == "block" and not self.error_code:
+            raise ValueError("blocking pre-tool hook decisions require an error_code")
+        if self.action == "proceed" and self.error_code is not None:
+            raise ValueError(
+                "proceeding pre-tool hook decisions cannot have error_code"
+            )
+
+    @classmethod
+    def proceed(cls, arguments: Mapping[str, Any]) -> PreToolDecision:
+        return cls(action="proceed", arguments=arguments)
+
+    @classmethod
+    def block(
+        cls,
+        arguments: Mapping[str, Any],
+        *,
+        reason: str,
+        error_code: str,
+    ) -> PreToolDecision:
+        return cls(
+            action="block",
+            arguments=arguments,
+            reason=reason,
+            error_code=error_code,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PostToolDecision:
+    action: Literal["publish", "suppress"]
+    reason: str | None = None
+    error_code: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.action == "suppress" and not self.error_code:
+            raise ValueError("suppressed post-tool decisions require an error_code")
+        if self.action == "publish" and self.error_code is not None:
+            raise ValueError("published post-tool decisions cannot have error_code")
+
+    @classmethod
+    def publish(cls) -> PostToolDecision:
+        return cls(action="publish")
+
+    @classmethod
+    def suppress(
+        cls,
+        *,
+        reason: str,
+        error_code: str,
+    ) -> PostToolDecision:
+        return cls(action="suppress", reason=reason, error_code=error_code)
+
+
+class InternalSkillHook(Protocol):
+    """Process-owned hook contract; manifests and user scripts cannot implement it."""
+
+    def pre_tool_call(
+        self,
+        context: PreToolHookContext,
+    ) -> PreToolDecision | None: ...
+
+    def post_tool_call(
+        self,
+        context: PostToolHookContext,
+    ) -> PostToolDecision | None: ...
 
 
 def _state_active_skill_ids(state: ToolRuntimeState | None) -> tuple[str, ...]:
@@ -51,27 +127,27 @@ def _resolve_active_manifests(
 ) -> list[SkillManifest]:
     out: list[SkillManifest] = []
     seen: set[str] = set()
-    for sid in skill_ids:
-        if sid in seen:
+    for skill_id in skill_ids:
+        if skill_id in seen:
             continue
-        seen.add(sid)
-        manifest = registry.get(sid)
-        if manifest is None:
-            continue
-        out.append(manifest)
+        seen.add(skill_id)
+        manifest = registry.get(skill_id)
+        if manifest is not None:
+            out.append(manifest)
     return out
 
 
 class SkillHookEngine:
-    """Stateless façade over the active-skill set in ``ToolRuntimeState``.
+    """Apply deterministic process-owned hooks around every tool invocation."""
 
-    All instances share the same data via the request-scoped state, so the
-    engine itself can be constructed cheaply per tool call without leaking
-    state between turns.
-    """
-
-    def __init__(self, registry: SkillRegistry | None = None) -> None:
+    def __init__(
+        self,
+        registry: SkillRegistry | None = None,
+        *,
+        internal_hooks: tuple[InternalSkillHook, ...] = (),
+    ) -> None:
         self._registry = registry or get_skill_registry()
+        self._internal_hooks = tuple(internal_hooks)
 
     @property
     def registry(self) -> SkillRegistry:
@@ -92,13 +168,9 @@ class SkillHookEngine:
         *,
         state: ToolRuntimeState | None = None,
     ) -> None:
-        """Record ``manifest`` as active for the rest of the turn."""
         target = state if state is not None else get_active_tool_runtime_state()
         if target is None:
-            logger.debug(
-                "skill_on_load_no_state",
-                skill_id=manifest.id,
-            )
+            logger.debug("skill_on_load_no_state", skill_id=manifest.id)
             return
         before = list(target.active_skills)
         target.mark_skill_active(manifest.id)
@@ -116,36 +188,58 @@ class SkillHookEngine:
         *,
         state: ToolRuntimeState | None = None,
     ) -> PreToolDecision:
-        """Inspect a tool call before it runs.
-
-        ``allowed_tools`` in skill manifests is catalog metadata only. It must
-        never block a runtime tool call: a loaded skill should guide behavior,
-        not reduce the model's available tool surface.
-
-        ``arguments`` is currently unused but kept on the signature so future
-        hook implementations can rewrite or inspect arguments without a
-        breaking signature change.
-        """
-        _ = (tool_name, arguments, state)
-        return PreToolDecision(allow=True)
+        target = state if state is not None else get_active_tool_runtime_state()
+        active_skill_ids = _state_active_skill_ids(target)
+        current_arguments = dict(arguments)
+        for hook in self._internal_hooks:
+            decision = hook.pre_tool_call(
+                PreToolHookContext(
+                    tool_name=tool_name,
+                    arguments=current_arguments,
+                    active_skill_ids=active_skill_ids,
+                )
+            )
+            if decision is None:
+                continue
+            if not isinstance(decision, PreToolDecision):
+                raise ToolRuntimeFatalError(
+                    "internal skill pre-hook returned an invalid decision"
+                )
+            current_arguments = thaw_json_object(decision.arguments)
+            if decision.action == "block":
+                return decision
+        return PreToolDecision.proceed(current_arguments)
 
     def post_tool_call(
         self,
         tool_name: str,
-        output: Any,
+        outcome: ToolOutcome,
         *,
         state: ToolRuntimeState | None = None,
-    ) -> Any:
-        """Hook invoked after a tool returns. Currently a pass-through."""
-        _ = (tool_name, state)
-        return output
+    ) -> PostToolDecision:
+        target = state if state is not None else get_active_tool_runtime_state()
+        context = PostToolHookContext(
+            tool_name=tool_name,
+            outcome=outcome,
+            active_skill_ids=_state_active_skill_ids(target),
+        )
+        for hook in self._internal_hooks:
+            decision = hook.post_tool_call(context)
+            if decision is None:
+                continue
+            if not isinstance(decision, PostToolDecision):
+                raise ToolRuntimeFatalError(
+                    "internal skill post-hook returned an invalid decision"
+                )
+            if decision.action == "suppress":
+                return decision
+        return PostToolDecision.publish()
 
 
 _default_engine: SkillHookEngine | None = None
 
 
 def get_skill_hook_engine() -> SkillHookEngine:
-    """Return a process-wide :class:`SkillHookEngine` (lazy-initialized)."""
     global _default_engine
     if _default_engine is None:
         _default_engine = SkillHookEngine()
@@ -153,7 +247,11 @@ def get_skill_hook_engine() -> SkillHookEngine:
 
 
 __all__ = [
+    "InternalSkillHook",
+    "PostToolDecision",
+    "PostToolHookContext",
     "PreToolDecision",
+    "PreToolHookContext",
     "SkillHookEngine",
     "get_skill_hook_engine",
 ]

@@ -5,6 +5,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from vestry.automation.publication import AutomationFinalizationDraft
+
 ToolReferenceKind = Literal["json_ref", "text_ref"]
 
 
@@ -159,6 +161,7 @@ class ToolRuntimeState:
     # record. Active skills are turn-scoped telemetry/hook context only; they
     # must not restrict the available tool surface.
     active_skills: list[str] = field(default_factory=list)
+    automation_finalization: AutomationFinalizationDraft | None = None
     _content_replacements: dict[str, ContentReplacementRecord] = field(
         default_factory=dict,
         init=False,
@@ -214,6 +217,7 @@ class ToolRuntimeState:
             or self.permission_overrides
             or self.invoked_skills
             or self.active_skills
+            or self.automation_finalization is not None
             or self._content_replacements
             or self._tool_result_refs
         )
@@ -224,12 +228,30 @@ class ToolRuntimeState:
             self.discovered_capabilities
             or self.permission_overrides
             or self.invoked_skills
+            or self.automation_finalization is not None
             or self._tool_result_refs
             or self._content_replacements
         )
 
     def record_invoked_skill(self, record: dict[str, Any]) -> None:
         self.invoked_skills.append(dict(record))
+
+    def assert_automation_finalization_can_be_submitted(self) -> None:
+        """Reject a second finalization before any external side effect."""
+
+        if self.automation_finalization is not None:
+            raise ValueError("Automation finalization was already submitted")
+
+    def record_automation_finalization(
+        self,
+        draft: AutomationFinalizationDraft,
+    ) -> None:
+        if (
+            self.automation_finalization is not None
+            and self.automation_finalization != draft
+        ):
+            raise ValueError("Automation finalization was already submitted")
+        self.automation_finalization = draft
 
     def grant_capability(self, grant: DiscoveredCapability) -> None:
         self.discovered_capabilities[grant.tool_ref] = grant
@@ -299,7 +321,7 @@ class ToolRuntimeState:
         return record
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "discovered_capabilities": [
                 grant.to_dict()
                 for grant in sorted(
@@ -316,6 +338,11 @@ class ToolRuntimeState:
                 reference.to_dict() for reference in self._tool_result_refs.values()
             ],
         }
+        if self.automation_finalization is not None:
+            payload["automation_finalization"] = (
+                self.automation_finalization.model_dump(mode="json")
+            )
+        return payload
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any] | None) -> ToolRuntimeState:
@@ -342,6 +369,14 @@ class ToolRuntimeState:
             else {},
             invoked_skills=invoked,
             active_skills=active,
+            automation_finalization=(
+                AutomationFinalizationDraft.model_validate(
+                    payload["automation_finalization"]
+                )
+                if isinstance(payload, dict)
+                and isinstance(payload.get("automation_finalization"), dict)
+                else None
+            ),
         )
         if not isinstance(payload, dict):
             return state
@@ -370,6 +405,7 @@ def merge_tool_runtime_state_payloads(
     replacement_records: dict[str, ContentReplacementRecord] = {}
     references_by_id: dict[str, ToolResultRef] = {}
     found_state = False
+    automation_finalization: AutomationFinalizationDraft | None = None
 
     for raw_state in payloads:
         if not isinstance(raw_state, dict) or not raw_state:
@@ -383,6 +419,15 @@ def merge_tool_runtime_state_payloads(
         discovered_capabilities.update(next_state.discovered_capabilities)
         permission_overrides.update(next_state.permission_overrides)
         merged_invoked.extend(dict(x) for x in next_state.invoked_skills)
+        if next_state.automation_finalization is not None:
+            if (
+                automation_finalization is not None
+                and automation_finalization != next_state.automation_finalization
+            ):
+                raise ValueError(
+                    "Cannot merge conflicting Automation finalizations"
+                )
+            automation_finalization = next_state.automation_finalization
 
         for replacement in next_state.content_replacements:
             replacement_records.pop(replacement.call_id, None)
@@ -399,6 +444,7 @@ def merge_tool_runtime_state_payloads(
         discovered_capabilities=discovered_capabilities,
         permission_overrides=permission_overrides,
         invoked_skills=merged_invoked,
+        automation_finalization=automation_finalization,
     )
     referenced_ids: set[str] = set()
 
